@@ -909,11 +909,11 @@ mod tests {
         let picture = Picture::new(Pixmap::from_pixels(1, 1, vec![0xFFFF_FFFF]));
         let mut cache = Cache::new();
         let first = cache.scaled(&picture, 5, 5);
-        assert!(first.id() == cache.scaled(&picture, 5, 5).id());
+        assert_eq!(first.id(), cache.scaled(&picture, 5, 5).id());
         for _ in 0..100 {
             cache.end_frame();
         }
-        assert!(!first.id() == cache.scaled(&picture, 5, 5).id());
+        assert_ne!(first.id(), cache.scaled(&picture, 5, 5).id());
     }
 
     #[test]
