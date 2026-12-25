@@ -49,7 +49,8 @@ impl Marked {
         let text = with_equal_boxes(text, &parts);
         let scale = ui.canvas.scale();
         let numbers = [style.size, width.unwrap_or(-1.0), scale].map(f32::to_bits);
-        let key = Id::new((&text, marks, numbers));
+        let fonts = ui.canvas.fonts().version();
+        let key = Id::new((&text, marks, numbers, fonts));
         let known = known.filter(|known| known.key == key);
         if let Some(known) = known.filter(|known| known.parts == parts) {
             return known;

@@ -5,12 +5,14 @@ use cosmic_text::{
     Align as Edge, Attrs, AttrsList, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize,
     EllipsizeHeightLimit, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun,
     Metrics, Shaping, SwashCache, SwashContent, SwashImage, Weight, Wrap, fontdb,
+    skrifa::{FontRef, MetadataProvider as _, Tag},
 };
 use std::{
     borrow::Cow,
+    cmp::Reverse,
     collections::HashMap,
     hash::{DefaultHasher, Hash as _, Hasher as _},
-    ops::Range,
+    ops::{Range, RangeInclusive},
     rc::Rc,
     sync::Arc,
     thread::{self, JoinHandle},
@@ -240,6 +242,10 @@ pub struct Fonts {
     frame: u32,
     installed: Installed,
     family: Option<String>,
+    /// The weights that the family comes in.
+    weights: Vec<RangeInclusive<u16>>,
+    /// Counts how often other fonts were to be used.
+    version: u32,
 }
 
 struct Kept {
@@ -265,6 +271,23 @@ fn database(with_installed: bool) -> fontdb::Database {
     fonts
 }
 
+/// The weights that a family comes in. Some fonts have all of a range.
+fn weights(fonts: &fontdb::Database, family: &str) -> Vec<RangeInclusive<u16>> {
+    let faces = fonts.faces().filter(|face| {
+        let is_it = face.families.iter().any(|(name, _)| name == family);
+        is_it && face.style == fontdb::Style::Normal
+    });
+    let range = |face: &fontdb::FaceInfo| {
+        let range = fonts.with_face_data(face.id, |data, index| {
+            let axes = FontRef::from_index(data, index).ok()?.axes();
+            let axis = axes.get_by_tag(Tag::new(b"wght"))?;
+            Some(axis.min_value() as u16..=axis.max_value() as u16)
+        });
+        range.flatten().unwrap_or(face.weight.0..=face.weight.0)
+    };
+    faces.map(range).collect()
+}
+
 fn font_system(fonts: fontdb::Database) -> FontSystem {
     // The language decides which of the shared Chinese, Japanese and Korean
     // characters are drawn.
@@ -282,6 +305,8 @@ impl Default for Fonts {
             frame: 0,
             installed: Installed::Unused,
             family: None,
+            weights: Vec::new(),
+            version: 0,
         }
     }
 }
@@ -292,15 +317,38 @@ impl Fonts {
         let name = name.map(str::trim).filter(|name| !name.is_empty());
         if self.family.as_deref() != name {
             self.family = name.map(str::to_owned);
-            self.layouts.clear();
             if name.is_some() {
                 self.load_installed();
             }
+            self.change();
         }
     }
 
-    /// The names of all installed font families. Empty while they are being
-    /// [loaded](Self::is_loading).
+    /// Changes whenever text may look different from then on.
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+
+    /// Takes in that there are other fonts to use.
+    fn change(&mut self) {
+        let family = self.family.as_deref();
+        self.weights = family.map_or(Vec::new(), |family| weights(self.system.db(), family));
+        self.version = self.version.wrapping_add(1);
+        self.layouts.clear();
+    }
+
+    /// The weight closest to `wanted` that the family comes in. For any other, it
+    /// would not be used at all.
+    fn weight(&self, wanted: u16) -> Weight {
+        let closest = self.weights.iter().map(|range| {
+            let weight = wanted.clamp(*range.start(), *range.end());
+            (weight.abs_diff(wanted), Reverse(weight))
+        });
+        Weight(closest.min().map_or(wanted, |(_, Reverse(weight))| weight))
+    }
+
+    /// The names of all installed font families but Inter, which is always there.
+    /// Empty while they are being [loaded](Self::is_loading).
     pub fn families(&mut self) -> Vec<String> {
         self.load_installed();
         if !matches!(self.installed, Installed::Ready) {
@@ -337,6 +385,7 @@ impl Fonts {
                     self.system = font_system(fonts);
                     self.scaler = SwashCache::new();
                     self.trim();
+                    self.change();
                 }
                 self.installed = Installed::Ready;
             }
@@ -465,7 +514,7 @@ impl Fonts {
         let family = Family::Name(self.family.as_deref().unwrap_or(INTER_NAME));
         let attrs = Attrs::new()
             .family(family)
-            .weight(Weight(style.weight))
+            .weight(self.weight(style.weight))
             .font_features(features);
         buffer.set_text(
             &tidy(text, style.lines),
@@ -473,7 +522,7 @@ impl Fonts {
             Shaping::Advanced,
             Some(Edge::Left),
         );
-        let heavy = attrs.clone().weight(Weight::BOLD);
+        let heavy = attrs.clone().weight(self.weight(600));
         let starts = starts(&buffer);
         for part in bold {
             let index = starts.partition_point(|start| *start <= part.start);
@@ -756,6 +805,21 @@ mod tests {
             fonts.layout("still here", &STYLE, 500.0, 1.0).lines.len(),
             1
         );
+    }
+
+    #[test]
+    fn a_family_is_asked_for_a_weight_that_it_has() {
+        let mut fonts = Fonts::default();
+        assert_eq!(fonts.weight(620), Weight(620), "Inter has all of them");
+        // As in Georgia, and as in a font with an axis.
+        fonts.weights = vec![400..=400, 700..=700];
+        let weights = [300, 400, 500, 550, 600, 900].map(|weight| fonts.weight(weight).0);
+        assert_eq!(weights, [400, 400, 400, 700, 700, 700]);
+        fonts.weights = vec![300..=800, 950..=950];
+        let weights = [200, 620, 820, 900].map(|weight| fonts.weight(weight).0);
+        assert_eq!(weights, [300, 620, 800, 950]);
+        let inter = super::weights(&database(false), INTER_NAME);
+        assert_eq!(inter.first(), Some(&(400..=700)));
     }
 
     #[test]

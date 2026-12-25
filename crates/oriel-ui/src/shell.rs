@@ -347,6 +347,8 @@ impl Shell {
     fn sync(&mut self, state: &State, now: f64) {
         let place = Place::new(&state.screen, &state.settings);
         let look = look(state);
+        let font = &state.settings.appearance.font;
+        self.cache.fonts.set_family(Some(font));
         if place != self.panel.place || look != self.look {
             self.panel.place = place;
             self.look = look;

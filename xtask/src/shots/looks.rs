@@ -73,6 +73,16 @@ pub(super) const LOOKS: &[Shot] = &[
     }),
     Shot::new("home-1x", 200.0, HOME).scaled(1.0),
     Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
+    Shot::new("home-scripts", 200.0, HOME).with(|state| {
+        state.media.title = "夜に駆ける 🌙".into();
+        state.media.artist = "فيروز".into();
+    }),
+    Shot::new("home-typeface", 200.0, HOME).with(|state| {
+        state.settings.appearance.font = "Avenir Next".into();
+    }),
+    Shot::new("home-serif", 200.0, HOME).with(|state| {
+        state.settings.appearance.font = "Georgia".into();
+    }),
     Shot::new("home-rings", 200.0, HOME).with(|state| {
         state.settings.stats.home_style = Gauge::Rings;
         state.settings.stats.home = Metric::ALL[..4].to_vec();
