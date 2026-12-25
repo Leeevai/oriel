@@ -44,6 +44,7 @@ Versioning](https://semver.org/).
   <kbd>Ctrl</kbd><kbd>⌫</kbd>, takes one off. Pages without a list, such as the stats and the
   settings, scroll with the arrow keys, <kbd>Page Up</kbd>, <kbd>Page Down</kbd>,
   <kbd>Home</kbd> and <kbd>End</kbd>.
+- The search field of the settings shows the keys that lead there.
 
 ### Fixed
 

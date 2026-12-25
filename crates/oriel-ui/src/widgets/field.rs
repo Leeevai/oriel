@@ -6,7 +6,7 @@ use crate::{
     spoken::{Kind, Wish},
 };
 use oriel_core::marks;
-use oriel_draw::{Icon, Paragraph, Point, Rect, Shape, TextStyle};
+use oriel_draw::{Align, Icon, Paragraph, Point, Rect, Shape, TextStyle};
 use std::hash::Hash;
 
 /// How long the cursor is shown, and then hidden, in seconds.
@@ -19,6 +19,8 @@ const BESIDE: f32 = 2.0;
 pub struct Field<'a> {
     /// Shown while there is no text.
     pub hint: &'a str,
+    /// The keys that lead there, shown at the right while there is no text and no cursor.
+    pub keys: &'a str,
     /// Drawn at the left.
     pub icon: Option<Icon>,
     /// Whether the text can have several lines.
@@ -39,6 +41,7 @@ impl Default for Field<'_> {
     fn default() -> Self {
         Self {
             hint: "",
+            keys: "",
             icon: None,
             lines: false,
             marks: false,
@@ -244,6 +247,16 @@ impl Ui<'_> {
                 ..inside
             };
             self.text(if field.lines { line } else { inside }, field.hint, &hint);
+            if !field.keys.is_empty() && editing.is_none() {
+                let keys = TextStyle {
+                    size: 0.9 * hint.size,
+                    ..hint.align(Align::Right)
+                };
+                let mut width = |text, style| self.canvas.measure(text, style, inside.w).w;
+                if width(field.hint, &hint) + 8.0 + width(field.keys, &keys) <= inside.w {
+                    self.text(inside, field.keys, &keys);
+                }
+            }
         }
 
         let Some(mut editing) = editing else {
@@ -702,6 +715,34 @@ mod tests {
         assert_eq!(show(&mut bench, shortcut('a')), (None, false));
         assert_eq!(show(&mut bench, shortcut('c')), (None, false));
         assert_eq!(bench.memory.copied.as_deref(), Some("good day"));
+    }
+
+    #[test]
+    fn the_keys_for_a_field_are_there_until_it_is_used() {
+        let field = Field {
+            hint: "Search",
+            keys: "Ctrl+F",
+            bare: true,
+            ..Field::default()
+        };
+        let mut bench = Bench::new(200, 60);
+        let mut seen = |text: &str, width: f32, cursor: bool| {
+            let area = Rect { w: width, ..AREA };
+            bench.memory.editing = None;
+            bench.target.reset(200, 60);
+            bench.paint(|ui| {
+                if cursor {
+                    ui.edit("text", text);
+                }
+                ui.field("text", area, text, field);
+            });
+            let right = width as usize - 40..width as usize;
+            (0..60).any(|y| bench.target.row(y)[right.clone()].iter().any(|p| *p != 0))
+        };
+        assert!(seen("", 200.0, false));
+        assert!(!seen("a", 200.0, false), "there is a text");
+        assert!(!seen("", 200.0, true), "somebody writes");
+        assert!(!seen("", 100.0, false), "there is no room");
     }
 
     #[test]

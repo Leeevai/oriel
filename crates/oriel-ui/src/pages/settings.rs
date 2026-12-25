@@ -29,6 +29,12 @@ const MARGIN: f32 = 12.0;
 /// The most room for something that changes a setting.
 const CONTROL: f32 = 160.0;
 const SEARCH: &str = "settings-search";
+/// The keys that lead to the search.
+const FIND: &str = if cfg!(target_os = "macos") {
+    "⌘F"
+} else {
+    "Ctrl+F"
+};
 /// What is said about a text that is no colour.
 const NO_COLOR: &str =
     "This is no colour yet. Write one like #ff9f0a, fa0, rgb(255, 159, 10) or orange.";
@@ -138,6 +144,7 @@ fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
     }
     let field = Field {
         hint: "Search",
+        keys: FIND,
         icon: Some(Icon::MagnifyingGlass),
         ..Field::default()
     };
