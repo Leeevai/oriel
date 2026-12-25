@@ -41,6 +41,7 @@ mach2 = "0.7"
 memchr = "2.8"
 jiff = { version = "1.1", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+png = "0.18"
 oriel-core = { path = "crates/oriel-core" }
 oriel-draw = { path = "crates/oriel-draw" }
 oriel-platform = { path = "crates/oriel-platform" }

@@ -20,6 +20,7 @@ mod picture;
 pub mod pixel;
 mod pixmap;
 mod resample;
+mod rows;
 mod shape;
 mod text;
 

@@ -1093,6 +1093,7 @@ version = "0.3.0"
 dependencies = [
  "cosmic-text",
  "image",
+ "png",
  "sys-locale",
  "zeno",
 ]

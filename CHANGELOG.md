@@ -46,6 +46,8 @@ Versioning](https://semver.org/).
   and the other keys act on. The pointer moves it, and so do the arrow keys. Before, the row
   under the pointer was lit as well, and nothing said that <kbd>Enter</kbd> takes the first
   one after a search.
+- A large picture that you copy takes less memory. The small one in the list is made without
+  having all of it at once.
 
 ### Added
 

@@ -1,10 +1,11 @@
 //! Pictures: reading, scaling and the colours in them.
 
-use crate::{Color, Pixmap, Rect, pixel, resample::resample};
+use crate::{Color, Pixmap, Rect, pixel, resample::resample, rows::read_png};
 use image::{DynamicImage, ImageDecoder as _, ImageReader, Limits};
 use std::{
-    fmt,
-    io::Cursor,
+    fmt, fs,
+    io::{BufReader, Cursor},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -62,6 +63,9 @@ impl Picture {
     /// or higher than `longest` is scaled down to it. Returns nothing when the
     /// data is damaged, unknown or unreasonably large.
     pub fn decode(bytes: &[u8], longest: usize) -> Option<Self> {
+        if let Some(pixels) = read_png(Cursor::new(bytes), longest) {
+            return Some(Self::new(shrink(pixels, longest)));
+        }
         let mut limits = Limits::default();
         limits.max_image_width = Some(20_000);
         limits.max_image_height = Some(20_000);
@@ -82,6 +86,16 @@ impl Picture {
         });
         let picture = Pixmap::from_pixels(width, height, pixels.collect());
         Some(Self::new(shrink(picture, longest)))
+    }
+
+    /// Reads a file in the same way. If it is a PNG file, not even the file itself has to
+    /// fit into memory.
+    pub fn open(path: &Path, longest: usize) -> Option<Self> {
+        let file = BufReader::new(fs::File::open(path).ok()?);
+        match read_png(file, longest) {
+            Some(pixels) => Some(Self::new(shrink(pixels, longest))),
+            None => Self::decode(&fs::read(path).ok()?, longest),
+        }
     }
 
     /// A number that no other picture has.
@@ -293,6 +307,18 @@ mod tests {
             (20, 5)
         );
         assert!(picture.pixels().pixels().iter().all(|&p| p == 0xFFAA_BBCC));
+    }
+
+    #[test]
+    fn files_are_read_like_their_bytes() {
+        let path = std::env::temp_dir().join(format!("oriel-open-{}.png", std::process::id()));
+        let png = Pixmap::from_pixels(30, 9, vec![0xFFAA_BBCC; 270]).to_png();
+        fs::write(&path, &png).unwrap();
+        let opened = Picture::open(&path, 20).unwrap();
+        assert_eq!(opened.pixels(), Picture::decode(&png, 20).unwrap().pixels());
+        assert_eq!((opened.pixels().width(), opened.pixels().height()), (20, 6));
+        fs::remove_file(&path).unwrap();
+        assert!(Picture::open(&path, 20).is_none());
     }
 
     #[test]
