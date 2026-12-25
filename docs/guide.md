@@ -158,6 +158,8 @@ Type what you want to count:
 | `Trip 14 Feb 2027` | The days until then |
 | `Birthday 14 Feb` | The same, every year |
 
+Dates can also be written like `14.2.27`, `2027-02-14` or `in 30 days`.
+
 ### Translate
 
 ![Translations](images/translate.webp)

@@ -406,13 +406,13 @@ fn date_at(words: &[&str], today: civil::Date) -> Option<(usize, Date)> {
     if let [year, month, day] = parts[..]
         && year.len() == 4
     {
-        return Some((1, whole(part(day)?, part(month)?, Some(year))?));
+        return Some((1, whole(part(day)?, part(month)?, Some(year), today)?));
     }
-    // 14.2.2027 and 14.2.
+    // 14.2.2027, 14.2.27 and 14.2.
     let parts: Vec<&str> = word(0)?.split('.').collect();
     if let [day, month, year] = parts[..] {
         let year = (!year.is_empty()).then_some(year);
-        return Some((1, whole(part(day)?, part(month)?, year)?));
+        return Some((1, whole(part(day)?, part(month)?, year, today)?));
     }
     // 14 Feb and Feb 14, both with a year or without one
     let (first, second) = (word(0)?, word(1)?);
@@ -422,19 +422,30 @@ fn date_at(words: &[&str], today: civil::Date) -> Option<(usize, Date)> {
         _ => return None,
     };
     let year = word(2).filter(|year| year.len() == 4 && number(year).is_some());
-    let date = whole(day, month, year)?;
+    let date = whole(day, month, year, today)?;
     Some((if year.is_some() { 3 } else { 2 }, date))
 }
 
-fn whole(day: i8, month: i8, year: Option<&str>) -> Option<Date> {
+fn whole(day: i8, month: i8, year: Option<&str>, today: civil::Date) -> Option<Date> {
     // Without a year, it is any day that is there in some year.
-    let known = year.map_or(Some(2028), |year| year.parse().ok())?;
+    let known = year.map_or(Some(2028), |word| in_full(word, today))?;
     let date = civil::Date::new(known, month, day).ok()?;
     Some(if year.is_some() {
         Date::Once(date)
     } else {
         Date::Yearly(month, day)
     })
+}
+
+/// The year that is meant. With two digits, it is the closest one that ends with them.
+fn in_full(word: &str, today: civil::Date) -> Option<i16> {
+    let is_plain = word.chars().all(|digit| digit.is_ascii_digit());
+    let year: i16 = word.parse().ok().filter(|_| is_plain)?;
+    match word.len() {
+        4 => Some(year),
+        2 => (today.year() - 49..=today.year() + 50).find(|near| near % 100 == year),
+        _ => None,
+    }
 }
 
 /// A day or a month as a number.
@@ -544,6 +555,7 @@ mod tests {
             "Trip on February 14, 2027",
             "Trip 2027-02-14",
             "14.2.2027 Trip",
+            "Trip 14.2.27",
             "trip 14th feb 2027",
         ] {
             let (name, date) = date(text);
@@ -553,7 +565,15 @@ mod tests {
         assert_eq!(date("Trip 14.2."), trip(Date::Yearly(2, 14)));
         assert_eq!(date("Trip in 2 weeks"), trip(Date::Once(day(2027, 1, 8))));
         assert_eq!(date("29 Feb").1, Date::Yearly(2, 29));
-        for text in ["Trip 31 Feb", "Marathon 14", "Level 3.5", "In 3 rooms"] {
+        assert_eq!(date("Born 3.5.98").1, Date::Once(day(1998, 5, 3)));
+        assert_eq!(date("Born 1.1.00").1, Date::Once(day(2000, 1, 1)));
+        for text in [
+            "Trip 31 Feb",
+            "Marathon 14",
+            "Level 3.5",
+            "Version 1.2.3",
+            "In 3 rooms",
+        ] {
             assert!(
                 !matches!(read(text, today()), Some((_, What::Date(_)))),
                 "{text}"
