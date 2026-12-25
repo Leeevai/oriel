@@ -1,11 +1,13 @@
 //! Lists of options that open above everything else.
 
-use crate::{Event, Id, Key, Pointer, Ui};
-use oriel_draw::{Color, Icon, Rect, Shape};
+use crate::{Event, Id, Key, Pointer, Ui, ui::Response};
+use oriel_draw::{Color, Icon, IconStyle, Rect, Shape, TextStyle};
 use std::hash::Hash;
 
 const ROW: f32 = 25.0;
 const MARGIN: f32 = 5.0;
+/// How far the shadow reaches.
+const SHADOW: f32 = 32.0;
 
 /// The menu that is open.
 pub(crate) struct Menu {
@@ -14,6 +16,8 @@ pub(crate) struct Menu {
     /// What it opened from.
     anchor: Rect,
     labels: Vec<String>,
+    /// An icon for every option, if it is a list of things to do.
+    icons: Vec<Icon>,
     /// The option that is chosen at the moment, if it is about a choice.
     chosen: Option<usize>,
     /// The option the keyboard is at.
@@ -55,11 +59,39 @@ impl Ui<'_> {
             id,
             anchor,
             labels,
+            icons: Vec::new(),
             chosen,
             at: None,
         });
         self.memory.again = true;
         self.redraw_everything();
+    }
+
+    /// Opens a list of things to do at the pointer when the second button goes
+    /// down on a widget. Returns what was picked from it.
+    pub fn actions<T>(
+        &mut self,
+        id: Id,
+        response: &Response,
+        list: impl Fn() -> Vec<(Icon, &'static str, T)>,
+    ) -> Option<T> {
+        let id = id.part("actions");
+        if response.secondary {
+            let at = self.memory.pointer.unwrap_or_default();
+            let list = list();
+            self.memory.menu = Some(Menu {
+                id,
+                anchor: Rect::new(at.x, at.y, 0.0, 0.0),
+                labels: list.iter().map(|(_, label, _)| (*label).into()).collect(),
+                icons: list.iter().map(|(icon, _, _)| *icon).collect(),
+                chosen: None,
+                at: None,
+            });
+            self.memory.again = true;
+            self.redraw_everything();
+        }
+        let picked = self.picked(id)?;
+        list().into_iter().nth(picked).map(|(_, _, action)| action)
     }
 
     /// The option that was just picked from the menu of a widget.
@@ -104,53 +136,28 @@ impl Ui<'_> {
         } else {
             (menu.anchor.y - 4.0 - height).max(bounds.y)
         };
-        let x = (menu.anchor.right() - width).clamp(bounds.x, bounds.right() - width);
+        let x = if menu.icons.is_empty() {
+            menu.anchor.right() - width
+        } else {
+            menu.anchor.x
+        };
+        let x = x.clamp(bounds.x, bounds.right() - width);
         let area = Rect::new(x, y, width, height);
-
-        let shape = Shape::Rounded(area, 11.0.into());
-        self.canvas.shadow(shape, 16.0, Color::BLACK.faded(0.45));
-        self.canvas
-            .fill(shape, look.background.mix(look.text, 0.13));
-        self.canvas.outline(shape, 0.5, look.line);
 
         let mut picked = None;
         let inside = area.inset(MARGIN);
         let scroll = menu.id.part("scroll");
-        self.scroll(scroll, inside, rows, |ui, whole| {
-            for (index, (label, row)) in menu
-                .labels
-                .iter()
-                .zip(whole.rows(menu.labels.len(), 0.0))
-                .enumerate()
-            {
-                if !ui.sees(row) {
-                    continue;
-                }
-                let response = ui.interact(menu.id.part(index), row);
-                if response.hovered {
-                    menu.at = Some(index);
-                }
-                let lit = menu.at == Some(index);
-                if lit {
-                    ui.canvas.rounded(row, 7.0, look.accent);
-                }
-                let color = if lit { look.on_accent } else { look.text };
-                let mut line = row.inset_xy(8.0, 0.0);
-                let check = line.cut_left(13.0).centered(11.0, 11.0);
-                if menu.chosen == Some(index) {
-                    ui.canvas
-                        .icon(check, Icon::Check, oriel_draw::IconStyle::Outlined, color);
-                }
-                line.cut_left(6.0);
-                let style = oriel_draw::TextStyle {
-                    color,
-                    ..look.text(12.0)
-                };
-                ui.text(line, label, &style);
-                if response.clicked {
-                    picked = Some(index);
-                }
-            }
+        let shadow = area.inset(-SHADOW);
+        let shown = self.ease_from(menu.id.part("shown"), 0.0, 1.0, 0.14, shadow);
+        self.faded(shown, |ui| {
+            let shape = Shape::Rounded(area, 11.0.into());
+            let dark = Color::BLACK.faded(0.45);
+            ui.canvas.shadow(shape, SHADOW / 2.0, dark);
+            ui.canvas.fill(shape, look.background.mix(look.text, 0.13));
+            ui.canvas.outline(shape, 0.5, look.line);
+            ui.scroll(scroll, inside, rows, |ui, whole| {
+                picked = ui.options(&mut menu, whole);
+            });
         });
         if let Some(Event::Key { key, .. }) = self.event {
             let last = menu.labels.len().saturating_sub(1);
@@ -177,6 +184,56 @@ impl Ui<'_> {
             return None;
         }
         keep.then_some(menu)
+    }
+
+    /// Draws the options. Returns the one that was clicked.
+    fn options(&mut self, menu: &mut Menu, whole: Rect) -> Option<usize> {
+        let look = self.look;
+        let count = menu.labels.len();
+        let mut picked = None;
+        for (index, row) in whole.rows(count, 0.0).enumerate() {
+            let response = self.interact(menu.id.part(index), row);
+            if response.hovered {
+                menu.at = Some(index);
+            }
+            if response.clicked {
+                picked = Some(index);
+            }
+        }
+        // The light slides to the option that the pointer or the keyboard is at.
+        if let Some(at) = menu.at {
+            let at = at as f32;
+            let at = self.ease_from(menu.id.part("light"), at, at, 0.1, whole);
+            let light = Rect::new(whole.x, whole.y + at * ROW, whole.w, ROW);
+            self.exactly(|ui| ui.canvas.rounded(light, 7.0, look.accent));
+        }
+        for (index, row) in whole.rows(count, 0.0).enumerate() {
+            if !self.sees(row) {
+                continue;
+            }
+            let color = if menu.at == Some(index) {
+                look.on_accent
+            } else {
+                look.text
+            };
+            let mut line = row.inset_xy(8.0, 0.0);
+            let mark = line.cut_left(13.0);
+            if let Some(icon) = menu.icons.get(index) {
+                let mark = mark.centered(13.0, 13.0);
+                self.canvas.icon(mark, *icon, look.icons, color);
+            } else if menu.chosen == Some(index) {
+                let mark = mark.centered(11.0, 11.0);
+                self.canvas
+                    .icon(mark, Icon::Check, IconStyle::Outlined, color);
+            }
+            line.cut_left(6.0);
+            let style = TextStyle {
+                color,
+                ..look.text(12.0)
+            };
+            self.text(line, &menu.labels[index], &style);
+        }
+        picked
     }
 }
 
@@ -221,6 +278,29 @@ mod tests {
         assert!(!bench.click(190.0, 150.0, page).1);
         assert!(bench.memory.menu.is_none() && bench.memory.picked.is_none());
         assert!(bench.click(190.0, 150.0, page).1, "now it is reached again");
+    }
+
+    #[test]
+    fn the_second_button_opens_what_can_be_done() {
+        let page = |ui: &mut Ui| {
+            let id = Id::new("thing");
+            let response = ui.interact(id, Rect::new(0.0, 0.0, 200.0, 40.0));
+            let list = || vec![(Icon::Copy, "Copy", 'c'), (Icon::Trash, "Forget", 'f')];
+            let picked = ui.actions(id, &response, list);
+            ui.overlays(BOUNDS);
+            picked
+        };
+        let mut bench = Bench::new(200, 160);
+        bench.send(Event::Moved(oriel_draw::Point::new(50.0, 20.0)), page);
+        let pressed = Event::Pressed {
+            button: crate::Button::Secondary,
+            clicks: 1,
+            held: Modifiers::default(),
+        };
+        assert_eq!(bench.send(pressed, page), None);
+        bench.paint(page);
+        bench.click(80.0, 24.0 + MARGIN + 1.5 * ROW, page);
+        assert_eq!(bench.send(Event::Left, page), Some('f'));
     }
 
     #[test]
