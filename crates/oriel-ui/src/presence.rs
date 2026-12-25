@@ -8,6 +8,8 @@ pub enum Stage {
     /// Only the shape at the top of the screen.
     #[default]
     Closed,
+    /// A short notice below the shape.
+    Peek,
     Open,
 }
 
@@ -21,6 +23,8 @@ pub struct Presence {
     inside: bool,
     /// Whether it stays open without the pointer, until that was there once.
     stays: bool,
+    /// When the notice goes.
+    until: f64,
 }
 
 impl Presence {
@@ -44,10 +48,11 @@ impl Presence {
         self.inside = inside;
         let after = |milliseconds: u32| now + f64::from(milliseconds) / 1000.0;
         match self.stage {
-            Stage::Closed if came && panel.open_on == OpenOn::Hover => {
+            Stage::Closed | Stage::Peek if came && panel.open_on == OpenOn::Hover => {
                 self.due = Some((after(panel.open_delay), Stage::Open));
             }
             Stage::Closed if !inside => self.due = None,
+            Stage::Peek if !inside => self.due = Some((self.until, Stage::Closed)),
             Stage::Open if inside => {
                 self.due = None;
                 self.stays = false;
@@ -63,7 +68,7 @@ impl Presence {
     /// The button went down. Returns whether that did something with the panel.
     pub fn press(&mut self) -> bool {
         match (self.stage, self.inside) {
-            (Stage::Closed, true) => self.open(false),
+            (Stage::Closed | Stage::Peek, true) => self.open(false),
             (Stage::Open, false) => self.close(),
             _ => return false,
         }
@@ -82,11 +87,24 @@ impl Presence {
         self.due = None;
     }
 
+    /// Shows a notice for some seconds. Returns whether there is room for it.
+    pub fn peek(&mut self, seconds: f64, now: f64) -> bool {
+        if self.is_open() {
+            return false;
+        }
+        self.stage = Stage::Peek;
+        self.until = now + seconds;
+        if self.due.is_none_or(|(_, stage)| stage != Stage::Open) {
+            self.due = Some((self.until, Stage::Closed));
+        }
+        true
+    }
+
     /// Does what is due. Returns whether that changed anything.
     pub fn tick(&mut self, now: f64) -> bool {
         match self.due.take_if(|(time, _)| *time <= now) {
             Some((_, Stage::Open)) => self.open(false),
-            Some((_, Stage::Closed)) => self.close(),
+            Some(_) => self.close(),
             None => return false,
         }
         true
@@ -174,5 +192,31 @@ mod tests {
         assert!(!presence.press(), "clicks inside go to the page");
         presence.point(false, false, &click, 1.0);
         assert!(presence.press() && !presence.is_open());
+    }
+
+    #[test]
+    fn a_notice_goes_by_itself() {
+        let mut presence = Presence::default();
+        assert!(presence.peek(2.0, 0.0));
+        assert!(presence.peek(2.0, 1.0), "another one starts the time again");
+        presence.point(false, false, &panel(), 1.5);
+        assert!(!presence.tick(2.5) && presence.tick(3.0));
+        assert_eq!(presence.stage(), Stage::Closed);
+    }
+
+    #[test]
+    fn pointing_at_a_notice_opens_the_panel() {
+        let mut presence = Presence::default();
+        presence.peek(2.0, 0.0);
+        presence.point(true, false, &panel(), 0.5);
+        assert!(presence.tick(0.6) && presence.is_open());
+        assert!(!presence.peek(2.0, 1.0), "there is no room for one now");
+        presence.close();
+        presence.point(false, false, &panel(), 2.0);
+        presence.peek(2.0, 3.0);
+        presence.point(true, false, &panel(), 3.1);
+        presence.point(false, false, &panel(), 3.15);
+        assert!(!presence.tick(4.9), "only passing by");
+        assert!(presence.tick(5.0) && !presence.is_open());
     }
 }

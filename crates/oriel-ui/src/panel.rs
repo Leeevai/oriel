@@ -1,10 +1,11 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Event, Key, Place, Presence, State, Ui, View, backdrop, closed,
+    Action, Event, Key, Place, Presence, Stage, State, Ui, View, backdrop, closed,
     cover::Covers,
     header,
     motion::{FRAME, Spring, Tween},
+    news::{self, News},
     pages,
 };
 use oriel_core::settings::Motion;
@@ -27,6 +28,8 @@ pub(crate) struct Panel {
     swiped: (f32, f64),
     pub local: pages::Local,
     pub covers: Covers,
+    /// What is told below the closed shape.
+    pub news: Option<News>,
     width: Spring,
     height: Spring,
     /// 1 while the panel is open, 0 while it is closed.
@@ -47,6 +50,7 @@ impl Panel {
             swiped: (0.0, 0.0),
             local: pages::Local::default(),
             covers: Covers::default(),
+            news: None,
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
             shown: Tween::default(),
@@ -56,10 +60,11 @@ impl Panel {
 
     /// The size the shape should have.
     fn size(&self, state: &State) -> Size {
-        if self.presence.is_open() {
-            return self.open_size(state);
+        match self.presence.stage() {
+            Stage::Closed => closed::size(state, &self.place),
+            Stage::Peek => news::size(state, &self.place),
+            Stage::Open => self.open_size(state),
         }
-        closed::size(state, &self.place)
     }
 
     fn open_size(&self, state: &State) -> Size {
@@ -157,6 +162,7 @@ impl Panel {
             if shown < 1.0 && (paints || !open) {
                 ui.faded(1.0 - shown, |ui| {
                     closed::draw(ui, body, state, self);
+                    news::draw(ui, body, state, self);
                 });
             }
             if shown > 0.0 && (paints || open) {

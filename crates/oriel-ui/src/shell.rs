@@ -1,7 +1,7 @@
 //! The interface as a whole, for whatever window it is in.
 
 use crate::{
-    Action, Event, Key, Look, Memory, Pass, Place, Pointer, State, Ui, View, panel::Panel,
+    Action, Event, Key, Look, Memory, News, Pass, Place, Pointer, State, Ui, View, panel::Panel,
 };
 use oriel_core::settings::FirstPage;
 use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
@@ -94,6 +94,15 @@ impl Shell {
         self.memory.close_all();
         self.panel.presence.close();
         self.handle(state, None, now);
+    }
+
+    /// Shows a notice for some seconds, unless the panel is open.
+    pub fn tell(&mut self, state: &State, news: News, seconds: f64, now: f64) {
+        self.sync(state, now);
+        if self.panel.presence.peek(seconds, now) {
+            self.panel.news = Some(news);
+            self.handle(state, None, now);
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -432,5 +441,18 @@ mod tests {
             [PxRect::new(10, 20, 46, 40), PxRect::new(300, 20, 320, 40)]
         );
         assert!(desk.paint().is_empty(), "nothing is left");
+    }
+
+    #[test]
+    fn a_new_track_is_announced_below_the_shape() {
+        let mut desk = Desk::new(Settings::default());
+        desk.paint();
+        desk.state.media.title = "Song".into();
+        desk.shell.tell(&desk.state, News::Track, 2.5, desk.now);
+        desk.wait(1.0);
+        assert_eq!(desk.alpha(500.0, 50.0), 255);
+        desk.wait(3.0);
+        assert_eq!(desk.alpha(500.0, 50.0), 0);
+        assert_eq!(desk.shell.next_wake(), None);
     }
 }
