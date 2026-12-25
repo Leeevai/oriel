@@ -992,12 +992,13 @@ impl App {
         let Some(last) = over.pop() else {
             return;
         };
-        let now = host.now();
-        self.timers_file.changed(now + SAVE_DELAY);
+        self.timers_file.changed(host.now() + SAVE_DELAY);
         if settings.enabled {
             if settings.sound {
                 host.ring();
             }
+            // Loading the sound may have taken a moment.
+            let now = host.now();
             self.shell
                 .tell(&self.state, News::Timer(last), TIMER_SECONDS, now);
         }
