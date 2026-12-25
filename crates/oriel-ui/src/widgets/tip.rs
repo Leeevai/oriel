@@ -85,8 +85,8 @@ mod tests {
         bench.paint(page);
         let area = bench.memory.tip_area.expect("it is shown");
         assert!(area.y > 20.0 && area.x > 0.0 && area.right() < 120.0);
+        // Leaving takes it away in the same pass, and has it painted over.
         bench.send(Event::Moved(Point::new(5.0, 5.0)), page);
-        bench.paint(page);
         assert!(bench.memory.tip_area.is_none());
         assert!(
             bench
@@ -95,5 +95,7 @@ mod tests {
                 .iter()
                 .any(|dirty| dirty.contains(area.center()))
         );
+        bench.paint(page);
+        assert!(bench.memory.tip_area.is_none());
     }
 }
