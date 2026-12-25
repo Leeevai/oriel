@@ -2,6 +2,7 @@
 
 use super::{super::keyboard::Keys, link::Link, window};
 use oriel_ui::{Event, Keyboard};
+use std::sync::Once;
 use x11rb::protocol::{
     xkb::{self, ConnectionExt as _, EventType, MapPart, SelectEventsAux},
     xproto::{
@@ -50,9 +51,14 @@ impl Typing {
         if self.keys.is_none() {
             self.keys = Keys::new();
         }
-        if let Some(keys) = &mut self.keys {
-            // The connection lives as long as the program.
-            unsafe { keys.ask(link.conn.get_raw_xcb_connection()) };
+        // The connection lives as long as the program.
+        let connection = link.conn.get_raw_xcb_connection();
+        let keys = self.keys.as_mut();
+        if !keys.is_some_and(|keys| unsafe { keys.ask(connection) }) {
+            static SAID: Once = Once::new();
+            SAID.call_once(|| {
+                eprintln!("oriel: cannot read the keyboard, which takes libxkbcommon-x11");
+            });
         }
     }
 

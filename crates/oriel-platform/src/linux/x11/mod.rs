@@ -358,13 +358,9 @@ impl Desktop for X11 {
         if self.typing.keys.is_none() {
             self.typing.read_keys(&self.link);
         }
-        let keys = self.typing.keys.as_ref();
-        Some(match keys {
+        Some(match &self.typing.keys {
             Some(keys) => self.shortcuts.set(&self.link, keys, wanted),
-            None => {
-                eprintln!("oriel: shortcuts need libxkbcommon-x11");
-                wanted.iter().map(|(_, chord)| chord.clone()).collect()
-            }
+            None => wanted.iter().map(|(_, chord)| chord.clone()).collect(),
         })
     }
 

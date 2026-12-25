@@ -60,14 +60,15 @@ impl Keys {
         self.set(keymap, ptr::null_mut());
     }
 
-    /// Asks an X server how the keys are set up.
+    /// Asks an X server how the keys are set up. The answer is whether that worked, which
+    /// takes a library of its own.
     ///
     /// # Safety
     ///
     /// `connection` has to be a connection of libxcb.
-    pub unsafe fn ask(&mut self, connection: *mut c_void) {
+    pub unsafe fn ask(&mut self, connection: *mut c_void) -> bool {
         let Some(lib) = xkbcommon_x11_option() else {
-            return;
+            return false;
         };
         let (keymap, state) = unsafe {
             let device = (lib.xkb_x11_get_core_keyboard_device_id)(connection);
@@ -78,12 +79,13 @@ impl Keys {
                 xkb_keymap_compile_flags::XKB_KEYMAP_COMPILE_NO_FLAGS,
             );
             if keymap.is_null() {
-                return;
+                return false;
             }
             let state = (lib.xkb_x11_state_new_from_device)(keymap, connection, device);
             (keymap, state)
         };
         self.set(keymap, state);
+        true
     }
 
     fn set(&mut self, keymap: *mut xkb_keymap, state: *mut xkb_state) {
