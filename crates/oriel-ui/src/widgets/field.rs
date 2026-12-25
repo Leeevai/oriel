@@ -137,6 +137,7 @@ impl Ui<'_> {
             self.redraw(area);
         }
         let editing = self.memory.editing.take_if(|editing| editing.id == id);
+        self.tended |= editing.is_some();
 
         let look = self.look;
         let radius = (area.h / 2.0).min(9.0);

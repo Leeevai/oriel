@@ -31,7 +31,7 @@ pub mod widgets;
 
 pub use action::Action;
 pub use edit::{Editor, Motion};
-pub use event::{Button, Event, Key, Modifiers, Pointer};
+pub use event::{Button, Event, Key, Keyboard, Modifiers, Pointer};
 pub use look::Look;
 pub use news::News;
 pub use place::{Place, Screen};

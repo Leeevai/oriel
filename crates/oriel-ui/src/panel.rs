@@ -338,6 +338,9 @@ impl Panel {
         let Some(Event::Key { key, held }) = ui.event else {
             return;
         };
+        if ui.memory.recording.is_some() {
+            return;
+        }
         let view = match key {
             Key::Tab if held.control => {
                 self.view

@@ -31,47 +31,59 @@ pub(crate) fn scrolled(event: &NSEvent) -> Event {
 
 /// A key press as something to type, or as a key that does something.
 pub(crate) fn key(event: &NSEvent) -> Option<Event> {
-    let held = modifiers(event);
-    let special = match event.keyCode() {
-        36 | 76 => Some(Key::Enter),
-        48 => Some(Key::Tab),
-        51 => Some(Key::Backspace),
-        53 => Some(Key::Escape),
-        117 => Some(Key::Delete),
-        123 => Some(Key::Left),
-        124 => Some(Key::Right),
-        125 => Some(Key::Down),
-        126 => Some(Key::Up),
-        115 => Some(Key::Home),
-        119 => Some(Key::End),
-        116 => Some(Key::PageUp),
-        121 => Some(Key::PageDown),
-        // These need Shift on some keyboards, but not for shortcuts.
-        code if held.command => digit(code).map(Key::Character),
-        code => function(code).map(Key::Function),
-    };
-    if let Some(key) = special {
+    let (code, held) = (event.keyCode(), modifiers(event));
+    // Digits need Shift on some keyboards, but not for shortcuts.
+    let digit = || digit(code).filter(|_| held.command).map(Key::Character);
+    if let Some(key) = special(code).or_else(digit) {
         return Some(Event::Key { key, held });
     }
-    let typed = event
-        .characters()
-        .map(|text| text.to_string())
-        .unwrap_or_default();
     if held.command || held.control {
-        let plain = event
-            .charactersIgnoringModifiers()
-            .map(|text| text.to_string());
-        let character = plain.unwrap_or_default().chars().next()?;
-        return Some(Event::Key {
-            key: Key::Character(character.to_ascii_lowercase()),
-            held,
-        });
+        let plain = event.charactersIgnoringModifiers()?.to_string();
+        let letter = plain.chars().next()?.to_ascii_lowercase();
+        let key = Key::Character(letter);
+        return Some(Event::Key { key, held });
     }
     // Some keys type characters that are not meant to be seen.
+    let typed = event.characters()?.to_string();
     let shown = typed
         .chars()
         .all(|c| !c.is_control() && !('\u{f700}'..='\u{f8ff}').contains(&c));
     (!typed.is_empty() && shown).then_some(Event::Typed(typed))
+}
+
+/// A key press while keys are recorded: the key itself, whatever it would type.
+pub(crate) fn recorded(event: &NSEvent) -> Option<Event> {
+    let (code, held) = (event.keyCode(), modifiers(event));
+    let letter = || {
+        let plain = event.charactersByApplyingModifiers(NSEventModifierFlags::empty())?;
+        let letter = plain.to_string().chars().next()?;
+        let known = letter.is_alphanumeric() || letter == ' ';
+        // Keys that type a sign may have a digit on them.
+        let letter = digit(code).filter(|_| !known).unwrap_or(letter);
+        Some(Key::Character(letter.to_lowercase().next()?))
+    };
+    let key = special(code).or_else(letter)?;
+    Some(Event::Key { key, held })
+}
+
+/// Keys that do something other than typing.
+fn special(code: u16) -> Option<Key> {
+    Some(match code {
+        36 | 76 => Key::Enter,
+        48 => Key::Tab,
+        51 => Key::Backspace,
+        53 => Key::Escape,
+        117 => Key::Delete,
+        123 => Key::Left,
+        124 => Key::Right,
+        125 => Key::Down,
+        126 => Key::Up,
+        115 => Key::Home,
+        119 => Key::End,
+        116 => Key::PageUp,
+        121 => Key::PageDown,
+        code => Key::Function(function(code)?),
+    })
 }
 
 /// The digit on a key of the row above the letters.

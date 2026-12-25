@@ -9,7 +9,7 @@
 use crate::{
     Button, Event, Key, Look, Pointer,
     motion::{FRAME, Tween},
-    widgets::{Changing, Editing, Menu, Scroll, Tip},
+    widgets::{Changing, Editing, Menu, Recording, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Point, Rect, Shape, TextStyle};
 use std::{
@@ -66,6 +66,8 @@ pub struct Memory {
     pub(crate) scrolls: HashMap<Id, Scroll>,
     /// The text field that is being edited.
     pub(crate) editing: Option<Editing>,
+    /// What waits for keys to be recorded.
+    pub(crate) recording: Option<Recording>,
     /// Text that was copied from a field.
     pub(crate) copied: Option<String>,
     /// Whether a field waits for an [`Event::Pasted`].
@@ -99,6 +101,7 @@ impl Memory {
     pub(crate) fn close_all(&mut self) {
         self.menu = None;
         self.editing = None;
+        self.recording = None;
         self.focus = None;
         self.held = None;
     }
@@ -139,6 +142,8 @@ pub struct Ui<'a> {
     under: Option<(Id, Rect)>,
     /// Whether something on top of the widgets gets the pointer.
     pub(crate) covered: bool,
+    /// Whether the widget that uses the keyboard was part of this pass.
+    pub(crate) tended: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -177,6 +182,7 @@ impl<'a> Ui<'a> {
             clip: area,
             under: None,
             covered,
+            tended: false,
         }
     }
 
@@ -408,14 +414,22 @@ impl<'a> Ui<'a> {
         };
         self.memory.focus = Some(order[next]);
         self.memory.editing = None;
+        self.memory.recording = None;
         self.redraw(self.clip);
     }
 
     /// Ends the pass.
     pub fn finish(mut self) {
         self.move_focus();
-        if matches!(self.event, Some(Event::Pressed { .. })) && self.memory.focus.take().is_some() {
-            self.redraw(self.clip);
+        if matches!(self.event, Some(Event::Pressed { .. })) {
+            if self.memory.focus.take().is_some() {
+                self.redraw(self.clip);
+            }
+            // It cannot see the click where it is out of sight.
+            if !self.tended {
+                self.memory.editing = None;
+                self.memory.recording = None;
+            }
         }
         let id = |hot: Option<(Id, Rect)>| hot.map(|(id, _)| id);
         if id(self.under) != id(self.memory.hot) {

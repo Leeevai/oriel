@@ -21,8 +21,8 @@ use objc2_foundation::{
 };
 use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer};
 use oriel_draw::{Pixmap, Point, PxRect, Rect};
-use oriel_ui::Pointer;
-use std::cell::RefCell;
+use oriel_ui::{Keyboard, Pointer};
+use std::cell::{Cell, RefCell};
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
 const LEVEL: isize = 26;
@@ -177,8 +177,10 @@ impl Window {
     }
 
     /// Takes the keyboard, or gives it back to whoever had it.
-    pub fn take_keys(&self, wanted: bool) {
-        if wanted {
+    pub fn take_keys(&self, needed: Keyboard) {
+        let recording = needed == Keyboard::Recording;
+        self.view.ivars().recording.set(recording);
+        if needed != Keyboard::Nothing {
             self.panel.makeKeyAndOrderFront(None);
             self.panel.makeFirstResponder(Some(&self.view));
         } else if self.panel.isKeyWindow() {
@@ -217,6 +219,8 @@ define_class!(
 struct ViewIvars {
     /// The last press, which a drag has to start from.
     press: RefCell<Option<Retained<NSEvent>>>,
+    /// Whether keys are recorded and not typed with.
+    recording: Cell<bool>,
 }
 
 define_class!(
@@ -301,7 +305,12 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            if let Some(event) = events::key(event) {
+            let event = if self.ivars().recording.get() {
+                events::recorded(event)
+            } else {
+                events::key(event)
+            };
+            if let Some(event) = event {
                 self.send(event);
             }
         }

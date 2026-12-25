@@ -36,7 +36,7 @@ use objc2_foundation::{
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
 use oriel_core::media::MediaCommand;
 use oriel_draw::{Pixmap, PxRect, Rect};
-use oriel_ui::Pointer;
+use oriel_ui::{Keyboard, Pointer};
 use std::{
     cell::{Cell, RefCell},
     ptr::NonNull,
@@ -180,7 +180,7 @@ struct MacHost {
     proxy: Proxy,
     inbox: Receiver<Message>,
     pointer: Pointer,
-    keys: bool,
+    keyboard: Keyboard,
     /// What the system said, and when it was last asked.
     preferences: Cell<(f64, Preferences)>,
     media: Option<media::Helper>,
@@ -216,7 +216,7 @@ impl MacHost {
             proxy,
             inbox,
             pointer: Pointer::Arrow,
-            keys: false,
+            keyboard: Keyboard::default(),
             preferences: Cell::new((f64::MIN, Preferences::default())),
             media: None,
             sampler: None,
@@ -337,10 +337,10 @@ impl Host for MacHost {
         }
     }
 
-    fn take_keys(&mut self, wanted: bool) {
-        if wanted != self.keys {
-            self.keys = wanted;
-            self.window.take_keys(wanted);
+    fn take_keys(&mut self, needed: Keyboard) {
+        if needed != self.keyboard {
+            self.keyboard = needed;
+            self.window.take_keys(needed);
         }
     }
 

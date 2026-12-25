@@ -11,7 +11,7 @@ use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
     Clip, Display, Event, Folders, Handler, Host, Message, Request, SystemEvent, Wanted,
 };
-use oriel_ui::{Action, Cover, News, Screen, Shell, State, View};
+use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
 use std::{
     fs, io,
     path::Path,
@@ -70,6 +70,8 @@ pub struct App {
     fullscreen: bool,
     /// Whether the person asked for Oriel to stay out of sight.
     hidden: bool,
+    /// Whether keys are recorded, which must not do anything meanwhile.
+    recording: bool,
 }
 
 impl App {
@@ -102,6 +104,7 @@ impl App {
             resting: false,
             fullscreen: false,
             hidden: false,
+            recording: false,
         }
     }
 
@@ -160,7 +163,12 @@ impl App {
             }
         }
         host.show_pointer(self.shell.pointer());
-        host.take_keys(self.shell.wants_keys());
+        let keyboard = self.shell.keyboard();
+        if (keyboard == Keyboard::Recording) != self.recording {
+            self.recording = !self.recording;
+            self.register_shortcuts(host);
+        }
+        host.take_keys(keyboard);
         host.wake_at(self.next_wake(now));
     }
 
@@ -323,6 +331,11 @@ impl App {
 
     /// Tells the system which keys open the panel, and the rest.
     fn register_shortcuts(&mut self, host: &mut dyn Host) {
+        if self.recording {
+            // Keys that do something now can be chosen again.
+            host.shortcuts(&[]);
+            return;
+        }
         let keys = &self.state.settings.shortcuts;
         let wanted = [
             (Request::Toggle, keys.toggle.clone()),
@@ -778,7 +791,7 @@ mod tests {
 
         fn show_pointer(&mut self, _pointer: oriel_platform::Pointer) {}
 
-        fn take_keys(&mut self, _wanted: bool) {}
+        fn take_keys(&mut self, _needed: Keyboard) {}
 
         fn proxy(&self) -> Proxy {
             Proxy::new(|_| {})

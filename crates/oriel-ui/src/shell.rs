@@ -1,7 +1,7 @@
 //! The interface as a whole, for whatever window it is in.
 
 use crate::{
-    Action, Event, Key, Look, Memory, News, Pass, Place, Pointer, State, Ui, View,
+    Action, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, State, Ui, View,
     pages::shelf::Target, panel::Panel,
 };
 use oriel_core::settings::{FirstPage, Page};
@@ -203,12 +203,19 @@ impl Shell {
     /// Whether something goes on that should not be interrupted.
     fn is_busy(&self) -> bool {
         let memory = &self.memory;
-        memory.held.is_some() || memory.menu.is_some() || memory.editing.is_some()
+        let typing = memory.editing.is_some() || memory.recording.is_some();
+        memory.held.is_some() || memory.menu.is_some() || typing
     }
 
-    /// Whether the panel, or a text field on it, is waiting for the keyboard.
-    pub fn wants_keys(&self) -> bool {
-        self.memory.editing.is_some() || self.panel.listens
+    /// What the panel, or something on it, needs the keyboard for.
+    pub fn keyboard(&self) -> Keyboard {
+        if self.memory.recording.is_some() {
+            Keyboard::Recording
+        } else if self.memory.editing.is_some() || self.panel.listens {
+            Keyboard::Typing
+        } else {
+            Keyboard::Nothing
+        }
     }
 
     /// The shape the pointer should have.
@@ -467,18 +474,20 @@ mod tests {
     fn a_panel_opened_with_the_keyboard_has_it_until_it_closes() {
         let mut desk = Desk::new(Settings::default());
         desk.shell.listen(&desk.state, desk.now);
-        assert!(!desk.shell.wants_keys(), "it is closed");
+        assert_eq!(desk.shell.keyboard(), Keyboard::Nothing, "it is closed");
         desk.point(500.0, 10.0);
         desk.wait(2.0);
-        assert!(!desk.shell.wants_keys(), "the pointer opened it");
+        let keyboard = desk.shell.keyboard();
+        assert_eq!(keyboard, Keyboard::Nothing, "the pointer opened it");
         desk.shell.listen(&desk.state, desk.now);
-        assert!(desk.shell.wants_keys());
+        assert_eq!(desk.shell.keyboard(), Keyboard::Typing);
         desk.point(20.0, 500.0);
         desk.wait(2.0);
-        assert!(!desk.shell.wants_keys());
+        assert_eq!(desk.shell.keyboard(), Keyboard::Nothing);
         desk.point(500.0, 10.0);
         desk.wait(2.0);
-        assert!(desk.shell.is_open() && !desk.shell.wants_keys());
+        assert!(desk.shell.is_open());
+        assert_eq!(desk.shell.keyboard(), Keyboard::Nothing);
     }
 
     #[test]

@@ -62,6 +62,18 @@ pub enum Button {
     Secondary,
 }
 
+/// What the keyboard is needed for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Keyboard {
+    /// Other applications keep it.
+    #[default]
+    Nothing,
+    Typing,
+    /// Keys are recorded. All of them come as an [`Event::Key`], also those that
+    /// would type something.
+    Recording,
+}
+
 /// The shape of the pointer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pointer {

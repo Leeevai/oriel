@@ -17,7 +17,7 @@ mod paths;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod sampler;
 
-pub use oriel_ui::{Event, Pointer, Screen, View};
+pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
 
 use oriel_core::{
@@ -206,7 +206,7 @@ pub trait Host {
     /// Gives the pointer a shape while it is over the window.
     fn show_pointer(&mut self, pointer: Pointer);
     /// Takes the keyboard for the window, or gives it back.
-    fn take_keys(&mut self, wanted: bool);
+    fn take_keys(&mut self, needed: Keyboard);
     /// A way for other threads to reach the main thread.
     fn proxy(&self) -> Proxy;
     /// Starts or stops reading what plays. With `trace`, the reader says what it hears.
