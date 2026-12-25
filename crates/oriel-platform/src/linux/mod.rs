@@ -3,5 +3,6 @@
 // Nothing uses this before all of it is there.
 #![allow(dead_code)]
 
+mod entries;
 mod mail;
 mod memory;
