@@ -87,6 +87,8 @@ Versioning](https://semver.org/).
   Before, what you typed afterwards went nowhere until you clicked on a window.
 - The panel stays closed after <kbd>Esc</kbd> when the pointer rests on it. Before, it opened
   again at once on a Mac, and on Linux with X11.
+- The dot for a timer that is over is also on “…” while *Timers* is in there, and beside its
+  name in the menu.
 - The slider for the width of the panel stays under the pointer. Before, it ran away from
   it, and the panel trembled.
 - On MacBooks with a notch, the panel stays away while an app is in full screen, as the

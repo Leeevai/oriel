@@ -27,6 +27,9 @@ use std::sync::Arc;
 
 type Change = fn(&mut State);
 
+/// Where "…" is beside a notch, for the pages that do not fit.
+const MORE: (f32, f32) = (430.0, 18.0);
+
 /// Settings at their limits, on screens with and without a notch.
 pub(super) const LIMITS: &[(&str, Change)] = &[
     ("narrow", |state| state.settings.panel.width = NARROWEST),
@@ -254,6 +257,12 @@ pub(super) const LOOKS: &[Shot] = &[
     }),
     Shot::new("home-1x", 200.0, HOME).scaled(1.0),
     Shot::new("home-notch", 200.0, HOME).with(notch),
+    Shot::new("home-notch-pages", 320.0, HOME)
+        .with(|state| {
+            notch(state);
+            count(state, &[("Tea", 240, 240)]);
+        })
+        .then(|shell, state, now| click(shell, state, MORE, Button::Primary, now)),
     Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
     Shot::new("home-idle-calm", 200.0, HOME).with(|state| {
         nothing_plays(state);

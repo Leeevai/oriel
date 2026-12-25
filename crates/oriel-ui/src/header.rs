@@ -9,6 +9,9 @@ const TAB: f32 = 32.0;
 /// The size of the light behind the icon of the current page.
 const PILL: (f32, f32) = (30.0, 24.0);
 
+/// What a screen reader says about the dot.
+pub(crate) const WAITS: &str = "Something is over";
+
 /// Draws the row around the real notch, if there is one. Returns what to show
 /// instead of `current`.
 pub(crate) fn draw(
@@ -66,22 +69,22 @@ pub(crate) fn draw(
         if tab(ui, place, *view, current) {
             picked = Some(*view);
         }
-        if view.calls(state) {
-            let id = Id::new(("tab", view));
-            ui.about(id, |part| part.more = "Something is over".into());
-            let at = Point::new(place.center().x + 8.0, place.center().y - 7.0);
-            ui.canvas.circle(at, 2.75, ui.look.warning);
-        }
+        dot(ui, place, Id::new(("tab", view)), view.calls(state));
     }
     if let Some(place) = places.last().filter(|_| !hidden.is_empty()) {
         let id = Id::new("more pages");
         let place = *place;
+        let calls = hidden.iter().enumerate();
+        let calls = calls.filter(|(_, view)| view.calls(state));
+        let calling: Vec<_> = calls.map(|(at, _)| at).collect();
         let dots = ui.icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some());
         ui.label(&dots, "More pages");
         if dots.clicked {
             let names: Vec<_> = hidden.iter().map(|view| view.name()).collect();
-            ui.open_menu(id, place.centered(TAB, 24.0), &names, chosen);
+            ui.open_menu(id, place.centered(TAB, 24.0), &names, chosen)
+                .with_dots(calling.clone());
         }
+        dot(ui, place, Id::new(id), !calling.is_empty());
         picked = ui.picked(id).map(|at| hidden[at]).or(picked);
     }
     // Last, because Tab goes from one to the next as they are drawn.
@@ -176,6 +179,19 @@ fn words(info: &BatteryInfo) -> String {
     format!("Battery {:.0}%{more}", info.percent)
 }
 
+/// Draws a dot on the icon with this id if there is something that waits for the person.
+fn dot(ui: &mut Ui, place: Rect, id: Id, waits: bool) {
+    let at = Point::new(place.center().x + 8.0, place.center().y - 7.0);
+    let area = Rect::new(at.x, at.y, 0.0, 0.0).inset(-4.0);
+    let seen = ui.ease_bool(id.part("dot"), waits, area);
+    if seen > 0.0 {
+        ui.canvas.circle(at, 2.75 * seen, ui.look.warning);
+    }
+    if waits {
+        ui.about(id, |part| part.more = WAITS.into());
+    }
+}
+
 /// Draws a battery with the charge in it.
 pub(crate) fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
     ui.says(area, || words(info), |ui| draw_battery(ui, area, info));
@@ -238,7 +254,10 @@ fn draw_battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
 mod tests {
     use super::*;
     use crate::{Event, Key, Modifiers, Screen, bench::Bench};
-    use oriel_core::settings::{Page, Settings};
+    use oriel_core::{
+        settings::{Page, Settings},
+        timers::{Command, Plan},
+    };
     use oriel_draw::Size;
 
     const ROW: Rect = Rect::new(20.0, 0.0, 400.0, 36.0);
@@ -320,6 +339,39 @@ mod tests {
         let clipboard = Some(View::Page(Page::Clipboard));
         assert_eq!(bench.click(last - TAB, 18.0, page), clipboard);
         assert_eq!(bench.click(200.0, 18.0, page), None, "that is the notch");
+    }
+
+    #[test]
+    fn a_finished_timer_calls_from_the_menu() {
+        let mut state = state();
+        state.settings.panel.pages = Page::ALL.to_vec();
+        let mut bench = Bench::new(540, 300);
+        let row = Rect::new(18.0, 0.0, 504.0, 37.0);
+        let notch = Some(Rect::new(177.5, 0.0, 185.0, 32.0));
+        let page = |ui: &mut Ui, state: &State| {
+            draw(ui, row, notch, state, View::default());
+            ui.overlays(Rect::new(0.0, 0.0, 540.0, 300.0));
+        };
+        let more = row.right() - PILL.0 - 9.0 - TAB / 2.0;
+        let dotted = |bench: &Bench| bench.target.row(11)[more as usize + 8] != 0;
+        bench.paint(|ui| page(ui, &state));
+        assert!(!dotted(&bench));
+        let add = Command::Add {
+            name: String::new(),
+            length: 1,
+        };
+        let plan = Plan::new(&state.settings.timers);
+        state.timers.obey(add, state.unix, &plan);
+        state.unix += 5000;
+        state.timers.tick(state.unix, &plan);
+        assert!(View::Page(Page::Timers).calls(&state));
+        bench.paint(|ui| page(ui, &state));
+        bench.now += 1.0;
+        bench.paint(|ui| page(ui, &state));
+        assert!(dotted(&bench));
+        bench.click(more, 18.0, |ui| page(ui, &state));
+        let menu = bench.memory.menu.as_ref().expect("the timers are in there");
+        assert_eq!(menu.dots().len(), 1);
     }
 
     #[test]

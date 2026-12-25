@@ -1,15 +1,17 @@
 //! Lists of options that open above everything else.
 
 use crate::{
-    Event, Id, Key, Pointer, Ui,
+    Event, Id, Key, Pointer, Ui, header,
     spoken::{Kind, Wish},
     ui::Response,
 };
-use oriel_draw::{Color, Icon, IconStyle, Rect, Shape, TextStyle};
+use oriel_draw::{Color, Icon, IconStyle, Point, Rect, Shape, TextStyle};
 use std::hash::Hash;
 
 const ROW: f32 = 25.0;
 const MARGIN: f32 = 5.0;
+/// Room for a dot behind an option.
+const DOT: f32 = 14.0;
 /// How far the shadow reaches.
 const SHADOW: f32 = 32.0;
 /// The least height that is good enough for a long menu.
@@ -30,6 +32,8 @@ pub(crate) struct Menu {
     chosen: Option<usize>,
     /// After how many options there is a line.
     line: Option<usize>,
+    /// The options where something waits for the person.
+    calls: Vec<usize>,
     /// Whether it begins where the anchor does, and not ends there.
     leads: bool,
     /// The option that the pointer or the keyboard is at.
@@ -50,9 +54,21 @@ impl Menu {
         self
     }
 
+    /// Puts a dot behind some of the options.
+    pub fn with_dots(&mut self, calls: Vec<usize>) -> &mut Self {
+        self.calls = calls;
+        self
+    }
+
     /// Has it begin where the widget does that it belongs to.
     pub fn align_left(&mut self) {
         self.leads = true;
+    }
+
+    /// The options with a dot.
+    #[cfg(test)]
+    pub fn dots(&self) -> &[usize] {
+        &self.calls
     }
 
     /// The option that is chosen at the moment.
@@ -127,6 +143,7 @@ impl Ui<'_> {
             icons: Vec::new(),
             chosen,
             line: None,
+            calls: Vec::new(),
             leads: false,
             at: None,
             by_pointer: true,
@@ -165,6 +182,7 @@ impl Ui<'_> {
                 icons: list.iter().map(|(icon, _, _)| *icon).collect(),
                 chosen: None,
                 line: None,
+                calls: Vec::new(),
                 leads: true,
                 at: by_keys.then_some(0),
                 by_pointer: !by_keys,
@@ -214,7 +232,9 @@ impl Ui<'_> {
         });
         menu.width = Some(widest);
         let bounds = bounds.inset(4.0);
-        let width = (widest.ceil() + 46.0).max(menu.anchor.w).min(bounds.w);
+        let dots = if menu.calls.is_empty() { 0.0 } else { DOT };
+        let width = widest.ceil() + dots + 46.0;
+        let width = width.max(menu.anchor.w).min(bounds.w);
         let rows = menu.labels.len() as f32 * ROW;
         let (y, height) = place(menu.anchor, rows + 2.0 * MARGIN, bounds);
         let x = if menu.leads {
@@ -312,6 +332,9 @@ impl Ui<'_> {
                 self.describe(id, Kind::Entry, row);
                 let chosen = menu.chosen.map(|chosen| chosen == index);
                 self.about(id, |part| (part.on, part.keys) = (chosen, true));
+                if menu.calls.contains(&index) {
+                    self.about(id, |part| part.more = header::WAITS.into());
+                }
             }
         }
         if let Some(after) = menu.line {
@@ -350,7 +373,18 @@ impl Ui<'_> {
                 color,
                 ..look.text(12.0)
             };
-            self.text(line, &menu.labels[index], &style);
+            let label = &menu.labels[index];
+            self.text(line, label, &style);
+            if menu.calls.contains(&index) {
+                let end = line.x + self.canvas.measure(label, &style, line.w).w;
+                let at = Point::new(end + DOT / 2.0 + 1.0, line.center().y);
+                let color = if menu.at == Some(index) {
+                    color
+                } else {
+                    look.warning
+                };
+                self.canvas.circle(at, 2.75, color);
+            }
         }
         picked
     }
@@ -377,7 +411,6 @@ fn place(anchor: Rect, wanted: f32, bounds: Rect) -> (f32, f32) {
 mod tests {
     use super::*;
     use crate::{Modifiers, bench::Bench};
-    use oriel_draw::Point;
 
     const BOUNDS: Rect = Rect::new(0.0, 0.0, 200.0, 160.0);
 
