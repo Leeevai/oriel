@@ -1,12 +1,13 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Color, Paint, Pixmap, Point, PxRect, Radii, Rect, Shape,
+    Cache, Color, Paint, Path, Pixmap, Point, PxRect, Radii, Rect, Shape,
     paint::{Mapping, Shader},
     pixel,
     shape::{Corner, Shadow, Silhouette},
 };
 use std::{mem::take, ops::Range, rc::Rc};
+use zeno::{Style, Transform};
 
 /// How much of a run of pixels is covered.
 #[derive(Clone, Copy)]
@@ -216,6 +217,24 @@ impl<'a> Canvas<'a> {
         }
         self.cache.cover = cover;
         self.cache.cut = cut;
+    }
+
+    /// Fills the inside of a path.
+    pub fn fill_path(&mut self, path: &Path, paint: impl Into<Paint>) {
+        self.draw_path(path, Style::default(), paint);
+    }
+
+    fn draw_path(&mut self, path: &Path, style: Style, paint: impl Into<Paint>) {
+        let shader = self.shader(paint);
+        let (scale, shift) = (self.scale, self.state.shift);
+        let mapping =
+            Transform::scale(scale, scale).then_translate(shift.x * scale, shift.y * scale);
+        let mut mask = take(&mut self.cache.mask);
+        let area = path.cover(style, mapping, self.state.clip, &mut mask);
+        for (row, y) in mask.chunks_exact(area.width().max(1)).zip(area.y0..area.y1) {
+            self.blend(area.x0, y, Cover::Mask(row), &shader);
+        }
+        self.cache.mask = mask;
     }
 
     fn shader(&self, paint: impl Into<Paint>) -> Shader {
@@ -524,5 +543,24 @@ mod tests {
         assert!(map.row(0)[..10].is_sorted() && map.row(0)[1] < map.row(0)[8]);
         let grey = |x: usize, y: usize| map.row(y)[x] & 0xFF;
         assert!((0..10).all(|x| grey(x, 2).abs_diff(grey(x, 12)) <= 2));
+    }
+
+    #[test]
+    fn paths_land_where_rectangles_do() {
+        let mut path = Path::new();
+        path.move_to(Point::new(1.0, 1.0))
+            .line_to(Point::new(4.0, 1.0))
+            .line_to(Point::new(4.0, 6.0))
+            .line_to(Point::new(1.0, 6.0))
+            .close();
+        let area = Rect::new(1.0, 1.0, 3.0, 5.0);
+        let shifted = |fill: &dyn Fn(&mut Canvas)| {
+            draw(2.0, |canvas| {
+                canvas.shift(1.0, 0.5);
+                fill(canvas);
+            })
+        };
+        let filled = shifted(&|canvas| canvas.fill_path(&path, RED));
+        assert_eq!(filled, shifted(&|canvas| canvas.rect(area, RED)));
     }
 }
