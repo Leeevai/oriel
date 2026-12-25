@@ -121,6 +121,22 @@ fn is_color(text: &str) -> bool {
 }
 
 impl Entry {
+    /// Whether it changes something only on a Mac.
+    fn needs_mac(&self) -> bool {
+        const KEYS: [&str; 4] = [
+            "general.haptics",
+            "panel.extra_width",
+            "panel.extra_height",
+            "calendar.system",
+        ];
+        KEYS.contains(&self.key)
+    }
+
+    /// Whether it changes something on this system.
+    pub fn works_here(&self) -> bool {
+        cfg!(target_os = "macos") || !self.needs_mac()
+    }
+
     /// Its default.
     pub fn default(&self) -> Value {
         Settings::default().get(self.key).unwrap_or_default()
@@ -289,8 +305,8 @@ impl Values {
     }
 }
 
-/// Finds settings by what they are called and what they do, with the sections
-/// they are in. Every word has to be somewhere.
+/// Finds settings of this system by what they are called and what they do, with
+/// the sections they are in. Every word has to be somewhere.
 pub fn search(query: &str) -> Vec<(&'static Section, Vec<&'static Entry>)> {
     let query = query.to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();
@@ -298,7 +314,7 @@ pub fn search(query: &str) -> Vec<(&'static Section, Vec<&'static Entry>)> {
         let matches = |entry: &&Entry| {
             let text = format!("{} {} {}", section.title, entry.label, entry.help);
             let text = text.to_lowercase();
-            words.iter().all(|word| text.contains(word))
+            entry.works_here() && words.iter().all(|word| text.contains(word))
         };
         (section, section.entries.iter().filter(matches).collect())
     });
@@ -1117,9 +1133,14 @@ pub fn reference() -> String {
                 Kind::Shortcut => "keys such as `Ctrl+Shift+V`".into(),
             };
             let (label, help) = (entry.label, entry.help);
+            let place = if entry.needs_mac() {
+                " Only on macOS."
+            } else {
+                ""
+            };
             let default = entry.show(&entry.default());
             text += &format!(
-                "| **{label}**<br>{help} | `{}` | {default} | {values} |\n",
+                "| **{label}**<br>{help}{place} | `{}` | {default} | {values} |\n",
                 entry.key
             );
         }
@@ -1184,7 +1205,14 @@ mod tests {
         assert!(keys("Shelf").iter().all(|key| !key.is_empty()));
         assert!(keys("shelf").contains(&"shelf.limit"), "the section counts");
         assert!(keys("no such thing").is_empty());
-        assert_eq!(keys("").len(), entries().count());
+    }
+
+    #[test]
+    fn what_only_macs_have_is_only_shown_there() {
+        let shown: usize = search("").iter().map(|(_, entries)| entries.len()).sum();
+        let left_out = if cfg!(target_os = "macos") { 0 } else { 4 };
+        assert_eq!(shown, entries().count() - left_out);
+        assert_eq!(search("haptic").is_empty(), left_out > 0);
     }
 
     #[test]

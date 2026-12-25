@@ -15,7 +15,7 @@ Starting Oriel, and what is the same everywhere.
 | **Open at login**<br>Start Oriel when you log in. | `general.launch_at_login` | Off | `on`, `off` |
 | **Menu bar icon**<br>Show an icon in the menu bar or system tray. | `general.tray_icon` | On | `on`, `off` |
 | **Clock**<br>How times are written. | `general.clock` | Like the system | `auto` (Like the system), `24` (24 hours), `12` (12 hours) |
-| **Haptic feedback**<br>Give a light tap on trackpads that can when the panel opens. | `general.haptics` | On | `on`, `off` |
+| **Haptic feedback**<br>Give a light tap on trackpads that can when the panel opens. Only on macOS. | `general.haptics` | On | `on`, `off` |
 
 ## Appearance
 
@@ -61,8 +61,8 @@ Where the panel is, how large it is and when it opens.
 | **Closed width**<br>Width of the closed shape on screens without a notch. | `panel.idle_width` | 190 pt | 80 to 400 pt |
 | **Closed height**<br>Height of the closed shape on screens without a notch. | `panel.idle_height` | 30 pt | 16 to 60 pt |
 | **Island distance**<br>Distance between an island and the top of the screen. | `panel.gap` | 6 pt | 0 to 60 pt |
-| **Extra width**<br>Make the closed shape wider than the real notch. | `panel.extra_width` | 0 pt | 0 to 60 pt |
-| **Extra height**<br>Make the closed shape taller than the real notch. | `panel.extra_height` | 0 pt | 0 to 30 pt |
+| **Extra width**<br>Make the closed shape wider than the real notch. Only on macOS. | `panel.extra_width` | 0 pt | 0 to 60 pt |
+| **Extra height**<br>Make the closed shape taller than the real notch. Only on macOS. | `panel.extra_height` | 0 pt | 0 to 30 pt |
 | **Left when closed**<br>What the closed shape shows at the left, besides music and timers. | `panel.closed_left` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `load` (Load), `network` (Network), `disk` (Disk), `disk_speed` (Disk speed), `power` (Power) |
 | **Right when closed**<br>What the closed shape shows at the right. | `panel.closed_right` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `load` (Load), `network` (Network), `disk` (Disk), `disk_speed` (Disk speed), `power` (Power) |
 | **Open with**<br>What opens the panel. | `panel.open_on` | Pointing at it | `hover` (Pointing at it), `click` (A click) |
@@ -178,7 +178,7 @@ A month at a glance, and what happens on its days.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Calendar**<br>Show a calendar on a page. | `calendar.enabled` | On | `on`, `off` |
-| **Calendar of this Mac**<br>Show the events of the calendar app that comes with macOS. The system asks you first. | `calendar.system` | Off | `on`, `off` |
+| **Calendar of this Mac**<br>Show the events of the calendar app that comes with macOS. The system asks you first. Only on macOS. | `calendar.system` | Off | `on`, `off` |
 | **Calendar links**<br>Links to calendars, which most online calendars have in their settings, or files that end in .ics. | `calendar.links` | None | texts separated by commas |
 | **Read links every**<br>How often links are read again. | `calendar.refresh` | 30 min | 5 to 720 min |
 | **Remind me before**<br>Say it before something begins. At 0, nothing is said. | `calendar.remind` | 5 min | 0 to 60 min |

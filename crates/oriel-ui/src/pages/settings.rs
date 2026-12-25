@@ -44,7 +44,8 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
 
     let section = &SECTIONS[panel.local.section.min(SECTIONS.len() - 1)];
     let found = if panel.local.settings_search.is_empty() {
-        vec![(section, section.entries.iter().collect::<Vec<_>>())]
+        let entries = section.entries.iter().filter(|entry| entry.works_here());
+        vec![(section, entries.collect::<Vec<_>>())]
     } else {
         settings::search(&panel.local.settings_search)
     };
