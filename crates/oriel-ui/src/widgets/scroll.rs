@@ -71,8 +71,11 @@ impl Ui<'_> {
         if self.is_painting() {
             let left = scroll.target - scroll.offset;
             if left.abs() > 0.5 && self.look.pace > 0.0 {
-                let time = (self.now() - scroll.drawn).clamp(FRAME, 0.05) as f32;
-                scroll.offset += left * (1.0 - (-18.0 * time).exp());
+                // A frame may be painted in parts, and those have to fit together.
+                if scroll.drawn != self.now() {
+                    let time = (self.now() - scroll.drawn).clamp(FRAME, 0.05) as f32;
+                    scroll.offset += left * (1.0 - (-18.0 * time).exp());
+                }
                 self.redraw_at(self.now() + FRAME, area);
             } else {
                 scroll.offset = scroll.target;
@@ -281,6 +284,19 @@ mod tests {
             bench.send(turn(dy, true), list);
             assert_eq!(bench.paint(list), expected);
         }
+    }
+
+    #[test]
+    fn all_parts_of_a_frame_show_the_same_place() {
+        let mut bench = Bench::new(50, 40);
+        bench.send(Event::Moved(Point::new(20.0, 20.0)), list);
+        bench.send(turn(-1.0, false), list);
+        bench.now += 0.02;
+        let first = bench.paint(list);
+        assert!(first < 0.0, "{first}");
+        assert_eq!(bench.paint(list), first);
+        bench.now += 0.02;
+        assert!(bench.paint(list) < first, "it goes on");
     }
 
     #[test]
