@@ -28,10 +28,10 @@ use objc2::{
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSEvent, NSEventMask,
     NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime,
-    NSHapticFeedbackPerformer, NSPasteboard, NSRunningApplication, NSWorkspace,
+    NSHapticFeedbackPerformer, NSPasteboard, NSRunningApplication, NSSound, NSWorkspace,
 };
 use objc2_foundation::{
-    NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
+    NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer, ns_string,
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
 use oriel_core::media::MediaCommand;
@@ -456,6 +456,13 @@ impl Host for MacHost {
             NSHapticFeedbackPattern::Generic,
             NSHapticFeedbackPerformanceTime::Now,
         );
+    }
+
+    fn ring(&mut self) {
+        let sound = NSSound::soundNamed(ns_string!("Glass"));
+        if let Some(sound) = sound {
+            sound.play();
+        }
     }
 
     fn show_tray(&mut self, on: bool) {

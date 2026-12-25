@@ -29,6 +29,8 @@ const ARTWORK_SIDE: usize = 512;
 const FILE_SIDE: usize = 128;
 /// How long a change of power is announced, in seconds.
 const POWER_SECONDS: f64 = 2.0;
+/// How long the end of a timer is announced, in seconds.
+const TIMER_SECONDS: f64 = 8.0;
 /// How long a copy is announced, in seconds.
 const COPIED_SECONDS: f64 = 1.5;
 /// How much of a copy its announcement shows.
@@ -535,12 +537,22 @@ impl App {
             .retain(|path, _| items.iter().any(|item| item.path == *path));
     }
 
-    /// Ends the timers that are over.
-    fn end_timers(&mut self, host: &dyn Host) {
-        let plan = Plan::new(&self.state.settings.timers);
-        let over = self.state.timers.tick(self.state.unix, &plan);
-        if !over.is_empty() {
-            self.timers_file.changed(host.now() + SAVE_DELAY);
+    /// Ends the timers that are over, and says so.
+    fn end_timers(&mut self, host: &mut dyn Host) {
+        let settings = &self.state.settings.timers;
+        let plan = Plan::new(settings);
+        let mut over = self.state.timers.tick(self.state.unix, &plan);
+        let Some(last) = over.pop() else {
+            return;
+        };
+        let now = host.now();
+        self.timers_file.changed(now + SAVE_DELAY);
+        if settings.enabled {
+            if settings.sound {
+                host.ring();
+            }
+            self.shell
+                .tell(&self.state, News::Timer(last), TIMER_SECONDS, now);
         }
     }
 
@@ -653,6 +665,9 @@ impl Handler for App {
         self.state.timers = timers
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        // What ended while Oriel did not run is shown, but it is too late to ring.
+        let plan = Plan::new(&self.state.settings.timers);
+        self.state.timers.tick(self.state.unix, &plan);
         host.show_tray(self.state.settings.general.tray_icon);
         self.register_shortcuts(host);
         // The list of login items is the system's, and may have been changed there.
@@ -888,6 +903,10 @@ mod tests {
             self.asked.push("tap".into());
         }
 
+        fn ring(&mut self) {
+            self.asked.push("ring".into());
+        }
+
         fn show_tray(&mut self, on: bool) {
             self.asked.push(format!("tray {on}"));
         }
@@ -964,6 +983,10 @@ mod tests {
             countdowns.map(|c| c.over).collect::<Vec<_>>()
         };
         assert_eq!(over(&app), [true, false]);
+        assert_eq!(
+            host.asked.iter().filter(|asked| *asked == "ring").count(),
+            1
+        );
         assert!(app.next_wake(0.0).is_some_and(|at| at <= SAVE_DELAY));
         app.stop(&mut host);
         let mut again = App::new(Folders::under(&folder));

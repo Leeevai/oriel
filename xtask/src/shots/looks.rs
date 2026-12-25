@@ -5,7 +5,7 @@ use oriel_core::{
     media::MediaState,
     settings::{Background, Gauge, Graph, Icons, Metric, Shape},
     stats::DiskInfo,
-    timers::{Command, Plan},
+    timers::{Command, Over, Phase, Plan},
 };
 use oriel_draw::Point;
 use oriel_ui::{Button, Event, Modifiers, News, Shell, State};
@@ -29,6 +29,20 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-timer-over", 60.0, None).with(|state| {
         nothing_plays(state);
         count(state, &[("Tea", 240, 240)]);
+    }),
+    Shot::new("closed-timer-news", 100.0, None)
+        .with(|state| {
+            nothing_plays(state);
+            count(state, &[("Tea", 240, 240)]);
+        })
+        .then(|shell, state, now| {
+            let (name, length) = ("Tea".into(), 240_000);
+            let news = News::Timer(Over::Countdown { name, length });
+            shell.tell(state, news, 60.0, now);
+        }),
+    Shot::new("closed-break-news", 100.0, None).then(|shell, state, now| {
+        let (over, next) = (Phase::Work, Phase::Pause);
+        shell.tell(state, News::Timer(Over::Phase { over, next }), 60.0, now);
     }),
     Shot::new("closed-stopwatch", 60.0, None).with(|state| {
         nothing_plays(state);

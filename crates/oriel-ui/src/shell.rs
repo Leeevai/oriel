@@ -1,7 +1,7 @@
 //! The interface as a whole, for whatever window it is in.
 
 use crate::{
-    Action, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, State, Ui, View,
+    Action, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage, State, Ui, View,
     pages::shelf::Target, panel::Panel,
 };
 use oriel_core::settings::{FirstPage, Page};
@@ -64,7 +64,9 @@ impl Shell {
             .presence
             .point(inside, busy, &state.settings.panel, now);
         // A click that opens or closes the panel does nothing else.
+        let before = self.panel.presence.stage();
         let event = if pressed && self.panel.presence.press() {
+            self.opened_from(before, state);
             self.memory.close_all();
             self.memory.dirty_all();
             self.panel.actions.push(Action::Tap);
@@ -331,11 +333,25 @@ impl Shell {
             self.look = look;
             self.memory.dirty_all();
         }
+        let before = self.panel.presence.stage();
         if self.panel.presence.tick(now) {
+            self.opened_from(before, state);
             self.memory.dirty_all();
         }
         self.panel.listens &= self.is_open();
         self.panel.aim(state, self.look.pace, now);
+    }
+
+    /// If the panel opened on a notice, shows the page it was about.
+    fn opened_from(&mut self, before: Stage, state: &State) {
+        if before != Stage::Peek || !self.is_open() {
+            return;
+        }
+        let page = self.panel.news.as_ref().and_then(News::page);
+        let view = page.map(View::Page);
+        if let Some(view) = view.filter(|view| View::all(state).contains(view)) {
+            self.panel.view = view;
+        }
     }
 
     /// Returns whether something used the event.

@@ -1,7 +1,12 @@
 //! Short notices below the closed shape.
 
 use crate::{Place, State, Ui, closed, panel::Panel};
-use oriel_core::stats::BatteryState;
+use oriel_core::{
+    format,
+    settings::Page,
+    stats::BatteryState,
+    timers::{Over, Phase, Plan},
+};
 use oriel_draw::{Align, Color, Icon, Rect, Size};
 
 /// Something worth a short look.
@@ -13,6 +18,20 @@ pub enum News {
     Power,
     /// This was copied.
     Copied(String),
+    /// A countdown, a round or a break is over.
+    Timer(Over),
+}
+
+impl News {
+    /// The page that has more about it.
+    pub(crate) fn page(&self) -> Option<Page> {
+        match self {
+            Self::Track => Some(Page::Home),
+            Self::Power => None,
+            Self::Copied(_) => Some(Page::Clipboard),
+            Self::Timer(_) => Some(Page::Timers),
+        }
+    }
 }
 
 const HEIGHT: f32 = 32.0;
@@ -67,6 +86,27 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         News::Copied(text) => {
             let accent = ui.look.accent;
             line(ui, row, (Icon::CopySimple, accent), "Copied", text);
+        }
+        News::Timer(over) => {
+            let look = ui.look;
+            let plan = Plan::new(&state.settings.timers);
+            let (icon, title, more) = match over {
+                Over::Countdown { name, length } => {
+                    let title = if name.is_empty() { "Time is up" } else { name };
+                    let more = format!("{} are over", format::length(*length));
+                    ((Icon::BellRinging, look.warning), title, more)
+                }
+                Over::Phase { next, .. } => {
+                    let more = format::length(plan.length(*next));
+                    let (icon, title) = match next {
+                        Phase::Work => ((Icon::Brain, look.accent), "Back to work"),
+                        Phase::Pause => ((Icon::Coffee, look.good), "Time for a break"),
+                        Phase::LongPause => ((Icon::Coffee, look.good), "Time for a long break"),
+                    };
+                    (icon, title, more)
+                }
+            };
+            line(ui, row, icon, title, &more);
         }
     }
 }

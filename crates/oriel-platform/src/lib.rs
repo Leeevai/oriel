@@ -246,6 +246,8 @@ pub trait Host {
     fn drag(&mut self, paths: &[String]);
     /// Gives a light tap, where the hardware can.
     fn tap(&mut self);
+    /// Plays the sound for a timer that is over.
+    fn ring(&mut self);
     /// Shows an icon in the menu bar or tray, or takes it away.
     fn show_tray(&mut self, on: bool);
     /// Registers shortcuts that work in every application, in place of the
