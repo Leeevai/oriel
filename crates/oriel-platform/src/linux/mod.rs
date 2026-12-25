@@ -10,3 +10,4 @@ mod locale;
 mod login;
 mod mail;
 mod memory;
+mod pictures;

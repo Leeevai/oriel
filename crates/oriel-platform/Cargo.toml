@@ -17,6 +17,7 @@ starship-battery = { workspace = true }
 sysinfo = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+md5 = { workspace = true }
 resvg = { workspace = true }
 rustix = { workspace = true }
 
