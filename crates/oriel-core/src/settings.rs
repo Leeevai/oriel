@@ -372,7 +372,12 @@ impl Settings {
                 all[section][name] = value;
             }
         }
-        serde_json::from_value(all).map_err(|error| error.to_string())
+        let mut settings: Self = serde_json::from_value(all).map_err(|error| error.to_string())?;
+        if is_from_first_version(&file) && settings.panel.pages.len() == 10 {
+            // Whoever had all of its pages gets the one that is new, too.
+            settings.panel.pages.push(Page::Mirror);
+        }
+        Ok(settings)
     }
 
     /// Writes a settings file, with what somebody changed and the version that wrote it.
@@ -389,6 +394,15 @@ impl Settings {
         }
         serde_json::to_string_pretty(&file).unwrap_or_default() + "\n"
     }
+}
+
+/// Whether version 0.1.0 wrote a settings file. That one wrote every setting, also those
+/// that nobody had changed, and had no mirror.
+fn is_from_first_version(file: &Value) -> bool {
+    // Nobody writes this one by hand, since the system decides it.
+    file.pointer("/general/launch_at_login").is_some()
+        && file.get("version").is_none()
+        && file.get("mirror").is_none()
 }
 
 /// Declares the options of settings that have a few.
@@ -1374,6 +1388,42 @@ mod tests {
         settings.panel.width = Settings::default().panel.width;
         settings.shortcuts.next.clear();
         assert_eq!(read(&settings), json!({ "version": version }));
+    }
+
+    #[test]
+    fn the_first_version_gets_the_page_that_is_new() {
+        let pages = |file: &Value| Settings::from_json(&file.to_string()).unwrap().panel.pages;
+        // It wrote everything there was.
+        let mut file = serde_json::to_value(Settings::default()).unwrap();
+        file.as_object_mut().unwrap().remove("mirror");
+        file["panel"]["pages"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|page| page != "mirror");
+        assert_eq!(pages(&file), Page::ALL);
+        file["panel"]["pages"].as_array_mut().unwrap().reverse();
+        let mine = pages(&file);
+        assert_eq!((mine[0], mine[10]), (Page::Translate, Page::Mirror));
+        // Somebody who wants few pages does not want one more.
+        file["panel"]["pages"] = json!(["home", "stats"]);
+        assert_eq!(pages(&file), [Page::Home, Page::Stats]);
+    }
+
+    #[test]
+    fn a_page_that_was_taken_out_does_not_come_back() {
+        let mut settings = Settings::default();
+        settings.panel.pages.retain(|page| *page != Page::Mirror);
+        settings.general.launch_at_login = true;
+        let again = Settings::from_json(&settings.to_json()).unwrap();
+        assert_eq!(again.panel.pages, settings.panel.pages);
+        // The second version wrote everything as well, but knew the page.
+        let whole = serde_json::to_string(&settings).unwrap();
+        let again = Settings::from_json(&whole).unwrap();
+        assert_eq!(again.panel.pages, settings.panel.pages);
+        // So do people who write the file themselves.
+        let by_hand = json!({ "panel": { "pages": settings.panel.pages } });
+        let again = Settings::from_json(&by_hand.to_string()).unwrap();
+        assert_eq!(again.panel.pages, settings.panel.pages);
     }
 
     #[test]
