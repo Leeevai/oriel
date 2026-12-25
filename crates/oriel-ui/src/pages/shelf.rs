@@ -145,7 +145,12 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     let id = Id::new(("shelf", item.id));
     let response = ui.tile(id, tile, 10.0);
     ui.point_with(&response, Pointer::Hand);
-    ui.tip(&response, tile, &item.path);
+    let details = if item.is_dir {
+        String::from("Folder")
+    } else {
+        format::file_size(item.size)
+    };
+    ui.tip(&response, tile, &format!("{}  ·  {details}", item.path));
     if response.pressed == Some(2) {
         panel.actions.push(Action::Open(item.path.clone()));
     }
@@ -187,14 +192,13 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     }
     inside.cut_top(3.0);
     let style = look.text(11.0).align(Align::Center);
-    let name = ui.shortened(&item.name, &style, inside.w);
+    let [name, rest] = ui.in_two(&item.name, &style, inside.w);
     ui.text(inside.cut_top(14.0), &name, &style);
-    let size = if item.is_dir {
-        String::from("Folder")
+    if rest.is_empty() {
+        ui.text(inside, &details, &look.dim(10.0).align(Align::Center));
     } else {
-        format::file_size(item.size)
-    };
-    ui.text(inside, &size, &look.dim(10.0).align(Align::Center));
+        ui.text(inside, &rest, &style);
+    }
     if response.hovered {
         let corner = Rect::new(tile.right() - 22.0, tile.y + 2.0, 20.0, 20.0);
         let off = ui.icon_button(id.part("off"), corner, Icon::XCircle, 14.0, false);

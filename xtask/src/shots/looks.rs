@@ -252,6 +252,19 @@ pub(super) const LOOKS: &[Shot] = &[
         state.shelf.clear();
     }),
     Shot::new("shelf-light", 200.0, SHELF).with(light),
+    Shot::new("shelf-names", 200.0, SHELF).with(|state| {
+        state.shelf.clear();
+        for name in [
+            "Screenshot 2026-09-04 at 21.14.08.png",
+            "how-lanterns-are-made-from-paper-and-wire.pdf",
+            "IMG_4711.heic",
+            "Einverständniserklärung.docx",
+            "a.txt",
+            "Everything we packed for the lake.zip",
+        ] {
+            state.shelf.add(&format!("/tmp/{name}"), 48_210, false, 0);
+        }
+    }),
     Shot::new("clipboard-menu", 300.0, CLIPBOARD).then(|shell, state, now| {
         click(shell, state, (240.0, 130.0), Button::Secondary, now);
     }),

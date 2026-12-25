@@ -35,6 +35,31 @@ impl Ui<'_> {
         }
         with(least)
     }
+
+    /// Puts a name on two lines if one is too short for it, and shortens the second
+    /// if that has to be. A line ends between two words where that is possible.
+    pub fn in_two(&mut self, name: &str, style: &TextStyle, width: f32) -> [String; 2] {
+        let style = style.lines(1);
+        let mut fits = |text: &str| self.canvas.measure(text, &style, f32::MAX).w <= width;
+        if fits(name) {
+            return [name.to_owned(), String::new()];
+        }
+        let ends: Vec<usize> = name.char_indices().map(|(at, _)| at).skip(1).collect();
+        let longest = ends.partition_point(|&end| fits(name[..end].trim_end()));
+        let Some(&most) = ends.get(longest.max(1) - 1) else {
+            return [self.shortened(name, &style, width), String::new()];
+        };
+        let joins = |end: usize| {
+            let before = name[..end].ends_with([' ', '-', '_', ',']);
+            before || name[end..].starts_with(['.', '('])
+        };
+        let half = most / 2;
+        let good = ends[..longest.max(1)].iter().rev();
+        let good = good.copied().find(|&end| end > half && joins(end));
+        let (first, rest) = name.split_at(good.unwrap_or(most));
+        let rest = self.shortened(rest.trim_start(), &style, width);
+        [first.trim_end().to_owned(), rest]
+    }
 }
 
 #[cfg(test)]
@@ -59,6 +84,38 @@ mod tests {
             for width in 30..90 {
                 let short = ui.shortened("Night Swim.jpg", &style, width as f32);
                 assert!(!short.contains("…."), "{short}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_name_on_two_lines_breaks_between_words() {
+        let mut bench = Bench::new(100, 20);
+        bench.paint(|ui| {
+            let style = ui.look.text(11.0);
+            for (name, first, rest) in [
+                ("a.txt", "a.txt", ""),
+                (
+                    "Minutes of the meeting.pdf",
+                    "Minutes of",
+                    "the meeting.pdf",
+                ),
+                (
+                    "tide-times-lighthouses.pdf",
+                    "tide-times-",
+                    "lighthouses.pdf",
+                ),
+            ] {
+                assert_eq!(ui.in_two(name, &style, 86.0), [first, rest], "{name}");
+            }
+            let [first, rest] = ui.in_two(&"m".repeat(60), &style, 80.0);
+            assert!(first.len() > 5 && rest.contains('…'), "{first} {rest}");
+            for name in ["", "é", "éé"] {
+                let lines = ui.in_two(name, &style, 1.0);
+                assert!(
+                    name.starts_with(&lines[0]) || lines[0].contains('…'),
+                    "{lines:?}"
+                );
             }
         });
     }
