@@ -5,7 +5,7 @@ mod files;
 pub(crate) mod home;
 mod readings;
 mod settings;
-mod shelf;
+pub(crate) mod shelf;
 mod stats;
 
 use crate::{State, Ui, View, panel::Panel};
@@ -29,8 +29,10 @@ pub(crate) struct Local {
     pub clip_row: Option<usize>,
     /// Whether the next clipboard page puts the cursor into its search field.
     pub starts_search: bool,
-    /// Whether files are held over the panel.
-    pub dropping: bool,
+    /// Where files are held over the panel, if they are.
+    pub dropping: Option<oriel_draw::Point>,
+    /// What letting go of them would do.
+    pub target: shelf::Target,
     /// Where the button went down on a shelf item.
     pub press: Option<oriel_draw::Point>,
     /// Whether a drag to another application has started.

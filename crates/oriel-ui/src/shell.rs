@@ -1,7 +1,8 @@
 //! The interface as a whole, for whatever window it is in.
 
 use crate::{
-    Action, Event, Key, Look, Memory, News, Pass, Place, Pointer, State, Ui, View, panel::Panel,
+    Action, Event, Key, Look, Memory, News, Pass, Place, Pointer, State, Ui, View,
+    pages::shelf::Target, panel::Panel,
 };
 use oriel_core::settings::{FirstPage, Page};
 use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
@@ -96,32 +97,40 @@ impl Shell {
     fn files(&mut self, state: &State, event: Option<Event>) -> Option<Event> {
         match event {
             Some(Event::FilesDropped(paths)) => {
-                self.panel.local.dropping = false;
+                let target = std::mem::take(&mut self.panel.local.target);
+                self.panel.local.dropping = None;
                 self.opened_for_files = false;
                 if state.settings.shelf.enabled {
-                    self.panel.actions.push(Action::Shelve(paths));
+                    self.panel.actions.push(match target {
+                        Target::Shelf => Action::Shelve(paths),
+                        Target::Send => Action::Share(paths),
+                    });
                     self.panel.view = View::Page(Page::Shelf);
                 }
                 self.memory.dirty_all();
                 None
             }
-            Some(Event::FilesOver(_)) => {
+            Some(Event::FilesOver(at)) => {
                 let settings = &state.settings.shelf;
-                if !self.panel.local.dropping && settings.enabled && settings.open_on_drag {
-                    self.panel.local.dropping = true;
+                if !settings.enabled {
+                    return None;
+                }
+                let came = self.panel.local.dropping.replace(at).is_none();
+                if came && settings.open_on_drag {
                     if !self.is_open() {
                         self.opened_for_files = true;
                     }
                     self.panel.view = View::Page(Page::Shelf);
                     self.panel.presence.open(true);
+                }
+                if came {
                     self.memory.dirty_all();
-                } else if settings.enabled {
-                    self.panel.local.dropping = true;
                 }
                 None
             }
             Some(Event::FilesLeft) => {
-                self.panel.local.dropping = false;
+                self.panel.local.dropping = None;
+                self.panel.local.target = Target::Shelf;
                 if std::mem::take(&mut self.opened_for_files) {
                     self.panel.presence.close();
                 }
