@@ -3,9 +3,13 @@
 use super::screens;
 use crate::{Preferences, zone};
 use jiff::civil::Weekday;
+use oriel_core::region::{Region, has_month_first};
 use windows::{
     Win32::{
-        Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_SSHORTTIME},
+        Globalization::{
+            GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_SDECIMAL, LOCALE_SLONGDATE,
+            LOCALE_SSHORTTIME, LOCALE_STHOUSAND,
+        },
         UI::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             WindowsAndMessaging::{
@@ -24,6 +28,12 @@ pub(crate) fn read() -> Preferences {
     Preferences {
         offset: zone::offset_at(zone::utc()),
         twelve_hours: has_twelve_hours(&locale(LOCALE_SSHORTTIME)),
+        region: Region::new(
+            // The long one has the name of the month, as dates do here.
+            has_month_first(&locale(LOCALE_SLONGDATE)).unwrap_or_default(),
+            &locale(LOCALE_SDECIMAL),
+            &locale(LOCALE_STHOUSAND),
+        ),
         first_day: first_day.unwrap_or(Weekday::Monday),
         reduce_motion: !animates(),
         more_contrast: has_contrast(),
@@ -83,5 +93,7 @@ mod tests {
     fn the_region_has_a_time_and_a_first_day() {
         assert!(locale(LOCALE_SSHORTTIME).contains("mm"));
         assert!(locale(LOCALE_IFIRSTDAYOFWEEK).parse::<u8>().unwrap() < 7);
+        assert!(has_month_first(&locale(LOCALE_SLONGDATE)).is_some());
+        assert!([".", ","].contains(&locale(LOCALE_SDECIMAL).as_str()));
     }
 }

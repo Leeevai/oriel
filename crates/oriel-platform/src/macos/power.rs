@@ -1,8 +1,9 @@
-//! Following the computer: sleep, the screen, the lock and the charger.
+//! Following the computer: sleep, the screen, the lock, the charger and the region.
 
-use super::{screens, with};
+use super::{region_changed, screens, with};
 use crate::{Message, SystemEvent};
 use block2::RcBlock;
+use dispatch2::DispatchQueue;
 use objc2::{
     MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -16,9 +17,9 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource, kCFRunLoopCommonModes};
 use objc2_foundation::{
-    NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSNotification,
-    NSNotificationCenter, NSNotificationName, NSObjectNSKeyValueObserverRegistration,
-    NSObjectProtocol, NSString, NSTimer, ns_string,
+    NSCurrentLocaleDidChangeNotification, NSDistributedNotificationCenter,
+    NSKeyValueObservingOptions, NSNotification, NSNotificationCenter, NSNotificationName,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, NSTimer, ns_string,
 };
 use objc2_io_kit::IOPSCreateLimitedPowerNotification;
 use std::{
@@ -132,6 +133,12 @@ impl Observers {
         observers.listen(&system, &locked, || tell(SystemEvent::Resting));
         let unlocked = NSString::from_str("com.apple.screenIsUnlocked");
         observers.listen(&system, &unlocked, || tell(SystemEvent::Active));
+        let own = NSNotificationCenter::defaultCenter();
+        let region = unsafe { NSCurrentLocaleDidChangeNotification };
+        observers.listen(&own, region, || {
+            // It may come on any thread.
+            DispatchQueue::main().exec_async(region_changed);
+        });
         observers
     }
 

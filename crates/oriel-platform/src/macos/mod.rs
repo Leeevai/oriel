@@ -42,11 +42,14 @@ use objc2_app_kit::{
     NSHapticFeedbackPerformer, NSPasteboard, NSRunningApplication, NSSound, NSWorkspace,
 };
 use objc2_foundation::{
-    NSCalendar, NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSRect, NSTimer,
-    ns_string,
+    NSCalendar, NSDateFormatter, NSDateFormatterStyle, NSFileManager, NSLocale, NSObjectProtocol,
+    NSRect, NSTimer, ns_string,
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
-use oriel_core::media::MediaCommand;
+use oriel_core::{
+    media::MediaCommand,
+    region::{Region, has_month_first},
+};
 use oriel_draw::Rect;
 use oriel_ui::{Keyboard, Pointer};
 use std::{
@@ -166,6 +169,8 @@ pub(crate) struct MacHost {
     keyboard: Keyboard,
     /// What the system said, and when it was last asked.
     preferences: Cell<(f64, Preferences)>,
+    /// How dates and numbers are written, until the system says that this changed.
+    region: Cell<Option<Region>>,
     media: Option<(Gate, media::Helper)>,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
@@ -209,6 +214,7 @@ impl MacHost {
             pointer: Pointer::Arrow,
             keyboard: Keyboard::default(),
             preferences: Cell::new((f64::MIN, Preferences::default())),
+            region: Cell::new(None),
             media: None,
             sampler: None,
             clipboard: None,
@@ -273,6 +279,9 @@ impl Host for MacHost {
             preferences = read_preferences();
             self.preferences.set((now, preferences));
         }
+        let region = self.region.get().unwrap_or_else(read_region);
+        self.region.set(Some(region));
+        preferences.region = region;
         // This takes no time, and clocks have to be right as soon as somebody arrives.
         preferences.offset = zone::offset_at(zone::utc());
         preferences
@@ -573,7 +582,43 @@ impl Host for MacHost {
     }
 }
 
-/// Asks the system how it is set up, except for how far clocks are ahead.
+/// The person changed how dates, times or numbers are written.
+fn region_changed() {
+    with(|runtime| {
+        let host = &runtime.host;
+        host.preferences.set((f64::MIN, Preferences::default()));
+        host.region.set(None);
+        runtime.wake();
+    });
+}
+
+/// Asks the system how dates and numbers are written, with what the person changed there.
+fn read_region() -> Region {
+    let locale = NSLocale::currentLocale();
+    let pattern = |locale: &NSLocale, style| {
+        let dates = NSDateFormatter::new();
+        dates.setLocale(Some(locale));
+        dates.setDateStyle(style);
+        dates.dateFormat().to_string()
+    };
+    let short = pattern(&locale, NSDateFormatterStyle::ShortStyle);
+    let usual = NSLocale::localeWithLocaleIdentifier(&locale.localeIdentifier());
+    // The settings of the system only have the short date. One that begins with the year says
+    // nothing about how dates are written with words.
+    let is_chosen = short != pattern(&usual, NSDateFormatterStyle::ShortStyle);
+    let pattern = if is_chosen && !short.starts_with('y') {
+        short
+    } else {
+        pattern(&locale, NSDateFormatterStyle::LongStyle)
+    };
+    Region::new(
+        has_month_first(&pattern).unwrap_or_default(),
+        &locale.decimalSeparator().to_string(),
+        &locale.groupingSeparator().to_string(),
+    )
+}
+
+/// Asks the system how it is set up, except for its region and how far clocks are ahead.
 fn read_preferences() -> Preferences {
     let locale = NSLocale::currentLocale();
     let format = NSDateFormatter::dateFormatFromTemplate_options_locale(

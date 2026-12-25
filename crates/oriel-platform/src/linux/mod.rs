@@ -196,6 +196,7 @@ impl Host for LinuxHost {
         Preferences {
             offset: zone::offset_at(zone::utc()),
             twelve_hours: desktop.twelve_hours.unwrap_or(self.locale.twelve_hours),
+            region: self.locale.region,
             first_day: self.locale.first_day,
             reduce_motion: desktop.reduce_motion,
             more_contrast: desktop.more_contrast,

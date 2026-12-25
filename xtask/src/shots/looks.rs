@@ -359,6 +359,7 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("calendar-numbers", 280.0, CALENDAR).with(|state| {
         state.settings.calendar.week_numbers = true;
         state.first_day = jiff::civil::Weekday::Sunday;
+        state.system_region.month_first = true;
         state.lost_calendars = vec![("https://example.org/a.ics".into(), "404".into())];
     }),
     Shot::new("calendar-new", 280.0, CALENDAR).with(|state| {

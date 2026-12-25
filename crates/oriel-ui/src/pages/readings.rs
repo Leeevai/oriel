@@ -263,7 +263,8 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
             if day == state.time.date() {
                 format!("Since {}", state.clock_at(start))
             } else {
-                format!("Since {} {}", day.day(), &month_name(day.month())[..3])
+                let month = &month_name(day.month())[..3];
+                format!("Since {}", state.region().day(day.day(), month))
             }
         }
         Metric::Gpu => {

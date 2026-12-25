@@ -102,7 +102,8 @@ fn item(what: Glance, state: &State, look: &Look, fonts: &mut Fonts) -> Option<I
             let day = state.time.date();
             let weekday = &day_name(day.weekday())[..3];
             let month = &month_name(day.month())[..3];
-            (None, format!("{weekday} {} {month}", day.day()))
+            let day = state.region().day(day.day(), month);
+            (None, format!("{weekday} {day}"))
         }
         Glance::Event => {
             let events = idle::coming(state);
@@ -212,6 +213,9 @@ mod tests {
         assert_eq!(texts(&clock), ["9:05", "Fri 4 Sep"]);
         let due = read(&clock).due(&clock, 100.0).unwrap();
         assert!((120.0..120.1).contains(&due), "{due}");
+        let mut american = clock;
+        american.system_region.month_first = true;
+        assert_eq!(texts(&american)[1], "Fri Sep 4");
         let processor = state(&[Glance::Cpu]);
         assert_eq!(read(&processor).due(&processor, 100.0), None);
     }

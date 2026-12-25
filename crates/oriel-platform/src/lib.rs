@@ -50,6 +50,7 @@ use oriel_core::{
     clipboard::ClipContent,
     launcher::App,
     media::{MediaCommand, MediaState},
+    region::Region,
     stats::{BatteryInfo, StatsSnapshot},
     translate,
 };
@@ -76,6 +77,8 @@ pub struct Preferences {
     pub offset: i32,
     /// Whether times are written like 3:05 PM.
     pub twelve_hours: bool,
+    /// How dates and numbers are written.
+    pub region: Region,
     /// The day on which weeks begin.
     pub first_day: Weekday,
     /// Whether the person asked for less movement.
@@ -89,6 +92,7 @@ impl Default for Preferences {
         Self {
             offset: 0,
             twelve_hours: false,
+            region: Region::default(),
             first_day: Weekday::Monday,
             reduce_motion: false,
             more_contrast: false,

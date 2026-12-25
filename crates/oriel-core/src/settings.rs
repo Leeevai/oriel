@@ -511,6 +511,14 @@ choices! {
         Twelve = "12" "12 hours",
     }
 
+    /// The order in dates.
+    Dates {
+        #[default]
+        Auto = "auto" "Like the system",
+        DayFirst = "day" "8 December",
+        MonthFirst = "month" "December 8",
+    }
+
     /// What is behind everything on the panel.
     Background {
         #[default]
@@ -771,6 +779,8 @@ settings! {
         tray_icon: bool = false, "Menu bar icon", Kind::Toggle;
         /// How times are written.
         clock: Clock = Clock::default(), "Clock", Kind::Choice(Clock::OPTIONS);
+        /// How dates are written.
+        dates: Dates = Dates::default(), "Dates", Kind::Choice(Dates::OPTIONS);
         /// Give a light tap on trackpads that can when the panel opens.
         haptics: bool = true, "Haptic feedback", Kind::Toggle;
     }

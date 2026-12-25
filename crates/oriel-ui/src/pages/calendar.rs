@@ -392,9 +392,10 @@ fn draw_line(ui: &mut Ui, place: Rect, line: &Line, state: &State, panel: &mut P
     match line {
         Line::Day(day) => {
             let mut row = place.inset_xy(8.0, 0.0);
-            let name = calendar::call_day(*day, today);
+            let region = state.region();
+            let name = calendar::call_day(*day, today, region);
             let weekday = calendar::day_name(day.weekday());
-            let date = calendar::short_date(*day, today);
+            let date = calendar::short_date(*day, today, region);
             // Nothing is said twice.
             let more = match name.as_str() {
                 name if name == date => weekday.into(),
@@ -496,8 +497,8 @@ fn draw_event(
         if event.all_day {
             let last = event.end.date().yesterday().unwrap_or(day);
             if last > day {
-                let today = state.time.date();
-                let text = format!("until {}", calendar::call_day(last, today));
+                let last = calendar::call_day(last, state.time.date(), state.region());
+                let text = format!("until {last}");
                 let style = look.dim(10.5);
                 let width = ui.canvas.measure(&text, &style, inside.w * 0.6).w.ceil() + 1.0;
                 ui.text(inside.cut_right(width), &text, &style);
@@ -832,7 +833,7 @@ mod tests {
         let today = state.time.date();
         let lines = list(&days, chosen, state, earlier).into_iter();
         let words = lines.map(|line| match line {
-            Line::Day(day) => format!("{}:", calendar::call_day(day, today)),
+            Line::Day(day) => format!("{}:", calendar::call_day(day, today, state.region())),
             Line::Nothing => "nothing".into(),
             Line::Earlier(count) => format!("{count} earlier"),
             Line::Event(_, event) => event.title.clone(),

@@ -23,7 +23,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mu
     // It grows with the page, like the artwork.
     let grown = (side / home::HEIGHT / look.room).max(0.7);
     let time = state.time;
-    let date = format!("{} {}", time.day(), month_name(time.month()));
+    let date = state.region().day(time.day(), month_name(time.month()));
     let day = day_name(time.weekday());
     let has_hands = state.settings.player.idle == Idle::Hands && area.w > side + 90.0;
     let (title, size, below) = if has_hands {

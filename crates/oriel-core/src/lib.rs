@@ -17,6 +17,7 @@ pub mod marks;
 pub mod media;
 pub mod notes;
 pub mod paths;
+pub mod region;
 pub mod settings;
 pub mod shelf;
 pub mod stats;

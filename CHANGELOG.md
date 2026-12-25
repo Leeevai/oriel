@@ -13,6 +13,8 @@ Versioning](https://semver.org/).
 - Oriel runs hidden. There is no icon in the menu bar or the system tray any more, and there
   never was one in the Dock or the taskbar. *Menu bar icon* in the settings, or *Tray icon*
   on Windows and Linux, brings it back.
+- Dates have the order that your system uses: *December 8* in the United States, and *8
+  December* in most other places. *Dates*, a new setting, has both.
 
 ### Added
 

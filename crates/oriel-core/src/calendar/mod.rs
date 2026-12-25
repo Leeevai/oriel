@@ -7,6 +7,7 @@ mod rule;
 pub use ics::{Offset, read};
 pub use links::link;
 
+use crate::region::Region;
 use jiff::{
     ToSpan,
     civil::{Date, DateTime, Weekday},
@@ -183,23 +184,23 @@ pub fn day_name(day: Weekday) -> &'static str {
 }
 
 /// A day, as people call it: `Today`, `Friday` if it is near, or `4 January`.
-pub fn call_day(day: Date, today: Date) -> String {
+pub fn call_day(day: Date, today: Date, region: Region) -> String {
     match (day - today).get_days() {
         -1 => "Yesterday".into(),
         0 => "Today".into(),
         1 => "Tomorrow".into(),
         2..7 => day_name(day.weekday()).into(),
-        _ => short_date(day, today),
+        _ => short_date(day, today, region),
     }
 }
 
 /// A date such as `4 January`, with the year if it is another one.
-pub fn short_date(day: Date, today: Date) -> String {
+pub fn short_date(day: Date, today: Date, region: Region) -> String {
     let (number, month) = (day.day(), month_name(day.month()));
     if day.year() == today.year() {
-        format!("{number} {month}")
+        region.day(number, month)
     } else {
-        format!("{number} {month} {}", day.year())
+        region.date(number, month, day.year())
     }
 }
 
@@ -314,13 +315,17 @@ mod tests {
     #[test]
     fn days_are_called_what_people_call_them() {
         let today = day(2026, 12, 25);
-        let call = |date| call_day(date, today);
+        let call = |date| call_day(date, today, Region::default());
         assert_eq!(call(today), "Today");
         assert_eq!(call(day(2026, 12, 26)), "Tomorrow");
         assert_eq!(call(day(2026, 12, 24)), "Yesterday");
         assert_eq!(call(day(2026, 12, 31)), "Thursday");
         assert_eq!(call(day(2027, 1, 1)), "1 January 2027");
         assert_eq!(call(day(2026, 12, 4)), "4 December");
+        let american = Region::new(true, ".", ",");
+        let call = |date| call_day(date, today, american);
+        assert_eq!(call(day(2027, 1, 1)), "January 1, 2027");
+        assert_eq!(call(day(2026, 12, 4)), "December 4");
     }
 
     #[test]

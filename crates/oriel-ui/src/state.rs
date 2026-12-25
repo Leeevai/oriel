@@ -14,7 +14,8 @@ use oriel_core::{
     launcher::{App, Uses},
     media::MediaState,
     notes::Notes,
-    settings::{Clock, Settings, WeekStart},
+    region::Region,
+    settings::{Clock, Dates, Settings, WeekStart},
     shelf::Shelf,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
     timers::Timers,
@@ -33,6 +34,8 @@ pub struct State {
     pub time: DateTime,
     /// Whether the system writes times like 3:05 PM.
     pub twelve_hours: bool,
+    /// How the system writes dates and numbers. [`State::region`] is how Oriel does.
+    pub system_region: Region,
     /// What the system asks of everything on the screen.
     pub wishes: Wishes,
     pub media: MediaState,
@@ -114,6 +117,7 @@ impl State {
             unix: 0,
             time: DateTime::default(),
             twelve_hours: false,
+            system_region: Region::default(),
             wishes: Wishes::default(),
             media: MediaState::default(),
             cover: None,
@@ -137,6 +141,19 @@ impl State {
             camera: Camera::default(),
             cameras: Vec::new(),
             used: String::new(),
+        }
+    }
+
+    /// How dates and numbers are written.
+    pub fn region(&self) -> Region {
+        let system = self.system_region;
+        Region {
+            month_first: match self.settings.general.dates {
+                Dates::Auto => system.month_first,
+                Dates::DayFirst => false,
+                Dates::MonthFirst => true,
+            },
+            ..system
         }
     }
 
@@ -248,6 +265,22 @@ mod tests {
         assert_eq!(state.clock(), "17:13");
         assert_eq!(state.clock_in(7 * 3_600_000), "0:13");
         assert_eq!(state.unix, 1_700_000_000_000);
+    }
+
+    #[test]
+    fn dates_are_written_as_the_system_does_unless_somebody_wants_another_way() {
+        let screen = Screen {
+            size: Size { w: 100.0, h: 100.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        let written = |state: &State| state.region().day(8, "December");
+        assert_eq!(written(&state), "8 December");
+        state.system_region.month_first = true;
+        assert_eq!(written(&state), "December 8");
+        state.settings.general.dates = Dates::DayFirst;
+        assert_eq!(written(&state), "8 December");
     }
 
     #[test]

@@ -488,9 +488,16 @@ impl App {
             .map_or(0, |since| since.as_millis() as u64);
         let preferences = host.preferences();
         self.state.set_time(unix, preferences.offset);
+        let habits = |state: &State| (state.twelve_hours, state.system_region, state.first_day);
+        let before = habits(&self.state);
         self.state.twelve_hours = preferences.twelve_hours;
+        self.state.system_region = preferences.region;
         self.state.first_day = preferences.first_day;
         let known = self.offset.replace(preferences.offset);
+        if known.is_some() && habits(&self.state) != before {
+            // They are written all over the panel.
+            self.shell.handle(&self.state, None, host.now());
+        }
         if known.is_some_and(|known| known != preferences.offset) {
             // Everything happens at another time on the clocks of another country.
             self.watching.calendar = None;
