@@ -6,7 +6,7 @@
 use crate::{sample, shots::on_wallpaper};
 use oriel_core::{media::MediaCommand, settings::Settings};
 use oriel_draw::{Cache, Canvas, Color, Path, Picture, Pixmap, Point, Rect, Size};
-use oriel_ui::{Action, Button, Event, Modifiers, Shell, State};
+use oriel_ui::{Action, Button, Event, Key, Modifiers, News, Shell, State};
 use std::{fs, io, path::Path as FilePath};
 
 /// Frames of the film in a second.
@@ -20,13 +20,16 @@ const VIEW: Size = Size { w: 660.0, h: 330.0 };
 const WAY: f64 = 0.45;
 const LETTER: f64 = 0.13;
 /// How long the film is, in seconds.
-const LENGTH: f64 = 13.0;
+const LENGTH: f64 = 14.0;
+/// Where the pointer rests, at the end as at the beginning.
+const REST: (f32, f32) = (560.0, 250.0);
 
 enum Act {
     /// Moves the pointer to a point in the view.
     Go(f32, f32),
     Click,
     Type(&'static str),
+    Enter,
 }
 
 /// What happens, and when, in seconds.
@@ -44,7 +47,8 @@ const STORY: &[(f64, Act)] = &[
     (8.5, Act::Go(189.0, 18.0)),
     (9.0, Act::Click),
     (9.6, Act::Type("80 + 10%")),
-    (11.6, Act::Go(480.0, 322.0)),
+    (10.9, Act::Go(REST.0, REST.1)),
+    (11.8, Act::Enter),
 ];
 
 /// Writes every frame of the film into a folder.
@@ -84,7 +88,7 @@ struct Scene {
 impl Scene {
     fn new() -> Self {
         let state = sample::state(Settings::default(), SCALE);
-        let place = Point::new(560.0, 250.0);
+        let place = Point::new(REST.0, REST.1);
         Self {
             shell: Shell::new(&state),
             unix: state.unix,
@@ -121,6 +125,10 @@ impl Scene {
             match act {
                 Act::Go(x, y) => self.way = (self.pointer(), Point::new(*x, *y), now),
                 Act::Type(text) => self.text = (text, now),
+                Act::Enter => self.tell(Event::Key {
+                    key: Key::Enter,
+                    held: Modifiers::default(),
+                }),
                 Act::Click => {
                     self.tell(Event::Pressed {
                         button: Button::Primary,
@@ -147,12 +155,26 @@ impl Scene {
             sample::measure(&mut self.state, 60 + self.measured, now);
             self.shell.handle(&self.state, None, now);
         }
-        let next = Action::Media(MediaCommand::Next);
-        if self.shell.take_actions().contains(&next) {
-            sample::play_other(&mut self.state);
-            self.shell.handle(&self.state, None, now);
+        for action in self.shell.take_actions() {
+            self.obey(action);
         }
         self.shell.paint(&self.state, &mut self.window, now);
+    }
+
+    /// Does what the program would do.
+    fn obey(&mut self, action: Action) {
+        match action {
+            Action::Media(MediaCommand::Next) => {
+                sample::play_other(&mut self.state);
+                self.shell.handle(&self.state, None, self.now);
+            }
+            Action::Close => self.shell.close(&self.state, self.now),
+            Action::Copy(text) => {
+                let copied = News::Copied(text);
+                self.shell.tell(&self.state, copied, 1.6, self.now);
+            }
+            _ => {}
+        }
     }
 
     /// The panel on the screen, with the pointer.
