@@ -366,7 +366,12 @@ mod tests {
         assert_eq!(run("set stats.enabled off"), Ok(String::new()));
         assert_eq!(run("get stats.enabled"), Ok("off".into()));
         assert_eq!(run("theme snow"), Ok(String::new()));
-        assert_eq!(run("get appearance.background_color"), Ok("#f5f5f7".into()));
+        let mut snow = Settings::default().appearance;
+        theme("snow").unwrap().apply(&mut snow);
+        assert_eq!(
+            run("get appearance.background_color"),
+            Ok(snow.background_color)
+        );
         assert_eq!(run("reset stats.enabled"), Ok(String::new()));
         assert_eq!(run("get stats.enabled"), Ok("on".into()));
         assert_eq!(
