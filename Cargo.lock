@@ -693,6 +693,8 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "oriel-core",
+ "oriel-draw",
+ "oriel-ui",
 ]
 
 [[package]]

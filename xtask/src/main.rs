@@ -1,5 +1,7 @@
 //! Chores for working on Oriel. Run them with `cargo xtask NAME`.
 
+mod shots;
+
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -9,12 +11,17 @@ use std::{
 const USAGE: &str = "\
 cargo xtask NAME
 
-  docs    write docs/settings.md
+  docs           write docs/settings.md
+  shots [DIR]    draw the pictures of the documentation, or put them somewhere else
 ";
 
 fn main() -> ExitCode {
     let result = match env::args().nth(1).as_deref() {
         Some("docs") => docs(),
+        Some("shots") => {
+            let folder = env::args().nth(2).map(PathBuf::from);
+            shots::all(&folder.unwrap_or_else(|| root().join("docs/images")))
+        }
         _ => {
             eprint!("{USAGE}");
             return ExitCode::FAILURE;

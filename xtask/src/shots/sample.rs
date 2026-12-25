@@ -1,0 +1,156 @@
+//! A computer that does not exist, to have something to show.
+
+use oriel_core::{
+    media::MediaState,
+    settings::Settings,
+    stats::{
+        BatteryInfo, BatteryState, CpuSample, DiskInfo, GpuSample, MemorySample, NetworkSample,
+        StatsSnapshot, Temperature,
+    },
+};
+use oriel_draw::{Cache, Canvas, Color, Paint, Path, Pixmap, Point, Rect, Size};
+use oriel_ui::{Cover, Screen, State};
+use std::sync::Arc;
+
+const GB: u64 = 1 << 30;
+
+/// Everything as it could be on some afternoon.
+pub fn state(settings: Settings, scale: f32) -> State {
+    let size = Size {
+        w: 1512.0,
+        h: 982.0,
+    };
+    let mut state = State::new(
+        settings,
+        Screen {
+            size,
+            scale,
+            notch: None,
+        },
+    );
+    // A Tuesday, at 14:32:08.
+    state.set_time(1_796_740_328_000, 0);
+    state.media = MediaState {
+        available: true,
+        playing: true,
+        title: "Paper Lanterns".into(),
+        artist: "Low Tide Club".into(),
+        album: "Night Swim".into(),
+        app_name: "Music".into(),
+        duration: Some(223.0),
+        elapsed: Some(97.2),
+        timestamp: Some(state.unix),
+        rate: 1.0,
+        ..MediaState::default()
+    };
+    state.cover = Cover::new(&cover().to_png(), 512).map(Arc::new);
+    state.battery = Some(BatteryInfo {
+        percent: 73.0,
+        state: BatteryState::Discharging,
+        time_to_empty: Some(4 * 3600 + 1500),
+        health: Some(94.0),
+        cycles: Some(182),
+        ..BatteryInfo::default()
+    });
+    for step in 0..60 {
+        let stats = measurement(f64::from(step));
+        state.history.push(&stats);
+        state.stats = Some(stats);
+    }
+    state
+}
+
+fn measurement(step: f64) -> StatsSnapshot {
+    let wave = |speed: f64, apart: f64| 0.5 + 0.5 * (step * speed + apart).sin();
+    let mix = |one: f64, other: f64| (0.6 * wave(one, 0.0) + 0.4 * wave(other, 2.0)) as f32;
+    let cores = |core: usize| (14.0 + 70.0 * wave(0.21, core as f64 * 1.7) * wave(0.6, 1.0)) as f32;
+    StatsSnapshot {
+        cpu: CpuSample {
+            total: 8.0 + 34.0 * mix(0.31, 1.7),
+            per_core: (0..8).map(cores).collect(),
+            ..CpuSample::default()
+        },
+        memory: MemorySample {
+            used: (15.2e9 + 1.8e9 * wave(0.09, 0.0)) as u64,
+            total: 24 * GB,
+            available: 8 * GB,
+            swap_used: GB / 2,
+            swap_total: 2 * GB,
+        },
+        network: NetworkSample {
+            rx_bps: 2.6e6 * wave(0.4, 0.3) * wave(1.9, 0.0),
+            tx_bps: 0.4e6 * wave(0.7, 0.0),
+            ..NetworkSample::default()
+        },
+        disks: vec![DiskInfo {
+            name: "Macintosh HD".into(),
+            mount: "/".into(),
+            total: 995_000_000_000,
+            available: 425_000_000_000,
+            ..DiskInfo::default()
+        }],
+        gpus: vec![GpuSample {
+            name: "GPU".into(),
+            utilization: Some(6.0 + 30.0 * mix(0.17, 0.9)),
+            ..GpuSample::default()
+        }],
+        temperatures: vec![Temperature {
+            label: "CPU".into(),
+            celsius: 51.0,
+        }],
+        load_average: [1.9, 2.2, 2.0],
+        uptime: 3 * 86_400 + 5 * 3600,
+        process_count: 412,
+        ..StatsSnapshot::default()
+    }
+}
+
+/// Artwork for a song that does not exist: lanterns over the sea at night.
+fn cover() -> Pixmap {
+    let mut target = Pixmap::new(512, 512);
+    let (area, mut cache) = (target.bounds(), Cache::new());
+    let mut canvas = Canvas::new(&mut target, &mut cache, 1.0, area);
+    let color = |hex| Color::from_hex(hex).unwrap();
+    let whole = Rect::new(0.0, 0.0, 512.0, 512.0);
+    let sky = ["#1a1440", "#4a2a6b", "#c2566d", "#f7a86b"].map(color);
+    canvas.rect(
+        Rect { h: 340.0, ..whole },
+        Paint::vertical(Rect { h: 340.0, ..whole }, &sky),
+    );
+    let sea = Rect {
+        y: 336.0,
+        h: 176.0,
+        ..whole
+    };
+    canvas.rect(
+        sea,
+        Paint::vertical(sea, &["#a34a66", "#2b1c4f", "#120d2e"].map(color)),
+    );
+    canvas.circle(Point::new(256.0, 336.0), 66.0, color("#ffd9a0").faded(0.9));
+    canvas.rect(
+        sea,
+        Paint::vertical(sea, &["#a34a66", "#2b1c4f", "#120d2e"].map(color)),
+    );
+    for (i, width) in [150.0, 118.0, 92.0, 54.0].into_iter().enumerate() {
+        let line = Rect::new(256.0 - width / 2.0, 350.0 + 20.0 * i as f32, width, 5.0);
+        canvas.rounded(line, 2.5, color("#ffd9a0").faded(0.55 - 0.1 * i as f32));
+    }
+    let lanterns = [
+        (120.0, 150.0, 34.0),
+        (380.0, 96.0, 26.0),
+        (300.0, 208.0, 20.0),
+        (206.0, 70.0, 16.0),
+    ];
+    for (x, y, size) in lanterns {
+        canvas.circle(Point::new(x, y), size * 2.1, color("#ffb45e").faded(0.16));
+        let paper = Rect::new(x - size * 0.75, y - size, size * 1.5, size * 2.0);
+        let light = ["#ffe2a8", "#ff9a4d"].map(color);
+        canvas.rounded(paper, size * 0.6, Paint::vertical(paper, &light));
+        let mut string = Path::new();
+        string
+            .move_to(Point::new(x, y + size))
+            .line_to(Point::new(x, y + size * 1.7));
+        canvas.stroke_path(&string, size * 0.1, color("#ff9a4d"));
+    }
+    target
+}
