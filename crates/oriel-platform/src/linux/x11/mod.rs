@@ -269,6 +269,14 @@ impl Desktop for X11 {
                 news.push(News::Displays);
             }
         }
+        // An application may have the whole of the screen that the panel went to.
+        let screen = self.screen();
+        if self.others.screen != Some(screen)
+            && let Some(full) = self.others.look(&self.link, &self.panel, screen)
+        {
+            let full = SystemEvent::FullScreen(full);
+            news.push(News::Message(Message::System(full)));
+        }
         Ok(())
     }
 
@@ -293,7 +301,8 @@ impl Desktop for X11 {
         }
     }
 
-    fn hide(&mut self) {
+    fn hide(&mut self, display: usize) {
+        self.display = display;
         self.panel.hide(&self.link);
     }
 

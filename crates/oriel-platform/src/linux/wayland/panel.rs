@@ -108,8 +108,9 @@ struct Window {
 #[derive(Default)]
 pub(super) struct Panel {
     window: Option<Window>,
-    /// The screen it is on, as the program calls it.
-    display: usize,
+    /// The screen that it is on, or will be on when it can be seen again. This is
+    /// what the program calls it.
+    pub display: usize,
     /// Whether the window goes above those that have the whole screen. Then this
     /// program has to know of them itself.
     pub above_all: bool,
@@ -131,6 +132,11 @@ impl Panel {
 
     pub fn output<'a>(&self, screens: &'a Screens) -> Option<&'a Output> {
         self.window.as_ref()?;
+        self.home(screens)
+    }
+
+    /// The screen that it is on, or will be on when it can be seen again.
+    pub fn home<'a>(&self, screens: &'a Screens) -> Option<&'a Output> {
         screens.get(self.display)
     }
 

@@ -11,7 +11,9 @@ pub(crate) struct Others {
     front: Window,
     /// Who knows about windows that cannot be seen from here, if there are any.
     scout: Option<Scout>,
-    /// Whether something has the whole screen that the panel is on.
+    /// The screen that the panel was on when this last looked.
+    pub screen: Option<Place>,
+    /// Whether something has the whole of it.
     full: bool,
 }
 
@@ -44,6 +46,7 @@ impl Others {
             // Some window managers put the front window above everything.
             panel.raise(link);
         }
+        self.screen = Some(screen);
         let scouted = self.scout.as_mut();
         let scouted = scouted.is_some_and(|scout| scout.sees_full(link, screen));
         let full = scouted || self.is_full(link, screen).unwrap_or(false);

@@ -24,7 +24,9 @@ pub(super) struct Fronts {
     manager: Option<ZwlrForeignToplevelManagerV1>,
     windows: Vec<Window>,
     pub front: Front,
-    /// Whether the window in front has the whole screen.
+    /// The screen that the panel was on when this last looked.
+    screen: Option<WlOutput>,
+    /// Whether the window in front has the whole of it.
     full: bool,
 }
 
@@ -73,7 +75,8 @@ impl State {
             app.clone_into(&mut last);
         }
         drop(last);
-        let screen = self.panel.output(&self.screens).map(|on| &on.output);
+        let screen = self.panel.home(&self.screens).map(|on| &on.output);
+        self.fronts.screen = screen.cloned();
         let full = self.fronts.windows.iter().any(|window| {
             let here = screen.is_none_or(|screen| window.screens.contains(screen));
             window.active && window.full && here
@@ -81,6 +84,14 @@ impl State {
         if std::mem::replace(&mut self.fronts.full, full) != full {
             let event = SystemEvent::FullScreen(full);
             self.news.push(News::Message(Message::System(event)));
+        }
+    }
+
+    /// Looks again if the panel went to another screen.
+    pub(super) fn follow_panel(&mut self) {
+        let screen = self.panel.home(&self.screens).map(|on| &on.output);
+        if screen != self.fronts.screen.as_ref() {
+            self.look_front();
         }
     }
 }

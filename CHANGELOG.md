@@ -30,6 +30,8 @@ Versioning](https://semver.org/).
   stayed where its display had been, which could be nowhere.
 - The panel goes to another display as soon as you choose it in the settings. Before, that
   took another start of Oriel.
+- The panel comes back when its display is unplugged while an app fills it. Before, it
+  stayed away for good.
 
 ## [0.2.2] - 2026-12-25
 

@@ -122,6 +122,7 @@ define_class!(
                 }
                 if !same {
                     runtime.handler.displays_changed(host);
+                    power::follow_full_screen();
                 }
             });
         }
@@ -145,6 +146,8 @@ pub(crate) struct MacHost {
     /// Where each display is, in the system's own coordinates.
     places: Vec<NSRect>,
     window: window::Window,
+    /// The display that the window is on, or will be on when it can be seen again.
+    display: usize,
     /// Where the window is: the display, and the area on it.
     placed: Option<(usize, Rect)>,
     timer: Option<Retained<NSTimer>>,
@@ -189,6 +192,7 @@ impl MacHost {
             displays,
             places,
             window: window::Window::new(mtm),
+            display: 0,
             placed: None,
             timer: None,
             link: None,
@@ -215,6 +219,13 @@ impl MacHost {
     fn sampler(&mut self) -> &Sampler {
         let proxy = self.proxy.clone();
         self.sampler.get_or_insert_with(|| Sampler::start(proxy))
+    }
+
+    fn go_to(&mut self, display: usize) {
+        if std::mem::replace(&mut self.display, display) != display {
+            // An application may have the whole of that screen.
+            power::follow_full_screen();
+        }
     }
 
     fn stop_timer(&mut self) {
@@ -288,12 +299,14 @@ impl Host for MacHost {
         if std::mem::take(&mut self.hidden) {
             self.window.set_hidden(false);
         }
+        self.go_to(display);
     }
 
-    fn hide(&mut self) {
+    fn hide(&mut self, display: usize) {
         if !std::mem::replace(&mut self.hidden, true) {
             self.window.set_hidden(true);
         }
+        self.go_to(display);
     }
 
     fn in_step(&self) -> bool {

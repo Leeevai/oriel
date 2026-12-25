@@ -187,8 +187,8 @@ impl Runtime {
     /// An application may have taken the whole screen that the panel is on, or
     /// given it back.
     pub(crate) fn screen_taken(&mut self) {
-        let display = self.host.placed.map_or(0, |(display, _)| display);
-        let Some(full) = self.host.places.get(display).and_then(|on| is_full(*on)) else {
+        let screen = self.host.places.get(self.host.display);
+        let Some(full) = screen.and_then(|on| is_full(*on)) else {
             return;
         };
         if std::mem::replace(&mut self.host.observer.full, full) != full {

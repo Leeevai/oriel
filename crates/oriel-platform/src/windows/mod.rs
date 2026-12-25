@@ -122,6 +122,8 @@ pub(crate) struct WinHost {
     places: Vec<RECT>,
     window: window::Window,
     frames: frames::Frames,
+    /// The display that the window is on, or will be on when it can be seen again.
+    display: usize,
     /// Where the window is: the display, and the area on it.
     placed: Option<(usize, Rect)>,
     /// Where the panel is without its shadow, from the top left of the display.
@@ -172,6 +174,7 @@ impl WinHost {
             places,
             window,
             frames: frames::Frames::new(handle),
+            display: 0,
             placed: None,
             body: Rect::default(),
             clipboard: clipboard::Clipboard::new(handle, proxy.clone()),
@@ -198,6 +201,13 @@ impl WinHost {
     fn sampler(&mut self) -> &Sampler {
         let proxy = self.proxy.clone();
         self.sampler.get_or_insert_with(|| Sampler::start(proxy))
+    }
+
+    fn go_to(&mut self, display: usize) {
+        if std::mem::replace(&mut self.display, display) != display {
+            // An application may have the whole of that screen.
+            runtime::with(Runtime::screen_taken);
+        }
     }
 
     /// A place among the pixels of all screens, in logical units from the top left
@@ -257,6 +267,7 @@ impl Runtime {
         self.host.placed = None;
         self.host.fit_tray();
         self.handler.displays_changed(&mut self.host);
+        self.screen_taken();
     }
 
     /// There is a new taskbar, which knows nothing of the old one.
@@ -440,10 +451,12 @@ impl Host for WinHost {
         };
         self.window.show(at, frame.pixels, frame.changed);
         self.placed = Some((display, area));
+        self.go_to(display);
     }
 
-    fn hide(&mut self) {
+    fn hide(&mut self, display: usize) {
         self.window.hide();
+        self.go_to(display);
     }
 
     fn in_step(&self) -> bool {

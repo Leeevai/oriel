@@ -223,6 +223,7 @@ impl Desktop for Wayland {
         state.settle_keys(&self.queue.handle());
         state.typing.repeat(&mut state.news);
         state.panel.tick(&mut state.news);
+        state.follow_panel();
         self.conn.flush().ok();
         news.append(&mut state.news);
         Ok(())
@@ -245,7 +246,8 @@ impl Desktop for Wayland {
         self.conn.flush().ok();
     }
 
-    fn hide(&mut self) {
+    fn hide(&mut self, display: usize) {
+        self.state.panel.display = display;
         self.state.panel.hide();
         self.state.pointing.forget();
         self.sync_keys();

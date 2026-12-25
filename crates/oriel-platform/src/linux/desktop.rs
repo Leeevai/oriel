@@ -32,7 +32,7 @@ pub(crate) trait Desktop {
     fn due(&self) -> Option<Instant>;
     fn displays(&self) -> &[Display];
     fn present(&mut self, frame: &Frame);
-    fn hide(&mut self);
+    fn hide(&mut self, display: usize);
     /// Tells of every frame of the display, or stops doing so.
     fn animate(&mut self, on: bool);
     fn show_pointer(&mut self, pointer: Pointer);

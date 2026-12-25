@@ -210,8 +210,8 @@ impl Host for LinuxHost {
         self.desktop.present(frame);
     }
 
-    fn hide(&mut self) {
-        self.desktop.hide();
+    fn hide(&mut self, display: usize) {
+        self.desktop.hide(display);
     }
 
     fn in_step(&self) -> bool {

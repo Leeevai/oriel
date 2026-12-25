@@ -278,7 +278,7 @@ impl App {
             let window = self.shell.window(&self.state, now);
             let changed = self.shell.paint(&self.state, &mut self.pixels, now);
             if window.is_empty() {
-                host.hide();
+                host.hide(self.display);
             } else {
                 host.present(&Frame {
                     display: self.display,
@@ -1558,7 +1558,8 @@ mod tests {
             self.changed = sizes.sum();
         }
 
-        fn hide(&mut self) {
+        fn hide(&mut self, display: usize) {
+            self.display = display;
             self.asked.push("hide".into());
         }
 
@@ -2876,6 +2877,15 @@ mod tests {
         app.perform(&mut host, Action::Set("panel.screen", "Outside".into()));
         app.flush(&mut host);
         assert_eq!(host.display, 0, "unless somebody wants another one");
+        // Something fills that one. What is on the other counts from now on.
+        let full = Message::System(SystemEvent::FullScreen(true));
+        app.message(&mut host, full);
+        rest(&mut app, &mut host);
+        assert_eq!(host.asked.last().map(String::as_str), Some("hide"));
+        app.perform(&mut host, Action::Set("panel.screen", "".into()));
+        app.flush(&mut host);
+        assert_eq!(host.asked.last().map(String::as_str), Some("hide"));
+        assert_eq!(host.display, 1);
         fs::remove_dir_all(folder).ok();
     }
 }

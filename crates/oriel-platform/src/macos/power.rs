@@ -173,7 +173,7 @@ fn tell(event: SystemEvent) {
 
 /// Looks whether an application has the whole screen the panel is on, now and when the
 /// windows have come to rest.
-fn follow_full_screen() {
+pub(super) fn follow_full_screen() {
     check_full_screen();
     for wait in LATER {
         let block = RcBlock::new(|_: NonNull<NSTimer>| check_full_screen());
@@ -185,8 +185,7 @@ fn follow_full_screen() {
 
 fn check_full_screen() {
     with(|runtime| {
-        let display = runtime.host.placed.map_or(0, |(display, _)| display);
-        let full = screens::fullscreen_on(runtime.host.mtm, display);
+        let full = screens::fullscreen_on(runtime.host.mtm, runtime.host.display);
         if std::mem::replace(&mut runtime.host.full, full) != full {
             runtime.message(Message::System(SystemEvent::FullScreen(full)));
         }

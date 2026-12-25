@@ -342,8 +342,9 @@ pub trait Host {
     /// Moves the window to where it belongs and shows its pixels, all of it at
     /// the same moment.
     fn present(&mut self, frame: &Frame);
-    /// Takes the window off the screen, until something is presented again.
-    fn hide(&mut self);
+    /// Takes the window off the screen, until something is presented again. That will
+    /// be on this display, so what others do there matters until then.
+    fn hide(&mut self, display: usize);
     /// Whether [`Handler::wake`] is about to come for the next frame anyway, so
     /// that nothing has to be painted before.
     fn in_step(&self) -> bool;
