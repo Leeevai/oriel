@@ -37,7 +37,10 @@ when you ask it to.
 
 ## What Oriel can do
 
-- It runs as you, never needs an administrator, and asks macOS for nothing but the calendar.
+- It runs as you and never needs an administrator. It asks macOS for nothing but the calendar
+  and the camera, and only when you click on the button for that.
+- The camera is on while you look into the mirror, and off when you turn to another page or
+  the panel closes. Its pictures are shown, but neither stored nor sent.
 - On macOS, a helper inside `/usr/bin/perl` reads what plays. [The
   architecture](docs/architecture.md#now-playing-on-macos) says why. It can read titles and
   artwork, and tell players to go on, pause or seek.

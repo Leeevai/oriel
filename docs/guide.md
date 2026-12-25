@@ -167,6 +167,17 @@ system translates, and nothing leaves your Mac. Languages have to be loaded once
 system settings. On other systems, a server with
 [LibreTranslate](https://libretranslate.com) does it. Enter its address in the settings.
 
+### Mirror
+
+![The mirror](images/mirror.webp)
+
+See how you look before a call. The camera turns on when you click, and off as soon as you
+turn to another page or the panel closes. Nothing that it sees is kept or sent.
+
+The buttons on the picture swap left and right, take another camera and turn it off. In the
+settings, the picture can be a photo or round, and come closer. *Turn on by itself* saves
+the click.
+
 ## Settings and themes
 
 ![The settings](images/settings.webp)

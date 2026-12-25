@@ -32,9 +32,9 @@ if you like that better. Point at it and it opens. Move away and it is gone.
   the busiest apps, as bars, rings, graphs or numbers.
 - **Launcher.** Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> and type: apps, calculations,
   units, bookmarks, a search on the web.
-- **And** a calendar with a button to join calls, notes in plain text files, countdowns, a
-  stopwatch, rounds of work and breaks, counters for water and habits, days until a date,
-  and translations.
+- **And** a calendar with a button to join calls, a mirror to look into before them, notes
+  in plain text files, countdowns, a stopwatch, rounds of work and breaks, counters for
+  water and habits, days until a date, and translations.
 
 <table>
 <tr>
