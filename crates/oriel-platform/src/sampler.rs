@@ -14,6 +14,8 @@ use sysinfo::{CpuRefreshKind, DiskKind, Disks, MemoryRefreshKind, Networks, Refr
 
 /// How often the battery is read, in seconds.
 const BATTERY_EVERY: f64 = 30.0;
+/// How often somebody looks whether there is one now.
+const BATTERY_SEARCHED_EVERY: f64 = 600.0;
 /// Disks change slowly: they are read every so many measurements.
 const DISKS_EVERY: u32 = 10;
 /// How many of the busiest processes are reported.
@@ -147,11 +149,16 @@ impl Loop<'_> {
         }
         if self.battery_due.is_some_and(|due| due <= now) {
             let info = self.cells.as_mut().and_then(Cells::read);
+            let every = if info.is_some() {
+                BATTERY_EVERY
+            } else {
+                BATTERY_SEARCHED_EVERY
+            };
             if self.said.as_ref() != Some(&info) {
                 self.proxy.send(Message::Battery(info.clone()));
                 self.said = Some(info);
             }
-            self.battery_due = Some(now + Duration::from_secs_f64(BATTERY_EVERY));
+            self.battery_due = Some(now + Duration::from_secs_f64(every));
         }
     }
 }
@@ -309,6 +316,13 @@ impl Meter {
     }
 }
 
+/// The charge in percent. Computers without a battery may have a place for one, which is
+/// neither full nor empty.
+fn charge(battery: &starship_battery::Battery) -> Option<f32> {
+    let share = battery.state_of_charge().value;
+    share.is_finite().then_some(share * 100.0)
+}
+
 /// The battery, as the system reports it.
 struct Cells {
     manager: starship_battery::Manager,
@@ -327,7 +341,8 @@ impl Cells {
     /// Reads the first battery. `None` when there is none.
     fn read(&mut self) -> Option<BatteryInfo> {
         if self.battery.is_none() {
-            self.battery = self.manager.batteries().ok()?.next()?.ok();
+            let mut all = self.manager.batteries().ok()?.flatten();
+            self.battery = all.find(|battery| charge(battery).is_some());
         }
         let battery = self.battery.as_mut()?;
         if self.manager.refresh(battery).is_err() {
@@ -337,7 +352,7 @@ impl Cells {
         let seconds =
             |time: Option<starship_battery::units::Time>| time.map(|time| time.value as u64);
         Some(BatteryInfo {
-            percent: battery.state_of_charge().value * 100.0,
+            percent: charge(battery)?,
             state: match battery.state() {
                 State::Charging => BatteryState::Charging,
                 State::Discharging => BatteryState::Discharging,
