@@ -348,7 +348,8 @@ fn control(
         }
         Kind::Color => color(ui, id, line.cut_right(112.0), value),
         Kind::Order(_) => None,
-        Kind::Text(_) | Kind::List(_) | Kind::Font => {
+        Kind::Font => typeface(ui, id, line, value),
+        Kind::Text(_) | Kind::List(_) => {
             let place = line.cut_right(CONTROL);
             written(ui, id, place.centered(place.w, 25.0), entry, value)
         }
@@ -372,6 +373,36 @@ fn choice(ui: &mut Ui, id: Id, line: &mut Rect, labels: &[&str], chosen: usize) 
     }
 }
 
+/// A menu with all typefaces of the computer.
+fn typeface(ui: &mut Ui, id: Id, line: &mut Rect, value: &Value) -> Option<Value> {
+    // It takes a moment to find them, so this begins before anyone clicks.
+    ui.canvas.fonts().load_installed();
+    let stored = value.as_str().unwrap_or_default();
+    let shown = if stored.is_empty() { "Inter" } else { stored };
+    let style = ui.look.text(12.0);
+    let width = ui.canvas.measure(shown, &style, f32::MAX).w.ceil() + 40.0;
+    let place = line.cut_right(width.min(CONTROL));
+    let place = place.centered(place.w, 25.0);
+    let names = |ui: &mut Ui| {
+        let mut names = ui.canvas.fonts().families();
+        names.insert(0, "Inter".into());
+        names
+    };
+    if ui.choice(id, place, shown).clicked {
+        let names = names(ui);
+        let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+        let chosen = labels.iter().position(|name| *name == shown);
+        ui.open_menu(id, place, &labels, chosen).line_after(1);
+    }
+    let picked = ui.picked(id)?;
+    let name = names(ui).into_iter().nth(picked)?;
+    Some(Value::String(if picked == 0 {
+        String::new()
+    } else {
+        name
+    }))
+}
+
 /// A setting that is typed.
 fn written(ui: &mut Ui, id: Id, area: Rect, entry: &Entry, value: &Value) -> Option<Value> {
     let text = match value {
@@ -384,7 +415,6 @@ fn written(ui: &mut Ui, id: Id, area: Rect, entry: &Entry, value: &Value) -> Opt
     };
     let hint = match entry.kind {
         Kind::Text(hint) | Kind::List(hint) => hint,
-        Kind::Font => "Inter",
         _ => "",
     };
     let field = Field {
@@ -655,6 +685,27 @@ mod tests {
                 assert!((0..290).all(clean), "section {section} at {width}");
             }
         }
+    }
+
+    #[test]
+    fn typefaces_are_picked_from_those_that_are_installed() {
+        let (width, height) = (300.0, 400.0);
+        let mut bench = Bench::new(300, 400);
+        let first = bench.find_fonts().into_iter().next();
+        let page = |ui: &mut Ui| {
+            let mut line = Rect::new(0.0, 0.0, width, ROW);
+            let picked = typeface(ui, Id::new("font"), &mut line, &json!(""));
+            ui.overlays(Rect::new(0.0, 0.0, width, height));
+            picked
+        };
+        bench.click(width - 20.0, ROW / 2.0, page);
+        for key in [Key::Down, Key::Enter] {
+            let held = Modifiers::default();
+            assert_eq!(bench.send(Event::Key { key, held }, page), None);
+        }
+        // Inter comes first, whatever its name is. It is what an empty text means.
+        let picked = bench.send(Event::Left, page);
+        assert_eq!(picked, Some(json!(first.unwrap_or_default())));
     }
 
     const OPTIONS: &[(&str, &str)] = &[("a", "Ape"), ("b", "Bee"), ("c", "Cat")];

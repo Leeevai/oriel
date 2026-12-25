@@ -360,7 +360,7 @@ impl Fonts {
             .map(|(name, _)| name.clone())
             .collect();
         // Names that start with a dot are for the system's own use.
-        names.retain(|name| !name.starts_with('.'));
+        names.retain(|name| !name.starts_with('.') && name != "Inter" && name != INTER_NAME);
         names.sort_unstable();
         names.dedup();
         names
@@ -372,7 +372,9 @@ impl Fonts {
         matches!(self.installed, Installed::Loading(_))
     }
 
-    fn load_installed(&mut self) {
+    /// Looks for the installed fonts, if nobody did yet. That happens on another
+    /// thread.
+    pub fn load_installed(&mut self) {
         if matches!(self.installed, Installed::Unused) {
             self.installed = Installed::Loading(thread::spawn(|| database(true)));
         }

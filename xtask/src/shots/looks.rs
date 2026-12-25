@@ -429,6 +429,13 @@ pub(super) const LOOKS: &[Shot] = &[
         .then(|shell, state, now| write(shell, state, GERMAN, now)),
     Shot::new("settings-appearance", 360.0, SETTINGS)
         .then(|shell, state, now| section(shell, state, "appearance", now)),
+    Shot::new("settings-typefaces", 420.0, SETTINGS)
+        .with(|state| state.settings.appearance.font = "Avenir Next".into())
+        .then(|shell, state, now| {
+            click(shell, state, (80.0, 52.0), Button::Primary, now);
+            shell.handle(state, Some(Event::Typed("typeface".into())), now);
+            click(shell, state, (450.0, 84.0), Button::Primary, now);
+        }),
     Shot::new("settings-panel", 360.0, SETTINGS)
         .then(|shell, state, now| section(shell, state, "panel", now)),
     Shot::new("settings-player", 360.0, SETTINGS)

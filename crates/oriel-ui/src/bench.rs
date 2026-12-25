@@ -25,6 +25,16 @@ impl Bench {
         }
     }
 
+    /// Waits for the installed fonts. Returns the names of their families.
+    pub fn find_fonts(&mut self) -> Vec<String> {
+        self.cache.fonts.load_installed();
+        while self.cache.fonts.is_loading() {
+            std::thread::yield_now();
+            self.cache.end_frame();
+        }
+        self.cache.fonts.families()
+    }
+
     pub fn paint<R>(&mut self, page: impl FnOnce(&mut Ui) -> R) -> R {
         self.memory.dirty.clear();
         self.memory.wakes.clear();
