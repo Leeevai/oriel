@@ -1,6 +1,6 @@
 //! Pictures: reading, scaling and the colours in them.
 
-use crate::{Pixmap, Rect, pixel, resample::resample};
+use crate::{Color, Pixmap, Rect, pixel, resample::resample};
 use image::{DynamicImage, ImageDecoder as _, ImageReader, Limits};
 use std::{
     fmt,
@@ -78,6 +78,21 @@ impl Picture {
         let area = Rect::new(0.0, 0.0, w, h).centered(width as f32 * ratio, height as f32 * ratio);
         resample(self.pixels(), area, width, height)
     }
+
+    /// A tiny, blurred and more colourful version. Stretched over a large area
+    /// it looks like light that falls through the picture.
+    pub fn ambient(&self) -> Self {
+        let mut small = self.filling(24, 24);
+        for y in 0..small.height() {
+            for pixel in small.row_mut(y) {
+                *pixel = enrich(*pixel);
+            }
+        }
+        for _ in 0..3 {
+            small = blur(&small, 3);
+        }
+        Self::new(small)
+    }
 }
 
 impl fmt::Debug for Picture {
@@ -96,6 +111,50 @@ fn shrink(picture: Pixmap, longest: usize) -> Pixmap {
     let scaled = |length: usize| (length * longest).div_ceil(side).max(1);
     let area = Rect::new(0.0, 0.0, width as f32, height as f32);
     resample(&picture, area, scaled(width), scaled(height))
+}
+
+/// Makes a colour more saturated.
+fn enrich(pixel: u32) -> u32 {
+    let color = pixel::unpack(pixel);
+    let [hue, saturation, lightness] = color.to_hsl();
+    let richer = Color::from_hsl(hue, saturation * 1.35, lightness.min(0.72));
+    pixel::pack(Color {
+        a: color.a,
+        ..richer
+    })
+}
+
+/// Averages every pixel with those at most `radius` away. Near the edges, the
+/// outermost pixels count more often.
+fn blur(source: &Pixmap, radius: usize) -> Pixmap {
+    let (width, height) = (source.width(), source.height());
+    let around = |i: usize, count: usize| {
+        (0..=2 * radius).map(move |step| (i + step).saturating_sub(radius).min(count - 1))
+    };
+    let average = |pixels: &mut dyn Iterator<Item = u32>| {
+        let mut sums = [0_u32; 4];
+        for pixel in pixels {
+            for (sum, c) in sums.iter_mut().zip(pixel.to_be_bytes()) {
+                *sum += u32::from(c);
+            }
+        }
+        let count = 2 * radius as u32 + 1;
+        u32::from_be_bytes(sums.map(|sum| ((sum + count / 2) / count) as u8))
+    };
+    let mut sideways = Pixmap::new(width, height);
+    for y in 0..height {
+        let row = source.row(y);
+        for (x, out) in sideways.row_mut(y).iter_mut().enumerate() {
+            *out = average(&mut around(x, width).map(|x| row[x]));
+        }
+    }
+    let mut result = Pixmap::new(width, height);
+    for y in 0..height {
+        for (x, out) in result.row_mut(y).iter_mut().enumerate() {
+            *out = average(&mut around(y, height).map(|y| sideways.row(y)[x]));
+        }
+    }
+    result
 }
 
 #[cfg(test)]
@@ -154,5 +213,20 @@ mod tests {
         let square = picture.filling(4, 4);
         assert_eq!((square.width(), square.height()), (4, 4));
         assert!((square.row(1)[1] >> 8 & 0xFF) > 250 && (square.row(2)[2] >> 8 & 0xFF) > 250);
+    }
+
+    #[test]
+    fn ambient_light_is_tiny_and_smooth() {
+        let row = [[0xFFFF_0000; 60], [0xFF00_00FF; 60]].concat();
+        let light = Picture::new(Pixmap::from_pixels(120, 120, row.repeat(120))).ambient();
+        let row = light.pixels().row(12);
+        assert_eq!(row.len(), 24);
+        assert!(row.iter().all(|p| p >> 24 == 255));
+        let reds: Vec<_> = row.iter().map(|p| p >> 16 & 0xFF).collect();
+        assert!(reds.is_sorted_by(|a, b| a >= b), "{reds:?}");
+        assert!(
+            reds.windows(2).all(|pair| pair[0] - pair[1] < 60),
+            "{reds:?}"
+        );
     }
 }
