@@ -65,11 +65,25 @@ fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     } else {
         (Icon::Play, "Play")
     };
-    let buttons = [
+    let mut buttons = vec![
         (Icon::SkipBack, 19.0, "Previous", MediaCommand::Previous),
         (play.0, 25.0, play.1, MediaCommand::Toggle),
         (Icon::SkipForward, 19.0, "Next", MediaCommand::Next),
     ];
+    let (back, forward);
+    let elapsed = state.media.elapsed_at(state.unix);
+    if let Some(elapsed) = elapsed.filter(|_| state.settings.player.seek_buttons) {
+        let seconds = state.settings.player.seek_seconds;
+        back = format!("Back {seconds} s");
+        forward = format!("Forward {seconds} s");
+        let end = state.media.duration.unwrap_or(f64::MAX);
+        let to = |step: f64| MediaCommand::Seek {
+            position: (elapsed + step).clamp(0.0, end),
+        };
+        let step = f64::from(seconds);
+        buttons.insert(1, (Icon::ArrowCounterClockwise, 16.0, &back, to(-step)));
+        buttons.insert(3, (Icon::ArrowClockwise, 16.0, &forward, to(step)));
+    }
     let gap = (area.w / buttons.len() as f32).min(54.0);
     let row = area.centered(gap * buttons.len() as f32, area.h);
     let places = row.columns(buttons.len(), 0.0);
@@ -291,5 +305,26 @@ mod tests {
             panic!("{:?}", panel.actions);
         };
         assert!((position - 100.0).abs() < 1.0, "{position}");
+    }
+
+    #[test]
+    fn jump_buttons_stay_inside_the_track() {
+        let (mut state, mut panel) = playing();
+        state.settings.player.seek_buttons = true;
+        state.settings.player.seek_seconds = 60;
+        let (middle, mut bench) = (middle(&state), Bench::new(500, 112));
+        let mut jump = |x: f32| {
+            bench.click(x, HEIGHT - 16.0, |ui| draw(ui, AREA, &state, &mut panel));
+            panel.actions.pop()
+        };
+        let seek = |position| Some(Action::Media(MediaCommand::Seek { position }));
+        let gap = jump_gap();
+        assert_eq!(jump(middle - gap), seek(0.0));
+        assert_eq!(jump(middle + gap), seek(110.0));
+    }
+
+    /// The distance between two of five buttons.
+    fn jump_gap() -> f32 {
+        54.0
     }
 }
