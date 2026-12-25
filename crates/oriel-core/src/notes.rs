@@ -1,0 +1,229 @@
+//! Notes, each of them in a text file of its own.
+
+use std::{cmp::Reverse, collections::BTreeSet};
+
+/// One note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// The name of its file.
+    pub file: String,
+    pub text: String,
+    /// When it was changed last, in milliseconds since 1970.
+    pub changed: u64,
+}
+
+impl Note {
+    /// The first line that says something.
+    pub fn title(&self) -> &str {
+        self.lines().next().unwrap_or("Empty note")
+    }
+
+    /// The line after that. Empty if there is none.
+    pub fn more(&self) -> &str {
+        self.lines().nth(1).unwrap_or_default()
+    }
+
+    /// The lines with something on them, without marks for headings and lists.
+    fn lines(&self) -> impl Iterator<Item = &str> {
+        let marks = |c: char| c.is_whitespace() || "#-*>".contains(c);
+        let lines = self.text.lines().map(move |line| {
+            let line = line.trim_start_matches(marks);
+            let done = ["[ ]", "[x]", "[X]"];
+            let after = done.iter().find_map(|mark| line.strip_prefix(mark));
+            after.unwrap_or(line).trim()
+        });
+        lines.filter(|line| !line.is_empty())
+    }
+
+    pub fn words(&self) -> usize {
+        let words = self.text.split_whitespace();
+        words
+            .filter(|word| word.contains(char::is_alphanumeric))
+            .count()
+    }
+}
+
+/// All notes, the one that was changed last comes first.
+#[derive(Clone, Debug, Default)]
+pub struct Notes {
+    list: Vec<Note>,
+    /// The files of notes that were changed here since they were written.
+    unsaved: BTreeSet<String>,
+}
+
+impl Notes {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &Note> {
+        self.list.iter()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    pub fn get(&self, file: &str) -> Option<&Note> {
+        self.list.iter().find(|note| note.file == file)
+    }
+
+    /// Changes the text of a note, or makes a new one.
+    pub fn write(&mut self, file: &str, text: String, now: u64) {
+        match self.list.iter_mut().find(|note| note.file == file) {
+            Some(note) if note.text == text => return,
+            Some(note) => {
+                note.text = text;
+                note.changed = now;
+            }
+            None => self.list.push(Note {
+                file: file.into(),
+                text,
+                changed: now,
+            }),
+        }
+        self.unsaved.insert(file.into());
+        self.sort();
+    }
+
+    /// Takes a note out of the list.
+    pub fn remove(&mut self, file: &str) -> Option<Note> {
+        self.unsaved.remove(file);
+        let at = self.list.iter().position(|note| note.file == file)?;
+        Some(self.list.remove(at))
+    }
+
+    /// Takes in what is in the files now. What was changed here and is not written
+    /// yet stays as it is.
+    pub fn take_in(&mut self, files: Vec<Note>) {
+        let unsaved = &self.unsaved;
+        self.list.retain(|note| unsaved.contains(&note.file));
+        let others = files.into_iter();
+        self.list
+            .extend(others.filter(|note| !unsaved.contains(&note.file)));
+        self.sort();
+    }
+
+    /// Whether something has to be written.
+    pub fn has_unsaved(&self) -> bool {
+        !self.unsaved.is_empty()
+    }
+
+    /// The notes that have to be written. They count as written from now on.
+    pub fn take_unsaved(&mut self) -> Vec<Note> {
+        let unsaved = std::mem::take(&mut self.unsaved);
+        let list = self.list.iter();
+        list.filter(|note| unsaved.contains(&note.file))
+            .cloned()
+            .collect()
+    }
+
+    /// Has a note written again, because that did not work.
+    pub fn keep_unsaved(&mut self, file: &str) {
+        if self.get(file).is_some() {
+            self.unsaved.insert(file.into());
+        }
+    }
+
+    /// The name of a file for a new note that begins like `start`.
+    pub fn new_file(&self, start: &str) -> String {
+        let name = |count: u32| match count {
+            1 => format!("{start}.md"),
+            _ => format!("{start} {count}.md"),
+        };
+        let mut names = (1..).map(name);
+        names
+            .find(|name| self.get(name).is_none())
+            .unwrap_or_default()
+    }
+
+    fn sort(&mut self) {
+        self.list
+            .sort_by(|a, b| (Reverse(a.changed), &a.file).cmp(&(Reverse(b.changed), &b.file)));
+    }
+}
+
+/// Whether a file with this name is a note.
+pub fn is_note(name: &str) -> bool {
+    let kind = name.rsplit_once('.').map(|(_, kind)| kind.to_lowercase());
+    let known = matches!(kind.as_deref(), Some("md" | "txt" | "markdown" | "text"));
+    known && !name.starts_with('.')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(file: &str, text: &str, changed: u64) -> Note {
+        Note {
+            file: file.into(),
+            text: text.into(),
+            changed,
+        }
+    }
+
+    fn files(notes: &Notes) -> Vec<&str> {
+        notes.iter().map(|note| note.file.as_str()).collect()
+    }
+
+    #[test]
+    fn the_first_lines_say_what_a_note_is_about() {
+        let shopping = note("a.md", "\n# Shopping\n\n- [ ] Milk, 2 l\n- [x] Tea\n", 0);
+        assert_eq!(shopping.title(), "Shopping");
+        assert_eq!(shopping.more(), "Milk, 2 l");
+        assert_eq!(shopping.words(), 6);
+        let empty = note("b.md", " \n ---\n", 0);
+        assert_eq!((empty.title(), empty.more()), ("Empty note", ""));
+        assert_eq!(empty.words(), 0);
+        assert_eq!(note("c.md", "- 5 apples", 0).title(), "5 apples");
+    }
+
+    #[test]
+    fn what_changed_last_comes_first() {
+        let mut notes = Notes::default();
+        notes.write("a.md", "one".into(), 10);
+        notes.write("b.md", "two".into(), 20);
+        assert_eq!(files(&notes), ["b.md", "a.md"]);
+        notes.write("a.md", "more".into(), 30);
+        assert_eq!(files(&notes), ["a.md", "b.md"]);
+        notes.write("b.md", "two".into(), 40);
+        assert_eq!(files(&notes), ["a.md", "b.md"], "nothing has changed");
+        assert_eq!(notes.remove("a.md").unwrap().text, "more");
+        assert_eq!(notes.remove("a.md"), None);
+        assert_eq!(files(&notes), ["b.md"]);
+    }
+
+    #[test]
+    fn unsaved_text_is_not_lost_when_files_are_read() {
+        let mut notes = Notes::default();
+        notes.write("a.md", "typed".into(), 10);
+        notes.write("gone.md", "was written".into(), 5);
+        assert_eq!(notes.take_unsaved().len(), 2);
+        assert!(!notes.has_unsaved());
+        notes.write("a.md", "typed again".into(), 20);
+        let found = vec![note("a.md", "typed", 10), note("c.md", "new", 15)];
+        notes.take_in(found);
+        assert_eq!(files(&notes), ["a.md", "c.md"]);
+        assert_eq!(notes.get("a.md").unwrap().text, "typed again");
+        let unsaved = notes.take_unsaved();
+        assert_eq!(unsaved, [note("a.md", "typed again", 20)]);
+        notes.keep_unsaved("a.md");
+        notes.keep_unsaved("nothing.md");
+        assert_eq!(notes.take_unsaved().len(), 1);
+    }
+
+    #[test]
+    fn new_files_have_names_of_their_own() {
+        let mut notes = Notes::default();
+        assert_eq!(notes.new_file("2026-12-25"), "2026-12-25.md");
+        notes.write("2026-12-25.md", String::new(), 0);
+        notes.write("2026-12-25 2.md", String::new(), 0);
+        assert_eq!(notes.new_file("2026-12-25"), "2026-12-25 3.md");
+    }
+
+    #[test]
+    fn only_text_files_are_notes() {
+        for name in ["a.md", "B.TXT", "two words.markdown"] {
+            assert!(is_note(name), "{name}");
+        }
+        for name in [".hidden.md", "photo.png", "md", "a.md.new", ""] {
+            assert!(!is_note(name), "{name}");
+        }
+    }
+}

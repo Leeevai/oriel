@@ -12,6 +12,7 @@ pub mod keys;
 pub mod kind;
 pub mod launcher;
 pub mod media;
+pub mod notes;
 pub mod paths;
 pub mod settings;
 pub mod shelf;
