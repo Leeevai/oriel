@@ -4,6 +4,7 @@
 //! model shared by the system integrations and the interface, and the logic
 //! around it, so that all of it can be unit tested on any machine.
 
+pub mod format;
 pub mod paths;
 
 /// The crate version, used by the app to report what it is running.
