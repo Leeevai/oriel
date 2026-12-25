@@ -31,6 +31,8 @@ struct Answer: Encodable {
     var languages: [String]?
 }
 
+// The tools for older systems do not know what this needs. They leave it out.
+#if compiler(>=6.2)
 @available(macOS 26.0, *)
 final class Translator {
     private let availability = LanguageAvailability()
@@ -124,6 +126,7 @@ final class Translator {
         return (recognizer.dominantLanguage ?? first).rawValue
     }
 }
+#endif
 
 @main
 struct Main {
@@ -137,17 +140,21 @@ struct Main {
     }
 
     static func answer(_ question: Question) async -> Answer {
-        guard #available(macOS 26.0, *) else {
-            return Answer(problem: "old")
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            guard let text = question.text else {
+                return await translator.languages()
+            }
+            return await translator.answer(text, question)
         }
-        guard let text = question.text else {
-            return await translator.languages()
-        }
-        return await translator.answer(text, question)
+        #endif
+        return Answer(problem: "old")
     }
 
+    #if compiler(>=6.2)
     @available(macOS 26.0, *)
     static let translator = Translator()
+    #endif
 
     static func write(_ answer: Answer) {
         guard var line = try? JSONEncoder().encode(answer) else {

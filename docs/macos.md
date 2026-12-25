@@ -86,7 +86,7 @@ Only Swift can ask macOS for a translation, so a small program in the bundle doe
 `helpers/translate.swift`. It starts with the first text and ends half a minute after the
 last one. It needs macOS 26, and the languages have to be loaded in *System Settings* under
 *General*, *Language & Region*, *Translation Languages*. The button *Get languages* leads
-there.
+there. Tools older than Xcode 26 do not know that part of macOS and leave it out.
 
 ## The rest
 

@@ -94,7 +94,8 @@ from `xcode-select --install`.
 | Linux | `packaging/linux/package.sh` | An archive and a package in `target/dist` |
 | Windows | `packaging\windows\package.ps1` | An archive in `target\dist` |
 
-An application that you have built yourself starts without any question.
+An application that you have built yourself starts without any question. Translations on a
+Mac need the tools of Xcode 26 or newer. Older ones build everything else.
 
 ## Checksums
 
