@@ -695,4 +695,28 @@ mod tests {
         let right = ink(crate::Align::Right);
         assert!(left.x0 <= 1 && left.x0 < center.x0 && center.x0 < right.x0 && right.x1 >= 19);
     }
+
+    #[test]
+    fn long_text_is_shortened() {
+        let style = TextStyle::new(8.0, RED);
+        let text = "Far too long for twenty units";
+        draw(1.0, |canvas| {
+            let place = canvas.text(Rect::new(0.0, 0.0, 60.0, 20.0), text, &style);
+            assert!((40.0..=60.5).contains(&place.w), "{place:?}");
+        });
+    }
+
+    #[test]
+    fn text_wraps_onto_the_lines_it_may_use() {
+        let height = |lines| {
+            let style = TextStyle::new(8.0, RED).lines(lines);
+            let area = Rect::new(0.0, 0.0, 60.0, 20.0);
+            let mut place = Rect::default();
+            let text = "Several words that need about four lines at this width";
+            draw(1.0, |canvas| place = canvas.text(area, text, &style));
+            place.h
+        };
+        assert_eq!((height(1), height(2), height(3)), (10.0, 20.0, 30.0));
+        assert!(height(0) > height(3));
+    }
 }

@@ -2,9 +2,9 @@
 
 use crate::{Color, Pixmap, pixel};
 use cosmic_text::{
-    Align as Edge, Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FeatureTag, FontFeatures,
-    FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping, SwashCache, SwashContent, SwashImage,
-    Weight, Wrap, fontdb,
+    Align as Edge, Attrs, Buffer, CacheKey, CacheKeyFlags, Ellipsize, EllipsizeHeightLimit, Family,
+    FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping, SwashCache,
+    SwashContent, SwashImage, Weight, Wrap, fontdb,
 };
 use std::{borrow::Cow, collections::HashMap, rc::Rc, sync::Arc};
 
@@ -116,6 +116,17 @@ impl Line {
         Self {
             width: run.line_w,
             spots,
+        }
+    }
+
+    /// Removes the space that a shortened last line can begin with.
+    fn trim_start(&mut self, run: &LayoutRun<'_>) {
+        let blank = |glyph: &LayoutGlyph| run.text[glyph.start..glyph.end].trim().is_empty();
+        let blanks = run.glyphs.iter().take_while(|glyph| blank(glyph)).count();
+        if let Some(first) = run.glyphs.get(blanks).filter(|_| blanks > 0 && !run.rtl) {
+            self.spots.drain(..blanks);
+            self.spots.iter_mut().for_each(|spot| spot.x -= first.x);
+            self.width -= first.x;
         }
     }
 }
@@ -230,19 +241,39 @@ impl Default for Fonts {
 }
 
 impl Fonts {
-    /// Splits text into positioned glyphs. `scale` is the number of device
-    /// pixels in a logical unit.
+    /// Splits text into positioned glyphs. Text that does not fit in `width` is
+    /// wrapped, or cut off with an ellipsis after its last line. `scale` is the
+    /// number of device pixels in a logical unit.
     pub(crate) fn layout(
         &mut self,
         text: &str,
         style: &TextStyle,
-        _width: f32,
+        width: f32,
         scale: f32,
     ) -> Layout {
-        let buffer = self.shape(text, style, scale);
+        // Most text fits, and shaped without a limit it does not depend on it.
+        let whole = self.lay_out(text, style, None, scale);
+        let fits = whole.width <= width * scale + 0.5;
+        if fits && (style.lines == 0 || whole.lines.len() <= style.lines) {
+            return whole;
+        }
+        self.lay_out(text, style, Some(width * scale), scale)
+    }
+
+    fn lay_out(&mut self, text: &str, style: &TextStyle, limit: Option<f32>, scale: f32) -> Layout {
+        let buffer = self.shape(text, style, limit, scale);
         let mut layout = Layout::default();
-        for run in buffer.layout_runs() {
-            let line = Line::new(&run);
+        let most = if style.lines == 0 {
+            usize::MAX
+        } else {
+            style.lines
+        };
+        let shown = if limit.is_some() { most } else { usize::MAX };
+        for run in buffer.layout_runs().take(shown) {
+            let mut line = Line::new(&run);
+            if !layout.lines.is_empty() {
+                line.trim_start(&run);
+            }
             layout.width = layout.width.max(line.width);
             layout.height = run.line_top + run.line_height;
             layout.lines.push(line);
@@ -250,10 +281,23 @@ impl Fonts {
         layout
     }
 
-    fn shape(&mut self, text: &str, style: &TextStyle, scale: f32) -> Buffer {
+    fn shape(&mut self, text: &str, style: &TextStyle, limit: Option<f32>, scale: f32) -> Buffer {
         let size = style.size * scale;
         let mut buffer = Buffer::new_empty(Metrics::new(size, (size * style.leading).round()));
-        buffer.set_wrap(Wrap::None);
+        let last_line = EllipsizeHeightLimit::Lines(style.lines);
+        match (limit, style.lines) {
+            (None, _) => buffer.set_wrap(Wrap::None),
+            (Some(_), 0) => buffer.set_wrap(Wrap::WordOrGlyph),
+            (Some(_), lines) => {
+                buffer.set_wrap(if lines == 1 {
+                    Wrap::None
+                } else {
+                    Wrap::WordOrGlyph
+                });
+                buffer.set_ellipsize(Ellipsize::End(last_line));
+            }
+        }
+        buffer.set_size(limit, None);
         let mut features = FontFeatures::new();
         if style.digits {
             features.enable(FeatureTag::new(b"tnum"));
@@ -333,5 +377,17 @@ mod tests {
         assert_eq!(spots.len(), 3);
         assert!(fonts.glyph(spots[0].place(0.0, 0.0).0).is_some());
         assert!(fonts.glyph(spots[1].place(0.0, 0.0).0).is_none());
+    }
+
+    #[test]
+    fn the_last_line_does_not_start_with_a_space() {
+        let style = STYLE.lines(2);
+        let text = "words that will not fit on two lines of this width at all";
+        for width in 60..90 {
+            let layout = Fonts::default().layout(text, &style, width as f32, 1.0);
+            assert_eq!(layout.lines.len(), 2);
+            assert_eq!(layout.lines[1].spots[0].x, 0.0, "at {width}");
+            assert!(layout.width <= width as f32 + 0.5, "at {width}");
+        }
     }
 }
