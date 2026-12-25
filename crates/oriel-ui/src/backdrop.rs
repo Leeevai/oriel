@@ -1,10 +1,11 @@
 //! What is behind the content: the shape itself, its shadow and its edge.
 
 use crate::{State, Ui};
-use oriel_draw::{Color, Rect, Shape};
+use oriel_core::settings::Background;
+use oriel_draw::{Color, Paint, Point, Rect, Shape};
 
 /// Draws the shape, which is `open` to some extent from 0 to 1.
-pub(crate) fn draw(ui: &mut Ui, shape: Shape, _body: Rect, open: f32, state: &State) {
+pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &State) {
     if !ui.is_painting() {
         return;
     }
@@ -14,10 +15,41 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, _body: Rect, open: f32, state: &St
         let shadow = Color::BLACK.faded(open * appearance.shadow / 100.0);
         ui.canvas.shadow(shape, 18.0, shadow);
     }
-    ui.canvas.fill(shape, look.background);
+    // The closed shape hides behind a real notch, so it has to be black there.
+    let closed = if state.screen.notch.is_some() {
+        Color::BLACK
+    } else {
+        look.background
+    };
+    let plain = closed.mix(look.background, open);
+    match appearance.background {
+        Background::Solid => ui.canvas.fill(shape, plain),
+        Background::Gradient => {
+            ui.canvas.fill(shape, plain);
+            let second = Color::from_hex(&appearance.gradient_color).unwrap_or(look.background);
+            let colors = [look.background.faded(open), second.faded(open)];
+            ui.canvas
+                .fill(shape, slanted(body, appearance.gradient_angle, &colors));
+        }
+        Background::Artwork => ui.canvas.fill(shape, plain),
+    }
     let border = open * appearance.border / 100.0;
     if border > 0.0 {
         ui.canvas.outline(shape, 1.0, look.text.faded(border * 0.8));
+    }
+}
+
+/// A gradient across `area`. At 180° it goes from top to bottom, at 90° from
+/// left to right.
+fn slanted(area: Rect, degrees: f32, colors: &[Color]) -> Paint {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    // As long as needed to reach the corners, like in CSS.
+    let half = (area.w * sin.abs() + area.h * cos.abs()) / 2.0;
+    let center = area.center();
+    Paint::Linear {
+        from: Point::new(center.x - sin * half, center.y + cos * half),
+        to: Point::new(center.x + sin * half, center.y - cos * half),
+        ramp: oriel_draw::Ramp::even(colors),
     }
 }
 
@@ -61,5 +93,21 @@ mod tests {
         let without = state(|settings| settings.appearance.shadow = 0.0);
         assert_eq!(at(&without, 100, 90), 0);
         assert_eq!(at(&without, 100, 40), 0xFF00_0000);
+    }
+
+    #[test]
+    fn a_gradient_goes_where_it_points() {
+        let blue = |angle: f32| {
+            state(|settings| {
+                settings.appearance.background = Background::Gradient;
+                settings.appearance.gradient_color = "#0000ff".into();
+                settings.appearance.gradient_angle = angle;
+            })
+        };
+        let down = blue(180.0);
+        assert!(at(&down, 100, 75) & 0xFF > at(&down, 100, 5) & 0xFF);
+        let right = blue(90.0);
+        assert!(at(&right, 150, 40) & 0xFF > at(&right, 50, 40) & 0xFF);
+        assert_eq!(at(&right, 100, 10) & 0xFF, at(&right, 100, 70) & 0xFF);
     }
 }
