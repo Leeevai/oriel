@@ -70,17 +70,19 @@ impl Ui<'_> {
         scroll.target = scroll.target.clamp(0.0, furthest);
         if self.is_painting() {
             let left = scroll.target - scroll.offset;
-            if left.abs() > 0.5 && self.look.pace > 0.0 {
-                // A frame may be painted in parts, and those have to fit together.
-                if scroll.drawn != self.now() {
+            // A frame may be painted in parts, and those have to fit together.
+            if scroll.drawn != self.now() {
+                if left.abs() > 0.5 && self.look.pace > 0.0 {
                     let time = (self.now() - scroll.drawn).clamp(FRAME, 0.05) as f32;
                     scroll.offset += left * (1.0 - (-18.0 * time).exp());
+                } else {
+                    scroll.offset = scroll.target;
                 }
-                self.redraw_at(self.now() + FRAME, area);
-            } else {
-                scroll.offset = scroll.target;
+                scroll.drawn = self.now();
             }
-            scroll.drawn = self.now();
+            if scroll.offset != scroll.target {
+                self.redraw_at(self.now() + FRAME, area);
+            }
         }
         scroll.offset = scroll.offset.clamp(0.0, furthest);
         self.memory.scrolls.insert(id, scroll);
@@ -290,13 +292,17 @@ mod tests {
     fn all_parts_of_a_frame_show_the_same_place() {
         let mut bench = Bench::new(50, 40);
         bench.send(Event::Moved(Point::new(20.0, 20.0)), list);
-        bench.send(turn(-1.0, false), list);
-        bench.now += 0.02;
-        let first = bench.paint(list);
-        assert!(first < 0.0, "{first}");
-        assert_eq!(bench.paint(list), first);
-        bench.now += 0.02;
-        assert!(bench.paint(list) < first, "it goes on");
+        bench.send(turn(-40.0, false), list);
+        let mut places = vec![0.0];
+        while places.last() != Some(&-40.0) {
+            bench.now += 0.02;
+            let place = bench.paint(list);
+            assert!(place < places[places.len() - 1], "{places:?}, {place}");
+            assert_eq!(bench.paint(list), place, "the other part");
+            assert!(place == -40.0 || !bench.memory.wakes.is_empty());
+            places.push(place);
+        }
+        assert!(places.len() > 5, "{places:?}");
     }
 
     #[test]
