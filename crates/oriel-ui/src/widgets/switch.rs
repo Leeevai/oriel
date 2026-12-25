@@ -15,7 +15,9 @@ impl Ui<'_> {
             width,
             height,
         );
-        let response = self.interact(id, place);
+        let mut response = self.interact(id, place);
+        self.focusable(id, place, &mut response);
+        self.focus_ring(&response, place, height / 2.0);
         self.point_with(&response, Pointer::Hand);
         let share = self.ease_bool(id, on, place);
         let look = self.look;

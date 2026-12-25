@@ -123,9 +123,10 @@ impl Ui<'_> {
     /// A field for text. The text itself is kept by whoever calls this.
     pub fn field(&mut self, id: impl Hash, area: Rect, text: &str, field: Field) -> Edited {
         let id = Id::new(id);
-        let response = self.interact(id, area);
+        let mut response = self.interact(id, area);
+        self.focusable(id, area, &mut response);
         self.point_with(&response, Pointer::Text);
-        let wanted = response.pressed.is_some();
+        let wanted = response.pressed.is_some() || response.focused && !self.is_painting();
         let has_cursor = self
             .memory
             .editing
@@ -206,6 +207,7 @@ impl Ui<'_> {
         if escape || click && response.pressed.is_none() {
             if escape {
                 self.event = None;
+                self.memory.focus = None;
             }
             self.redraw(area);
         } else {

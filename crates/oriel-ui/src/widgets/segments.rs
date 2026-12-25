@@ -26,7 +26,9 @@ impl Ui<'_> {
 
         let mut clicked = None;
         for (index, (label, place)) in labels.iter().zip(inside.columns(count, 0.0)).enumerate() {
-            let response = self.interact(id.part(index), place);
+            let mut response = self.interact(id.part(index), place);
+            self.focusable(id.part(index), place, &mut response);
+            self.focus_ring(&response, place, radius - 2.0);
             self.point_with(&response, Pointer::Hand);
             let on = index == chosen || response.hovered;
             let lit = self.ease_bool(id.part(index), on, place);

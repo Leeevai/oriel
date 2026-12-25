@@ -1,6 +1,6 @@
 //! A slider for numbers.
 
-use crate::{Id, Pointer, Ui};
+use crate::{Event, Id, Key, Pointer, Ui};
 use oriel_draw::{Color, Point, Rect, Shape};
 use std::{hash::Hash, ops::RangeInclusive};
 
@@ -18,7 +18,8 @@ impl Ui<'_> {
         let (min, max) = range.into_inner();
         let radius = 7.0;
         let place = area.centered(area.w, 22.0_f32.min(area.h));
-        let response = self.interact(id, place);
+        let mut response = self.interact(id, place);
+        self.focusable(id, place, &mut response);
         self.point_with(&response, Pointer::Hand);
         let lit = self.ease_bool(id, response.hovered || response.held, place);
         let snap = |value: f32| {
@@ -29,6 +30,19 @@ impl Ui<'_> {
         let moved = response.drag.map(|at| {
             let share = ((at.x - area.x - radius) / length).clamp(0.0, 1.0);
             snap(min + share * (max - min))
+        });
+        let moved = moved.or_else(|| {
+            let Some(Event::Key { key, .. }) = &self.event else {
+                return None;
+            };
+            let to = match key {
+                Key::Left if response.focused => snap(value - step),
+                Key::Right if response.focused => snap(value + step),
+                _ => return None,
+            };
+            self.event = None;
+            self.redraw(place);
+            Some(to)
         });
         let shown = moved.unwrap_or(value);
         let share = ((shown - min) / (max - min)).clamp(0.0, 1.0);
@@ -45,6 +59,7 @@ impl Ui<'_> {
         let shape = Shape::Rounded(body, radius.into());
         self.canvas.shadow(shape, 3.0, Color::BLACK.faded(0.4));
         self.canvas.circle(knob, radius, Color::WHITE);
+        self.focus_ring(&response, body, radius);
         moved.filter(|moved| *moved != value)
     }
 }

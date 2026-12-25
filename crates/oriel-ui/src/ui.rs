@@ -7,11 +7,11 @@
 //! remember in between is kept in [`Memory`].
 
 use crate::{
-    Button, Event, Look, Pointer,
+    Button, Event, Key, Look, Pointer,
     motion::{FRAME, Tween},
     widgets::{Editing, Menu, Scroll, Tip},
 };
-use oriel_draw::{Canvas, Point, Rect, TextStyle};
+use oriel_draw::{Canvas, Point, Rect, Shape, TextStyle};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher as _},
@@ -77,6 +77,10 @@ pub struct Memory {
     pub(crate) tip: Option<Tip>,
     /// Where the last tip was drawn.
     pub(crate) tip_area: Option<Rect>,
+    /// The widget that the keyboard acts on.
+    pub(crate) focus: Option<Id>,
+    /// The widgets that can have it, in order.
+    order: Vec<Id>,
 }
 
 /// What the pointer does with a widget.
@@ -94,6 +98,8 @@ pub struct Response {
     pub secondary: bool,
     /// Where the pointer is while the button is held.
     pub drag: Option<Point>,
+    /// The keyboard acts on it.
+    pub focused: bool,
 }
 
 /// One pass over the interface.
@@ -134,6 +140,9 @@ impl<'a> Ui<'a> {
         }
         memory.shape = Pointer::Arrow;
         memory.tip = None;
+        if !painting {
+            memory.order.clear();
+        }
         let covered = memory.menu.is_some();
         Self {
             canvas,
@@ -283,8 +292,71 @@ impl<'a> Ui<'a> {
         self.ease(id, if on { 1.0 } else { 0.0 }, area)
     }
 
+    /// Lets the Tab key reach a widget. Enter and the space bar then click it.
+    pub fn focusable(&mut self, id: Id, area: Rect, response: &mut Response) {
+        if !self.painting {
+            self.memory.order.push(id);
+        }
+        response.focused = self.memory.focus == Some(id);
+        if !response.focused {
+            return;
+        }
+        let pressed = match &self.event {
+            Some(Event::Key {
+                key: Key::Enter, ..
+            }) => true,
+            Some(Event::Typed(text)) => text == " ",
+            _ => false,
+        };
+        if pressed {
+            self.event = None;
+            response.clicked = true;
+            self.redraw(area);
+        }
+    }
+
+    /// Shows which widget the keyboard acts on.
+    pub fn focus_ring(&mut self, response: &Response, area: Rect, radius: f32) {
+        if response.focused {
+            let color = self.look.accent;
+            let shape = Shape::Rounded(area.inset(-2.0), (radius + 2.0).into());
+            self.canvas.outline(shape, 1.5, color);
+        }
+    }
+
+    /// Goes to the next widget when Tab was pressed, or back with Shift.
+    fn move_focus(&mut self) {
+        let Some(Event::Key {
+            key: Key::Tab,
+            held,
+        }) = self.event
+        else {
+            return;
+        };
+        let order = &self.memory.order;
+        let count = order.len();
+        let at = self
+            .memory
+            .focus
+            .and_then(|id| order.iter().position(|other| *other == id));
+        let next = match at {
+            _ if count == 0 => return,
+            None if held.shift => count - 1,
+            None => 0,
+            Some(at) if held.shift => (at + count - 1) % count,
+            Some(at) => (at + 1) % count,
+        };
+        self.memory.focus = Some(order[next]);
+        self.memory.editing = None;
+        self.redraw(self.clip);
+    }
+
     /// Ends the pass.
     pub fn finish(mut self) {
+        self.move_focus();
+        if matches!(self.event, Some(Event::Pressed { .. })) && self.memory.focus.take().is_some() {
+            self.redraw(self.clip);
+        }
         let id = |hot: Option<(Id, Rect)>| hot.map(|(id, _)| id);
         if id(self.under) != id(self.memory.hot) {
             for (_, area) in [self.under, self.memory.hot].into_iter().flatten() {
@@ -403,5 +475,39 @@ mod tests {
         bench.now += 1.0;
         assert_eq!(bench.paint(|ui| ui.ease(id, 3.0, LEFT)), 3.0);
         assert!(bench.memory.wakes.is_empty(), "nothing is left to do");
+    }
+
+    #[test]
+    fn tab_goes_from_widget_to_widget() {
+        let mut bench = Bench::new(100, 40);
+        let page = |ui: &mut Ui| {
+            [("a", LEFT), ("b", RIGHT)].map(|(id, area)| {
+                let mut response = ui.interact(Id::new(id), area);
+                ui.focusable(Id::new(id), area, &mut response);
+                response
+            })
+        };
+        let tab = |shift| Event::Key {
+            key: Key::Tab,
+            held: crate::Modifiers {
+                shift,
+                ..Default::default()
+            },
+        };
+        let mut focus = |shift| {
+            bench.send(tab(shift), page);
+            bench.paint(page).map(|response| response.focused)
+        };
+        assert_eq!(focus(false), [true, false]);
+        assert_eq!(focus(false), [false, true]);
+        assert_eq!(focus(false), [true, false]);
+        assert_eq!(focus(true), [false, true]);
+        let enter = Event::Key {
+            key: Key::Enter,
+            held: Default::default(),
+        };
+        assert!(bench.send(enter, page)[1].clicked);
+        bench.click(10.0, 10.0, page);
+        assert!(!bench.paint(page)[1].focused, "clicking ends it");
     }
 }

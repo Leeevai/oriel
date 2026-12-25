@@ -18,7 +18,8 @@ impl Ui<'_> {
     /// An area that lights up under the pointer. Draw its content on top.
     pub fn tile(&mut self, id: impl Hash, area: Rect, radius: f32) -> Response {
         let id = Id::new(id);
-        let response = self.interact(id, area);
+        let mut response = self.interact(id, area);
+        self.focusable(id, area, &mut response);
         self.point_with(&response, Pointer::Hand);
         let lit = self.ease_bool(id, response.hovered, area);
         if lit > 0.0 {
@@ -29,13 +30,15 @@ impl Ui<'_> {
             };
             self.canvas.rounded(area, radius, color.faded(lit));
         }
+        self.focus_ring(&response, area, radius);
         response
     }
 
     /// A button with a word or two on it.
     pub fn button(&mut self, id: impl Hash, area: Rect, label: &str, tone: Tone) -> bool {
         let id = Id::new(id);
-        let response = self.interact(id, area);
+        let mut response = self.interact(id, area);
+        self.focusable(id, area, &mut response);
         self.point_with(&response, Pointer::Hand);
         let lit = self.ease_bool(id, response.hovered, area);
         let look = self.look;
@@ -51,6 +54,7 @@ impl Ui<'_> {
         let body = if response.held { area.inset(0.5) } else { area };
         let radius = (body.h / 2.0).min(9.0);
         self.canvas.rounded(body, radius, fill.mix(strong, lit));
+        self.focus_ring(&response, area, radius);
         let style = look.text(12.0).weight(550).align(Align::Center);
         let style = oriel_draw::TextStyle {
             color: text,
