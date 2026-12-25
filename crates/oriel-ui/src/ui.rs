@@ -62,6 +62,8 @@ pub struct Memory {
     pub(crate) hot: Option<(Id, Rect)>,
     /// The widget on which the button went down, and where it can be seen.
     pub(crate) held: Option<(Id, Rect)>,
+    /// The slider that was pressed last, and where it was then. What it changes may move it.
+    pub(crate) grip: Option<(Id, Rect)>,
     tweens: HashMap<Id, (Tween, u32)>,
     /// When widgets appeared.
     appeared: HashMap<Id, (f64, u32)>,
