@@ -84,6 +84,13 @@ fn artwork_side(height: f32) -> f32 {
 pub(crate) fn size(state: &State, place: &Place) -> Size {
     let content = Content::of(state);
     let (left, right) = content.sides(place.idle.h);
+    if content.is_empty() && state.settings.panel.hide_idle && place.notch.is_none() {
+        // A strip stays, to have something to point at.
+        return Size {
+            w: place.idle.w,
+            h: STRIP,
+        };
+    }
     let w = match place.notch {
         // Both sides are equally wide, so that the notch stays in the middle.
         Some(_) => {
@@ -97,6 +104,9 @@ pub(crate) fn size(state: &State, place: &Place) -> Size {
     };
     Size { w, h: place.idle.h }
 }
+
+/// Height of what is left of a hidden shape.
+const STRIP: f32 = 4.0;
 
 /// Draws what is on the closed shape, in the upper part of `body`.
 pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
@@ -217,5 +227,15 @@ mod tests {
         assert_eq!(Content::of(&state).files, 1);
         state.settings.shelf.badge = false;
         assert!(Content::of(&state).is_empty());
+    }
+
+    #[test]
+    fn an_idle_shape_can_hide() {
+        let mut state = state(None, false);
+        state.settings.panel.hide_idle = true;
+        let height = |state: &State| size(state, &Place::new(&state.screen, &state.settings)).h;
+        assert_eq!(height(&state), 30.0, "there is still a song");
+        state.media = MediaState::default();
+        assert_eq!(height(&state), STRIP);
     }
 }
