@@ -407,7 +407,8 @@ fn draw_line(ui: &mut Ui, place: Rect, line: &Line, state: &State, panel: &mut P
         }
         Line::Earlier(count) => {
             let all = &mut panel.local.calendar.earlier;
-            let response = ui.tile("earlier", place.inset_xy(0.0, 1.0), 7.0);
+            let id = Id::new("earlier");
+            let response = ui.tile(id, place.inset_xy(0.0, 1.0), 7.0);
             ui.point_with(&response, Pointer::Hand);
             let mut row = place.inset_xy(8.0, 0.0);
             let mark = row.cut_left(11.0).centered(10.0, 10.0);

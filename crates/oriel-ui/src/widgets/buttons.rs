@@ -16,8 +16,7 @@ pub enum Tone {
 
 impl Ui<'_> {
     /// An area that lights up under the pointer. Draw its content on top.
-    pub fn tile(&mut self, id: impl Hash, area: Rect, radius: f32) -> Response {
-        let id = Id::new(id);
+    pub fn tile(&mut self, id: Id, area: Rect, radius: f32) -> Response {
         let mut response = self.interact(id, area);
         self.focusable(id, area, &mut response);
         self.point_with(&response, Pointer::Hand);
