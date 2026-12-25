@@ -53,7 +53,9 @@ mod tests {
                     .map(|&cover| usize::from(cover) / 255)
                     .sum();
                 assert!(covered > 20, "{icon:?} {style:?} covers {covered} pixels");
-                assert!(stencil.left >= 0 && stencil.top >= 0, "{icon:?} {style:?}");
+                // Some icons touch the edge of their grid.
+                let (left, top) = (stencil.left, stencil.top);
+                assert!(left >= -1 && top >= -1, "{icon:?} {style:?}: {left}, {top}");
             }
         }
     }

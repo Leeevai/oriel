@@ -724,7 +724,8 @@ mod tests {
             assert_eq!(paragraph.offset_at(point), offset, "{cursor:?}");
         }
         assert_eq!(paragraph.cursor(0).x, 0.0);
-        assert!(paragraph.cursor(24).y > paragraph.cursor(11).y);
+        assert_eq!(paragraph.cursor(25).y, paragraph.cursor(11).y);
+        assert!(paragraph.cursor(26).y > paragraph.cursor(25).y);
         assert_eq!(paragraph.size().h, 4.0 * paragraph.cursor(0).h);
     }
 

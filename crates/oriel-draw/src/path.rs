@@ -214,7 +214,8 @@ mod tests {
         let mut path = Path::new();
         path.arc(Point::new(50.0, 50.0), 30.0, 0.0, 1.0);
         let (_, covered) = area(&path, Style::default(), PAGE);
-        assert!((covered - 2827.4).abs() < 8.0, "{covered}");
+        // Curves become short lines, which cost up to a tenth of a pixel in radius.
+        assert!((covered - 2827.4).abs() < 18.0, "{covered}");
     }
 
     #[test]
