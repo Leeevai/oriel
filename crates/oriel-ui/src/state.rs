@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDateTime, TimeDelta, Timelike};
 use oriel_core::{
     clipboard::ClipboardHistory,
     format,
+    launcher::{App, Uses},
     media::MediaState,
     settings::{Clock, Settings},
     shelf::Shelf,
@@ -42,6 +43,13 @@ pub struct State {
     /// The names of all screens.
     pub screens: Vec<String>,
     pub timers: Timers,
+    /// The applications that are installed, sorted by their names.
+    pub apps: Arc<[App]>,
+    /// What was opened with the launcher.
+    pub uses: Uses,
+    /// The icons of applications, by their paths. Where there is none, it was
+    /// asked for.
+    pub icons: HashMap<String, Option<Picture>>,
 }
 
 impl State {
@@ -64,6 +72,20 @@ impl State {
             measured: f64::NEG_INFINITY,
             screens: Vec::new(),
             timers: Timers::default(),
+            apps: Arc::default(),
+            uses: Uses::default(),
+            icons: HashMap::new(),
+        }
+    }
+
+    /// Takes in which applications are installed.
+    pub fn set_apps(&mut self, mut apps: Vec<App>) {
+        apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.path.clone()));
+        apps.dedup_by(|a, b| a.path == b.path);
+        if apps != *self.apps {
+            self.icons
+                .retain(|path, _| apps.iter().any(|app| app.path == *path));
+            self.apps = apps.into();
         }
     }
 
@@ -140,6 +162,29 @@ mod tests {
         assert_eq!(state.clock(), "17:13");
         assert_eq!(state.clock_in(7 * 3_600_000), "0:13");
         assert_eq!(state.unix, 1_700_000_000_000);
+    }
+
+    #[test]
+    fn applications_are_sorted_and_only_new_ones_are_news() {
+        let screen = Screen {
+            size: Size { w: 100.0, h: 100.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        let app = |name: &str| App {
+            name: name.into(),
+            path: format!("/{name}.app"),
+        };
+        state.set_apps(vec![app("Zebra"), app("ant"), app("Zebra"), app("Bee")]);
+        let names: Vec<_> = state.apps.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(names, ["ant", "Bee", "Zebra"]);
+        state.icons.insert("/Bee.app".into(), None);
+        let before = state.apps.clone();
+        state.set_apps(vec![app("Bee"), app("ant"), app("Zebra")]);
+        assert!(Arc::ptr_eq(&before, &state.apps));
+        state.set_apps(vec![app("ant")]);
+        assert!(state.icons.is_empty());
     }
 
     #[test]

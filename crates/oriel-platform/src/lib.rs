@@ -21,6 +21,7 @@ pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
 
 use oriel_core::{
+    launcher::App,
     media::{MediaCommand, MediaState},
     stats::{BatteryInfo, StatsSnapshot},
 };
@@ -126,6 +127,8 @@ pub enum Message {
         /// What it looks like.
         picture: Option<Picture>,
     },
+    /// The applications that are installed, in any order.
+    Apps(Vec<App>),
     /// Something the program sends itself.
     Note(String),
     /// Something was copied.
@@ -213,6 +216,9 @@ pub trait Host {
     fn watch_media(&mut self, on: bool, trace: bool);
     /// Tells the player something.
     fn media(&mut self, command: MediaCommand);
+    /// Looks for the applications that are installed. The answer is a
+    /// [`Message::Apps`].
+    fn find_apps(&mut self);
     /// The name of an application, from its identifier.
     fn app_name(&self, id: &str) -> String;
     /// Brings an application to the front, by its identifier.

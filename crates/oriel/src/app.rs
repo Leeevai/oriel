@@ -713,6 +713,7 @@ impl Handler for App {
                     self.state.pictures.insert(path, picture);
                 }
             }
+            Message::Apps(apps) => self.state.set_apps(apps),
             Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
@@ -834,6 +835,10 @@ mod tests {
         fn watch_media(&mut self, _on: bool, _trace: bool) {}
 
         fn media(&mut self, _command: oriel_core::media::MediaCommand) {}
+
+        fn find_apps(&mut self) {
+            self.asked.push("apps".into());
+        }
 
         fn app_name(&self, id: &str) -> String {
             id.to_string()

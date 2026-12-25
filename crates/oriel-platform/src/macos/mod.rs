@@ -1,5 +1,6 @@
 //! macOS: an application without a Dock icon, and its one window.
 
+mod apps;
 mod clipboard;
 mod events;
 mod keys;
@@ -363,6 +364,14 @@ impl Host for MacHost {
         if let Some(helper) = &mut self.media {
             helper.send(command);
         }
+    }
+
+    fn find_apps(&mut self) {
+        let proxy = self.proxy();
+        std::thread::Builder::new()
+            .name("apps".into())
+            .spawn(move || proxy.send(Message::Apps(apps::installed())))
+            .ok();
     }
 
     fn app_name(&self, id: &str) -> String {
