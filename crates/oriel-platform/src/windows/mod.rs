@@ -8,6 +8,7 @@ mod drop;
 mod events;
 mod files;
 mod frames;
+pub(crate) mod gpu;
 mod keys;
 mod login;
 mod media;

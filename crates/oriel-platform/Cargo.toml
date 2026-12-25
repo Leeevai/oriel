@@ -54,6 +54,7 @@ windows = { workspace = true, features = [
     "Media_Control",
     "Storage_Search",
     "Storage_Streams",
+    "Wdk_Graphics_Direct3D",
     "Win32_Devices_Display",
     "Win32_Globalization",
     "Win32_Graphics_Dwm",

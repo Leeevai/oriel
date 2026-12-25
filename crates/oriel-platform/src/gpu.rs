@@ -1,5 +1,7 @@
 //! How busy the graphics processors are.
 
+#[cfg(windows)]
+use crate::windows::gpu as system;
 use oriel_core::stats::GpuSample;
 
 /// Reads every graphics processor that says how busy it is.
@@ -137,7 +139,7 @@ mod system {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod system {
     use super::GpuSample;
 
