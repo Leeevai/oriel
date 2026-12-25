@@ -50,6 +50,7 @@ pub(crate) fn paint(
     state: &State,
 ) -> Paint {
     let strength = open * appearance.artwork_strength / 100.0;
+    let dark = look.text == Color::WHITE;
     let lit = |light: Picture| Paint::Stretch {
         picture: light,
         area: body,
@@ -59,12 +60,12 @@ pub(crate) fn paint(
         _ if open == 0.0 => plain.into(),
         (Background::Aurora, _) => {
             let colors = lights(state, look, &appearance.gradient_color);
-            lit(aurora(plain, colors, strength))
+            lit(aurora(plain, colors, strength, dark))
         }
-        (Background::Artwork, Some(cover)) => lit(blurred(plain, &cover.ambient, strength)),
+        (Background::Artwork, Some(cover)) => lit(blurred(plain, &cover.ambient, strength, dark)),
         (Background::Gradient, _) => {
             let second = Color::from_hex(&appearance.gradient_color).unwrap_or(plain);
-            let colors = [plain, plain.mix(second, open)];
+            let colors = [plain, plain.mix(held(second, dark), open)];
             slanted(body, appearance.gradient_angle, &colors)
         }
         _ => plain.into(),
@@ -101,9 +102,33 @@ fn lights(state: &State, look: &Look, second: &str) -> [Color; 2] {
     })
 }
 
+/// Holds back a colour as far as it takes to read white text on it when all is
+/// `dark`, and black text otherwise.
+fn held(color: Color, dark: bool) -> Color {
+    // How bright it may be below white text, and has to be below black text.
+    const MOST: f32 = 0.15;
+    const LEAST: f32 = 0.5;
+    // Close enough to the luminance, and much quicker for many colours.
+    let square = |channel: u8| (f32::from(channel) / 255.0).powi(2);
+    let bright = 0.2126 * square(color.r) + 0.7152 * square(color.g) + 0.0722 * square(color.b);
+    if dark && bright > MOST {
+        let less = 1.0 - (MOST / bright).sqrt();
+        // Yellow gets brown on its way to black, not olive.
+        let [hue, saturation, lightness] = color.to_hsl();
+        let yellow = (1.0 - (hue - 55.0).abs() / 35.0).max(0.0);
+        let color = Color::from_hsl(hue - 36.0 * yellow * less, saturation, lightness);
+        color.mix(Color::BLACK, less)
+    } else if !dark && bright < LEAST {
+        let (is, wanted) = (bright.sqrt(), LEAST.sqrt());
+        color.mix(Color::WHITE, (wanted - is) / (1.0 - is))
+    } else {
+        color
+    }
+}
+
 /// Light that rises from the lower corners. The top stays plain, to go with the
 /// edge of the screen.
-fn aurora(plain: Color, colors: [Color; 2], strength: f32) -> Picture {
+fn aurora(plain: Color, colors: [Color; 2], strength: f32, dark: bool) -> Picture {
     /// Where each light is, how far it reaches, and how strong it is.
     const PLACES: [([f32; 2], [f32; 2], f32); 2] = [
         ([0.12, 1.16], [0.78, 0.98], 0.9),
@@ -117,16 +142,17 @@ fn aurora(plain: Color, colors: [Color; 2], strength: f32) -> Picture {
             let near = (1.0 - x * x - y * y).max(0.0);
             color = color.mix(*light, near * near * share * strength);
         }
-        color
+        held(color, dark)
     })
 }
 
 /// The artwork without its shapes, coming up from below.
-fn blurred(plain: Color, ambient: &Picture, strength: f32) -> Picture {
+fn blurred(plain: Color, ambient: &Picture, strength: f32, dark: bool) -> Picture {
     Picture::from_fn(LIGHT.0, LIGHT.1, |across, down| {
         let rise = (down * 1.15).min(1.0);
         let rise = rise * rise * (3.0 - 2.0 * rise);
-        plain.mix(ambient.color_at(across, down), rise * strength)
+        let color = held(ambient.color_at(across, down), dark);
+        plain.mix(color, rise * strength)
     })
 }
 
@@ -148,7 +174,7 @@ fn slanted(area: Rect, degrees: f32, colors: &[Color]) -> Paint {
 mod tests {
     use super::*;
     use crate::{Cover, Screen, bench::Bench};
-    use oriel_core::settings::Settings;
+    use oriel_core::{settings::Settings, themes::THEMES};
     use oriel_draw::{Picture, Pixmap, Size};
     use std::sync::Arc;
 
@@ -241,6 +267,35 @@ mod tests {
         let red = |pixel: u32| pixel >> 16 & 0xFF;
         assert!(red(at(&state, 100, 70)) > 60);
         assert!(red(at(&state, 100, 2)) < 10);
+    }
+
+    #[test]
+    fn text_can_be_read_on_every_cover() {
+        for (theme, cover) in [
+            ("Artwork", 0xFFFF_FFFF),
+            ("Artwork", 0xFFFF_E600),
+            ("Snow", 0xFF00_0000),
+        ] {
+            let picture = Picture::new(Pixmap::from_pixels(4, 4, vec![cover; 16]));
+            let mut state = state(|settings| {
+                let theme = THEMES.iter().find(|one| one.name == theme);
+                theme.unwrap().apply(&mut settings.appearance);
+                settings.appearance.background = Background::Artwork;
+                settings.appearance.artwork_strength = 100.0;
+            });
+            let ambient = picture.ambient();
+            let accents = picture.accents(2);
+            state.cover = Some(Arc::new(Cover {
+                picture,
+                ambient,
+                accents,
+            }));
+            let [_, r, g, b] = at(&state, 100, 72).to_be_bytes();
+            let behind = Color::rgb(r, g, b);
+            let text = Color::from_hex(&state.settings.appearance.background_color);
+            let contrast = text.unwrap().readable().contrast(behind);
+            assert!(contrast > 4.5, "{theme} with {cover:x}: {contrast}");
+        }
     }
 
     #[test]
