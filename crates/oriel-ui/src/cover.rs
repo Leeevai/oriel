@@ -172,7 +172,7 @@ fn placeholder(ui: &mut Ui, area: Rect, radius: f32) {
 mod tests {
     use super::*;
     use crate::{Screen, bench::Bench};
-    use oriel_core::settings::Settings;
+    use oriel_core::{media::MediaState, settings::Settings};
     use oriel_draw::{Picture, Pixmap, Size};
 
     fn cover(color: u32) -> Option<Arc<Cover>> {
@@ -202,7 +202,11 @@ mod tests {
             (bench.target.row(20)[20] >> 16 & 0xFF, covers.share)
         };
         // The first one is there at once, unless it comes late.
-        state.media.title = "Song".into();
+        state.media = MediaState {
+            available: true,
+            title: "Song".into(),
+            ..MediaState::default()
+        };
         state.cover = cover(0xFFFF_0000);
         assert_eq!(red(&state, 0.0), (255, 0.0));
         assert_eq!(red(&state, 9.0), (255, 1.0));
@@ -215,7 +219,7 @@ mod tests {
         state.cover = cover(0xFFFF_0000);
         red(&state, 9.0);
         red(&state, 9.0);
-        (state.cover, state.media.title) = (None, String::new());
+        (state.cover, state.media) = Default::default();
         red(&state, 9.0);
         assert_eq!(red(&state, CHANGE / 2.0).0, 255);
     }
