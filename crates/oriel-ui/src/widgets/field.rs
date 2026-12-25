@@ -421,7 +421,7 @@ impl Ui<'_> {
         let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
         let place = Rect { w: 1.5, ..cursor }.inset_xy(0.0, 1.0);
         let blinks = ((self.now() - editing.touched) / BLINK) as u64;
-        if blinks % 2 == 0 {
+        if blinks.is_multiple_of(2) {
             self.canvas.rect(place, look.accent);
         }
         self.redraw_at(editing.touched + (blinks + 1) as f64 * BLINK, place);
