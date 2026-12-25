@@ -1,5 +1,6 @@
 //! The pages of the open panel.
 
+mod about;
 mod calendar;
 mod clipboard;
 mod counters;

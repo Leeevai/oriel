@@ -1,6 +1,6 @@
 //! Everything that can be changed, section by section.
 
-use super::{Local, themes};
+use super::{Local, about, themes};
 use crate::{Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, widgets::Field};
 use oriel_core::settings::{self, Entry, Kind, SECTIONS, Section, Settings, Values};
 use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
@@ -28,6 +28,8 @@ struct Group<'a> {
     title: Option<&'static str>,
     /// Whether the themes come first.
     themes: bool,
+    /// Whether it ends with what this program is.
+    about: bool,
     entries: &'a [&'static Entry],
 }
 
@@ -55,6 +57,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         .map(|(section, entries)| Group {
             title: (titled || !named).then_some(section.title),
             themes: section.id == "appearance" && !titled,
+            about: section.id == "general" && !titled,
             entries,
         })
         .collect();
@@ -219,7 +222,8 @@ fn entries(
     let title = |group: &Group| {
         let title = if group.title.is_some() { TITLE } else { 0.0 };
         let themes = group.themes.then(|| themes::height(area.w) + 10.0);
-        title + themes.unwrap_or_default()
+        let about = group.about.then_some(about::HEIGHT + 10.0);
+        title + themes.unwrap_or_default() + about.unwrap_or_default()
     };
     let all: f32 = groups.iter().map(title).sum::<f32>()
         + heights.iter().flatten().sum::<f32>()
@@ -263,6 +267,10 @@ fn entries(
                 seen.keyed = keyed.then_some(entry.key).or(seen.keyed);
             }
             y += 10.0;
+            if group.about {
+                about::draw(ui, Rect::new(full.x, y, full.w, about::HEIGHT), panel);
+                y += about::HEIGHT + 10.0;
+            }
         }
     });
     seen
@@ -664,6 +672,23 @@ mod tests {
         });
         assert_eq!(panel.local.section, 2);
         assert_eq!(panel.local.settings_search, "", "the section is shown");
+    }
+
+    #[test]
+    fn the_first_section_says_which_version_this_is() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 290);
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        let rows = SECTIONS[0].entries.iter();
+        let rows = rows.filter(|entry| entry.works_here()).count() as f32;
+        let middle = ROW * rows + 10.0 + about::HEIGHT / 2.0;
+        // The links are at the right end, the one to complain is the last.
+        bench.click(500.0 - 40.0, middle, |ui| {
+            draw(ui, AREA, &state, &mut panel);
+        });
+        let place = "https://github.com/Leeevai/oriel";
+        let complain = Action::OpenLink(format!("{place}/issues/new/choose"));
+        assert_eq!(panel.actions, [complain]);
     }
 
     #[test]
