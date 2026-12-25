@@ -19,8 +19,9 @@ use oriel_core::{
     timers::{Command, Over, Phase, Plan},
     translate::{Answer, Problem, Question, Translated},
 };
-use oriel_draw::{Point, Rect};
-use oriel_ui::{Button, Event, Key, Modifiers, News, Shell, State};
+use oriel_draw::{Picture, Pixmap, Point, Rect};
+use oriel_ui::{Button, Cover, Event, Key, Modifiers, News, Shell, State};
+use std::sync::Arc;
 
 type Change = fn(&mut Settings);
 
@@ -182,6 +183,31 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("home-theme-rose", 200.0, HOME).with(|state| theme(state, "Rose")),
     Shot::new("home-theme-neon", 200.0, HOME).with(|state| theme(state, "Neon")),
     Shot::new("home-theme-contrast", 200.0, HOME).with(|state| theme(state, "Contrast")),
+    Shot::new("home-cover-white", 200.0, HOME).with(|state| {
+        theme(state, "Artwork");
+        plain_cover(state, 0xFFFF_FFFF);
+    }),
+    Shot::new("home-cover-black", 200.0, HOME).with(|state| {
+        theme(state, "Artwork");
+        plain_cover(state, 0xFF00_0000);
+    }),
+    Shot::new("home-cover-yellow", 200.0, HOME).with(|state| {
+        theme(state, "Artwork");
+        plain_cover(state, 0xFFFF_E600);
+    }),
+    Shot::new("home-cover-yellow-light", 200.0, HOME).with(|state| {
+        light(state);
+        plain_cover(state, 0xFFFF_E600);
+    }),
+    Shot::new("home-cover-blue-light", 200.0, HOME).with(|state| {
+        light(state);
+        state.settings.appearance.background = Background::Artwork;
+        plain_cover(state, 0xFF10_1080);
+    }),
+    Shot::new("home-cover-white-light", 200.0, HOME).with(|state| {
+        light(state);
+        plain_cover(state, 0xFFFF_FFFF);
+    }),
     Shot::new("home-visualizer-bars", 200.0, HOME).with(|state| {
         state.settings.player.home_visualizer = Visualizer::Bars;
     }),
@@ -643,8 +669,17 @@ fn nothing_plays(state: &mut State) {
 }
 
 fn light(state: &mut State) {
-    state.settings.appearance.background = Background::Solid;
-    state.settings.appearance.background_color = "#f4f4f6".into();
+    theme(state, "Snow");
+}
+
+/// Plays something with a cover in one colour, which is hard to do anything with.
+fn plain_cover(state: &mut State, color: u32) {
+    let picture = Picture::new(Pixmap::from_pixels(8, 8, vec![color; 64]));
+    state.cover = Some(Arc::new(Cover {
+        ambient: picture.ambient(),
+        accents: picture.accents(2),
+        picture,
+    }));
 }
 
 /// Has everything look like one of the themes.
