@@ -94,8 +94,10 @@ fn explain(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         Camera::Denied => (
             Icon::WebcamSlash,
             "Oriel may not use the camera",
-            if PRIVACY.is_some() {
-                "You can change that in the settings"
+            if cfg!(target_os = "macos") {
+                "You can change that in the settings of macOS"
+            } else if cfg!(windows) {
+                "You can change that in the settings of Windows"
             } else {
                 "Your user may have to be in the group \"video\""
             },
