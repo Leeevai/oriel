@@ -175,6 +175,17 @@ pub(crate) fn fullscreen_on(mtm: MainThreadMarker, index: usize) -> bool {
         menu_bar: index == 0 || NSScreen::screensHaveSeparateSpaces(mtm),
         active: active(mtm),
     };
+    any_window(|window| stage.is_taken(window, application))
+}
+
+/// Whether a window of an application can be seen, and not only something in the menu bar.
+pub(super) fn has_window(process: i32) -> bool {
+    let below_the_menu_bar = 0..24;
+    any_window(|window| window.process == process && below_the_menu_bar.contains(&window.layer))
+}
+
+/// Whether there is such a window on a screen.
+fn any_window(is_it: impl Fn(&Seen) -> bool) -> bool {
     let on_screen = CGWindowListOption::OptionOnScreenOnly;
     let Some(windows) = CGWindowListCopyWindowInfo(on_screen, kCGNullWindowID) else {
         return false;
@@ -183,7 +194,7 @@ pub(crate) fn fullscreen_on(mtm: MainThreadMarker, index: usize) -> bool {
     let windows: &CFArray<CFDictionary<CFType, CFType>> = unsafe { windows.cast_unchecked() };
     (0..windows.len())
         .filter_map(|at| Seen::read(&*windows.get(at)?))
-        .any(|window| stage.is_taken(&window, application))
+        .any(|window| is_it(&window))
 }
 
 #[cfg(test)]

@@ -112,7 +112,9 @@ it out.
 ## The rest
 
 - Oriel is an application without an icon in the Dock, and <kbd>⌘</kbd><kbd>Tab</kbd> goes
-  past it. Opening it once more, such as from Spotlight, opens the panel.
+  past it. Opening it once more, such as from Spotlight, opens the panel. The system makes
+  Oriel the active application then, and Oriel hands that back at once to the one from
+  before. The panel gets keys without it.
 - *Menu bar icon* adds an `NSStatusItem` with a template image, so it has the colours of the
   menu bar.
 - Shortcuts are registered with Carbon's hot keys, which need no permission. They go by the

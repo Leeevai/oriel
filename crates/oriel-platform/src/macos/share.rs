@@ -1,8 +1,9 @@
 //! Files: opening them, and sending them to people nearby.
 
-use super::with;
+use super::{front, with};
 use crate::Message;
 use block2::RcBlock;
+use dispatch2::DispatchQueue;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -37,6 +38,12 @@ define_class!(
         fn sent(&self, _service: &NSSharingService, _items: &NSArray) {
             let files = self.ivars().clone();
             with(|runtime| runtime.message(Message::Taken(files)));
+            finish();
+        }
+
+        #[unsafe(method(sharingService:didFailToShareItems:error:))]
+        fn not_sent(&self, _service: &NSSharingService, _items: &NSArray, _error: &NSError) {
+            finish();
         }
     }
 );
@@ -46,6 +53,19 @@ impl Sharing {
         let this = Self::alloc(mtm).set_ivars(files);
         unsafe { msg_send![super(this), init] }
     }
+}
+
+/// Whether files are being sent, in a window that needs the keyboard.
+pub(super) fn goes_on() -> bool {
+    SHARING.with_borrow(Option::is_some)
+}
+
+fn finish() {
+    // The service may still need the one that is told this.
+    DispatchQueue::main().exec_async(|| {
+        SHARING.take();
+        front::done();
+    });
 }
 
 fn url(path: &str) -> Retained<NSURL> {

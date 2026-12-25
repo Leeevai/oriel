@@ -33,6 +33,8 @@ Versioning](https://semver.org/).
   happened.
 - The panel opens when the pointer rests on it, and no longer when it only passes. Before,
   moving along the menu bar opened it nearly every time. Going up to it is as quick as ever.
+- Opening Oriel once more on a Mac does not take the keyboard away from the app you were in.
+  Before, what you typed afterwards went nowhere until you clicked on a window.
 - The slider for the width of the panel stays under the pointer. Before, it ran away from
   it, and the panel trembled.
 - On MacBooks with a notch, the panel stays away while an app is in full screen, as the

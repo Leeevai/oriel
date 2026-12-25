@@ -5,6 +5,7 @@ mod calendar;
 mod camera;
 mod clipboard;
 mod events;
+mod front;
 mod keys;
 mod layout;
 mod login;
@@ -188,6 +189,7 @@ pub(crate) struct MacHost {
     full: bool,
     /// What watches for clicks in other applications.
     clicks: Option<Retained<AnyObject>>,
+    front: front::Front,
 }
 
 impl MacHost {
@@ -227,6 +229,7 @@ impl MacHost {
             hidden: false,
             full: false,
             clicks: None,
+            front: front::Front::default(),
         }
     }
 

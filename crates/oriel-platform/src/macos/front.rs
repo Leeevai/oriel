@@ -1,0 +1,70 @@
+//! Letting others stay the active application.
+//!
+//! Opening Oriel once more makes it the active one, which it does not have to be: its
+//! window gets keys without that. The application from before would not get them back once
+//! the panel closes, so it becomes the active one again right away. Only sending files
+//! needs more than that, for as long as it goes on.
+
+use super::{screens, share, with};
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+};
+use objc2_foundation::NSNotification;
+use oriel_ui::Keyboard;
+
+#[derive(Default)]
+pub(super) struct Front {
+    /// The application that was active last, besides this one.
+    before: Option<Retained<NSRunningApplication>>,
+    /// Whether that was asked to be active again.
+    asked: bool,
+}
+
+impl Front {
+    /// Who was in front. One that only came for a moment may have nothing to type into.
+    fn before(&self) -> Option<Retained<NSRunningApplication>> {
+        let seen = self
+            .before
+            .clone()
+            .filter(|app| !app.isTerminated() && screens::has_window(app.processIdentifier()));
+        seen.or_else(|| NSWorkspace::sharedWorkspace().menuBarOwningApplication())
+    }
+
+    fn give_back(&mut self) {
+        let options = NSApplicationActivationOptions::empty();
+        self.asked = self
+            .before()
+            .is_some_and(|app| app.activateWithOptions(options));
+    }
+}
+
+/// Another application is the active one now, or this one.
+pub(super) fn changed(notification: &NSNotification) {
+    let app = notification
+        .userInfo()
+        .and_then(|info| info.objectForKey(unsafe { NSWorkspaceApplicationKey }))
+        .and_then(|app| app.downcast::<NSRunningApplication>().ok());
+    let Some(app) = app else { return };
+    with(move |runtime| {
+        let host = &mut runtime.host;
+        if app.processIdentifier() == std::process::id() as i32 {
+            if !share::goes_on() {
+                host.front.give_back();
+            }
+            return;
+        }
+        host.front.before = Some(app);
+        // It took the keyboard from the panel.
+        if std::mem::take(&mut host.front.asked) && host.keyboard != Keyboard::Nothing {
+            host.window.take_keys(host.keyboard);
+        }
+    });
+}
+
+/// What this one had to be active for is over.
+pub(super) fn done() {
+    if NSRunningApplication::currentApplication().isActive() {
+        with(|runtime| runtime.host.front.give_back());
+    }
+}

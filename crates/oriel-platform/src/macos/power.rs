@@ -1,6 +1,6 @@
 //! Following the computer: sleep, the screen, the lock, the charger and the region.
 
-use super::{region_changed, screens, with};
+use super::{front, region_changed, screens, with};
 use crate::{Message, SystemEvent};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -106,7 +106,7 @@ impl Observers {
             ]
         };
         for name in rests {
-            observers.listen(&workspace, name, || tell(SystemEvent::Resting));
+            observers.listen(&workspace, name, |_| tell(SystemEvent::Resting));
         }
         let wakes = unsafe {
             [
@@ -115,27 +115,25 @@ impl Observers {
             ]
         };
         for name in wakes {
-            observers.listen(&workspace, name, || tell(SystemEvent::Active));
+            observers.listen(&workspace, name, |_| tell(SystemEvent::Active));
         }
-        let spaces = unsafe {
-            [
-                NSWorkspaceActiveSpaceDidChangeNotification,
-                NSWorkspaceDidActivateApplicationNotification,
-            ]
-        };
-        for name in spaces {
-            observers.listen(&workspace, name, follow_full_screen);
-        }
+        let space = unsafe { NSWorkspaceActiveSpaceDidChangeNotification };
+        observers.listen(&workspace, space, |_| follow_full_screen());
+        let active = unsafe { NSWorkspaceDidActivateApplicationNotification };
+        observers.listen(&workspace, active, |notification| {
+            front::changed(notification);
+            follow_full_screen();
+        });
         // The lock is only told of by the whole system.
         let system: Retained<NSNotificationCenter> =
             Retained::into_super(NSDistributedNotificationCenter::defaultCenter());
         let locked = NSString::from_str("com.apple.screenIsLocked");
-        observers.listen(&system, &locked, || tell(SystemEvent::Resting));
+        observers.listen(&system, &locked, |_| tell(SystemEvent::Resting));
         let unlocked = NSString::from_str("com.apple.screenIsUnlocked");
-        observers.listen(&system, &unlocked, || tell(SystemEvent::Active));
+        observers.listen(&system, &unlocked, |_| tell(SystemEvent::Active));
         let own = NSNotificationCenter::defaultCenter();
         let region = unsafe { NSCurrentLocaleDidChangeNotification };
-        observers.listen(&own, region, || {
+        observers.listen(&own, region, |_| {
             // It may come on any thread.
             DispatchQueue::main().exec_async(region_changed);
         });
@@ -146,9 +144,10 @@ impl Observers {
         &mut self,
         center: &Retained<NSNotificationCenter>,
         name: &NSNotificationName,
-        act: impl Fn() + 'static,
+        act: impl Fn(&NSNotification) + 'static,
     ) {
-        let block = RcBlock::new(move |_: NonNull<NSNotification>| act());
+        let block =
+            RcBlock::new(move |told: NonNull<NSNotification>| act(unsafe { told.as_ref() }));
         let token = unsafe {
             center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
         };
