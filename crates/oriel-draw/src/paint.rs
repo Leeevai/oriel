@@ -397,6 +397,7 @@ impl Stretch {
         let end = (x + out.len() as i32 - self.area.x0).clamp(start, width);
         let (left, rest) = out.split_at_mut(((self.area.x0 - x).max(0) as usize).min(out.len()));
         let (inside, right) = rest.split_at_mut((end - start) as usize);
+        let after = x + (left.len() + inside.len()) as i32;
         let mix = |from: usize, x: i32, out: &mut [u32]| {
             let len = out.len();
             mix_rows(
@@ -415,7 +416,7 @@ impl Stretch {
         for (i, out) in right.iter_mut().enumerate() {
             mix(
                 width as usize - 1,
-                self.area.x0 + end + i as i32,
+                after + i as i32,
                 std::slice::from_mut(out),
             );
         }
