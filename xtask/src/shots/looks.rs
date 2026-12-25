@@ -81,7 +81,14 @@ pub(super) const LIMITED: &[&str] = &[
     "closed-volume",
     "closed-speakers",
     "launcher-own",
+    "timers-quick",
+    "timers-typed",
+    "timers-two",
+    "timers-stopwatch",
     "timers-rounds",
+    "counters-none",
+    "counters-typed",
+    "counters-days",
     "settings-panel",
     "settings-colour",
     "welcome",
@@ -687,11 +694,11 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("stats-light", 280.0, STATS).with(light),
     Shot::new("timers-quick", 240.0, TIMERS),
     Shot::new("timers-typed", 240.0, TIMERS).then(|shell, state, now| {
-        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        click_the_field(shell, state, now);
         shell.handle(state, Some(Event::Typed("Pasta 9 min".into())), now);
     }),
     Shot::new("timers-unclear", 240.0, TIMERS).then(|shell, state, now| {
-        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        click_the_field(shell, state, now);
         shell.handle(state, Some(Event::Typed("Lunch at 25:00".into())), now);
     }),
     Shot::new("timers-one", 240.0, TIMERS).with(|state| {
@@ -735,17 +742,13 @@ pub(super) const LOOKS: &[Shot] = &[
             order(state, Command::Skip);
             before(state, 560_000, Command::ToggleRounds);
         })
-        .then(|shell, state, now| {
-            click(shell, state, (240.0, 49.0), Button::Primary, now);
-        }),
+        .then(|shell, state, now| show_mode(shell, state, 2, now)),
     Shot::new("timers-break", 240.0, TIMERS)
         .with(|state| {
             order(state, Command::Skip);
             before(state, 60_000, Command::ToggleRounds);
         })
-        .then(|shell, state, now| {
-            click(shell, state, (240.0, 49.0), Button::Primary, now);
-        }),
+        .then(|shell, state, now| show_mode(shell, state, 2, now)),
     Shot::new("timers-light", 240.0, TIMERS).with(|state| {
         light(state);
         count(state, &[("Tea", 240, 61), ("", 600, 100)]);
@@ -797,11 +800,11 @@ pub(super) const LOOKS: &[Shot] = &[
         click(shell, state, (240.0, 100.0), Button::Secondary, now);
     }),
     Shot::new("counters-typed", 240.0, COUNTERS).then(|shell, state, now| {
-        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        click_the_field(shell, state, now);
         shell.handle(state, Some(Event::Typed("Exam 14 Feb".into())), now);
     }),
     Shot::new("counters-wrong", 240.0, COUNTERS).then(|shell, state, now| {
-        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        click_the_field(shell, state, now);
         shell.handle(state, Some(Event::Typed("Trip 31 Feb".into())), now);
     }),
     Shot::new("counters-parts", 240.0, COUNTERS).with(|state| {
@@ -1176,7 +1179,23 @@ fn laps(state: &mut State) {
 }
 
 fn show_stopwatch(shell: &mut Shell, state: &State, now: f64) {
-    click(shell, state, (160.0, 49.0), Button::Primary, now);
+    show_mode(shell, state, 1, now);
+}
+
+/// Clicks on one of the three things that the page of the timers can show.
+fn show_mode(shell: &mut Shell, state: &State, number: u8, now: f64) {
+    let padding = state.settings.appearance.padding;
+    let width = shell.body(now).w - 2.0 * padding;
+    // Where there is little room, the field beside them is only a button.
+    let width = (width - 34.0).min(280.0);
+    let x = padding + width * (f32::from(number) + 0.5) / 3.0;
+    click(shell, state, (x, 49.0), Button::Primary, now);
+}
+
+/// Clicks on the right end of the field at the top of a page.
+fn click_the_field(shell: &mut Shell, state: &State, now: f64) {
+    let x = shell.body(now).w - state.settings.appearance.padding - 13.0;
+    click(shell, state, (x, 49.0), Button::Primary, now);
 }
 
 /// Clicks on the broom of the clipboard once.

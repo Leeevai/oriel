@@ -5,6 +5,7 @@ use crate::{
     widgets::{Field, Tone},
 };
 use oriel_draw::{Align, Icon, Rect};
+use std::hash::Hash;
 
 const GAP: f32 = 8.0;
 /// From this width on, a field has room for everything that it says.
@@ -21,7 +22,7 @@ pub(crate) struct Entry<'a> {
     /// What it is for, where it is only a button.
     pub name: &'a str,
     /// What happens with what is typed.
-    pub verb: &'a str,
+    pub verb: (&'a str, Icon),
 }
 
 /// How a text was read, from the longest way to say so to the shortest. Otherwise, it is
@@ -57,12 +58,48 @@ pub(crate) struct Typed {
     pub done: bool,
 }
 
+/// The width that something gets beside a field in a row, if it needs `width`. Where that
+/// leaves too little for a field, there is a button.
+pub(crate) fn width_beside(ui: &Ui, row: Rect, width: f32) -> f32 {
+    if row.w - width - GAP < LEAST * ui.look.type_scale {
+        row.w - row.h - GAP
+    } else {
+        width
+    }
+}
+
+/// How much higher lines are for larger text.
+pub(crate) fn line_scale(ui: &Ui) -> f32 {
+    ui.look.type_scale.max(1.0)
+}
+
+/// A button with a word, or with an icon where the word does not fit.
+pub(crate) fn word_button(
+    ui: &mut Ui,
+    id: impl Hash,
+    area: Rect,
+    (label, icon): (&str, Icon),
+    tone: Tone,
+) -> bool {
+    if ui.button_width(label) - 16.0 <= area.w {
+        return ui.button(id, area, label, tone);
+    }
+    let clicked = ui.named(label, "", |ui| ui.button(id, area, "", tone));
+    let color = match tone {
+        Tone::Accent => ui.look.on_accent,
+        _ => ui.look.text,
+    };
+    let place = area.centered(15.0, 15.0);
+    ui.canvas.icon(place, icon, ui.look.icons, color);
+    clicked
+}
+
 impl Entry<'_> {
     /// Shares a row with something that needs a width. A small field grows over that
     /// while somebody types.
     pub fn share(&self, ui: &mut Ui, row: Rect, width: f32, text: &str) -> Row {
-        let is_small = row.w - width - GAP < LEAST * ui.look.type_scale;
-        let usual = if is_small { row.h } else { row.w - width - GAP };
+        let usual = row.w - width_beside(ui, row, width) - GAP;
+        let is_small = usual <= row.h;
         let is_editing = ui.is_editing(self.id);
         let is_needed = is_editing && (is_small || !text.is_empty());
         let is_open = is_needed && usual < ROOMY * ui.look.type_scale;
@@ -81,6 +118,14 @@ impl Entry<'_> {
 
     /// Shows the field with its text, and what that was read as.
     pub fn show(&self, ui: &mut Ui, row: &Row, text: &str, reading: Option<Reading>) -> Typed {
+        if row.field.w < LEAST * ui.look.type_scale && !row.is_button {
+            // Nothing in it fits before it is open.
+            return ui.clipped(row.field, |ui| self.show_whole(ui, row, text, reading));
+        }
+        self.show_whole(ui, row, text, reading)
+    }
+
+    fn show_whole(&self, ui: &mut Ui, row: &Row, text: &str, reading: Option<Reading>) -> Typed {
         let area = row.field;
         if row.is_button {
             ui.canvas.rounded(area, 9.0, ui.look.fill);
@@ -102,8 +147,10 @@ impl Entry<'_> {
         let whole = inner.w;
         let button = match &reading {
             Some(Ok(_)) => {
-                let width = ui.button_width(self.verb).min(inner.w * 0.4);
-                Some(inner.cut_right(width))
+                // What is typed needs the room more than a word.
+                let width = ui.button_width(self.verb.0);
+                let fits = width <= inner.w * 0.25;
+                Some(inner.cut_right(if fits { width } else { 28.0 }))
             }
             _ => None,
         };
@@ -117,7 +164,7 @@ impl Entry<'_> {
         };
         let small = look.dim(10.5).digits().align(Align::Right);
         let typed = ui.canvas.measure(text, &style, f32::MAX).w + 4.0;
-        let most = room - typed.min(room * 0.6);
+        let most = room - typed.min(room * 0.45);
         let said = ui.fitting(&said, &small, most);
         let said_width = ui.canvas.measure(said, &small, f32::MAX).w.ceil();
         let place = inner.cut_right(said_width.min(most) + 7.0);
@@ -142,7 +189,7 @@ impl Entry<'_> {
         ui.text(place, said, &small);
         let clicked = button.is_some_and(|place| {
             let id = Id::new(self.id).part("done");
-            ui.button(id, place, self.verb, Tone::Accent)
+            word_button(ui, id, place, self.verb, Tone::Accent)
         });
         Typed {
             text: edited.text,

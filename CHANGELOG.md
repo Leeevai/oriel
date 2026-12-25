@@ -142,6 +142,9 @@ Versioning](https://semver.org/).
 - The launcher does not take `1 h in min` for a countdown any more.
 - `Steps 10 000`, `Steps 10,000` and `Steps 10k` all have a goal of 10,000. Before, the
   first had one of 10, and the others none. `8 glasses of water` counts glasses of *water*.
+- The pages for timers and counters fit into a small panel, and one with large text. Before,
+  the field was pushed out of it, buttons lay on top of each other, words were cut to
+  *Countdo…*, and in a low panel the second row of times was cut off.
 - Opening Oriel once more on a Mac opens the panel, as it does elsewhere. Before, nothing
   happened.
 - The panel opens when the pointer rests on it, and no longer when it only passes. Before,

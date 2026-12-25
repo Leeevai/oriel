@@ -33,7 +33,7 @@ what was not right. Whoever adds something can hold it against them.
 
 ## Room
 
-A page has to work in a panel between 400 and 900 units wide and 80 to 180 high, with text
+A page has to work in a panel between 280 and 900 units wide and 80 to 180 high, with text
 between 80 and 140%. When there is little room, in this order:
 
 1. words get shorter, such as *14 Feb* instead of *14 February*,

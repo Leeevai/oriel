@@ -1,7 +1,9 @@
 //! Things to count, and the days until something.
 
-use super::entry::Entry;
-use crate::{Action, Event, Id, Key, Modifiers, State, Ui, look::Look, panel::Panel};
+use super::entry::{Entry, line_scale};
+use crate::{
+    Action, Event, Id, Key, Modifiers, State, Ui, look::Look, panel::Panel, widgets::each,
+};
 use jiff::civil::Date;
 use oriel_core::{
     calendar,
@@ -15,7 +17,7 @@ pub(crate) const HEIGHT: f32 = 168.0;
 const GAP: f32 = 8.0;
 const RADIUS: f32 = 14.0;
 /// The least width of a card.
-const CARD: f32 = 152.0;
+const CARD: f32 = 138.0;
 const FIELD: &str = "counter-field";
 /// How long it takes something new to come into sight, in seconds.
 const APPEAR: f32 = 0.22;
@@ -78,10 +80,13 @@ fn summary(ui: &mut Ui, mut area: Rect, state: &State) {
         (1, _) => ("Today", String::from("1 goal")),
         (all, reached) => ("Today", format!("{reached} of {all} goals")),
     };
+    let short = more.trim_end_matches(" goals");
     let style = look.bold(13.5);
     let width = ui.canvas.measure(title, &style, area.w).w + 7.0;
     ui.text(area.cut_left(width), title, &style);
-    ui.text(area, &more, &look.dim(12.0).digits());
+    let style = look.dim(12.0).digits();
+    let more = ui.fitting(&[&more, short], &style, area.w);
+    ui.text(area, more, &style);
 }
 
 /// The field to type a counter into, beside how far the others are.
@@ -95,20 +100,25 @@ fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
         } else {
             Icon::Plus
         },
-        hints: &["Water 8 glasses, or Trip 14 Feb", "Water 8 glasses"],
+        hints: &[
+            "Water 8 glasses, or Trip 14 Feb",
+            "Water 8 glasses",
+            "Water 8",
+        ],
         name: if changes {
             "Change the counter"
         } else {
             "New counter"
         },
-        verb: if changes { "Change" } else { "Add" },
+        verb: (if changes { "Change" } else { "Add" }, Icon::Check),
     };
-    let width = top.w - (top.w * 0.5).max(210.0).min(top.w) - GAP;
+    let width = top.w - (top.w * 0.5).max(210.0) - GAP;
+    let width = width.max(122.0 * ui.look.type_scale);
     let row = entry.share(ui, top, width, &text);
     row.beside(ui, |ui, place| summary(ui, place, state));
     let read = counters::read(&text, state.here());
     let reading = read.as_ref().map_err(|wrong| *wrong);
-    let reading = reading.map(|(_, what)| promise(what, state).into());
+    let reading = reading.map(|(_, what)| promise(what, state));
     let reading = (!text.trim().is_empty()).then_some(reading);
     let typed = entry.show(ui, &row, &text, reading);
     let draft = &mut panel.local.counter;
@@ -133,7 +143,7 @@ fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
 }
 
 /// What comes of something that was typed, in many words and in a few.
-fn promise(what: &What, state: &State) -> [String; 2] {
+fn promise(what: &What, state: &State) -> Vec<String> {
     let (region, today) = (state.region(), state.time.date());
     match what {
         What::Tally(tally) if tally.has_goal() => {
@@ -141,21 +151,28 @@ fn promise(what: &What, state: &State) -> [String; 2] {
             let goal = format!("{} {}", tally.goal.written(region), tally.unit);
             let short = format!("{} {every}", goal.trim_end());
             let step = tally.step.written(region);
-            [format!("{short}, {step} at a time"), short]
+            let shortest = format!("{} {every}", tally.goal.written(region));
+            vec![format!("{short}, {step} at a time"), short, shortest]
         }
-        What::Tally(tally) if tally.daily => ["No goal, from 0 every day".into(), "No goal".into()],
-        What::Tally(_) => ["No goal".into(), "No goal".into()],
+        What::Tally(tally) if tally.daily => {
+            vec!["No goal, from 0 every day".into(), "No goal".into()]
+        }
+        What::Tally(_) => vec!["No goal".into()],
         What::Date(date) => {
             let left = days_left(date.days(today));
             match date {
                 counters::Date::Once(day) => {
                     let [long, short] = written(*day, today, region);
-                    [format!("{long}, {left}"), short]
+                    vec![format!("{long}, {left}"), short, left]
                 }
                 counters::Date::Yearly(month, day) => {
                     let month = calendar::month_name(*month);
                     let every = |month| format!("every {}", region.day(*day, month));
-                    [format!("{}, {left}", every(month)), every(&month[..3])]
+                    vec![
+                        format!("{}, {left}", every(month)),
+                        every(&month[..3]),
+                        left,
+                    ]
                 }
             }
         }
@@ -175,53 +192,83 @@ fn days_left(days: i32) -> String {
 
 /// Things that many people count, to start with.
 fn ideas(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
-    let look = ui.look;
-    let (region, today) = (state.region(), state.time.date());
-    for (place, text) in area.columns(IDEAS.len(), GAP).zip(IDEAS) {
-        let Ok((name, what)) = counters::read(text, state.here()) else {
-            continue;
-        };
-        ui.canvas.rounded(place, RADIUS, look.card);
-        let id = Id::new(("idea", text));
-        let response = ui.tile(id, place, RADIUS);
-        let give = ui.pressed(id, &response, place);
-        let counter = Counter { id: 0, name, what };
-        let icon = icon(&counter);
-        let mut rows = place.centered(place.w - 12.0, 76.0);
-        let size = 24.0 * (1.0 - 0.08 * give);
-        let mark = rows.cut_top(30.0).centered(size, size);
-        ui.canvas.icon(mark, icon, look.icons, color(icon, look));
-        rows.cut_top(8.0);
-        let title = look.bold(12.5).align(Align::Center);
-        ui.text(rows.cut_top(18.0), &counter.name, &title);
-        let note = match &counter.what {
-            What::Tally(tally) if !tally.has_goal() => "every day".into(),
-            What::Tally(tally) if tally.unit.is_empty() => {
-                format!("{} a day", tally.goal.written(region))
+    let columns = if area.w / IDEAS.len() as f32 > 88.0 * line_scale(ui) {
+        IDEAS.len()
+    } else {
+        2
+    };
+    let rows = area.rows(IDEAS.len() / columns, GAP);
+    let places = rows.flat_map(|row| row.columns(columns, GAP));
+    for (place, text) in places.zip(IDEAS) {
+        if let Ok((name, what)) = counters::read(text, state.here()) {
+            let counter = Counter { id: 0, name, what };
+            if idea(ui, place, &counter, state) {
+                let Counter { name, what, .. } = counter;
+                let command = Command::Add { name, what };
+                panel.actions.push(Action::Counter(command));
             }
-            What::Tally(tally) => format!("{} {} a day", tally.goal.written(region), tally.unit),
-            What::Date(date) => days_left(date.days(today)),
-        };
-        let style = look.dim(11.0).align(Align::Center);
-        ui.text(rows.cut_top(16.0), &note, &style);
-        if response.clicked {
-            let Counter { name, what, .. } = counter;
-            let command = Command::Add { name, what };
-            panel.actions.push(Action::Counter(command));
         }
     }
 }
 
+/// Shows something to count. Returns whether somebody wants to.
+fn idea(ui: &mut Ui, place: Rect, counter: &Counter, state: &State) -> bool {
+    let (look, scale, region) = (ui.look, line_scale(ui), state.region());
+    ui.canvas.rounded(place, RADIUS, look.card);
+    let id = Id::new(("idea", &counter.name));
+    let response = ui.tile(id, place, RADIUS);
+    let give = ui.pressed(id, &response, place);
+    let icon = icon(counter);
+    let notes = match &counter.what {
+        What::Tally(tally) if !tally.has_goal() => vec![String::from("every day")],
+        What::Tally(tally) => {
+            let goal = tally.goal.written(region);
+            let short = format!("{goal} a day");
+            vec![
+                format!("{goal} {} a day", tally.unit).replace("  ", " "),
+                short,
+            ]
+        }
+        What::Date(date) => vec![days_left(date.days(state.time.date()))],
+    };
+    let (title, note) = (look.bold(12.5), look.dim(11.0));
+    let lines = 34.0 * scale;
+    let is_high = place.h >= lines + 38.0;
+    let size = if is_high { 24.0 } else { 20.0 } * (1.0 - 0.08 * give);
+    let (mut rows, align) = if is_high {
+        let mut rows = place.centered(place.w - 12.0, lines + 38.0);
+        let mark = rows.cut_top(30.0).centered(size, size);
+        ui.canvas.icon(mark, icon, look.icons, color(icon, look));
+        rows.cut_top(8.0);
+        (rows, Align::Center)
+    } else {
+        let mut rows = place.inset_xy(10.0, 0.0);
+        let width = ui.canvas.measure(&counter.name, &title, f32::MAX).w;
+        // The name is worth more than the picture.
+        if width + 28.0 <= rows.w {
+            let mark = rows.cut_left(20.0).centered(size, size);
+            ui.canvas.icon(mark, icon, look.icons, color(icon, look));
+            rows.cut_left(8.0);
+        }
+        (rows.centered(rows.w, lines), Align::Left)
+    };
+    ui.text(
+        rows.cut_top(18.0 * scale),
+        &counter.name,
+        &title.align(align),
+    );
+    let notes: Vec<&str> = notes.iter().map(String::as_str).collect();
+    let text = ui.fitting(&notes, &note, rows.w);
+    ui.text(rows, text, &note.align(align));
+    response.clicked
+}
+
 fn cards(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let list = &state.counters.list;
-    let fitting = ((area.w + GAP) / (CARD + GAP)).max(1.0) as usize;
-    let count = list.len() as f32;
-    let width = if list.len() > fitting {
-        CARD.min(area.w)
-    } else {
-        (area.w + GAP) / count - GAP
-    };
-    let all = (width + GAP) * count - GAP;
+    // Larger text needs more room, but one has to see that there are more.
+    let least = (CARD * line_scale(ui)).min(area.w - 28.0);
+    let width = each(list.len(), area.w, GAP, (least, f32::MAX));
+    let all = (width + GAP) * list.len() as f32 - GAP;
     let known = std::mem::replace(&mut panel.local.counter.known, list.len());
     if list.len() > known && known > 0 {
         // A new one is at the end.
@@ -265,16 +312,6 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
             response
         }
         What::Date(_) => {
-            // The picture once more, large and hardly to be seen, between the
-            // name and the date.
-            let side = (area.h - 68.0).min(area.w * 0.36).clamp(0.0, 90.0);
-            let mark = Rect::new(
-                area.right() - side - 11.0,
-                area.y + 30.0,
-                side,
-                area.h - 66.0,
-            );
-            ui.canvas.icon(mark, icon, look.icons, color.faded(0.13));
             let mut response = ui.interact(id, area);
             ui.focusable(id, area, &mut response);
             ui.focus_ring(&response, area, RADIUS);
@@ -286,14 +323,15 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
             response
         }
     };
-    let mut inside = area.inset_xy(13.0, 11.0);
+    let edge = (area.h * 0.09).clamp(8.0, 11.0);
+    let mut inside = area.inset_xy(13.0, edge);
 
-    let mut top = inside.cut_top(18.0);
+    let mut top = inside.cut_top(18.0 * line_scale(ui));
     let mark = top.cut_left(15.0).centered(15.0, 15.0);
     ui.canvas.icon(mark, icon, look.icons, color);
     top.cut_left(7.0);
     let more = area.right() - 31.0;
-    let more = Rect::new(more, area.y + 7.0, 24.0, 24.0);
+    let more = Rect::new(more, top.y + top.h / 2.0 - 13.0, 24.0, 24.0);
     let seen = ui.ease_bool(id.part("more seen"), response.hovered, more);
     top.w -= 14.0 * seen;
     let name = if counter.name.is_empty() {
@@ -312,10 +350,11 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
     }
 
     let row = inside.cut_bottom(24.0);
-    let middle = inside.centered(inside.w, 42.0);
+    let middle = inside.inset_xy(0.0, 1.0);
+    let large = number_size(ui, middle.h);
     match &counter.what {
         What::Tally(tally) => {
-            let beside = amount(ui, id, middle, (tally, color), state.region());
+            let beside = amount(ui, id, (middle, large), (tally, color), state.region());
             controls(
                 ui,
                 (id, row),
@@ -327,7 +366,15 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
         }
         What::Date(date) => {
             let today = state.time.date();
-            days(ui, middle, date.days(today), color);
+            let end = days(ui, (middle, large), date.days(today), color);
+            // The picture once more, large and hardly to be seen, where nothing else is.
+            let side = (area.right() - 11.0 - end - 6.0)
+                .min(area.h - 68.0)
+                .min(90.0);
+            if side >= 24.0 {
+                let mark = Rect::new(area.right() - side - 11.0, middle.y, side, middle.h);
+                ui.canvas.icon(mark, icon, look.icons, color.faded(0.13));
+            }
             let style = look.dim(11.0).digits();
             let [long, short] = written(date.day(today), today, state.region());
             let fits = ui.canvas.measure(&long, &style, f32::MAX).w <= row.w;
@@ -435,11 +482,17 @@ fn same_line(look: &Look, large: f32, small: f32) -> f32 {
     (large - small) * 0.36 * look.type_scale
 }
 
+/// The size of a number that fits into some height.
+fn number_size(ui: &Ui, height: f32) -> f32 {
+    // Digits are lower than letters can be.
+    (height / (ui.look.type_scale * 1.1)).min(36.0)
+}
+
 /// Writes how much was counted. Returns whether there was room for the goal.
 fn amount(
     ui: &mut Ui,
     id: Id,
-    area: Rect,
+    (area, mut size): (Rect, f32),
     (tally, color): (&Tally, Color),
     region: Region,
 ) -> bool {
@@ -450,7 +503,6 @@ fn amount(
     let width = |ui: &mut Ui, text: &str, style: &TextStyle| {
         ui.canvas.measure(text, style, f32::MAX).w.ceil() + 1.0
     };
-    let mut size = 36.0;
     let mut needed = width(ui, &count, &look.bold(size).digits());
     if needed > area.w {
         size *= area.w / needed;
@@ -536,8 +588,8 @@ fn controls(
     ui.text(row, &note, &look.dim(11.0).digits());
 }
 
-/// Writes how many days are left, or have passed.
-fn days(ui: &mut Ui, area: Rect, days: i32, color: Color) {
+/// Writes how many days are left, or have passed. Returns where that ends.
+fn days(ui: &mut Ui, (area, mut size): (Rect, f32), days: i32, color: Color) -> f32 {
     let look = ui.look;
     let word = match days {
         0 => "Today",
@@ -546,19 +598,20 @@ fn days(ui: &mut Ui, area: Rect, days: i32, color: Color) {
         _ => "",
     };
     if !word.is_empty() {
-        let style = look.bold(24.0);
+        let style = look.bold(size.min(24.0));
+        let width = ui.canvas.measure(word, &style, f32::MAX).w;
         let style = TextStyle {
             color: if days < 0 { look.text } else { color },
+            size: style.size * (area.w / width).min(1.0),
             ..style
         };
         ui.text(area, word, &style);
-        return;
+        return area.x + width;
     }
     let number = days.unsigned_abs().to_string();
     let unit = if days < 0 { "days ago" } else { "days" };
     let small = look.dim(12.5);
     let unit_width = ui.canvas.measure(unit, &small, f32::MAX).w.ceil() + 7.0;
-    let mut size = 36.0;
     let mut width = |size: f32| {
         let large = look.bold(size).digits();
         ui.canvas.measure(&number, &large, f32::MAX).w.ceil()
@@ -572,6 +625,7 @@ fn days(ui: &mut Ui, area: Rect, days: i32, color: Color) {
     rest.cut_left(6.0);
     let line = rest.shifted(0.0, same_line(look, size, 12.5));
     ui.text(line, unit, &small);
+    line.x + unit_width
 }
 
 /// A picture for what a counter is about, by the words in its name.
@@ -860,5 +914,31 @@ mod tests {
             Icon::CalendarBlank,
         ];
         assert_eq!(icons, expected);
+    }
+
+    #[test]
+    fn everything_fits_in_a_small_panel() {
+        let lists: [&[&str]; 3] = [
+            &[],
+            &["Steps 900 000 in total"],
+            &["Water 8 glasses", "Exam tomorrow", "Moved in 2 Sep 1950"],
+        ];
+        for (texts, h) in lists.iter().flat_map(|list| [(list, 1.0), (list, 0.8)]) {
+            let (state, mut panel) = with(texts);
+            let area = Rect::new(0.0, 0.0, 248.0, HEIGHT * h);
+            let mut bench = Bench::new(300, 168);
+            // The bar below the cards can only be seen in the beginning.
+            for _ in 0..3 {
+                bench.target.reset(300, 168);
+                bench.paint(|ui| draw(ui, area, &state, &mut panel));
+                bench.now += 1.0;
+            }
+            let rows = area.h.ceil() as usize;
+            let clean = |y| {
+                let from = if y < rows { 248 } else { 0 };
+                bench.target.row(y)[from..].iter().all(|p| *p == 0)
+            };
+            assert!((0..168).all(clean), "{texts:?} at {rows}");
+        }
     }
 }

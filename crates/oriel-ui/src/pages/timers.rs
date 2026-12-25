@@ -1,24 +1,25 @@
 //! Countdowns, a stopwatch, and work in rounds.
 
-use super::entry::Entry;
+use super::entry::{self, Entry, line_scale, word_button};
 use crate::{Action, Id, State, Ui, motion::FRAME, panel::Panel, widgets::Tone};
 use oriel_core::{
     format,
     timers::{Command, Countdown, Phase, Plan},
     when::{self, End, Wanted},
 };
-use oriel_draw::{Align, Color, Icon, Rect, Shape, TextStyle};
+use oriel_draw::{Align, Color, Icon, Rect, Shape, Size, TextStyle};
 use std::f32::consts::PI;
 
 pub(crate) const HEIGHT: f32 = 168.0;
 const GAP: f32 = 8.0;
 const RADIUS: f32 = 14.0;
-/// The least width of a countdown.
+/// The least width of a countdown, and of one whose buttons are beside its name.
 const CARD: f32 = 204.0;
+const LOW_CARD: f32 = 240.0;
 /// From this width on, its buttons are large and beside its name.
 const WIDE: f32 = 340.0;
-/// The size of a quick countdown while there is nothing else.
-const QUICK: (f32, f32) = (92.0, 60.0);
+/// The least size of a quick countdown while there is nothing else.
+const QUICK: (f32, f32) = (46.0, 40.0);
 const FIELD: &str = "timer-field";
 /// How long it takes something new to come into sight, in seconds.
 const APPEAR: f32 = 0.22;
@@ -36,10 +37,11 @@ pub(crate) enum Mode {
     Rounds,
 }
 
-const MODES: [(Mode, &str); 3] = [
-    (Mode::Countdowns, "Countdown"),
-    (Mode::Stopwatch, "Stopwatch"),
-    (Mode::Rounds, "Rounds"),
+/// How they are called, also where there is little room.
+const MODES: [(Mode, &str, &str); 3] = [
+    (Mode::Countdowns, "Countdown", "Timer"),
+    (Mode::Stopwatch, "Stopwatch", "Watch"),
+    (Mode::Rounds, "Rounds", "Rounds"),
 ];
 
 /// The countdowns as they were shown last.
@@ -78,10 +80,13 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     area.cut_top(10.0);
     let mode = panel.local.timers;
     let shown = ui.ease_from(Id::new(("timers", mode)), 0.0, 1.0, APPEAR, whole);
-    let width = (top.w * 0.54).clamp(238.0, 280.0 * ui.look.room);
+    let width = (top.w * 0.54).clamp(238.0 * ui.look.room, 280.0 * ui.look.room);
     match mode {
         Mode::Countdowns => entry(ui, top, (width, shown), state, panel),
-        _ => modes(ui, Rect { w: width, ..top }, panel),
+        _ => {
+            let w = entry::width_beside(ui, top, width);
+            modes(ui, Rect { w, ..top }, panel);
+        }
     }
     ui.faded(shown, |ui| match mode {
         Mode::Countdowns => countdowns(ui, area, state, panel),
@@ -92,7 +97,15 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
 
 /// What the page can show.
 fn modes(ui: &mut Ui, area: Rect, panel: &mut Panel) {
-    let (names, mode) = (MODES.map(|(_, name)| name), panel.local.timers as usize);
+    let style = ui.look.text(11.5).weight(550);
+    let least = ui.look.type_scale.recip().clamp(0.75, 1.0);
+    let mut fits = |name| {
+        let width = ui.canvas.measure(name, &style, f32::MAX).w;
+        width * least <= area.w / MODES.len() as f32 - 10.0
+    };
+    let all_fit = MODES.iter().all(|(_, name, _)| fits(name));
+    let names = MODES.map(|(_, name, short)| if all_fit { name } else { short });
+    let mode = panel.local.timers as usize;
     let chosen = ui.named("What to do", "", |ui| {
         ui.segments("timers", area, &names, mode)
     });
@@ -109,7 +122,7 @@ fn entry(ui: &mut Ui, top: Rect, (width, shown): (f32, f32), state: &State, pane
         icon: Icon::Plus,
         hints: &["Tea 4 min, or lunch at 12:30", "Tea 4 min"],
         name: "New countdown",
-        verb: "Start",
+        verb: ("Start", Icon::Play),
     };
     let text = panel.local.timer_text.clone();
     let row = entry.share(ui, top, width, &text);
@@ -164,11 +177,13 @@ fn countdowns(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     area.cut_bottom(GAP);
     let list = in_order(ui, area, state, &panel.local.countdowns);
     let count = list.len() as f32;
-    let width = if count < 3.0 {
-        (area.w + GAP) / count - GAP
+    let least = if is_low(ui, area.h) { LOW_CARD } else { CARD };
+    let shared = (area.w + GAP) / count - GAP;
+    let width = if count < 3.0 && (count < 2.0 || shared >= least * 0.84) {
+        shared
     } else {
         // The last one that fits is cut, so that one sees that there are more.
-        CARD.min(area.w)
+        least.min(area.w - 28.0)
     };
     let all = (width + GAP) * count - GAP;
     if let Some(at) = panel.local.countdowns.update(&list) {
@@ -241,12 +256,20 @@ fn called(countdown: &Countdown) -> String {
     }
 }
 
+/// Whether a card is too low for a name, a note and buttons below each other.
+fn is_low(ui: &Ui, height: f32) -> bool {
+    height < 34.0 * line_scale(ui) + 24.0 + 18.0
+}
+
 /// One countdown: a ring with what is left, its name, and what can be done.
 fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, panel: &mut Panel) {
     let look = ui.look;
     ui.canvas.rounded(area, RADIUS, look.card);
+    let (scale, low) = (line_scale(ui), is_low(ui, area.h));
     let mut inside = area.inset_xy(11.0, 9.0);
-    let side = inside.h.min(82.0);
+    // Its name needs some room beside the ring.
+    let needed = 13.0 + 72.0 * scale + if low { 64.0 } else { 0.0 };
+    let side = (inside.w - needed).clamp(52.0, 82.0).min(inside.h);
     let place = inside.cut_left(side).centered(side, side);
     let running = countdown.watch.is_running();
     let left = countdown.left(state.unix);
@@ -258,16 +281,20 @@ fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, p
     }
     inside.cut_left(13.0);
     let wide = area.w > WIDE;
-    let (side, gap) = if wide {
+    let (side, gap) = if wide && !low {
         (36.0, 8.0)
+    } else if low {
+        (24.0, 3.0)
     } else {
         // They stand closer where there is little room.
         let side = ((inside.w + 8.0) / 3.0).min(24.0);
         (side, ((inside.w + 8.0) / 3.0 - side).min(3.0))
     };
     let row = side * 3.0 + gap * 2.0;
-    let mut rows = inside.centered(inside.w, if wide { 36.0 } else { 64.0 });
-    let mut buttons = if wide {
+    let beside = wide || low;
+    let height = 34.0 * scale + if beside { 2.0 } else { 30.0 };
+    let mut rows = inside.centered(inside.w, height);
+    let mut buttons = if beside {
         inside.cut_right(row + 6.0).centered(row, side)
     } else {
         // The icons start where the text does.
@@ -279,7 +306,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, p
     rows.w = inside.w;
     let length = format::length(countdown.length);
     let name = called(countdown);
-    let line = rows.cut_top(19.0);
+    let line = rows.cut_top(19.0 * scale);
     let style = look.bold(if wide { 15.0 } else { 13.5 });
     ui.running_text(id.part("name"), line, &name, &style, true);
     let note = if countdown.over {
@@ -289,7 +316,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, p
     } else {
         String::from("paused")
     };
-    ui.text(rows.cut_top(15.0), &note, &look.dim(11.0).digits());
+    ui.text(rows.cut_top(15.0 * scale), &note, &look.dim(11.0).digits());
     let (icon, tip) = match (countdown.over, running) {
         (true, _) => (Icon::ArrowCounterClockwise, "Start again"),
         (false, true) => (Icon::Pause, "Pause"),
@@ -303,10 +330,11 @@ fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, p
     ];
     for (icon, tip, command) in choices {
         let place = buttons.cut_left(side);
-        if wide {
+        let large = side > 30.0;
+        if large {
             ui.canvas.rounded(place, side * 0.36, look.fill);
         }
-        let size = if wide { 16.0 } else { 14.0 };
+        let size = if large { 16.0 } else { 14.0 };
         let response = ui.icon_button(id.part(tip), place, icon, size, false);
         ui.tip(&response, place, tip);
         if response.clicked {
@@ -372,10 +400,9 @@ pub(crate) fn next_second(left: u64) -> f64 {
     (if part == 0 { 1000 } else { part }) as f64 / 1000.0 + 0.001
 }
 
-/// Writes a number large and its unit small, both in the middle of `area`.
-fn amount(ui: &mut Ui, area: Rect, length: u64, size: f32) {
-    let look = ui.look;
-    let (number, unit) = match length / 1000 {
+/// A length as a number with its unit.
+fn parts(length: u64) -> (String, &'static str) {
+    match length / 1000 {
         seconds if seconds < 60 => (seconds.to_string(), "s"),
         seconds if seconds < 3600 && seconds % 60 == 0 => ((seconds / 60).to_string(), "min"),
         seconds if seconds < 3600 => (format::duration(seconds as f64), "min"),
@@ -387,23 +414,61 @@ fn amount(ui: &mut Ui, area: Rect, length: u64, size: f32) {
             format!("{}:{:02}", seconds / 3600, seconds % 3600 / 60),
             "h",
         ),
-    };
-    let (large, small) = (look.bold(size).digits(), look.dim(size * 0.55));
-    let number_width = ui.canvas.measure(&number, &large, f32::MAX).w;
-    let unit_width = ui.canvas.measure(unit, &small, f32::MAX).w;
-    let mut row = area.centered(number_width + 4.0 + unit_width, size * 1.3);
-    ui.text(row.cut_left(number_width + 1.0), &number, &large);
-    row.cut_left(3.0);
-    // Both stand on the same line.
-    row.cut_top(size * 0.36);
-    ui.text(
-        Rect {
-            w: row.w + 2.0,
-            ..row
-        },
-        unit,
-        &small,
-    );
+    }
+}
+
+/// How a number and its unit are put into a small space.
+#[derive(Clone, Copy)]
+struct Amount {
+    /// The size of the number. The unit is about half as large.
+    size: f32,
+    /// Whether the unit is below the number.
+    stacked: bool,
+}
+
+impl Amount {
+    /// The largest way to put all of these into the same space.
+    fn fitting(ui: &mut Ui, lengths: impl Iterator<Item = u64>, space: Size) -> Self {
+        const LARGEST: f32 = 22.0;
+        let look = ui.look;
+        let (large, small) = (look.bold(LARGEST).digits(), look.dim(LARGEST * 0.55));
+        let mut widest = [1.0_f32; 2];
+        for length in lengths {
+            let (number, unit) = parts(length);
+            let number = ui.canvas.measure(&number, &large, f32::MAX).w;
+            let unit = ui.canvas.measure(unit, &small, f32::MAX).w;
+            widest[0] = widest[0].max(number + 4.0 + unit);
+            widest[1] = widest[1].max(number.max(unit));
+        }
+        let heights = [large.size * 1.2, large.size * 1.75];
+        let share = |way: usize| (space.w / widest[way]).min(space.h / heights[way]).min(1.0);
+        let stacked = share(0) < 0.8 && share(1) > share(0);
+        let size = LARGEST * share(usize::from(stacked));
+        Self { size, stacked }
+    }
+
+    /// Writes one into the middle of `area`, a bit smaller while it is pressed.
+    fn draw(self, ui: &mut Ui, area: Rect, length: u64, scale: f32) {
+        let (look, size) = (ui.look, self.size * scale);
+        let (number, unit) = parts(length);
+        let (large, small) = (look.bold(size).digits(), look.dim(size * 0.55));
+        if self.stacked {
+            let mut rows = area.centered(area.w, large.size * 1.75);
+            let place = rows.cut_top(large.size * 1.1);
+            ui.text(place, &number, &large.align(Align::Center));
+            ui.text(rows, unit, &small.align(Align::Center));
+            return;
+        }
+        let number_width = ui.canvas.measure(&number, &large, f32::MAX).w;
+        let unit_width = ui.canvas.measure(unit, &small, f32::MAX).w;
+        let mut row = area.centered(number_width + 4.0 + unit_width, large.size * 1.3);
+        ui.text(row.cut_left(number_width + 1.0), &number, &large);
+        row.cut_left(3.0);
+        // Both stand on the same line.
+        row.cut_top(large.size * 0.36);
+        row.w += 2.0;
+        ui.text(row, unit, &small);
+    }
 }
 
 /// The quick countdowns, large.
@@ -415,6 +480,16 @@ fn quick_tiles(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let rows = quick.len().div_ceil(columns);
     let height = ((area.h + GAP) / rows.max(1) as f32 - GAP).clamp(QUICK.1, 130.0);
     let all = (height + GAP) * rows as f32 - GAP;
+    let name_height = if quick.iter().any(|(name, _)| !name.is_empty()) {
+        14.0 * line_scale(ui)
+    } else {
+        0.0
+    };
+    let space = Size {
+        w: (area.w + GAP) / columns as f32 - GAP - 12.0,
+        h: height - 8.0 - name_height,
+    };
+    let amount = Amount::fitting(ui, quick.iter().map(|(_, length)| *length), space);
     ui.scroll("quick", area, all, |ui, whole| {
         for (row, items) in quick.chunks(columns).enumerate() {
             let line = Rect {
@@ -429,11 +504,12 @@ fn quick_tiles(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
                 let give = ui.pressed(id, &response, place);
                 let mut inside = place;
                 if !name.is_empty() {
-                    let label = inside.centered(place.w - 12.0, 42.0).cut_top(14.0);
-                    ui.text(label, name, &look.dim(11.0).align(Align::Center));
-                    inside = inside.shifted(0.0, 8.0);
+                    let height = name_height + amount.size * look.type_scale * 1.2;
+                    inside = place.centered(place.w - 12.0, height);
+                    let style = look.dim(11.0).align(Align::Center);
+                    ui.text(inside.cut_top(name_height), name, &style);
                 }
-                ui.silent(|ui| amount(ui, inside, *length, 22.0 * (1.0 - 0.06 * give)));
+                ui.silent(|ui| amount.draw(ui, inside, *length, 1.0 - 0.06 * give));
                 let said = format::length(*length);
                 ui.about(id, |part| {
                     part.name = format!("{name} {said}").trim().into()
@@ -480,29 +556,56 @@ fn quick_row(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     }
 }
 
+/// What a button says that starts something, or holds it.
+fn toggle(running: bool, elapsed: u64) -> ((&'static str, Icon), Tone) {
+    match (running, elapsed) {
+        (true, _) => (("Pause", Icon::Pause), Tone::Plain),
+        (false, 0) => (("Start", Icon::Play), Tone::Accent),
+        (false, _) => (("Go on", Icon::Play), Tone::Accent),
+    }
+}
+
 fn stopwatch(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let stopwatch = &state.timers.stopwatch;
     let elapsed = stopwatch.watch.elapsed(state.unix);
     let running = stopwatch.watch.is_running();
-    let side = area.cut_right((area.w * 0.38).clamp(120.0, 210.0));
-    area.cut_right(GAP);
+    if area.w >= 320.0 * look.type_scale {
+        let side = area.cut_right((area.w * 0.38).clamp(120.0, 210.0));
+        area.cut_right(GAP);
+        laps(ui, side, 12.0, state);
+    } else if !stopwatch.laps.is_empty() {
+        // There is no room for laps that are not there yet.
+        let side = area.cut_right(area.w * 0.45);
+        area.cut_right(GAP);
+        laps(ui, side, 9.0, state);
+    }
     ui.canvas.rounded(area, RADIUS, look.card);
 
-    let mut rows = area.centered(area.w - 20.0, 96.0);
-    let time = rows.cut_top(54.0);
-    let (large, small) = (look.bold(44.0).digits(), look.dim(24.0).digits());
+    let inside = area.inset_xy(9.0, 10.0);
+    let time_height = (54.0 * line_scale(ui)).min(inside.h - 28.0 - 4.0);
+    let gap = (inside.h - 28.0 - time_height).min(14.0);
+    let mut rows = inside.centered(inside.w, time_height + gap + 28.0);
+    let time = rows.cut_top(time_height);
     let seconds = format::duration((elapsed / 1000) as f64);
     let tenth = format!(".{}", elapsed / 100 % 10);
-    let width = ui.canvas.measure(&seconds, &large, f32::MAX).w;
-    let small_width = ui.canvas.measure(&tenth, &small, f32::MAX).w;
+    let mut widths = |size: f32| {
+        let (large, small) = (look.bold(size).digits(), look.dim(size * 0.55).digits());
+        let width = ui.canvas.measure(&seconds, &large, f32::MAX).w;
+        let small_width = ui.canvas.measure(&tenth, &small, f32::MAX).w;
+        (large, small, width, small_width)
+    };
+    let (large, _, width, small_width) = widths(44.0);
+    let share = (time.w / (width + small_width + 4.0)).min(time.h / (large.size * 1.2));
+    let (large, small, width, small_width) = widths(44.0 * share.min(1.0));
     let mut line = time.centered(width + small_width + 4.0, time.h);
     ui.says(
         time,
         || seconds.clone(),
         |ui| {
             ui.text(line.cut_left(width + 1.0), &seconds, &large);
-            line.cut_top(17.0);
+            // Both stand on the same line.
+            let line = line.shifted(0.0, (large.size - small.size) * 0.42);
             ui.text(line, &tenth, &small);
         },
     );
@@ -514,37 +617,33 @@ fn stopwatch(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let row = rows.cut_bottom(28.0);
     let mut row = row.centered(176.0_f32.min(row.w), 28.0).columns(2, GAP);
     let (left, right) = (row.next().unwrap_or(area), row.next().unwrap_or(area));
-    let (label, tone) = match (running, elapsed) {
-        (true, _) => ("Pause", Tone::Plain),
-        (false, 0) => ("Start", Tone::Accent),
-        (false, _) => ("Go on", Tone::Accent),
-    };
-    if ui.button("stopwatch-toggle", right, label, tone) {
+    let (words, tone) = toggle(running, elapsed);
+    if word_button(ui, "stopwatch-toggle", right, words, tone) {
         panel.actions.push(Action::Timer(Command::ToggleStopwatch));
     }
-    let (label, command) = if running || elapsed == 0 {
-        ("Lap", Command::Lap)
+    let (words, command) = if running || elapsed == 0 {
+        (("Lap", Icon::Flag), Command::Lap)
     } else {
-        ("Reset", Command::ResetStopwatch)
+        let again = Icon::ArrowCounterClockwise;
+        (("Reset", again), Command::ResetStopwatch)
     };
     let usable = elapsed > 0;
     let shown = ui.ease_bool(Id::new("stopwatch-usable"), usable, left);
     ui.faded(0.4 + 0.6 * shown, |ui| {
-        if ui.button("stopwatch-other", left, label, Tone::Plain) && usable {
+        if word_button(ui, "stopwatch-other", left, words, Tone::Plain) && usable {
             panel.actions.push(Action::Timer(command));
         }
     });
-    laps(ui, side, state);
 }
 
 /// Every lap, with the one that goes on at the top.
-fn laps(ui: &mut Ui, area: Rect, state: &State) {
-    const ROW: f32 = 22.0;
+fn laps(ui: &mut Ui, area: Rect, edge: f32, state: &State) {
+    let row_height = 21.0 * line_scale(ui);
     let look = ui.look;
     ui.canvas.rounded(area, RADIUS, look.card);
     let stopwatch = &state.timers.stopwatch;
     let elapsed = stopwatch.watch.elapsed(state.unix);
-    let inside = area.inset_xy(12.0, 7.0);
+    let inside = area.inset_xy(edge, 7.0);
     if stopwatch.laps.is_empty() {
         let style = look.dim(11.5).align(Align::Center);
         ui.text(inside, "Laps go here", &style);
@@ -553,7 +652,7 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
     let times: Vec<u64> = stopwatch.lap_times().collect();
     let last = times.len() + 1;
     let current = elapsed - stopwatch.laps.last().copied().unwrap_or(0);
-    let style = look.text(12.0).digits();
+    let mut style = look.text(12.0).digits();
     let small = look.dim(10.5);
     let mut width = |text: &str, style: &TextStyle| ui.canvas.measure(text, style, f32::MAX).w;
     let longest = times
@@ -561,7 +660,11 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
         .chain([&current])
         .max()
         .map(|time| precise(*time));
-    let time_width = width(&longest.unwrap_or_default(), &style).ceil();
+    let longest = longest.unwrap_or_default();
+    // The number, the sign and the time always fit beside each other.
+    let needed = width(&last.to_string(), &style) + width(&longest, &style) + 2.0;
+    style.size *= ((inside.w - 24.0) / needed).min(1.0);
+    let time_width = width(&longest, &style).ceil();
     // Where there is little room, a sign says the same as the word.
     let room = inside.w - time_width - 14.0;
     let word_width = MARKS.map(|(word, ..)| width(word, &small)).into_iter();
@@ -570,10 +673,11 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
     let has_words = width(&last.to_string(), &style) + word_width <= room;
     let mark_width = if has_words { word_width } else { 10.0 };
     let is_named = width(&name, &style) + mark_width <= room;
-    let height = ROW * last as f32;
+    let height = row_height * last as f32;
     ui.scroll("laps", inside, height, |ui, whole| {
         for (index, time) in std::iter::once(&current).chain(&times).enumerate() {
-            let mut row = Rect::new(whole.x, whole.y + ROW * index as f32, whole.w, ROW);
+            let top = whole.y + row_height * index as f32;
+            let mut row = Rect::new(whole.x, top, whole.w, row_height);
             if !ui.sees(row) {
                 continue;
             }
@@ -662,9 +766,14 @@ fn rounds(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let plan = Plan::new(&state.settings.timers);
     let rounds = &state.timers.rounds;
     ui.canvas.rounded(area, RADIUS, look.card);
-    let mut inside = area.inset_xy(14.0, 11.0);
-    let side = inside.h;
-    let place = inside.cut_left(side);
+    let scale = line_scale(ui);
+    let is_narrow = area.w < 330.0 * scale;
+    let edge = (area.h * 0.09).clamp(8.0, 11.0);
+    let mut inside = area.inset_xy(if is_narrow { 11.0 } else { 14.0 }, edge);
+    // The words need about as much room as the ring.
+    let side = if is_narrow { inside.w * 0.42 } else { inside.h };
+    let side = side.min(inside.h);
+    let place = inside.cut_left(side).centered(side, side);
     let running = rounds.watch.is_running();
     let left = rounds.left(state.unix, &plan);
     let color = match rounds.phase {
@@ -678,10 +787,14 @@ fn rounds(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     };
     let length = plan.length(rounds.phase);
     dial(ui, place, (left, length), running, shade);
-    inside.cut_left(20.0);
+    inside.cut_left(if is_narrow { 12.0 } else { 20.0 });
 
-    let mut rows = inside.centered(inside.w, 94.0);
-    let mut line = rows.cut_top(22.0);
+    let button = if inside.h < 90.0 { 26.0 } else { 28.0 };
+    let heights = [22.0 * scale, 16.0 * scale, 5.0, button];
+    let needed: f32 = heights.iter().sum();
+    let gaps = (inside.h - needed).clamp(0.0, 23.0);
+    let mut rows = inside.centered(inside.w, needed + gaps);
+    let mut line = rows.cut_top(heights[0]);
     let next = rounds.next(&plan);
     let then = format!(
         "then {}, {}",
@@ -690,23 +803,31 @@ fn rounds(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     );
     let name = phase_name(rounds.phase);
     let style = look.bold(17.0);
-    let width = ui.canvas.measure(name, &style, line.w).w + 14.0;
-    ui.text(line.cut_left(width), name, &style);
+    let width = ui.canvas.measure(name, &style, f32::MAX).w;
+    let size = style.size * (line.w / width).min(1.0);
+    let style = TextStyle { size, ..style };
+    ui.text(line.cut_left(width + 1.0), name, &style);
+    line.cut_left(13.0);
     let dim = look.dim(11.0);
     if ui.canvas.measure(&then, &dim, f32::MAX).w <= line.w {
         ui.text(line, &then, &dim.align(Align::Right));
     }
     let count = plan.rounds.max(1);
     let round = (rounds.done + u32::from(rounds.phase == Phase::Work)).clamp(1, count);
-    let mut note = format!("Round {round} of {count}");
-    if running {
-        note += &format!(", until {}", state.clock_in(left));
-    }
-    ui.text(rows.cut_top(16.0), &note, &dim.digits());
+    let short = format!("Round {round} of {count}");
+    let long = format!("{short}, until {}", state.clock_in(left));
+    let notes = if running {
+        &[&*long, &*short][..]
+    } else {
+        &[&*short]
+    };
+    let dim = dim.digits();
+    let note = ui.fitting(notes, &dim, rows.w);
+    ui.text(rows.cut_top(heights[1]), note, &dim);
 
     // A bar for every round, which fills while it lasts.
-    rows.cut_top(9.0);
-    let bars = rows.cut_top(5.0);
+    rows.cut_top(gaps * 0.4);
+    let bars = rows.cut_top(heights[2]);
     let bars = Rect {
         w: bars.w.min(44.0 * count as f32),
         ..bars
@@ -731,17 +852,14 @@ fn rounds(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         ui.redraw_at(ui.now() + 1.0, bars);
     }
 
-    let mut row = rows.cut_bottom(28.0);
-    let (label, tone) = match (running, rounds.watch.elapsed(state.unix)) {
-        (true, _) => ("Pause", Tone::Plain),
-        (false, 0) => ("Start", Tone::Accent),
-        (false, _) => ("Go on", Tone::Accent),
-    };
-    let place = row.cut_left(84.0);
-    if ui.button("rounds-toggle", place, label, tone) {
+    let mut row = rows.cut_bottom(heights[3]);
+    let (words, tone) = toggle(running, rounds.watch.elapsed(state.unix));
+    // The other two buttons need the rest.
+    let place = row.cut_left((row.w - 64.0).min(84.0 * scale));
+    if word_button(ui, "rounds-toggle", place, words, tone) {
         panel.actions.push(Action::Timer(Command::ToggleRounds));
     }
-    row.cut_left(GAP);
+    row.cut_left(if is_narrow { 4.0 } else { GAP });
     let choices = [
         (Icon::SkipForward, "Skip", Command::Skip),
         (
@@ -1019,15 +1137,63 @@ mod tests {
         ];
         panel.actions.extend(more.map(Action::Timer));
         obey(&mut state, &mut panel);
-        for (mode, _) in MODES {
+        let sizes = [(364.0, HEIGHT), (248.0, HEIGHT), (248.0, HEIGHT * 0.8)];
+        for ((mode, ..), (w, h)) in MODES
+            .iter()
+            .flat_map(|mode| sizes.map(|size| (*mode, size)))
+        {
             panel.local.timers = mode;
-            let area = Rect { w: 364.0, ..AREA };
+            let area = Rect::new(0.0, 0.0, w, h);
             let mut bench = Bench::new(500, 168);
             bench.paint(|ui| draw(ui, area, &state, &mut panel));
             bench.now += 1.0;
             bench.paint(|ui| draw(ui, area, &state, &mut panel));
-            let clean = |y| bench.target.row(y)[364..].iter().all(|p| *p == 0);
-            assert!((0..168).all(clean), "{mode:?}");
+            let (w, h) = (w as usize, h.ceil() as usize);
+            let clean = |y| {
+                let from = if y < h { w } else { 0 };
+                bench.target.row(y)[from..].iter().all(|p| *p == 0)
+            };
+            assert!((0..168).all(clean), "{mode:?} at {w} x {h}");
+        }
+    }
+
+    #[test]
+    fn a_small_field_opens_without_leaving_anything_behind() {
+        let (state, mut panel) = fresh();
+        let area = Rect::new(0.0, 0.0, 248.0, HEIGHT);
+        let mut bench = Bench::new(300, 168);
+        bench.click(235.0, 13.0, |ui| draw(ui, area, &state, &mut panel));
+        bench.settle(|ui| draw(ui, area, &state, &mut panel));
+        let typed = Event::Typed("Tea 4 min".into());
+        bench.send(typed, |ui| draw(ui, area, &state, &mut panel));
+        assert_eq!(panel.local.timer_text, "Tea 4 min");
+        for _ in 0..12 {
+            bench.now += 0.02;
+            bench.paint(|ui| draw(ui, area, &state, &mut panel));
+        }
+        let clean = |y| bench.target.row(y)[248..].iter().all(|p| *p == 0);
+        assert!((0..168).all(clean));
+    }
+
+    #[test]
+    fn the_buttons_of_the_rounds_do_not_cover_each_other() {
+        let (state, mut panel) = fresh();
+        panel.local.timers = Mode::Rounds;
+        for (w, y) in [(248.0, 135.0), (500.0, 135.0)] {
+            let area = Rect { w, ..AREA };
+            let mut found = Vec::new();
+            for x in (100..w as i32).step_by(3) {
+                let mut bench = Bench::new(500, 168);
+                bench.click(x as f32, y, |ui| draw(ui, area, &state, &mut panel));
+                let clicked = panel.actions.drain(..);
+                found.extend(clicked.filter_map(|action| match action {
+                    Action::Timer(command) => Some(command),
+                    _ => None,
+                }));
+            }
+            found.dedup();
+            let all = [Command::ToggleRounds, Command::Skip, Command::ResetRounds];
+            assert_eq!(found, all, "{w}");
         }
     }
 }
