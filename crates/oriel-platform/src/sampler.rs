@@ -264,8 +264,7 @@ impl Meter {
             disks,
             gpus: if wanted.gpu { gpu::read() } else { Vec::new() },
             temperature,
-            load_average: System::load_average()
-                .map_or([0.0; 3], |load| [load.one, load.five, load.fifteen]),
+            load: load(),
             uptime: System::uptime().unwrap_or(0),
             process_count,
             top_processes,
@@ -287,6 +286,12 @@ impl Meter {
         }
         flow
     }
+}
+
+/// The averages that Unix has always had. Windows has none.
+fn load() -> Option<[f32; 3]> {
+    let load = System::load_average().ok()?;
+    Some([load.one, load.five, load.fifteen].map(|load| load as f32))
 }
 
 /// The charge in percent. Computers without a battery may have a place for one, which is

@@ -95,6 +95,10 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             }
             None => waiting(),
         },
+        Metric::Load => match stats {
+            Some(stats) => (format!("{:.2}", stats.load?[0]), stats.busy()),
+            None => waiting(),
+        },
         Metric::Swap => match stats {
             Some(stats) if stats.memory.swap_total == 0 => return None,
             Some(stats) => percent(stats.memory.swap_percent()),
@@ -102,7 +106,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
         },
     };
     let color = match metric {
-        Metric::Cpu => color(&settings.cpu_color),
+        Metric::Cpu | Metric::Load => color(&settings.cpu_color),
         Metric::Memory | Metric::Swap => color(&settings.memory_color),
         Metric::Disk => color(&settings.disk_color),
         Metric::Network => color(&settings.network_color),
@@ -158,6 +162,7 @@ fn icon(metric: Metric) -> Icon {
         Metric::Gpu => Icon::GraphicsCard,
         Metric::Battery => Icon::BatteryHigh,
         Metric::Temperature => Icon::ThermometerSimple,
+        Metric::Load => Icon::Gauge,
         Metric::Swap => Icon::Swap,
     }
 }
@@ -203,6 +208,10 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
             }
         }
         Metric::Temperature => String::from("Hottest part"),
+        Metric::Load => {
+            let [_, five, fifteen] = stats.load?;
+            format!("{five:.1} and {fifteen:.1} before")
+        }
         Metric::Battery => return None,
     })
 }
@@ -418,6 +427,7 @@ mod tests {
         assert_eq!(read(Metric::Memory, &state, &look).unwrap().detail, "");
         let mut stats = StatsSnapshot::default();
         stats.cpu.per_core = vec![1.0; 8];
+        stats.load = Some([1.0, 2.25, 0.5]);
         stats.memory.used = 12 << 30;
         stats.memory.total = 16 << 30;
         stats.memory.swap_used = 512 << 20;
@@ -443,6 +453,7 @@ mod tests {
             (Metric::Memory, "12 of 16 GB"),
             (Metric::Swap, "512 MB of 2 GB"),
             (Metric::Battery, "1 h 30 min left"),
+            (Metric::Load, "2.2 and 0.5 before"),
         ] {
             assert_eq!(read(metric, &state, &look).unwrap().detail, detail);
         }

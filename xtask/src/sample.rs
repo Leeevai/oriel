@@ -305,7 +305,7 @@ fn measurement(step: f64) -> StatsSnapshot {
         })
         .collect(),
         temperature: Some(51.0),
-        load_average: [1.9, 2.2, 2.0],
+        load: Some([1.9 + step.sin() as f32 * 0.4, 2.2, 2.0]),
         uptime: 3 * 86_400 + 5 * 3600,
         process_count: 412,
     }

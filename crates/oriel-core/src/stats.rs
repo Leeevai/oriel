@@ -116,8 +116,9 @@ pub struct StatsSnapshot {
     pub gpus: Vec<GpuSample>,
     /// Of the hottest part of the processor, in degrees Celsius.
     pub temperature: Option<f32>,
-    /// One, five and fifteen minute load averages.
-    pub load_average: [f64; 3],
+    /// How many processes ran or waited for their turn, on average over the last minute,
+    /// five minutes and fifteen minutes. Windows does not say.
+    pub load: Option<[f32; 3]>,
     /// Seconds since boot.
     pub uptime: u64,
     pub process_count: usize,
@@ -125,6 +126,11 @@ pub struct StatsSnapshot {
 }
 
 impl StatsSnapshot {
+    /// The load of the last minute as a share of all cores. More than 1 have to wait.
+    pub fn busy(&self) -> Option<f32> {
+        Some(self.load?[0] / self.cpu.per_core.len().max(1) as f32)
+    }
+
     /// What a graph of something shows: a value, and maybe one that goes the other way.
     /// Shares are in percent.
     fn point(&self, metric: Metric) -> Option<(f32, Option<f32>)> {
@@ -135,6 +141,7 @@ impl StatsSnapshot {
             Metric::Gpu => Some((self.gpus.first()?.utilization, None)),
             Metric::Network => Some(flow(self.network)),
             Metric::Temperature => Some((self.temperature?, None)),
+            Metric::Load => Some((self.busy()? * 100.0, None)),
             Metric::Disk | Metric::Battery | Metric::Swap => None,
         }
     }
@@ -260,6 +267,16 @@ mod tests {
         assert_eq!(history.of(Metric::Cpu).values, [30.0]);
         history.set_points(0);
         assert_eq!(history.of(Metric::Cpu).values, [30.0], "one is kept");
+    }
+
+    #[test]
+    fn the_load_is_shared_by_all_cores() {
+        let mut snapshot = StatsSnapshot::default();
+        assert_eq!(snapshot.busy(), None);
+        snapshot.load = Some([3.0, 2.0, 1.0]);
+        snapshot.cpu.per_core = vec![0.0; 4];
+        assert_eq!(snapshot.busy(), Some(0.75));
+        assert_eq!(snapshot.point(Metric::Load), Some((75.0, None)));
     }
 
     #[test]

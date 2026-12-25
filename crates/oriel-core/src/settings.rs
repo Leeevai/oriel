@@ -628,6 +628,7 @@ choices! {
         Gpu = "gpu" "GPU",
         Battery = "battery" "Battery",
         Temperature = "temperature" "Temperature",
+        Load = "load" "Load",
         Swap = "swap" "Swap",
     }
 

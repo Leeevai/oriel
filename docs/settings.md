@@ -130,9 +130,9 @@ What the computer is doing.
 | **Interval**<br>Time between two measurements. | `stats.interval` | 2 s | 0.5 to 30 s |
 | **Interval when closed**<br>Time between two measurements for the closed shape. More saves energy. | `stats.closed_interval` | 5 s | 1 to 60 s |
 | **Graph length**<br>Number of measurements in a graph. | `stats.history` | 60 | 20 to 300 |
-| **On the home page**<br>What to show beside the player on the home page. | `stats.home` | CPU, Memory, Disk | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `swap` (Swap) |
+| **On the home page**<br>What to show beside the player on the home page. | `stats.home` | CPU, Memory, Disk | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `load` (Load), `swap` (Swap) |
 | **Home page style**<br>How it is drawn there. | `stats.home_style` | Bars | `bars` (Bars), `rings` (Rings), `graphs` (Graphs), `numbers` (Numbers) |
-| **On the stats page**<br>What to show on the stats page. | `stats.page` | CPU, Memory, Disk, Network, GPU, Battery, Temperature, Swap | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `swap` (Swap) |
+| **On the stats page**<br>What to show on the stats page. | `stats.page` | CPU, Memory, Disk, Network, GPU, Battery, Temperature, Load, Swap | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `load` (Load), `swap` (Swap) |
 | **Graphs**<br>How graphs are drawn. | `stats.graph` | Filled curve | `area` (Filled curve), `line` (Curve), `bars` (Bars), `dots` (Dots) |
 | **Busiest apps**<br>List the apps that use the most. | `stats.processes` | On | `on`, `off` |
 | **Temperature**<br>The unit of temperatures. | `stats.temperature` | Celsius | `celsius` (Celsius), `fahrenheit` (Fahrenheit) |
