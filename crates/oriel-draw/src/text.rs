@@ -238,6 +238,7 @@ pub struct Fonts {
     layouts: HashMap<u64, Kept>,
     frame: u32,
     installed: Installed,
+    family: Option<String>,
 }
 
 struct Kept {
@@ -279,11 +280,43 @@ impl Default for Fonts {
             layouts: HashMap::new(),
             frame: 0,
             installed: Installed::Unused,
+            family: None,
         }
     }
 }
 
 impl Fonts {
+    /// Draws text in the installed font family of that name, or in Inter.
+    pub fn set_family(&mut self, name: Option<&str>) {
+        let name = name.map(str::trim).filter(|name| !name.is_empty());
+        if self.family.as_deref() != name {
+            self.family = name.map(str::to_owned);
+            self.layouts.clear();
+            if name.is_some() {
+                self.load_installed();
+            }
+        }
+    }
+
+    /// The names of all installed font families. Empty while they are being
+    /// [loaded](Self::is_loading).
+    pub fn families(&mut self) -> Vec<String> {
+        self.load_installed();
+        if !matches!(self.installed, Installed::Ready) {
+            return Vec::new();
+        }
+        let faces = self.system.db().faces();
+        let mut names: Vec<_> = faces
+            .filter_map(|face| face.families.first())
+            .map(|(name, _)| name.clone())
+            .collect();
+        // Names that start with a dot are for the system's own use.
+        names.retain(|name| !name.starts_with('.'));
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
     /// Whether installed fonts are still being loaded. Text may look different
     /// once they are, so draw again a little later.
     pub fn is_loading(&self) -> bool {
@@ -424,7 +457,7 @@ impl Fonts {
         if style.digits {
             features.enable(FeatureTag::new(b"tnum"));
         }
-        let family = Family::Name(INTER_NAME);
+        let family = Family::Name(self.family.as_deref().unwrap_or(INTER_NAME));
         let attrs = Attrs::new()
             .family(family)
             .weight(Weight(style.weight))
@@ -550,5 +583,17 @@ mod tests {
             fonts.layout("still here", &STYLE, 500.0, 1.0).lines.len(),
             1
         );
+    }
+
+    #[test]
+    fn unknown_families_fall_back() {
+        let mut fonts = Fonts::default();
+        fonts.set_family(Some("  "));
+        assert!(!fonts.is_loading(), "a blank name means Inter");
+        fonts.set_family(Some("No Such Font Anywhere"));
+        assert!(fonts.is_loading());
+        assert!(fonts.layout("text", &STYLE, 500.0, 1.0).width > 10.0);
+        fonts.set_family(None);
+        assert!(fonts.layout("text", &STYLE, 500.0, 1.0).width > 10.0);
     }
 }
