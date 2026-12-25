@@ -553,6 +553,11 @@ impl<'a> Ui<'a> {
     pub fn finish(mut self) {
         self.memory.arrival = None;
         self.move_focus();
+        if !self.painting {
+            // What the Tab key went to may be gone.
+            let order = &self.memory.order;
+            self.memory.focus = self.memory.focus.filter(|id| order.contains(id));
+        }
         if matches!(self.event, Some(Event::Pressed { .. })) {
             // No tip from now on, until the pointer comes to something else.
             self.memory.hot_since = f64::INFINITY;
@@ -811,5 +816,23 @@ mod tests {
         assert!(bench.send(enter, page)[1].clicked);
         bench.click(10.0, 10.0, page);
         assert!(!bench.paint(page)[1].focused, "clicking ends it");
+    }
+
+    #[test]
+    fn the_keyboard_lets_go_of_what_is_gone() {
+        let mut bench = Bench::new(100, 40);
+        let mut send = |key, there: bool| {
+            let held = Default::default();
+            bench.send(Event::Key { key, held }, |ui| {
+                if there {
+                    let mut response = ui.interact(Id::new("a"), LEFT);
+                    ui.focusable(Id::new("a"), LEFT, &mut response);
+                }
+            });
+            bench.memory.focus.is_some()
+        };
+        assert!(send(Key::Tab, true));
+        assert!(send(Key::Enter, true));
+        assert!(!send(Key::Enter, false));
     }
 }
