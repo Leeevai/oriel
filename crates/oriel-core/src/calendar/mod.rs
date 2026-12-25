@@ -1,6 +1,10 @@
 //! What happens on which day.
 
+mod ics;
 mod links;
+mod rule;
+
+pub use ics::{Offset, read};
 
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
 use std::ops::Range;
