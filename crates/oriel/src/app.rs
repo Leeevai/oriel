@@ -130,7 +130,18 @@ impl App {
             Action::ClearClips => {
                 self.state.clips.clear(true);
             }
+            Action::Shelve(paths) => self.shelve(&paths),
             _ => {}
+        }
+    }
+
+    /// Puts files on the shelf, with what the file system says about them.
+    fn shelve(&mut self, paths: &[String]) {
+        for path in paths {
+            let found = fs::metadata(path).ok();
+            let size = found.as_ref().map_or(0, fs::Metadata::len);
+            let is_dir = found.is_some_and(|found| found.is_dir());
+            self.state.shelf.add(path, size, is_dir, self.state.unix);
         }
     }
 

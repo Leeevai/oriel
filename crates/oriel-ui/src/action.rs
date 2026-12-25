@@ -25,4 +25,6 @@ pub enum Action {
     ForgetClip(u64),
     /// Take every entry that is not pinned out of the history.
     ClearClips,
+    /// Put files on the shelf.
+    Shelve(Vec<String>),
 }

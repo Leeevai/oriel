@@ -3,7 +3,7 @@
 use crate::{
     Action, Event, Key, Look, Memory, News, Pass, Place, Pointer, State, Ui, View, panel::Panel,
 };
-use oriel_core::settings::FirstPage;
+use oriel_core::settings::{FirstPage, Page};
 use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
@@ -65,6 +65,7 @@ impl Shell {
                 ..
             })
         );
+        let event = self.files(state, event);
         self.panel.aim(state, self.look.pace, now);
         let used = self.update(state, event, now);
         while std::mem::take(&mut self.memory.again) {
@@ -76,6 +77,21 @@ impl Shell {
         }
         // A page may have changed how high it is.
         self.panel.aim(state, self.look.pace, now);
+    }
+
+    /// Files that are dropped go on the shelf. Nothing else is done with the event.
+    fn files(&mut self, state: &State, event: Option<Event>) -> Option<Event> {
+        match event {
+            Some(Event::FilesDropped(paths)) => {
+                if state.settings.shelf.enabled {
+                    self.panel.actions.push(Action::Shelve(paths));
+                    self.panel.view = View::Page(Page::Shelf);
+                }
+                self.memory.dirty_all();
+                None
+            }
+            other => other,
+        }
     }
 
     /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.
