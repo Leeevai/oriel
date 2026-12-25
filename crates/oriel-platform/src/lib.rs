@@ -382,8 +382,9 @@ pub trait Host {
     /// Asks what a file looks like in a file manager. The answer is a
     /// [`Message::FilePicture`], at most `side` pixels wide and high.
     fn picture_of(&mut self, path: &str, side: usize);
-    /// Offers files to other people, the way the system does.
-    fn share(&mut self, paths: &[String]);
+    /// Offers files to other people, the way the system does. If it cannot, it says
+    /// in a few words why.
+    fn share(&mut self, paths: &[String]) -> Result<(), String>;
     /// Starts dragging files out of the window, while a button is held.
     fn drag(&mut self, paths: &[String]);
     /// Gives a light tap, where the hardware can.

@@ -244,6 +244,10 @@ impl App {
             // What they changed can be shown anywhere, not only where the click was.
             self.shell.handle(&self.state, None, now);
         }
+        if !self.shell.is_open() {
+            // Something may have changed when somebody comes back.
+            self.state.unsent = None;
+        }
         let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
         self.shell
             .hide(self.hidden || (covered && !self.shell.is_open()));
@@ -528,7 +532,12 @@ impl App {
                 self.state.shelf.clear();
                 self.shelf_changed(host.now());
             }
-            Action::Share(paths) => host.share(&paths),
+            Action::Share(paths) => {
+                self.state.unsent = host.share(&paths).err();
+                if let Some(why) = &self.state.unsent {
+                    eprintln!("oriel: cannot send files: {why}");
+                }
+            }
             Action::Timer(command) => {
                 let plan = Plan::new(&self.state.settings.timers);
                 self.state.timers.obey(command, self.state.unix, &plan);
@@ -1361,6 +1370,8 @@ mod tests {
         in_step: bool,
         time: f64,
         preferences: Preferences,
+        /// Whether there is nobody who could be sent something.
+        alone: bool,
         /// How many pixels were different in the last frame.
         changed: usize,
     }
@@ -1486,8 +1497,12 @@ mod tests {
             self.asked.push(format!("picture {path} {side}"));
         }
 
-        fn share(&mut self, paths: &[String]) {
+        fn share(&mut self, paths: &[String]) -> Result<(), String> {
             self.asked.push(format!("share {}", paths.join(" ")));
+            if self.alone {
+                return Err("There is nobody".into());
+            }
+            Ok(())
         }
 
         fn drag(&mut self, paths: &[String]) {
@@ -1624,6 +1639,25 @@ mod tests {
         host.in_step = false;
         app.message(&mut host, Message::Battery(None));
         assert_eq!(host.frames, before + 2, "nothing else would paint it");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn the_shelf_says_why_files_were_not_sent() {
+        const SHELF: View = View::Page(Page::Shelf);
+        let (mut app, mut host, folder) = start("unsent");
+        app.message(&mut host, Message::Asked(Request::Show(SHELF)));
+        host.alone = true;
+        app.perform(&mut host, Action::Share(vec!["/tmp/a.txt".into()]));
+        app.wake(&mut host);
+        assert_eq!(app.state.unsent.as_deref(), Some("There is nobody"));
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        assert_eq!(app.state.unsent, None, "later may be different");
+        app.message(&mut host, Message::Asked(Request::Show(SHELF)));
+        app.perform(&mut host, Action::Share(vec!["/tmp/a.txt".into()]));
+        host.alone = false;
+        app.perform(&mut host, Action::Share(vec!["/tmp/a.txt".into()]));
+        assert_eq!(app.state.unsent, None);
         fs::remove_dir_all(folder).ok();
     }
 

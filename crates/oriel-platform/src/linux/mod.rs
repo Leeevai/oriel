@@ -339,11 +339,10 @@ impl Host for LinuxHost {
         self.pictures.ask(path, side, self.proxy.clone());
     }
 
-    fn share(&mut self, paths: &[String]) {
-        match files::share(paths) {
-            Ok(()) => self.proxy.send(Message::Taken(paths.to_vec())),
-            Err(error) => eprintln!("oriel: {error}"),
-        }
+    fn share(&mut self, paths: &[String]) -> Result<(), String> {
+        files::share(paths)?;
+        self.proxy.send(Message::Taken(paths.to_vec()));
+        Ok(())
     }
 
     fn drag(&mut self, paths: &[String]) {

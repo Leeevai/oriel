@@ -44,6 +44,8 @@ pub struct State {
     pub shelf: Shelf,
     /// What the files on the shelf look like, by their paths.
     pub pictures: HashMap<String, Picture>,
+    /// Why files could not be sent just now.
+    pub unsent: Option<String>,
     /// The names of all screens.
     pub screens: Vec<String>,
     /// Shortcuts that do nothing, because something else has their keys.
@@ -78,6 +80,7 @@ impl State {
             clips: ClipboardHistory::new(settings.clipboard.limit as usize),
             shelf: Shelf::new(settings.shelf.limit as usize),
             pictures: HashMap::new(),
+            unsent: None,
             settings,
             screen,
             unix: 0,

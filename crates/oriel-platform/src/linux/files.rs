@@ -112,7 +112,7 @@ pub(crate) fn share(paths: &[String]) -> Result<(), String> {
     let (program, options) = KNOWN
         .iter()
         .find(|(program, _)| has(program) || folder.join(program).is_file())
-        .ok_or("LocalSend or KDE Connect is needed to send files")?;
+        .ok_or("Needs LocalSend or KDE Connect")?;
     let mut words = vec![if has(program) {
         (*program).to_owned()
     } else {

@@ -252,6 +252,9 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("shelf-empty", 200.0, SHELF).with(|state| {
         state.shelf.clear();
     }),
+    Shot::new("shelf-unsent", 200.0, SHELF).with(|state| {
+        state.unsent = Some("Not available now".into());
+    }),
     Shot::new("shelf-light", 200.0, SHELF).with(light),
     Shot::new("shelf-names", 200.0, SHELF).with(|state| {
         state.shelf.clear();

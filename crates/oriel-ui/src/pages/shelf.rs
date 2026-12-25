@@ -3,7 +3,7 @@
 use super::{files, nothing};
 use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
 use oriel_core::{format, shelf::ShelfItem};
-use oriel_draw::{Align, Icon, Picture, Rect, Shape};
+use oriel_draw::{Align, Icon, Picture, Rect, Shape, TextStyle};
 
 /// Width of the place to send files from.
 const SEND: f32 = 104.0;
@@ -79,7 +79,10 @@ fn send_zone(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     }
     let bright = ui.ease_bool(id, hovered, area);
     ui.canvas.rounded(area, 14.0, look.card.faded(bright));
-    let mut rows = area.centered(area.w - 12.0, 76.0);
+    let why = state.unsent.as_deref();
+    let why = why.filter(|_| panel.local.dropping.is_none());
+    let more = 13.0 * ui.ease_bool(id.part("why"), why.is_some(), area);
+    let mut rows = area.centered(area.w - 12.0, 76.0 + more);
     let give = ui.pressed(id, &response, area);
     let size = 32.0 * (1.0 + 0.16 * lit + 0.05 * bright - 0.08 * give);
     let mark = rows.cut_top(40.0).centered(size, size);
@@ -91,6 +94,14 @@ fn send_zone(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         share_name(),
         &look.bold(12.5).align(Align::Center),
     );
+    if let Some(why) = why {
+        let style = TextStyle {
+            color: look.warning,
+            ..look.text(10.5).align(Align::Center).lines(2)
+        };
+        ui.text(rows, why, &style);
+        return;
+    }
     let hint = match (panel.local.dropping, state.shelf.len()) {
         (Some(_), _) => String::from("Drop to send"),
         (None, 0) => String::from("Drop files here"),

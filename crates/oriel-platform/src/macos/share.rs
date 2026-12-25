@@ -75,25 +75,20 @@ pub(crate) fn trash(path: &str) -> Result<(), String> {
 }
 
 /// Offers files to people nearby, with AirDrop.
-pub(crate) fn airdrop(mtm: MainThreadMarker, paths: &[String]) {
+pub(crate) fn airdrop(mtm: MainThreadMarker, paths: &[String]) -> Result<(), String> {
     let urls: Vec<Retained<NSURL>> = paths.iter().map(|path| url(path)).collect();
     let items: Vec<&AnyObject> = urls.iter().map(|url| -> &AnyObject { url }).collect();
     let items = NSArray::from_slice(&items);
-    let Some(service) =
-        NSSharingService::sharingServiceNamed(unsafe { NSSharingServiceNameSendViaAirDrop })
-    else {
-        eprintln!("oriel: AirDrop is not available here");
-        return;
-    };
-    if unsafe { service.canPerformWithItems(Some(&items)) } {
-        NSApplication::sharedApplication(mtm).activate();
-        let sharing = Sharing::new(mtm, paths.to_vec());
-        service.setDelegate(Some(ProtocolObject::from_ref(&*sharing)));
-        SHARING.set(Some(sharing));
-        unsafe { service.performWithItems(&items) };
-    } else {
-        eprintln!("oriel: AirDrop cannot send these files");
-    }
+    let name = unsafe { NSSharingServiceNameSendViaAirDrop };
+    let service = NSSharingService::sharingServiceNamed(name);
+    let service = service.filter(|service| unsafe { service.canPerformWithItems(Some(&items)) });
+    let service = service.ok_or("Not available now")?;
+    NSApplication::sharedApplication(mtm).activate();
+    let sharing = Sharing::new(mtm, paths.to_vec());
+    service.setDelegate(Some(ProtocolObject::from_ref(&*sharing)));
+    SHARING.set(Some(sharing));
+    unsafe { service.performWithItems(&items) };
+    Ok(())
 }
 
 #[cfg(test)]

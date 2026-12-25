@@ -547,8 +547,9 @@ impl Host for WinHost {
         self.pictures.ask(path, side);
     }
 
-    fn share(&mut self, paths: &[String]) {
+    fn share(&mut self, paths: &[String]) -> Result<(), String> {
         self.share.offer(paths);
+        Ok(())
     }
 
     fn drag(&mut self, paths: &[String]) {

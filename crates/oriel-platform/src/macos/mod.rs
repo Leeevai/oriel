@@ -438,8 +438,8 @@ impl Host for MacHost {
         pictures::ask(path, side, self.proxy());
     }
 
-    fn share(&mut self, paths: &[String]) {
-        share::airdrop(self.mtm, paths);
+    fn share(&mut self, paths: &[String]) -> Result<(), String> {
+        share::airdrop(self.mtm, paths)
     }
 
     fn drag(&mut self, paths: &[String]) {
