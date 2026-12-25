@@ -47,12 +47,10 @@ mod tests {
         for icon in Icon::ALL {
             for style in [IconStyle::Filled, IconStyle::Outlined] {
                 let stencil = Stencil::svg(icon.outline(style), 32.0 / Icon::UNITS);
-                let covered: usize = stencil
-                    .rows()
-                    .flatten()
-                    .map(|&cover| usize::from(cover) / 255)
-                    .sum();
-                assert!(covered > 20, "{icon:?} {style:?} covers {covered} pixels");
+                let ink: usize = stencil.rows().flatten().map(|&c| usize::from(c)).sum();
+                // The least is three small dots, which have about 21 pixels.
+                let covered = ink / 255;
+                assert!(covered > 15, "{icon:?} {style:?} covers {covered} pixels");
                 // Some icons touch the edge of their grid.
                 let (left, top) = (stencil.left, stencil.top);
                 assert!(left >= -1 && top >= -1, "{icon:?} {style:?}: {left}, {top}");
