@@ -41,10 +41,15 @@ impl Heat {
         }
         self.turn = (self.turn + 1) % turns;
         let sensors = self.chosen.iter().map(|index| &self.all[*index]);
-        sensors
-            .filter_map(Component::temperature)
-            .max_by(f32::total_cmp)
+        hottest(sensors.filter_map(Component::temperature))
     }
+}
+
+/// The highest temperature that a computer can have. A sensor that is not connected
+/// says 0, or something else that makes no sense.
+fn hottest(all: impl Iterator<Item = f32>) -> Option<f32> {
+    let possible = all.filter(|celsius| (1.0..150.0).contains(celsius));
+    possible.max_by(f32::total_cmp)
 }
 
 /// Which sensors are in the processor. If none of them says so, all count that measure
@@ -84,12 +89,18 @@ mod tests {
 
     #[test]
     fn it_is_neither_frozen_nor_on_fire() {
-        // Many computers in data centres have no sensors.
+        let all = [-0.15, 41.5, 0.0, 255.0, 30.0];
+        assert_eq!(hottest(all.into_iter()), Some(41.5));
+        assert_eq!(hottest([0.0].into_iter()), None);
+    }
+
+    #[test]
+    fn sensors_can_be_read_in_turns() {
+        // Many computers in data centres have none.
         let mut heat = Heat::new().expect("they can be listed");
-        for _ in 0..3 {
-            if let Some(celsius) = heat.read(2.0) {
-                assert!((5.0..120.0).contains(&celsius), "{celsius}");
-            }
+        for interval in [2.0, 2.0, 5.0, 60.0] {
+            heat.read(interval);
+            assert!(heat.turn < 5);
         }
     }
 }
