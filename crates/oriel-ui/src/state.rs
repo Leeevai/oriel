@@ -17,6 +17,7 @@ use oriel_core::{
     region::Region,
     settings::{Clock, Dates, Numbers, Settings, WeekStart},
     shelf::Shelf,
+    sound::Sound,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
     timers::Timers,
     translate::Translation,
@@ -42,6 +43,8 @@ pub struct State {
     /// The artwork of what is playing.
     pub cover: Option<Arc<Cover>>,
     pub battery: Option<BatteryInfo>,
+    /// Where the sound comes out, while somebody wants to know.
+    pub sound: Sound,
     /// The last measurement, once there is one.
     pub stats: Option<StatsSnapshot>,
     /// When it came, on the clock that the interface goes by.
@@ -122,6 +125,7 @@ impl State {
             media: MediaState::default(),
             cover: None,
             battery: None,
+            sound: Sound::default(),
             stats: None,
             measured: f64::NEG_INFINITY,
             screens: Vec::new(),

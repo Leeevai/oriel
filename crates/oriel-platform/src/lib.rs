@@ -51,6 +51,7 @@ use oriel_core::{
     launcher::App,
     media::{MediaCommand, MediaState},
     region::Region,
+    sound::Sound,
     stats::{BatteryInfo, StatsSnapshot},
     translate,
 };
@@ -276,6 +277,8 @@ pub enum Message {
     Stats(Box<StatsSnapshot>),
     /// The state of the battery, or none without a battery.
     Battery(Option<BatteryInfo>),
+    /// Where the sound comes out and how loud it is, while that is watched.
+    Sound(Sound),
     /// The person asked for something from outside the window.
     Asked(Request),
     /// Another Oriel was started with these words, and waits for an answer.
@@ -393,6 +396,9 @@ pub trait Host {
     /// Reads the battery right away, and some times more until it has noticed that the
     /// charger came or went.
     fn check_battery(&mut self);
+    /// Reports the speakers as [`Message::Sound`], now and when they change, or stops doing
+    /// so.
+    fn watch_sound(&mut self, on: bool);
     /// Reports what is copied as [`Message::Clipboard`], or stops doing so.
     fn watch_clipboard(&mut self, on: bool);
     /// Reports what was copied last right away. Not every system says when that happens,

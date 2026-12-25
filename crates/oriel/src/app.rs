@@ -19,6 +19,7 @@ use oriel_core::{
     media::{MediaCommand, MediaState, NowPlaying},
     notes::Notes,
     settings::{Glance, Keep, Metric, Page, Settings, WORKED_ON},
+    sound::{self, Sound},
     stats::{BatteryInfo, BatteryState, LowBattery},
     timers::Plan,
 };
@@ -45,6 +46,10 @@ const CLIPS_SAVE_DELAY: f64 = 5.0;
 const FILE_SIDE: usize = 128;
 /// How long a change of power is announced, in seconds.
 const POWER_SECONDS: f64 = 2.0;
+/// How long the volume stays after it changed last, in seconds.
+const VOLUME_SECONDS: f64 = 1.5;
+/// How long the name of the device stays that the sound moved to, in seconds.
+const SPEAKERS_SECONDS: f64 = 2.5;
 /// How long it is announced that the battery is low, in seconds.
 const LOW_BATTERY_SECONDS: f64 = 8.0;
 /// How long to wait after notes could not be written, in seconds.
@@ -94,6 +99,7 @@ struct Watching {
     lens: Option<Lens>,
     /// Whether the panel goes along to the display with the window in front.
     front: bool,
+    sound: bool,
 }
 
 pub struct App {
@@ -123,6 +129,7 @@ pub struct App {
     /// Whether the computer is plugged in, once its battery has said so.
     plugged_in: Option<bool>,
     low_battery: LowBattery,
+    speakers: sound::Listener,
     /// Where the clipboard history is kept.
     store: Store,
     /// When the clipboard history is to be written, if it changed.
@@ -211,6 +218,7 @@ impl App {
             watching: Watching::default(),
             plugged_in: None,
             low_battery: LowBattery::default(),
+            speakers: sound::Listener::default(),
             store: Store::nowhere(),
             clips_save_at: None,
             copies: VecDeque::new(),
@@ -406,6 +414,7 @@ impl App {
             mirror: self.watching.mirror,
             lens: self.watching.lens.take(),
             front: self.goes_along(),
+            sound: awake && settings.panel.announce_volume && !self.shell.is_hidden(),
         };
         if wanted.front != self.watching.front {
             host.follow_front(wanted.front);
@@ -422,6 +431,10 @@ impl App {
                 self.playing = NowPlaying::default();
                 self.show_playing();
             }
+        }
+        if wanted.sound != self.watching.sound {
+            self.speakers = sound::Listener::default();
+            host.watch_sound(wanted.sound);
         }
         if wanted.clipboard != self.watching.clipboard {
             host.watch_clipboard(wanted.clipboard);
@@ -1074,6 +1087,22 @@ impl App {
         }
     }
 
+    /// Takes in what the speakers do, and tells of it.
+    fn heard(&mut self, host: &mut dyn Host, sound: Sound) {
+        let now = host.now();
+        let change = self.speakers.hear(&sound, now);
+        self.state.sound = sound;
+        let (news, seconds) = match change {
+            Some(sound::Change::Volume) => (News::Volume, VOLUME_SECONDS),
+            Some(sound::Change::Device) => (News::Speakers, SPEAKERS_SECONDS),
+            None => return,
+        };
+        // Some notices matter more.
+        if self.watching.sound && !self.shell.insists(now) {
+            self.shell.tell(&self.state, news, seconds, now);
+        }
+    }
+
     /// Puts files on the shelf, with what the file system says about them.
     fn shelve(&mut self, host: &mut dyn Host, paths: &[String]) {
         for path in paths {
@@ -1526,6 +1555,7 @@ impl Handler for App {
                 self.state.measured = host.now();
             }
             Message::Battery(battery) => self.power(host, battery),
+            Message::Sound(sound) => self.heard(host, sound),
             Message::Feed { link, events, kept } => self.feed(&link, events, kept),
             Message::Translated { question, answer } => {
                 self.state.translation.hear(question, answer);
@@ -1701,6 +1731,10 @@ mod tests {
                     post.send(message).ok();
                 }
             })
+        }
+
+        fn watch_sound(&mut self, on: bool) {
+            self.asked.push(format!("sound {on}"));
         }
 
         fn watch_media(&mut self, on: bool, _trace: bool) {
@@ -2071,6 +2105,48 @@ mod tests {
             host.time = wake.max(host.time + 0.016);
             app.wake(host);
         }
+    }
+
+    #[test]
+    fn the_volume_is_shown_while_it_changes() {
+        let (mut app, mut host, folder) = start("volume");
+        rest(&mut app, &mut host);
+        assert!(!host.asked.contains(&"sound true".to_owned()), "it is off");
+        app.perform(&mut host, Action::Set("panel.announce_volume", true.into()));
+        app.flush(&mut host);
+        assert_eq!(host.asked.last().map(String::as_str), Some("sound true"));
+        let mut hear = |app: &mut App, device: &str, volume: f32| {
+            let sound = Sound {
+                device: device.into(),
+                volume: Some(volume),
+                muted: false,
+            };
+            app.message(&mut host, Message::Sound(sound));
+            let height = app.shell.body(host.time + 1.0).h;
+            host.time += 1.0;
+            app.wake(&mut host);
+            height
+        };
+        let closed = hear(&mut app, "Speakers", 0.5);
+        for volume in [0.6, 0.7, 0.8] {
+            let height = hear(&mut app, "Speakers", volume);
+            assert!(height > closed + 20.0, "it stays while that goes on");
+        }
+        rest(&mut app, &mut host);
+        assert_eq!(app.shell.body(host.time).h, closed);
+        let mut told = |volume| {
+            let sound = Sound {
+                device: "Headphones".into(),
+                volume: Some(volume),
+                muted: false,
+            };
+            app.message(&mut host, Message::Sound(sound));
+            app.shell.rests(host.time)
+        };
+        assert!(!told(0.3), "it moved to another device");
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert!(host.asked.contains(&"sound false".to_owned()));
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]

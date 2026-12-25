@@ -18,6 +18,7 @@ pub(crate) mod registry;
 mod screens;
 mod share;
 mod signals;
+mod sound;
 mod tray;
 mod window;
 
@@ -178,6 +179,7 @@ pub(crate) struct MacHost {
     clipboard: Option<clipboard::Watcher>,
     calendar: Option<calendar::Watcher>,
     camera: Option<camera::Camera>,
+    speakers: Option<sound::Speakers>,
     tray: Option<tray::Tray>,
     shortcuts: Option<keys::Shortcuts>,
     /// What the system is asked to tell about itself.
@@ -226,6 +228,7 @@ impl MacHost {
             clipboard: None,
             calendar: None,
             camera: None,
+            speakers: None,
             tray: None,
             shortcuts: None,
             _power: power::Observers::start(mtm),
@@ -456,6 +459,10 @@ impl Host for MacHost {
         if let Some(sampler) = &self.sampler {
             sampler.check_battery();
         }
+    }
+
+    fn watch_sound(&mut self, on: bool) {
+        self.speakers = on.then(|| sound::Speakers::start(self.proxy()));
     }
 
     fn watch_clipboard(&mut self, on: bool) {

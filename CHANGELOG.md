@@ -29,6 +29,8 @@ Versioning](https://semver.org/).
 - A notice when the battery is low: at 20% and once more at 10%, with the time that is left.
   It also comes through while an app is in full screen. *Low battery* and *Very low battery*
   in the settings of the panel change the levels or switch them off.
+- *Announce the volume*, a notice with a bar when it is louder or quieter, and with the name
+  of the device when the sound moves to another one. It is off until you want it.
 - *Where I work*, a choice for *Screen* in the settings of the panel. The closed shape goes
   along to the screen with the window that you use, and a shortcut opens the panel there, or
   where the pointer went since.

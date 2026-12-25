@@ -1,9 +1,10 @@
 //! Short notices below the closed shape.
 
-use crate::{Place, State, Ui, closed, glance::Glances, panel::Panel};
+use crate::{Id, Place, State, Ui, closed, glance::Glances, panel::Panel};
 use oriel_core::{
     format,
     settings::Page,
+    sound::Sound,
     stats::BatteryState,
     timers::{Over, Phase, Plan},
 };
@@ -18,6 +19,10 @@ pub enum News {
     Power,
     /// Little is left in the battery.
     LowBattery,
+    /// It is louder or quieter, or it was muted.
+    Volume,
+    /// The sound comes from another device.
+    Speakers,
     /// This was copied.
     Copied(String),
     /// A countdown, a round or a break is over.
@@ -45,7 +50,7 @@ impl News {
     pub(crate) fn page(&self) -> Option<Page> {
         match self {
             Self::Track => Some(Page::Home),
-            Self::Power => None,
+            Self::Power | Self::Volume | Self::Speakers => None,
             Self::LowBattery => Some(Page::Stats),
             Self::Copied(_) => Some(Page::Clipboard),
             Self::Timer(_) => Some(Page::Timers),
@@ -128,6 +133,22 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
             let more = fitting.next().unwrap_or(percent);
             line(ui, row, (Icon::BatteryLow, color), "Low battery", &more);
         }
+        News::Volume => volume(ui, row, &state.sound),
+        News::Speakers => {
+            let sound = &state.sound;
+            let icon = if sound.is_worn() {
+                Icon::Headphones
+            } else {
+                Icon::SpeakerHigh
+            };
+            let more = match sound.percent() {
+                _ if sound.muted => "Muted".into(),
+                Some(percent) => format!("{percent}%"),
+                None => String::new(),
+            };
+            let accent = ui.look.accent;
+            line(ui, row, (icon, accent), &sound.device, &more);
+        }
         News::Copied(text) => {
             let accent = ui.look.accent;
             line(ui, row, (Icon::CopySimple, accent), "Copied", text);
@@ -180,6 +201,43 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
             line(ui, row, (Icon::Target, accent), name, progress);
         }
     }
+}
+
+/// A bar that says how loud it is.
+fn volume(ui: &mut Ui, area: Rect, sound: &Sound) {
+    let look = ui.look;
+    let percent = sound.percent().filter(|_| !sound.muted);
+    let icon = match percent {
+        _ if sound.muted => Icon::SpeakerSlash,
+        Some(0) => Icon::SpeakerSlash,
+        Some(1..50) => Icon::SpeakerLow,
+        _ => Icon::SpeakerHigh,
+    };
+    if sound.volume.is_none() {
+        let title = if sound.muted { "Muted" } else { "Sound on" };
+        return line(ui, area, (icon, look.accent), title, &sound.device);
+    }
+    let text = percent.map_or("Muted".into(), |percent| format!("{percent}%"));
+    // The bar stays where it is, whatever stands beside it.
+    let room = ["Muted", "100%"].map(|text| widths(ui, text, "")[0]);
+    let room = room[0].max(room[1]);
+    let bar = (area.w - ICON - GAP - room).clamp(0.0, 150.0);
+    let mut row = area.centered(ICON + bar + GAP + room, area.h);
+    ui.canvas.icon(
+        row.cut_left(15.0).centered(15.0, 15.0),
+        icon,
+        look.icons,
+        look.accent,
+    );
+    row.cut_left(9.0);
+    let bar = row.cut_left(bar);
+    let bar = bar.centered(bar.w, 5.0);
+    let share = (percent.unwrap_or(0) as f32 / 100.0).min(1.0);
+    let share = ui.ease_along(Id::new("volume"), share, share, 0.16, bar, bar.w);
+    ui.meter(bar, share, look.accent);
+    ui.describe_text("Volume", bar);
+    row.cut_left(GAP);
+    ui.text(row, &text, &look.bold(12.5).align(Align::Right));
 }
 
 /// What a line needs for its icon.

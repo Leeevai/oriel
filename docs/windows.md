@@ -91,6 +91,8 @@ switch *Let desktop apps access your camera* on in the privacy settings.
   full screen* is on, and comes back for a shortcut.
 - With *Where I work*, Windows says when another window comes to the front or was moved.
   Where the pointer is, Oriel only asks for a shortcut.
+- With *Announce the volume*, Windows tells when the volume or the device for sound changes.
+  It still shows its own display too.
 - A click elsewhere is seen with raw input, only while the panel is open. Touching the
   screen elsewhere does not close it.
 - `oriel.exe` has no console, so a terminal does not wait for what it says. `oriel.cmd` in

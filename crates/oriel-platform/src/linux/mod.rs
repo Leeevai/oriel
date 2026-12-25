@@ -16,6 +16,7 @@ mod login;
 mod mail;
 mod memory;
 mod pictures;
+mod sound;
 mod suits;
 mod wayland;
 mod x11;
@@ -110,6 +111,7 @@ struct LinuxHost {
     clipboard: Clipboard,
     watches_clipboard: bool,
     camera: Option<camera::Camera>,
+    speakers: Option<sound::Speakers>,
     locale: locale::Locale,
     bus: Bus,
     sampler: Option<Sampler>,
@@ -149,6 +151,7 @@ impl LinuxHost {
             clipboard: Clipboard::new(keeper, proxy.clone()),
             watches_clipboard: false,
             camera: None,
+            speakers: None,
             proxy,
             inbox,
             asked_to_end,
@@ -311,6 +314,10 @@ impl Host for LinuxHost {
         if let Some(sampler) = &self.sampler {
             sampler.check_battery();
         }
+    }
+
+    fn watch_sound(&mut self, on: bool) {
+        self.speakers = on.then(|| sound::Speakers::start(self.proxy()));
     }
 
     fn watch_clipboard(&mut self, on: bool) {

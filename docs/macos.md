@@ -130,6 +130,10 @@ it out.
   to the active application. Oriel looks when another application, space or screen becomes
   the active one, and for a shortcut, never in between. So it hears of a window that was
   dragged to another screen a little later.
+- With *Announce the volume*, Core Audio tells when the volume, the mute switch or the
+  device changes. That needs no permission. macOS still shows its own display for the volume
+  too: only programs with the permission for Accessibility can keep the keys from it. The
+  brightness is only told to programs of the system itself.
 - Clicks somewhere else, which close the panel, are seen by a global monitor for mouse
   buttons. That needs no permission.
 - Haptic feedback comes from `NSHapticFeedbackManager`, which only trackpads answer.

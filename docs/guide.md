@@ -39,7 +39,9 @@ By itself it shows the artwork of what plays, the next countdown, and how many f
 the shelf. Below it, notices appear for a moment: a new track, an event that begins soon, a
 countdown that is over, or how full the battery is when the charger comes or goes. When only
 20% of it is left, and again at 10%, a notice says so, in full screen as well. Both levels
-are in the settings of the panel.
+are in the settings of the panel. So is *Announce the volume*, which is off at first: it
+shows a bar when the volume changes, and the name of the device when the sound moves to your
+headphones or away from them.
 
 *Left when closed* and *Right when closed* in the settings add more to it: the time, the
 date, the next event, the battery, or what the processor, memory, network and disks are

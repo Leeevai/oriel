@@ -44,6 +44,7 @@ global-hotkey = { workspace = true }
 mach2 = { workspace = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }
+objc2-core-audio = { workspace = true }
 objc2-core-foundation = { workspace = true }
 objc2-core-graphics = { workspace = true }
 objc2-event-kit = { workspace = true }
@@ -61,10 +62,12 @@ windows = { workspace = true, features = [
     "Storage_Streams",
     "Wdk_Graphics_Direct3D",
     "Win32_Devices_Display",
+    "Win32_Devices_FunctionDiscovery",
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
     "Win32_Media_MediaFoundation",
     "Win32_Security_Authorization",
     "Win32_Storage_EnhancedStorage",

@@ -115,4 +115,7 @@ be in the group `video`. Another program that uses the camera keeps it for itsel
   that to nobody, but new windows come up on the screen where you work, so Oriel looks where
   an invisible one does. KDE Plasma says nothing about other windows: there, the panel only
   goes along when you use a shortcut. On GNOME, Oriel only hears of windows that use X11.
+- With *Announce the volume*, PulseAudio or PipeWire tells when the volume or the device
+  changes, through its socket. For PipeWire that takes `pipewire-pulse`, which desktops
+  have. A server on another computer is not asked.
 - The calendar only reads links and files. There is no common calendar on Linux.

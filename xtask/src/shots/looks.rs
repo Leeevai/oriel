@@ -15,6 +15,7 @@ use oriel_core::{
         Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, Numbers, OpenOn,
         SECTIONS, Shape, Tint, Visualizer,
     },
+    sound::Sound,
     stats::DiskInfo,
     themes::THEMES,
     timers::{Command, Over, Phase, Plan},
@@ -70,6 +71,8 @@ const NARROWEST: f32 = 280.0;
 /// What is drawn at the limits besides the pictures of the documentation.
 pub(super) const LIMITED: &[&str] = &[
     "closed-battery-low",
+    "closed-volume",
+    "closed-speakers",
     "timers-rounds",
     "settings-panel",
     "welcome",
@@ -152,6 +155,21 @@ pub(super) const LOOKS: &[Shot] = &[
         .then(|shell, state, now| {
             shell.tell(state, News::LowBattery, 60.0, now);
         }),
+    Shot::new("closed-volume", 100.0, None)
+        .with(|state| play_through(state, "MacBook Pro Speakers", 0.62, false))
+        .then(|shell, state, now| shell.tell(state, News::Volume, 60.0, now)),
+    Shot::new("closed-volume-muted", 100.0, None)
+        .with(|state| {
+            notch(state);
+            play_through(state, "MacBook Pro Speakers", 0.62, true);
+        })
+        .then(|shell, state, now| shell.tell(state, News::Volume, 60.0, now)),
+    Shot::new("closed-speakers", 100.0, None)
+        .with(|state| {
+            light(state);
+            play_through(state, "AirPods Pro", 0.45, false);
+        })
+        .then(|shell, state, now| shell.tell(state, News::Speakers, 60.0, now)),
     Shot::new("closed-timer", 60.0, None).with(|state| {
         nothing_plays(state);
         count(state, &[("Tea", 240, 61)]);
@@ -861,6 +879,15 @@ fn drain(state: &mut State, percent: f32, seconds: u64) {
         battery.percent = percent;
         battery.time_to_empty = Some(seconds).filter(|seconds| *seconds > 0);
     }
+}
+
+/// Has the sound come out of a device.
+fn play_through(state: &mut State, device: &str, volume: f32, muted: bool) {
+    state.sound = Sound {
+        device: device.into(),
+        volume: Some(volume),
+        muted,
+    };
 }
 
 fn light(state: &mut State) {
