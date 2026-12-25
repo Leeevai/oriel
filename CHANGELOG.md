@@ -25,6 +25,8 @@ Versioning](https://semver.org/).
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never
   covers more than a third of the menu bar, and what matters least gives way first.
+- The page that is open always has its icon at the top. Where not all of them fit, it takes
+  the last place before “…”.
 - A narrow *Closed width* brings what is in the closed shape closer together.
 - On the closed shape, the ring of a countdown is beside its time when something else is at the
   left, such as the clock.

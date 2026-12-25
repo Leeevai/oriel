@@ -52,24 +52,31 @@ pub(crate) fn draw(
     }
     right.cut_right(3.0);
     let places = places(left, notch.map(|_| right), pages.len());
-    // What does not fit is in a menu, in the last place.
-    let shown = if pages.len() > places.len() {
-        places.len().saturating_sub(1)
-    } else {
-        pages.len()
-    };
-    let (shown, hidden) = pages.split_at(shown);
+    let (shown, hidden) = split(pages, places.len(), current);
     let chosen = hidden.iter().position(|view| *view == current);
     let at = shown.iter().position(|view| *view == current);
     let at = at.or(chosen.map(|_| shown.len()));
     pill(ui, area, at.and_then(|at| places.get(at)).copied());
     let entered = ui.enter(Id::new("pages"), Kind::Tabs, "Pages", area);
     for (view, place) in shown.iter().zip(&places) {
-        let place = *place;
-        if tab(ui, place, *view, current) {
-            picked = Some(*view);
+        let there = ui.ease_bool(seen(*view), true, *place);
+        ui.faded(there, |ui| {
+            if tab(ui, *place, *view, current) {
+                picked = Some(*view);
+            }
+            dot(ui, *place, Id::new(("tab", view)), view.calls(state));
+        });
+    }
+    // What was in the last place before fades into what is there now.
+    if let Some(place) = shown.len().checked_sub(1).map(|last| places[last]) {
+        for view in &hidden {
+            let there = ui.ease_bool(seen(*view), false, place);
+            if there > 0.0 {
+                let color = ui.look.symbol.faded(there);
+                let icon = place.centered(16.0, 16.0);
+                ui.canvas.icon(icon, view.icon(), ui.look.icons, color);
+            }
         }
-        dot(ui, place, Id::new(("tab", view)), view.calls(state));
     }
     if let Some(place) = places.last().filter(|_| !hidden.is_empty()) {
         let id = Id::new("more pages");
@@ -104,6 +111,28 @@ pub(crate) fn draw(
     }
     ui.leave(entered);
     picked
+}
+
+/// The pages that have an icon in a row with so many places, and those in the menu. The
+/// open one always has an icon: the last one, if it would be in the menu.
+fn split(pages: &[View], places: usize, current: View) -> (Vec<View>, Vec<View>) {
+    if pages.len() <= places {
+        return (pages.to_vec(), Vec::new());
+    }
+    // The last place is that of the menu.
+    let (shown, hidden) = pages.split_at(places.saturating_sub(1));
+    let (mut shown, mut hidden) = (shown.to_vec(), hidden.to_vec());
+    let open = hidden.iter().position(|view| *view == current);
+    if let Some((last, open)) = shown.last_mut().zip(open) {
+        hidden.remove(open);
+        hidden.insert(0, std::mem::replace(last, current));
+    }
+    (shown, hidden)
+}
+
+/// Remembers how far the icon of a view can be seen.
+fn seen(view: View) -> Id {
+    Id::new(("seen in the row", view))
 }
 
 /// The parts of the row that nothing hides.
@@ -339,6 +368,27 @@ mod tests {
         let clipboard = Some(View::Page(Page::Clipboard));
         assert_eq!(bench.click(last - TAB, 18.0, page), clipboard);
         assert_eq!(bench.click(200.0, 18.0, page), None, "that is the notch");
+    }
+
+    #[test]
+    fn the_open_page_always_has_an_icon() {
+        let pages: Vec<_> = Page::ALL.iter().map(|page| View::Page(*page)).collect();
+        for places in 2..=pages.len() {
+            for current in &pages {
+                let (shown, hidden) = split(&pages, places, *current);
+                assert!(shown.contains(current));
+                assert_eq!(shown.len() + usize::from(!hidden.is_empty()), places);
+                let mut all = [shown, hidden].concat();
+                all.sort_by_key(|view| pages.iter().position(|page| page == view));
+                assert_eq!(all, pages, "none is missing, and none is there twice");
+            }
+        }
+        let (shown, hidden) = split(&pages, 4, pages[6]);
+        assert_eq!(shown, [pages[0], pages[1], pages[6]]);
+        assert_eq!(hidden[..3], [pages[2], pages[3], pages[4]]);
+        // The settings have an icon of their own.
+        assert_eq!(split(&pages, 4, View::Settings).0, pages[..3]);
+        assert_eq!(split(&pages, 0, pages[1]).1, pages);
     }
 
     #[test]
