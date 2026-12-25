@@ -72,6 +72,8 @@ pub struct Memory {
     pub(crate) recording: Option<Recording>,
     /// Text that was copied from a field.
     pub(crate) copied: Option<String>,
+    /// The button that copied something last, and when.
+    pub(crate) copied_at: Option<(Id, f64)>,
     /// Whether a field waits for an [`Event::Pasted`].
     pub(crate) wants_paste: bool,
     pub(crate) menu: Option<Menu>,

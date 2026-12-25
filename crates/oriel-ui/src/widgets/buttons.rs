@@ -97,12 +97,60 @@ impl Ui<'_> {
             .icon(area.centered(size, size), icon, look.icons, color);
         response
     }
+
+    /// A button that copies something, and says so for a moment. Returns whether it
+    /// was clicked.
+    pub fn copy_button(&mut self, id: impl Hash, area: Rect, size: f32) -> bool {
+        let id = Id::new(id);
+        let done = self.memory.copied_at.filter(|(copied, at)| {
+            // It says so for a moment.
+            *copied == id && self.now() < at + COPIED
+        });
+        let icon = if done.is_some() {
+            Icon::Check
+        } else {
+            Icon::Copy
+        };
+        let response = self.icon_button(id, area, icon, size, done.is_some());
+        if let Some((_, at)) = done {
+            self.redraw_at(at + COPIED, area);
+        } else {
+            self.tip(&response, area, "Copy");
+        }
+        if response.clicked {
+            self.memory.copied_at = Some((id, self.now()));
+            self.redraw(area);
+        }
+        response.clicked
+    }
 }
+
+/// How long a button says that something was copied, in seconds.
+const COPIED: f64 = 1.4;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bench::Bench;
+
+    #[test]
+    fn a_button_says_for_a_moment_that_it_copied() {
+        let mut bench = Bench::new(30, 30);
+        let area = Rect::new(3.0, 3.0, 24.0, 24.0);
+        let page = |ui: &mut Ui| ui.copy_button("copy", area, 14.0);
+        bench.paint(page);
+        let before = bench.target.clone();
+        assert!(bench.click(15.0, 15.0, page));
+        bench.send(crate::Event::Left, page);
+        bench.now += 0.5;
+        bench.paint(page);
+        assert_ne!(bench.target, before);
+        bench.now += COPIED;
+        bench.paint(page);
+        bench.now += 1.0;
+        bench.paint(page);
+        assert_eq!(bench.target, before);
+    }
 
     #[test]
     fn a_button_can_be_clicked_and_lights_up() {
