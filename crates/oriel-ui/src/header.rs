@@ -1,6 +1,7 @@
 //! The row at the top of the open panel.
 
 use crate::{Id, Pointer, State, Ui, View};
+use chrono::Timelike;
 use oriel_draw::{Icon, Rect};
 
 /// Width of an icon with the space around it.
@@ -28,6 +29,16 @@ pub(crate) fn draw(
         } else {
             *settings
         });
+    }
+    right.cut_right(6.0);
+    if state.settings.panel.show_clock {
+        let time = state.clock();
+        let style = ui.look.bold(12.0).digits();
+        let width = ui.canvas.measure(&time, &style, right.w).w + 2.0;
+        ui.text(right.cut_right(width), &time, &style);
+        // Paint again when the minute is over.
+        let left = 60.0 - f64::from(state.time.second());
+        ui.redraw_at(ui.now() + left, area);
     }
     // What does not fit is in a menu.
     let mut left = Rect {

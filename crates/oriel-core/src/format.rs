@@ -19,6 +19,16 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
+/// Formats a time of day as `15:05`, or as `3:05 PM` with `twelve` hours.
+pub fn clock(hour: u32, minute: u32, twelve: bool) -> String {
+    if !twelve {
+        return format!("{hour}:{minute:02}");
+    }
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let hour = if hour % 12 == 0 { 12 } else { hour % 12 };
+    format!("{hour}:{minute:02} {half}")
+}
+
 const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
 
 /// Formats a byte count with a binary unit, e.g. `1.5 GB`.
@@ -64,6 +74,14 @@ pub fn percent(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clocks_have_twelve_or_twenty_four_hours() {
+        assert_eq!(clock(15, 5, false), "15:05");
+        assert_eq!(clock(15, 5, true), "3:05 PM");
+        assert_eq!(clock(0, 0, true), "12:00 AM");
+        assert_eq!(clock(12, 30, true), "12:30 PM");
+    }
 
     #[test]
     fn duration_formats_minutes_and_seconds() {

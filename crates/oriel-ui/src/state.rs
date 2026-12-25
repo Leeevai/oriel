@@ -1,11 +1,12 @@
 //! What the interface shows.
 
 use crate::Screen;
-use chrono::{DateTime, NaiveDateTime};
+use chrono::{DateTime, NaiveDateTime, Timelike};
 use oriel_core::{
     clipboard::ClipboardHistory,
+    format,
     media::MediaState,
-    settings::Settings,
+    settings::{Clock, Settings},
     shelf::Shelf,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
 };
@@ -52,6 +53,16 @@ impl State {
             battery: None,
             stats: None,
         }
+    }
+
+    /// The time as clocks write it here.
+    pub fn clock(&self) -> String {
+        let twelve = match self.settings.general.clock {
+            Clock::Auto => self.twelve_hours,
+            Clock::Twelve => true,
+            Clock::TwentyFour => false,
+        };
+        format::clock(self.time.hour(), self.time.minute(), twelve)
     }
 
     /// Sets the time. `offset` is how far clocks here are ahead of UTC, in seconds.
