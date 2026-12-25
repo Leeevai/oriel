@@ -1,4 +1,5 @@
-//! Wayland, in sessions that have a place for panels, piece by piece.
+//! Wayland, in sessions that have a place for panels: KDE Plasma, Sway, Hyprland,
+//! COSMIC and others.
 
 mod buffers;
 pub(crate) mod clipboard;
@@ -11,20 +12,27 @@ mod pointer;
 mod screens;
 mod typing;
 
-use super::desktop::News;
+use super::desktop::{Desktop, News};
+use crate::{Display, Frame, Request};
 use drag::Dragging;
-use front::Fronts;
+use front::{Front, Fronts};
+use oriel_core::keys::Chord;
+use oriel_ui::{Button, Event, Keyboard, Pointer};
 use outside::Outside;
 use panel::Panel;
 use pointer::Pointing;
 use screens::Screens;
-use std::io::ErrorKind;
+use std::{
+    io::ErrorKind,
+    os::fd::{AsFd, BorrowedFd},
+    time::Instant,
+};
 use typing::Typing;
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
     backend::WaylandError,
     delegate_noop,
-    globals::{GlobalList, GlobalListContents},
+    globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
         wl_compositor::WlCompositor,
         wl_data_device_manager::WlDataDeviceManager,
@@ -47,11 +55,20 @@ use wayland_protocols::{
         viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
     xdg::{
-        activation::v1::client::xdg_activation_v1::XdgActivationV1,
+        activation::v1::client::{
+            xdg_activation_token_v1::{self, XdgActivationTokenV1},
+            xdg_activation_v1::XdgActivationV1,
+        },
         xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
 };
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
+
+pub(crate) struct Wayland {
+    conn: Connection,
+    queue: EventQueue<State>,
+    state: State,
+}
 
 /// Everything that the compositor tells about.
 struct State {
@@ -64,6 +81,8 @@ struct State {
     typing: Typing,
     fronts: Fronts,
     dragging: Dragging,
+    /// The last answer to a question for one.
+    token: Option<String>,
 }
 
 /// What the compositor can do.
@@ -104,6 +123,50 @@ impl Globals {
     }
 }
 
+impl Wayland {
+    /// Connects to the compositor of this session, if there is one and it has a
+    /// place for panels.
+    pub fn connect() -> Option<Self> {
+        let conn = Connection::connect_to_env().ok()?;
+        let (list, mut queue) = registry_queue_init::<State>(&conn).ok()?;
+        let handle = queue.handle();
+        let globals = Globals::bind(&list, &handle)?;
+        let mut state = State {
+            news: Vec::new(),
+            screens: Screens::new(&list, &handle, &globals),
+            fronts: Fronts::new(&list, &handle),
+            panel: Panel::default(),
+            outside: Outside::default(),
+            pointing: Pointing::new(&conn),
+            // Before version 4, one has it for oneself or not at all.
+            typing: Typing::new(globals.layers.version() < 4),
+            globals,
+            dragging: Dragging::default(),
+            token: None,
+        };
+        state.panel.above_all = state.fronts.tells();
+        if let (Some(data), Some(seat)) = (&state.globals.data, &state.globals.seat) {
+            state.dragging.device = Some(data.get_data_device(seat, &handle, ()));
+        }
+        // First it says which screens and devices there are, then what they are like.
+        for _ in 0..2 {
+            queue.roundtrip(&mut state).ok()?;
+        }
+        state.news.clear();
+        (!state.screens.displays.is_empty()).then_some(Self { conn, queue, state })
+    }
+
+    /// Which program has the window in front.
+    pub fn front(&self) -> Front {
+        self.state.fronts.front.clone()
+    }
+
+    /// Lets the compositor know whether the panel needs the keyboard.
+    fn sync_keys(&mut self) {
+        self.state.sync_keys(&self.queue.handle());
+    }
+}
+
 /// Takes in everything that the compositor has said until now.
 fn hear<S: 'static>(
     conn: &Connection,
@@ -141,6 +204,119 @@ impl State {
     /// Whether a surface is the panel.
     fn is_panel(&self, surface: &WlSurface) -> bool {
         self.panel.surface().is_some_and(|own| own == surface)
+    }
+}
+
+impl Desktop for Wayland {
+    fn wire(&self) -> BorrowedFd<'_> {
+        self.queue.as_fd()
+    }
+
+    fn read(&mut self, news: &mut Vec<News>) -> Result<(), String> {
+        let state = &mut self.state;
+        hear(&self.conn, &mut self.queue, state)?;
+        state.typing.repeat(&mut state.news);
+        state.panel.tick(&mut state.news);
+        self.conn.flush().ok();
+        news.append(&mut state.news);
+        Ok(())
+    }
+
+    fn due(&self) -> Option<Instant> {
+        let times = [self.state.typing.due(), self.state.panel.due()];
+        times.into_iter().flatten().min()
+    }
+
+    fn displays(&self) -> &[Display] {
+        &self.state.screens.displays
+    }
+
+    fn present(&mut self, frame: &Frame) {
+        let (state, queue) = (&mut self.state, self.queue.handle());
+        state
+            .panel
+            .present(&self.conn, &state.globals, &state.screens, &queue, frame);
+        self.conn.flush().ok();
+    }
+
+    fn hide(&mut self) {
+        self.state.panel.hide();
+        self.state.pointing.forget();
+        self.sync_keys();
+        self.conn.flush().ok();
+    }
+
+    fn animate(&mut self, on: bool) {
+        let (state, queue) = (&mut self.state, self.queue.handle());
+        state.panel.animate(&self.conn, &state.globals, &queue, on);
+        self.conn.flush().ok();
+    }
+
+    fn show_pointer(&mut self, pointer: Pointer) {
+        let queue = self.queue.handle();
+        let scale = self.state.panel.scale();
+        self.state
+            .pointing
+            .show(&self.state.globals, &queue, scale, pointer);
+        self.conn.flush().ok();
+    }
+
+    fn take_keys(&mut self, needed: Keyboard) {
+        let queue = self.queue.handle();
+        self.state.typing.take(&queue, needed);
+        self.sync_keys();
+        self.conn.flush().ok();
+    }
+
+    fn watch_clicks(&mut self, on: bool) {
+        self.state.outside.wanted = on;
+        self.sync_keys();
+        self.conn.flush().ok();
+    }
+
+    fn drag(&mut self, paths: &[String]) {
+        let (state, queue) = (&mut self.state, self.queue.handle());
+        let Some(serial) = state.pointing.pressed else {
+            return;
+        };
+        let scale = state.panel.scale();
+        let Some(surface) = state.panel.surface() else {
+            return;
+        };
+        let started = state
+            .dragging
+            .start(&state.globals, &queue, surface, serial, paths, scale);
+        if started {
+            // The compositor has the pointer now, until the button comes up.
+            state.pointing.let_go();
+            for event in [Event::Released(Button::Primary), Event::Left] {
+                state.news.push(News::Event(event));
+            }
+        }
+        self.conn.flush().ok();
+    }
+
+    /// Only the desktop itself can do that here.
+    fn shortcuts(&mut self, _wanted: &[(Request, Chord)]) -> Option<Vec<String>> {
+        None
+    }
+
+    fn token(&mut self) -> Option<String> {
+        let queue = self.queue.handle();
+        let state = &mut self.state;
+        let activation = state.globals.activation.as_ref()?;
+        let question = activation.get_activation_token(&queue, ());
+        if let (Some(serial), Some(seat)) = (state.pointing.pressed, &state.globals.seat) {
+            question.set_serial(serial, seat);
+        }
+        if let Some(surface) = state.panel.surface() {
+            question.set_surface(surface);
+        }
+        question.commit();
+        state.token = None;
+        self.queue.roundtrip(state).ok()?;
+        question.destroy();
+        state.token.take()
     }
 }
 
@@ -187,6 +363,21 @@ impl Dispatch<WlSeat, ()> for State {
             state.pointing.meet(&state.globals, queue, seat, points);
             let types = can.contains(Capability::Keyboard);
             state.typing.meet(queue, seat, types);
+        }
+    }
+}
+
+impl Dispatch<XdgActivationTokenV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &XdgActivationTokenV1,
+        event: xdg_activation_token_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_activation_token_v1::Event::Done { token } = event {
+            state.token = Some(token);
         }
     }
 }
