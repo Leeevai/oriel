@@ -2,6 +2,7 @@
 
 mod frames;
 mod link;
+mod others;
 mod pixels;
 mod pointer;
 mod screens;
