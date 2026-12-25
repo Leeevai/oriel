@@ -8,6 +8,7 @@ use oriel_core::{
     clipboard::ClipContent,
     counters::Command,
     settings::{Page, Settings},
+    translate::Question,
 };
 use oriel_draw::{Pixmap, Point};
 use oriel_ui::{Event, Shell, State, View};
@@ -55,6 +56,10 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
         desk.show(Page::Counters);
     }),
     movement("count something", 0.9, Desk::count),
+    movement("turn to the translation", 0.7, |desk| {
+        desk.show(Page::Translate);
+    }),
+    movement("wait for a translation", 2.0, Desk::translate),
     movement("turn to the clipboard", 0.7, |desk| {
         desk.show(Page::Clipboard);
     }),
@@ -116,6 +121,18 @@ impl Desk {
 
     fn close(&mut self) {
         self.shell.close(&self.state, self.now);
+    }
+
+    /// Types something to translate, and waits.
+    fn translate(&mut self) {
+        let text = "Guten Morgen! Wie war die Überfahrt?";
+        let question = Question {
+            text: text.into(),
+            ..Question::default()
+        };
+        self.state.translation.asked = Some(question);
+        let typed = Event::Typed(text.into());
+        self.shell.handle(&self.state, Some(typed), self.now);
     }
 
     /// Counts the first thing that is counted one step further.
