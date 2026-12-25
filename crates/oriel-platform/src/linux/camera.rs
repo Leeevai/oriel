@@ -4,6 +4,9 @@ use crate::{
     Lens, Proxy, Sight,
     camera::{Format, Raw, Task, called},
 };
+use image::{
+    ColorType, DynamicImage, ImageDecoder, ImageResult, Limits, codecs::jpeg::JpegDecoder,
+};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fs::{Mode, OFlags},
@@ -14,6 +17,7 @@ use rustix::{
 use std::{
     ffi::c_void,
     fs,
+    io::Cursor,
     os::fd::OwnedFd,
     ptr::null_mut,
     slice,
@@ -32,6 +36,8 @@ const BUSY: Duration = Duration::from_secs(2);
 const BUFFERS: u32 = 4;
 /// Up to this width, small pictures are enough.
 const SMALL: usize = 640;
+/// No camera has longer sides, but a damaged picture may say so.
+const LONGEST: u32 = 8192;
 
 // The names and numbers of the kernel, from linux/videodev2.h.
 const CAPTURE: u32 = 1;
@@ -86,7 +92,7 @@ fn run(task: &Task) -> Result<(), Sight> {
     let device = devices.swap_remove(used);
     drop(devices);
     let since = Instant::now();
-    let stream = loop {
+    let mut stream = loop {
         match Stream::start(&device, lens.size.0) {
             Ok(stream) => break stream,
             Err(Errno::BUSY) if since.elapsed() < BUSY && task.is_wanted() => thread::sleep(STEP),
@@ -231,6 +237,8 @@ struct Stream<'a> {
     device: &'a Device,
     picture: Pixels,
     maps: Vec<Map>,
+    /// The last JPEG, unpacked. The next one gets the same memory.
+    unpacked: Vec<u8>,
 }
 
 impl<'a> Stream<'a> {
@@ -260,6 +268,7 @@ impl<'a> Stream<'a> {
             device,
             picture: format.picture,
             maps: Vec::new(),
+            unpacked: Vec::new(),
         };
         for index in 0..request.count {
             let mut buffer = Buffer::at(index);
@@ -314,26 +323,29 @@ impl<'a> Stream<'a> {
         give_buffer(&self.device.file, &mut buffer)
     }
 
-    fn show(&self, buffer: &Buffer, task: &Task) {
+    fn show(&mut self, buffer: &Buffer, task: &Task) {
         let Some(map) = self.maps.get(buffer.index as usize) else {
             return;
         };
         // The camera does not write there until it gets the buffer back.
         let bytes = unsafe { slice::from_raw_parts(map.place.cast::<u8>(), map.length) };
-        let format = match self.picture.pixels {
+        let (width, height) = (self.picture.width as usize, self.picture.height as usize);
+        let (format, least) = match self.picture.pixels {
             MJPG | JPEG => {
                 let bytes = &bytes[..bytes.len().min(buffer.used as usize)];
-                show_jpeg(bytes, task);
+                // Cameras send a damaged one at times. The next one is on its way.
+                if let Ok(raw) = unpack(bytes, &mut self.unpacked) {
+                    task.show(&raw);
+                }
                 return;
             }
-            YUYV => Format::Yuyv,
-            _ => Format::Nv12,
+            YUYV => (Format::Yuyv, width * 2),
+            _ => (Format::Nv12, width),
         };
-        let least = if format == Format::Yuyv { 2 } else { 1 };
         task.show(&Raw {
-            width: self.picture.width as usize,
-            height: self.picture.height as usize,
-            stride: (self.picture.stride).max(self.picture.width * least) as usize,
+            width,
+            height,
+            stride: least.max(self.picture.stride as usize),
             format,
             upside_down: false,
             bytes,
@@ -347,21 +359,30 @@ impl Drop for Stream<'_> {
     }
 }
 
-fn show_jpeg(bytes: &[u8], task: &Task) {
-    let format = image::ImageFormat::Jpeg;
-    let Ok(picture) = image::load_from_memory_with_format(bytes, format) else {
-        return;
-    };
-    let picture = picture.into_rgb8();
-    let width = picture.width() as usize;
-    task.show(&Raw {
+/// Unpacks a JPEG into `pixels`.
+fn unpack<'a>(bytes: &[u8], pixels: &'a mut Vec<u8>) -> ImageResult<Raw<'a>> {
+    let mut decoder = JpegDecoder::new(Cursor::new(bytes))?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(LONGEST);
+    limits.max_image_height = Some(LONGEST);
+    decoder.set_limits(limits)?;
+    let (width, height) = decoder.dimensions();
+    let (width, height) = (width as usize, height as usize);
+    if decoder.color_type() == ColorType::Rgb8 {
+        pixels.resize(width * height * 3, 0);
+        decoder.read_image(pixels)?;
+    } else {
+        // Some see no colours, such as those that recognize faces in the dark.
+        *pixels = DynamicImage::from_decoder(decoder)?.into_rgb8().into_raw();
+    }
+    Ok(Raw {
         width,
-        height: picture.height() as usize,
+        height,
         stride: width * 3,
         format: Format::Rgb,
         upside_down: false,
-        bytes: picture.as_raw(),
-    });
+        bytes: pixels,
+    })
 }
 
 /// Declares calls of the kernel, and the structure that each of them takes.
@@ -484,6 +505,7 @@ impl Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{GrayImage, ImageFormat, Luma, Rgb, RgbImage};
 
     #[test]
     #[cfg(target_pointer_width = "64")]
@@ -502,5 +524,52 @@ mod tests {
         assert_eq!(choice(&all, 1200), (MJPG, 1280, 720));
         assert_eq!(choice(&[YUYV], 1200), (YUYV, 640, 480));
         assert_eq!(choice(&[JPEG], 300), (JPEG, 640, 480));
+    }
+
+    fn jpeg(picture: &DynamicImage) -> Vec<u8> {
+        let mut bytes = Cursor::new(Vec::new());
+        picture.write_to(&mut bytes, ImageFormat::Jpeg).unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn every_jpeg_gets_the_same_memory() {
+        let red = RgbImage::from_pixel(48, 32, Rgb([250, 5, 5]));
+        let red = jpeg(&red.into());
+        let mut pixels = Vec::new();
+        let raw = unpack(&red, &mut pixels).unwrap();
+        assert_eq!((raw.width, raw.height, raw.stride), (48, 32, 144));
+        let near = |byte: u8, wanted: u8| byte.abs_diff(wanted) < 8;
+        let (all, _) = raw.bytes.as_chunks::<3>();
+        assert!(
+            all.iter()
+                .all(|[r, g, b]| near(*r, 250) && near(*g, 5) && near(*b, 5))
+        );
+        let place = pixels.as_ptr();
+        // A damaged one in between changes nothing about that.
+        assert!(unpack(&red[..20], &mut pixels).is_err());
+        assert_eq!(unpack(&red, &mut pixels).unwrap().bytes.as_ptr(), place);
+    }
+
+    #[test]
+    fn cameras_without_colours_are_shown_too() {
+        let grey = GrayImage::from_pixel(20, 10, Luma([90]));
+        let mut pixels = Vec::new();
+        let raw = unpack(&jpeg(&grey.into()), &mut pixels).unwrap();
+        assert_eq!((raw.width, raw.height, raw.bytes.len()), (20, 10, 600));
+        assert!(raw.bytes.iter().all(|byte| byte.abs_diff(90) < 4));
+    }
+
+    #[test]
+    fn a_picture_that_claims_to_be_huge_is_left_out() {
+        let small = RgbImage::from_pixel(16, 16, Rgb([1, 2, 3]));
+        let mut bytes = jpeg(&small.into());
+        // Its height and its width follow the marker of the frame, its length and its depth.
+        let frame = bytes
+            .windows(2)
+            .position(|pair| pair == [0xFF, 0xC0])
+            .unwrap();
+        bytes[frame + 5..][..4].fill(0xFF);
+        assert!(unpack(&bytes, &mut Vec::new()).is_err());
     }
 }
