@@ -26,6 +26,7 @@ impl View {
             Page::Shelf => settings.shelf.enabled,
             Page::Clipboard => settings.clipboard.enabled,
             Page::Stats => settings.stats.enabled,
+            Page::Timers => settings.timers.enabled,
         });
         let pages = shown.map(|page| Self::Page(*page));
         pages.chain([Self::Settings]).collect()
@@ -37,6 +38,7 @@ impl View {
             Self::Page(Page::Shelf) => Icon::Tray,
             Self::Page(Page::Clipboard) => Icon::Clipboard,
             Self::Page(Page::Stats) => Icon::ChartBar,
+            Self::Page(Page::Timers) => Icon::Timer,
             Self::Settings => Icon::GearSix,
         }
     }

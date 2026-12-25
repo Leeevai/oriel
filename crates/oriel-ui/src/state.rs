@@ -1,7 +1,7 @@
 //! What the interface shows.
 
 use crate::Screen;
-use chrono::{DateTime, NaiveDateTime, Timelike};
+use chrono::{DateTime, NaiveDateTime, TimeDelta, Timelike};
 use oriel_core::{
     clipboard::ClipboardHistory,
     format,
@@ -69,12 +69,18 @@ impl State {
 
     /// The time as clocks write it here.
     pub fn clock(&self) -> String {
+        self.clock_in(0)
+    }
+
+    /// What clocks will show in some milliseconds.
+    pub fn clock_in(&self, milliseconds: u64) -> String {
+        let time = self.time + TimeDelta::milliseconds(milliseconds as i64);
         let twelve = match self.settings.general.clock {
             Clock::Auto => self.twelve_hours,
             Clock::Twelve => true,
             Clock::TwentyFour => false,
         };
-        format::clock(self.time.hour(), self.time.minute(), twelve)
+        format::clock(time.hour(), time.minute(), twelve)
     }
 
     /// Sets the time. `offset` is how far clocks here are ahead of UTC, in seconds.
@@ -130,6 +136,9 @@ mod tests {
         let mut state = State::new(Settings::default(), screen);
         state.set_time(1_700_000_000_000, -5 * 3600);
         assert_eq!(state.time.to_string(), "2023-11-14 17:13:20");
+        state.settings.general.clock = Clock::TwentyFour;
+        assert_eq!(state.clock(), "17:13");
+        assert_eq!(state.clock_in(7 * 3_600_000), "0:13");
         assert_eq!(state.unix, 1_700_000_000_000);
     }
 

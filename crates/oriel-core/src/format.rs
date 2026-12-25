@@ -30,6 +30,25 @@ pub fn span(seconds: u64) -> String {
     }
 }
 
+/// An exact length of time, such as `1 min 30 s`. It is given in milliseconds.
+pub fn length(milliseconds: u64) -> String {
+    let seconds = milliseconds.div_ceil(1000);
+    let parts = [
+        (seconds / 3600, "h"),
+        (seconds % 3600 / 60, "min"),
+        (seconds % 60, "s"),
+    ];
+    let parts = parts.iter().filter(|(count, _)| *count > 0);
+    let parts: Vec<_> = parts
+        .map(|(count, unit)| format!("{count} {unit}"))
+        .collect();
+    if parts.is_empty() {
+        String::from("0 s")
+    } else {
+        parts.join(" ")
+    }
+}
+
 /// Formats a time of day as `15:05`, or as `3:05 PM` with `twelve` hours.
 pub fn clock(hour: u32, minute: u32, twelve: bool) -> String {
     if !twelve {
@@ -133,6 +152,16 @@ mod tests {
         assert_eq!(span(60), "1 min");
         assert_eq!(span(3600), "1 h");
         assert_eq!(span(4 * 3600 + 25 * 60 + 9), "4 h 25 min");
+    }
+
+    #[test]
+    fn exact_lengths_have_only_the_units_they_need() {
+        assert_eq!(length(0), "0 s");
+        assert_eq!(length(45_000), "45 s");
+        assert_eq!(length(90_000), "1 min 30 s");
+        assert_eq!(length(300_000), "5 min");
+        assert_eq!(length(3_600_000), "1 h");
+        assert_eq!(length(4_805_000), "1 h 20 min 5 s");
     }
 
     #[test]

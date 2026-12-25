@@ -500,6 +500,7 @@ choices! {
         Shelf = "shelf" "Shelf",
         Clipboard = "clipboard" "Clipboard",
         Stats = "stats" "Stats",
+        Timers = "timers" "Timers",
     }
 
     /// The page the panel opens with.

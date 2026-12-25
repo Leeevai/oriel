@@ -7,6 +7,7 @@ mod readings;
 mod settings;
 pub(crate) mod shelf;
 mod stats;
+pub(crate) mod timers;
 
 use crate::{State, Ui, View, panel::Panel};
 use oriel_core::settings::Page;
@@ -43,6 +44,10 @@ pub(crate) struct Local {
     pub settings_search: String,
     /// The setting that the pointer is at.
     pub pointed: Option<&'static str>,
+    /// Which kind of timers is shown.
+    pub timers: timers::Mode,
+    /// The countdown that is being typed.
+    pub timer_text: String,
 }
 
 /// What a page says when there is nothing to show.
@@ -64,6 +69,7 @@ pub(crate) fn height(view: View, state: &State) -> f32 {
         View::Page(Page::Shelf) => 130.0,
         View::Page(Page::Clipboard) => 230.0,
         View::Page(Page::Stats) => 210.0,
+        View::Page(Page::Timers) => timers::HEIGHT,
         View::Settings => 290.0,
     };
     (height * state.settings.panel.height / 100.0).round()
@@ -75,6 +81,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
         View::Page(Page::Clipboard) => clipboard::draw(ui, area, state, panel),
         View::Page(Page::Shelf) => shelf::draw(ui, area, state, panel),
         View::Page(Page::Stats) => stats::draw(ui, area, state),
+        View::Page(Page::Timers) => timers::draw(ui, area, state, panel),
         View::Settings => settings::draw(ui, area, state, panel),
     }
 }
