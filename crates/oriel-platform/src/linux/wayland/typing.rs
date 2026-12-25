@@ -35,6 +35,8 @@ pub(super) struct Typing {
     wanted: Keyboard,
     mode: KeyboardInteractivity,
     focused: bool,
+    /// Whether the keyboard was taken away, and not given back yet.
+    lost: bool,
     /// When others were allowed to have the keyboard.
     allowed: Option<Instant>,
     /// Whether the panel only has the keyboard as long as nobody else can.
@@ -55,6 +57,7 @@ impl Typing {
             wanted: Keyboard::Nothing,
             mode: KeyboardInteractivity::None,
             focused: false,
+            lost: false,
             allowed: None,
             insists,
             held: None,
@@ -93,7 +96,7 @@ impl Typing {
         self.seat = there.then(|| seat.clone());
         if let Some(keyboard) = self.keyboard.take() {
             keyboard.release();
-            (self.held, self.focused) = (None, false);
+            (self.held, self.focused, self.lost) = (None, false, false);
         }
         if self.wanted != Keyboard::Nothing {
             self.listen(queue);
@@ -147,6 +150,25 @@ impl Typing {
     }
 }
 
+impl State {
+    /// Does something about it if the keyboard went elsewhere. This is only certain
+    /// once everything was heard: Sway takes it away and gives it back at once when
+    /// the panel asks for it again.
+    pub(super) fn settle_keys(&mut self, queue: &QueueHandle<Self>) {
+        let typing = &mut self.typing;
+        if !std::mem::take(&mut typing.lost) || typing.wanted == Keyboard::Nothing {
+            return;
+        }
+        if typing.allowed.is_some_and(|then| then.elapsed() < REGRET) {
+            typing.insists = true;
+            typing.mode = KeyboardInteractivity::Exclusive;
+            self.sync_keys(queue);
+        } else {
+            tell(&mut self.news, Event::PressedOutside);
+        }
+    }
+}
+
 /// Reads the description of the keyboard out of a file.
 fn read(file: &OwnedFd, size: usize) -> Option<Vec<u8>> {
     let start = unsafe {
@@ -190,7 +212,7 @@ impl Dispatch<WlKeyboard, ()> for State {
                 }
             }
             wl_keyboard::Event::Enter { .. } if on_panel => {
-                typing.focused = true;
+                (typing.focused, typing.lost) = (true, false);
                 if typing.wanted != Keyboard::Nothing && !typing.insists {
                     // Whoever clicks on something else gets on with that.
                     typing.mode = KeyboardInteractivity::OnDemand;
@@ -200,16 +222,7 @@ impl Dispatch<WlKeyboard, ()> for State {
             }
             wl_keyboard::Event::Leave { .. } => {
                 typing.held = None;
-                if !std::mem::take(&mut typing.focused) || typing.wanted == Keyboard::Nothing {
-                    return;
-                }
-                if typing.allowed.is_some_and(|then| then.elapsed() < REGRET) {
-                    typing.insists = true;
-                    typing.mode = KeyboardInteractivity::Exclusive;
-                    state.sync_keys(queue);
-                } else {
-                    tell(&mut state.news, Event::PressedOutside);
-                }
+                typing.lost |= std::mem::take(&mut typing.focused);
             }
             wl_keyboard::Event::Key {
                 key,

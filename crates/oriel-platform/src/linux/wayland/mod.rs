@@ -214,6 +214,7 @@ impl Desktop for Wayland {
     fn read(&mut self, news: &mut Vec<News>) -> Result<(), String> {
         let state = &mut self.state;
         hear(&self.conn, &mut self.queue, state)?;
+        state.settle_keys(&self.queue.handle());
         state.typing.repeat(&mut state.news);
         state.panel.tick(&mut state.news);
         self.conn.flush().ok();
