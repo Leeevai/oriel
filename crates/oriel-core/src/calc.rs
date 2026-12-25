@@ -6,19 +6,51 @@ use std::f64::consts::{E, PI, TAU};
 /// The deepest that brackets and signs can be nested.
 const DEEPEST: u32 = 60;
 
-/// Works out `text`, or returns nothing if that is no calculation. A number
-/// alone is none either.
+/// What a calculation comes to.
+#[derive(Debug, PartialEq)]
+pub struct Answer {
+    /// The number, as [`show`] writes it.
+    pub digits: String,
+    /// What has to be said about it, if anything.
+    pub note: &'static str,
+}
+
+/// Works out `text`. There is nothing if that is no calculation, and more than one answer if
+/// it can mean several things: nobody knows what the 90 in `sin(90)` is measured in.
 ///
 /// Percentages work as on a pocket calculator: `80 + 10%` is 88.
-pub fn evaluate(text: &str, region: Region) -> Option<f64> {
-    let tokens = tokens(text, region)?;
+pub fn answers(text: &str, region: Region) -> Vec<Answer> {
+    let tokens = tokens(text, region).unwrap_or_default();
+    let has_angles = tokens
+        .iter()
+        .any(|token| matches!(token, Token::Function(function) if function.angle != Angle::None));
+    let is_in_degrees = tokens.iter().any(|token| matches!(token, Token::Sign('°')));
+    let has_pi = tokens
+        .iter()
+        .any(|token| matches!(token, Token::Number(number) if [PI, TAU].contains(number)));
+    let ways: &[(bool, &str)] = match (has_angles, is_in_degrees || has_pi) {
+        (true, false) => &[(false, "In radians"), (true, "In degrees")],
+        // An angle alone is something to convert.
+        (false, _) if is_in_degrees => &[],
+        _ => &[(false, "")],
+    };
+    let answer = |(in_degrees, note): &(bool, &'static str)| {
+        let digits = show(evaluate(&tokens, *in_degrees)?);
+        Some(Answer { digits, note })
+    };
+    ways.iter().filter_map(answer).collect()
+}
+
+/// A number alone is no calculation.
+fn evaluate(tokens: &[Token], in_degrees: bool) -> Option<f64> {
     if tokens.len() < 2 {
         return None;
     }
     let mut parser = Parser {
-        tokens: &tokens,
+        tokens,
         at: 0,
         depth: 0,
+        in_degrees,
     };
     let value = parser.sum()?.plain();
     let complete = parser.at == tokens.len();
@@ -60,29 +92,55 @@ enum Token {
     Of,
 }
 
-type Function = fn(f64) -> f64;
+#[derive(Clone, Copy)]
+struct Function {
+    name: &'static str,
+    run: fn(f64) -> f64,
+    angle: Angle,
+}
 
-/// Names of functions, the longer ones first.
-const FUNCTIONS: [(&str, Function); 18] = [
-    ("asin", f64::asin),
-    ("acos", f64::acos),
-    ("atan", f64::atan),
-    ("sqrt", f64::sqrt),
-    ("cbrt", f64::cbrt),
-    ("round", f64::round),
-    ("floor", f64::floor),
-    ("ceil", f64::ceil),
-    ("log10", f64::log10),
-    ("log2", f64::log2),
-    ("sin", f64::sin),
-    ("cos", f64::cos),
-    ("tan", f64::tan),
-    ("exp", f64::exp),
-    ("abs", f64::abs),
-    ("log", f64::log10),
-    ("ln", f64::ln),
-    ("√", f64::sqrt),
+/// Where a function has to do with an angle.
+#[derive(Clone, Copy, PartialEq)]
+enum Angle {
+    None,
+    Before,
+    After,
+}
+
+const fn function(name: &'static str, run: fn(f64) -> f64, angle: Angle) -> Function {
+    Function { name, run, angle }
+}
+
+/// The longer names come first.
+const FUNCTIONS: [Function; 18] = [
+    function("asin", f64::asin, Angle::After),
+    function("acos", f64::acos, Angle::After),
+    function("atan", f64::atan, Angle::After),
+    function("sqrt", f64::sqrt, Angle::None),
+    function("cbrt", f64::cbrt, Angle::None),
+    function("round", f64::round, Angle::None),
+    function("floor", f64::floor, Angle::None),
+    function("ceil", f64::ceil, Angle::None),
+    function("log10", f64::log10, Angle::None),
+    function("log2", f64::log2, Angle::None),
+    function("sin", |angle| even(angle.sin()), Angle::Before),
+    function("cos", |angle| even(angle.cos()), Angle::Before),
+    function(
+        "tan",
+        |angle| even(angle.sin()) / even(angle.cos()),
+        Angle::Before,
+    ),
+    function("exp", f64::exp, Angle::None),
+    function("abs", f64::abs, Angle::None),
+    function("log", f64::log10, Angle::None),
+    function("ln", f64::ln, Angle::None),
+    function("√", f64::sqrt, Angle::None),
 ];
+
+/// The sine of pi is not quite nothing, since pi has more digits than fit.
+fn even(value: f64) -> f64 {
+    if value.abs() < 1e-14 { 0.0 } else { value }
+}
 
 fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
     let text = text.trim().trim_end_matches('=').to_lowercase();
@@ -97,12 +155,12 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
         let (token, length) = if first.is_ascii_digit() || first == '.' {
             let (number, length) = in_base(rest).or_else(|| region.read(rest))?;
             (Token::Number(number), length)
-        } else if let Some((name, function)) = FUNCTIONS
+        } else if let Some(function) = FUNCTIONS
             .iter()
-            .find(|(name, _)| rest.starts_with(name))
-            .filter(|(name, _)| !continues(&rest[name.len()..]))
+            .find(|function| rest.starts_with(function.name))
+            .filter(|function| !continues(&rest[function.name.len()..]))
         {
-            (Token::Function(*function), name.len())
+            (Token::Function(*function), function.name.len())
         } else if let Some((name, token)) = [
             ("mod", Token::Rest),
             ("of", Token::Of),
@@ -110,6 +168,8 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
             ("π", Token::Number(PI)),
             ("tau", Token::Number(TAU)),
             ("e", Token::Number(E)),
+            ("degrees", Token::Sign('°')),
+            ("deg", Token::Sign('°')),
         ]
         .iter()
         .find(|(name, _)| rest.starts_with(name) && !continues(&rest[name.len()..]))
@@ -117,7 +177,7 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
             (*token, name.len())
         } else {
             let sign = match first {
-                '+' | '-' | '*' | '/' | '^' | '%' | '!' | '(' | ')' => first,
+                '+' | '-' | '*' | '/' | '^' | '%' | '!' | '°' | '(' | ')' => first,
                 '×' | '·' => '*',
                 // Many people write 3x4.
                 'x' if matches!(tokens.last(), Some(Token::Number(_) | Token::Sign(')'))) => '*',
@@ -179,6 +239,8 @@ struct Parser<'a> {
     tokens: &'a [Token],
     at: usize,
     depth: u32,
+    /// Whether angles are in degrees if nobody says so.
+    in_degrees: bool,
 }
 
 impl Parser<'_> {
@@ -286,7 +348,12 @@ impl Parser<'_> {
             }
             Token::Function(function) => {
                 self.at += 1;
-                Amount::new(function(self.power()?.plain()))
+                let value = self.power()?.plain();
+                Amount::new(match function.angle {
+                    Angle::Before if self.in_degrees => (function.run)(value.to_radians()),
+                    Angle::After if self.in_degrees => (function.run)(value).to_degrees(),
+                    _ => (function.run)(value),
+                })
             }
             _ => return None,
         };
@@ -298,6 +365,8 @@ impl Parser<'_> {
                 };
             } else if self.eat('!') {
                 value = Amount::new(factorial(value.plain())?);
+            } else if self.eat('°') {
+                value = Amount::new(value.plain().to_radians());
             } else {
                 return Some(value);
             }
@@ -319,8 +388,12 @@ fn factorial(number: f64) -> Option<f64> {
 mod tests {
     use super::*;
 
+    fn result(text: &str, region: Region) -> Option<f64> {
+        evaluate(&tokens(text, region)?, false)
+    }
+
     fn check(text: &str, expected: f64) {
-        let value = evaluate(text, Region::USUAL);
+        let value = result(text, Region::USUAL);
         let value = value.unwrap_or_else(|| panic!("{text} is no calculation"));
         assert!((value - expected).abs() < 1e-9, "{text} = {value}");
     }
@@ -364,6 +437,31 @@ mod tests {
     }
 
     #[test]
+    fn angles_say_what_they_are_in_or_mean_both() {
+        let found = |text| {
+            let answers = answers(text, Region::USUAL).into_iter();
+            let words = answers.map(|answer| format!("{} {}", answer.digits, answer.note));
+            words.collect::<Vec<_>>()
+        };
+        let both = ["0.8939966636 In radians", "1 In degrees"];
+        assert_eq!(found("sin(90)"), both);
+        assert_eq!(found("atan 1")[1], "45 In degrees");
+        for (text, only) in [
+            ("sin(90°)", "1 "),
+            ("cos 60 deg", "0.5 "),
+            ("tan(45 degrees)", "1 "),
+            ("sin(180°)", "0 "),
+            ("sin(pi)", "0 "),
+            ("cos(2π)", "1 "),
+            ("sqrt(16)", "4 "),
+        ] {
+            assert_eq!(found(text), [only], "{text}");
+        }
+        assert!(found("tan(90°)").is_empty(), "there is none");
+        assert!(found("90°").is_empty());
+    }
+
+    #[test]
     fn numbers_can_have_marks() {
         check("1,000 + 1", 1001.0);
         check("1.000.000 + 1", 1_000_001.0);
@@ -374,8 +472,8 @@ mod tests {
         check("1_000 * 2", 2000.0);
         check("1 000 000 / 4", 250_000.0);
         let german = Region::new(false, ",", ".");
-        assert_eq!(evaluate("1.234 * 2", german), Some(2468.0));
-        assert_eq!(evaluate("1,5 * 2", german), Some(3.0));
+        assert_eq!(result("1.234 * 2", german), Some(2468.0));
+        assert_eq!(result("1,5 * 2", german), Some(3.0));
     }
 
     #[test]
@@ -400,10 +498,10 @@ mod tests {
             "171!",
             "2.5!",
         ] {
-            assert_eq!(evaluate(text, Region::USUAL), None, "{text}");
+            assert_eq!(result(text, Region::USUAL), None, "{text}");
         }
         for deep in ["(".repeat(5000), format!("{}1", "-".repeat(5000))] {
-            assert_eq!(evaluate(&deep, Region::USUAL), None);
+            assert_eq!(result(&deep, Region::USUAL), None);
         }
     }
 

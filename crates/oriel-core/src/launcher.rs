@@ -36,8 +36,13 @@ pub enum Hit {
     Hide,
     /// Ending Oriel.
     Quit,
-    /// The result of a calculation, as it is shown and as it is copied.
-    Result { shown: String, plain: String },
+    /// The result of a calculation, as it is shown and as it is copied, and what has to be
+    /// said about it.
+    Result {
+        shown: String,
+        plain: String,
+        note: &'static str,
+    },
     /// An amount in another unit.
     Converted { shown: String, plain: String },
     /// A countdown to start, with its length in milliseconds.
@@ -82,7 +87,7 @@ impl Choice<'_> {
         }
         let mut hits = Vec::new();
         if self.settings.calculate {
-            hits.extend(result(text, self.region));
+            hits.extend(results(text, self.region));
             hits.extend(converted(text, self.region));
         }
         // A keyword before some words searches on the website of a bookmark.
@@ -242,11 +247,12 @@ fn is_phrase(text: &str) -> bool {
     words.count() > 1
 }
 
-fn result(text: &str, region: Region) -> Option<Hit> {
-    let digits = calc::show(calc::evaluate(text, region)?);
-    Some(Hit::Result {
-        shown: region.number(&digits),
-        plain: region.plain(&digits),
+fn results(text: &str, region: Region) -> impl Iterator<Item = Hit> {
+    let answers = calc::answers(text, region).into_iter();
+    answers.map(move |answer| Hit::Result {
+        shown: region.number(&answer.digits),
+        plain: region.plain(&answer.digits),
+        note: answer.note,
     })
 }
 
@@ -492,12 +498,13 @@ mod tests {
     #[test]
     fn results_are_written_and_copied_as_numbers_are_here() {
         let german = Region::new(false, ",", ".");
-        let hit = |shown: &str, plain: &str| Hit::Result {
-            shown: shown.into(),
-            plain: plain.into(),
+        let expected = Hit::Result {
+            shown: "1.486,31".into(),
+            plain: "1486,31".into(),
+            note: "",
         };
-        let expected = hit("1.486,31", "1486,31");
-        assert_eq!(result("1249 + 19%", german), Some(expected));
+        let found: Vec<Hit> = results("1249 + 19%", german).collect();
+        assert_eq!(found, [expected]);
         let expected = Hit::Converted {
             shown: "1.609,3 m".into(),
             plain: "1609,344".into(),

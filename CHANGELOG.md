@@ -52,6 +52,8 @@ Versioning](https://semver.org/).
   what they say.
 - The launcher opens addresses such as `192.168.1.1` in the browser.
 - An email address in the launcher begins a mail.
+- The launcher takes angles in degrees, as in `sin(90°)`. For `sin(90)`, which can mean two
+  things, it has a result in radians and one in degrees, and says which is which.
 
 ### Fixed
 

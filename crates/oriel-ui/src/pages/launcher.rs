@@ -283,7 +283,10 @@ fn words(hit: &Hit, state: &State) -> (Icon, String, String, &'static str) {
             (Icon::EyeSlash, "Hide Oriel".into(), note.into(), "Hide")
         }
         Hit::Quit => (Icon::Power, "Quit Oriel".into(), String::new(), "Quit"),
-        Hit::Result { shown, .. } => (Icon::Calculator, shown.clone(), String::new(), "Copy"),
+        Hit::Result { shown, note, .. } => {
+            let note = (*note).into();
+            (Icon::Calculator, shown.clone(), note, "Copy")
+        }
         Hit::Converted { shown, .. } => {
             (Icon::ArrowsLeftRight, shown.clone(), String::new(), "Copy")
         }
