@@ -1,7 +1,7 @@
 //! What shapes are filled with.
 
 use crate::{Color, Picture, Point, PxRect, Rect, pixel};
-use std::cell::RefCell;
+use std::{cell::RefCell, ops::Range};
 
 /// Colours along a line from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -225,7 +225,8 @@ pub(crate) enum Shader {
 }
 
 impl Shader {
-    pub fn new(paint: Paint, mapping: Mapping) -> Self {
+    /// `columns` are all that will be asked for.
+    pub fn new(paint: Paint, mapping: Mapping, columns: Range<i32>) -> Self {
         match paint {
             Paint::Solid(color) => Self::Solid(pixel::pack(color)),
             Paint::Linear { from, to, ramp } => {
@@ -252,7 +253,7 @@ impl Shader {
                 mapping,
             },
             Paint::Stretch { picture, area } => {
-                Self::Stretch(Stretch::new(picture, mapping.pixels(area)))
+                Self::Stretch(Stretch::new(picture, mapping.pixels(area), &columns))
             }
         }
     }
@@ -325,6 +326,8 @@ fn shade(table: &[Wide; 256], t: f32, x: i32, y: i32) -> u32 {
 pub(crate) struct Stretch {
     source: Picture,
     area: PxRect,
+    /// The columns of the area that are needed, counted from its left.
+    columns: Range<usize>,
     opaque: bool,
     /// The two rows of the picture that were needed last, already stretched
     /// sideways. Many rows of the area lie between the same two.
@@ -339,7 +342,11 @@ struct SourceRow {
 }
 
 impl Stretch {
-    fn new(source: Picture, area: PxRect) -> Self {
+    fn new(source: Picture, area: PxRect, columns: &Range<i32>) -> Self {
+        let last = area.width() as i32 - 1;
+        // Beside the area, the nearest one is needed.
+        let start = (columns.start - area.x0).clamp(0, last);
+        let end = (columns.end - 1 - area.x0).clamp(start, last) + 1;
         let empty = || SourceRow {
             index: None,
             pixels: Vec::new(),
@@ -348,6 +355,7 @@ impl Stretch {
             opaque: source.pixels().pixels().iter().all(|p| p >> 24 == 255),
             source,
             area,
+            columns: start as usize..end as usize,
             rows: RefCell::new([empty(), empty()]),
         }
     }
@@ -362,13 +370,13 @@ impl Stretch {
         (before, (before + 1).min(count - 1), past)
     }
 
-    /// Stretches a row of the picture over the width of the area.
+    /// Stretches a row of the picture over the columns that are needed.
     fn spread(&self, index: usize, row: &mut SourceRow) {
         let source = self.source.pixels();
         let pixels = source.row(index);
         row.index = Some(index);
         row.pixels.clear();
-        row.pixels.extend((0..self.area.width()).map(|x| {
+        row.pixels.extend(self.columns.clone().map(|x| {
             let (left, right, past) = Self::place(x as i32, 0, self.area.width(), source.width());
             let (left, right) = (pixels[left].to_ne_bytes(), pixels[right].to_ne_bytes());
             std::array::from_fn(|c| {
@@ -399,7 +407,7 @@ impl Stretch {
         let (inside, right) = rest.split_at_mut((end - start) as usize);
         let after = x + (left.len() + inside.len()) as i32;
         let mix = |from: usize, x: i32, out: &mut [u32]| {
-            let len = out.len();
+            let (from, len) = (from - self.columns.start, out.len());
             mix_rows(
                 &above[from..][..len],
                 &below[from..][..len],
@@ -459,7 +467,7 @@ mod tests {
 
     fn row(paint: Paint, y: i32, len: usize) -> Vec<u32> {
         let mut out = vec![0; len];
-        Shader::new(paint, FLAT).row(0, y, &mut out);
+        Shader::new(paint, FLAT, 0..len as i32).row(0, y, &mut out);
         out
     }
 
@@ -546,26 +554,33 @@ mod tests {
         let colors = vec![0xFFFF_0000, 0xFF00_00FF, 0xFF00_FF00, 0xFFFF_FFFF];
         let picture = Picture::new(Pixmap::from_pixels(2, 2, colors));
         let area = Rect::new(10.0, 0.0, 40.0, 20.0);
-        let shader = Shader::new(Paint::Stretch { picture, area }, FLAT);
-        assert!(shader.is_opaque());
+        let shader = |columns: Range<i32>| {
+            let picture = picture.clone();
+            Shader::new(Paint::Stretch { picture, area }, FLAT, columns)
+        };
+        let all = shader(0..60);
+        assert!(all.is_opaque());
         let mut whole = [0; 60];
         for y in [0, 9, 19, 4] {
-            shader.row(0, y, &mut whole);
+            all.row(0, y, &mut whole);
             assert_eq!(whole[3] >> 24, 255);
             for (start, end) in [(0, 7), (5, 12), (13, 30), (30, 60), (55, 60)] {
-                let mut part = vec![0; end - start];
-                shader.row(start as i32, y, &mut part);
-                assert_eq!(part, whole[start..end], "{start}..{end} of row {y}");
+                let columns = start as i32..end as i32;
+                for shader in [&all, &shader(columns)] {
+                    let mut part = vec![0; end - start];
+                    shader.row(start as i32, y, &mut part);
+                    assert_eq!(part, whole[start..end], "{start}..{end} of row {y}");
+                }
             }
         }
-        shader.row(0, 0, &mut whole);
+        all.row(0, 0, &mut whole);
         assert_eq!((whole[0], whole[59]), (0xFFFF_0000, 0xFF00_00FF));
     }
 
     #[test]
     fn only_paints_without_holes_are_opaque() {
         let area = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let opaque = |paint: Paint| Shader::new(paint, FLAT).is_opaque();
+        let opaque = |paint: Paint| Shader::new(paint, FLAT, 0..9).is_opaque();
         assert!(opaque(Paint::vertical(area, &[Color::BLACK, Color::WHITE])));
         assert!(!opaque(Paint::vertical(
             area,

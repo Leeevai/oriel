@@ -540,6 +540,7 @@ impl<'a> Canvas<'a> {
                 scale: self.scale,
                 shift: self.state.shift,
             },
+            self.state.clip.x0..self.state.clip.x1,
         )
     }
 
