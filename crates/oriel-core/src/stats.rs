@@ -85,7 +85,7 @@ pub struct BatteryInfo {
     /// Health in percent of design capacity.
     pub health: Option<f32>,
     pub cycles: Option<u32>,
-    /// Power draw or charge rate in watts.
+    /// What it gives or takes, in watts.
     pub power: Option<f32>,
 }
 
@@ -147,9 +147,13 @@ impl StatsSnapshot {
             Metric::DiskSpeed => self.drives.map(flow),
             Metric::Temperature => Some((self.temperature?, None)),
             Metric::Load => Some((self.busy()? * 100.0, None)),
-            Metric::Disk | Metric::Battery | Metric::Swap | Metric::Traffic | Metric::Uptime => {
-                None
-            }
+            Metric::Disk
+            | Metric::Battery
+            | Metric::Power
+            | Metric::Health
+            | Metric::Swap
+            | Metric::Traffic
+            | Metric::Uptime => None,
         }
     }
 }

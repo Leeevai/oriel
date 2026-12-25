@@ -102,6 +102,8 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             None => waiting(),
         },
         Metric::Battery => percent(state.battery.as_ref()?.percent),
+        Metric::Power => (format!("{:.1} W", state.battery.as_ref()?.power?), None),
+        Metric::Health => percent(state.battery.as_ref()?.health?),
         Metric::Temperature => match stats {
             Some(stats) => {
                 let celsius = stats.temperature?;
@@ -129,7 +131,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
         Metric::Network | Metric::Traffic => color(&settings.network_color),
         Metric::Gpu => color(&settings.gpu_color),
         Metric::Temperature => look.warning,
-        Metric::Battery => look.good,
+        Metric::Battery | Metric::Power | Metric::Health => look.good,
         Metric::Uptime => look.accent,
     };
     let share = share.map(|share: f32| share.clamp(0.0, 1.0));
@@ -138,6 +140,8 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             let charging = state.battery.as_ref().map(|battery| battery.state);
             share < 0.2 && charging != Some(BatteryState::Charging)
         }
+        // Batteries are worn out when they hold so little.
+        (Metric::Health, Some(share)) => share < 0.8,
         (_, Some(share)) => share * 100.0 > settings.warn_above,
         _ => false,
     };
@@ -182,6 +186,8 @@ fn icon(metric: Metric) -> Icon {
         Metric::Network => Icon::ArrowsDownUp,
         Metric::Gpu => Icon::GraphicsCard,
         Metric::Battery => Icon::BatteryHigh,
+        Metric::Power => Icon::Lightning,
+        Metric::Health => Icon::Heartbeat,
         Metric::Temperature => Icon::ThermometerSimple,
         Metric::Load => Icon::Gauge,
         Metric::Swap => Icon::Swap,
@@ -210,6 +216,21 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
             },
             _ => format!("{} left", left(battery.time_to_empty)?),
         });
+    }
+    match metric {
+        Metric::Power => {
+            let words = match state.battery.as_ref()?.state {
+                BatteryState::Charging => "To the battery",
+                BatteryState::Discharging => "From the battery",
+                _ => return None,
+            };
+            return Some(words.into());
+        }
+        Metric::Health => {
+            let cycles = state.battery.as_ref()?.cycles?;
+            return Some(format!("{cycles} cycles"));
+        }
+        _ => {}
     }
     let stats = state.stats.as_ref()?;
     let memory = &stats.memory;
@@ -246,7 +267,7 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
             let [_, five, fifteen] = stats.load?;
             format!("{five:.1} and {fifteen:.1} before")
         }
-        Metric::Battery => return None,
+        Metric::Battery | Metric::Power | Metric::Health => return None,
     })
 }
 
@@ -493,6 +514,32 @@ mod tests {
         ] {
             assert_eq!(read(metric, &state, &look).unwrap().detail, detail);
         }
+    }
+
+    #[test]
+    fn batteries_say_more_than_how_full_they_are() {
+        let (mut state, look) = (state(), look());
+        state.battery = Some(BatteryInfo::default());
+        assert!(read(Metric::Power, &state, &look).is_none(), "nobody knows");
+        assert!(read(Metric::Health, &state, &look).is_none());
+        state.battery = Some(BatteryInfo {
+            state: BatteryState::Discharging,
+            health: Some(91.6),
+            cycles: Some(312),
+            power: Some(7.25),
+            ..BatteryInfo::default()
+        });
+        let power = read(Metric::Power, &state, &look).unwrap();
+        assert_eq!(
+            (&*power.value, &*power.detail),
+            ("7.2 W", "From the battery")
+        );
+        let health = read(Metric::Health, &state, &look).unwrap();
+        assert_eq!((&*health.value, &*health.detail), ("92%", "312 cycles"));
+        assert_eq!(health.color, look.good, "much of it is a good thing");
+        state.battery.as_mut().unwrap().health = Some(71.0);
+        let health = read(Metric::Health, &state, &look).unwrap();
+        assert_eq!(health.color, look.bad);
     }
 
     #[test]

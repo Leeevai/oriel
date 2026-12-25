@@ -324,6 +324,11 @@ fn charge(battery: &starship_battery::Battery) -> Option<f32> {
     share.is_finite().then_some(share * 100.0)
 }
 
+/// A number that says something. Some computers do not know all of them.
+fn known(value: f32) -> Option<f32> {
+    (value.is_finite() && value > 0.0).then_some(value)
+}
+
 /// The battery, as the system reports it.
 struct Cells {
     manager: starship_battery::Manager,
@@ -363,9 +368,9 @@ impl Cells {
             },
             time_to_full: seconds(battery.time_to_full()),
             time_to_empty: seconds(battery.time_to_empty()),
-            health: Some(battery.state_of_health().value * 100.0),
+            health: known(battery.state_of_health().value * 100.0),
             cycles: battery.cycle_count(),
-            power: Some(battery.energy_rate().value),
+            power: known(battery.energy_rate().value),
         })
     }
 }
@@ -391,6 +396,14 @@ mod tests {
         };
         assert!(real.iter().all(|name| counts(name)));
         assert!(!others.iter().any(|name| counts(name)));
+    }
+
+    #[test]
+    fn what_nobody_knows_is_not_zero() {
+        assert_eq!(known(12.5), Some(12.5));
+        for value in [0.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(known(value), None);
+        }
     }
 
     #[test]

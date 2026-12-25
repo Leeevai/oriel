@@ -628,6 +628,8 @@ choices! {
         Network = "network" "Network",
         Gpu = "gpu" "GPU",
         Battery = "battery" "Battery",
+        Power = "power" "Power",
+        Health = "health" "Battery health",
         Temperature = "temperature" "Temperature",
         Load = "load" "Load",
         Swap = "swap" "Swap",

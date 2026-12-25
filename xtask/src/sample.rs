@@ -59,6 +59,7 @@ pub fn state(settings: Settings, scale: f32) -> State {
         time_to_empty: Some(4 * 3600 + 1500),
         health: Some(94.0),
         cycles: Some(182),
+        power: Some(7.4),
         ..BatteryInfo::default()
     });
     for step in 0..60 {
