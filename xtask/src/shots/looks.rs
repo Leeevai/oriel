@@ -10,17 +10,45 @@ use oriel_core::{
     launcher::Uses,
     media::MediaState,
     notes::{Note, Notes},
-    settings::{Background, Gauge, Graph, Icons, Idle, Metric, SECTIONS, Shape},
+    settings::{Background, Gauge, Glance, Graph, Icons, Idle, Metric, SECTIONS, Shape},
     stats::DiskInfo,
     timers::{Command, Over, Phase, Plan},
     translate::{Answer, Problem, Question, Translated},
 };
-use oriel_draw::Point;
+use oriel_draw::{Point, Rect};
 use oriel_ui::{Button, Event, Key, Modifiers, News, Shell, State};
 
 pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-idle", 60.0, None).with(nothing_plays),
     Shot::new("closed-1x", 60.0, None).scaled(1.0),
+    Shot::new("closed-glances", 60.0, None).with(|state| {
+        nothing_plays(state);
+        state.settings.panel.closed_left = vec![Glance::Date, Glance::Time];
+        state.settings.panel.closed_right = vec![Glance::Cpu, Glance::Battery];
+    }),
+    Shot::new("closed-glances-music", 60.0, None).with(|state| {
+        state.settings.panel.closed_left = vec![Glance::Time];
+        state.settings.panel.closed_right = vec![Glance::Event, Glance::Memory];
+    }),
+    Shot::new("closed-glances-notch", 60.0, None).with(|state| {
+        nothing_plays(state);
+        notch(state);
+        state.settings.panel.closed_left = vec![Glance::Event];
+        state.settings.panel.closed_right = vec![Glance::Network];
+    }),
+    Shot::new("closed-notch", 60.0, None).with(notch),
+    Shot::new("closed-notch-track", 100.0, None)
+        .with(notch)
+        .then(|shell, state, now| {
+            shell.tell(state, News::Track, 60.0, now);
+        }),
+    Shot::new("closed-glances-1x", 60.0, None)
+        .with(|state| {
+            nothing_plays(state);
+            state.settings.panel.closed_left = vec![Glance::Time];
+            state.settings.panel.closed_right = vec![Glance::Temperature, Glance::Battery];
+        })
+        .scaled(1.0),
     Shot::new("closed-track", 100.0, None).then(|shell, state, now| {
         shell.tell(state, News::Track, 60.0, now);
     }),
@@ -72,6 +100,7 @@ pub(super) const LOOKS: &[Shot] = &[
         before(state, 7_273_000, Command::ToggleStopwatch);
     }),
     Shot::new("home-1x", 200.0, HOME).scaled(1.0),
+    Shot::new("home-notch", 200.0, HOME).with(notch),
     Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
     Shot::new("home-idle-calm", 200.0, HOME).with(|state| {
         nothing_plays(state);
@@ -557,6 +586,12 @@ fn nothing_plays(state: &mut State) {
 fn light(state: &mut State) {
     state.settings.appearance.background = Background::Solid;
     state.settings.appearance.background_color = "#f4f4f6".into();
+}
+
+/// Puts it on the screen of a laptop, which has a notch.
+fn notch(state: &mut State) {
+    let width = state.screen.size.w;
+    state.screen.notch = Some(Rect::new((width - 186.0) / 2.0, 0.0, 186.0, 32.0));
 }
 
 fn narrow(state: &mut State) {

@@ -30,8 +30,8 @@ pub fn all(folder: &Path) -> io::Result<()> {
             desk.paint();
             if desk.now - start >= frames.len() as f64 * STEP {
                 let window = desk.shell.window(&desk.state, desk.now);
-                let screen = desk.state.screen.size;
-                frames.push(on_wallpaper(desk.target.clone(), window, VIEW, screen, 1.0));
+                let screen = &desk.state.screen;
+                frames.push(on_wallpaper(desk.target.clone(), window, VIEW, screen));
             }
             desk.now += 1.0 / 120.0;
         }

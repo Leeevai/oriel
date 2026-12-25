@@ -4,8 +4,8 @@ mod looks;
 
 use crate::sample;
 use oriel_core::settings::{Page, Settings};
-use oriel_draw::{Cache, Canvas, Color, Paint, Picture, Pixmap, Point, Ramp, Rect, Size};
-use oriel_ui::{Shell, State, View};
+use oriel_draw::{Cache, Canvas, Color, Paint, Picture, Pixmap, Point, Radii, Ramp, Rect, Size};
+use oriel_ui::{Screen, Shell, State, View};
 use std::{fs, io, path::Path};
 
 const SCALE: f32 = 2.0;
@@ -102,7 +102,6 @@ fn draw(shots: impl Iterator<Item = &'static Shot>, folder: &Path) -> io::Result
 fn picture(shot: &Shot) -> Pixmap {
     let mut state = sample::state(Settings::default(), shot.scale);
     (shot.change)(&mut state);
-    let screen = state.screen.size;
     let mut shell = Shell::new(&state);
     if shot.view.is_some() {
         shell.open(&state, shot.view, true, 0.0);
@@ -127,17 +126,12 @@ fn picture(shot: &Shot) -> Pixmap {
         w: 660.0,
         h: shot.height,
     };
-    on_wallpaper(panel, window, size, screen, shot.scale)
+    on_wallpaper(panel, window, size, &state.screen)
 }
 
 /// Puts a window on the upper part of a screen, and cuts out its middle.
-pub(crate) fn on_wallpaper(
-    window: Pixmap,
-    place: Rect,
-    size: Size,
-    screen: Size,
-    scale: f32,
-) -> Pixmap {
+pub(crate) fn on_wallpaper(window: Pixmap, place: Rect, size: Size, screen: &Screen) -> Pixmap {
+    let scale = screen.scale;
     let pixels = |length: f32| (length * scale) as usize;
     let mut target = Pixmap::new(pixels(size.w), pixels(size.h));
     let (area, mut cache) = (target.bounds(), Cache::new());
@@ -151,7 +145,17 @@ pub(crate) fn on_wallpaper(
             ramp: Ramp::even(&colors),
         },
     );
-    canvas.shift((size.w - screen.w) / 2.0, 0.0);
+    canvas.shift((size.w - screen.size.w) / 2.0, 0.0);
     canvas.picture(place, 0.0, &Picture::new(window));
+    if let Some(notch) = screen.notch {
+        // Nothing can be seen there.
+        let radii = Radii {
+            top_left: 0.0,
+            top_right: 0.0,
+            bottom_right: 9.0,
+            bottom_left: 9.0,
+        };
+        canvas.rounded(notch, radii, Color::from_hex("#202020").unwrap());
+    }
     target
 }
