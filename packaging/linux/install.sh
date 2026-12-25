@@ -37,4 +37,12 @@ if [ "$remove" ]; then
     echo "Oriel is gone from $prefix."
     exit
 fi
+# Menus do not look for programs in every folder.
+case "$prefix" in
+/usr | /usr/local) program=oriel ;;
+*[!A-Za-z0-9/._-]*) program="\"$prefix/bin/oriel\"" ;;
+*) program="$prefix/bin/oriel" ;;
+esac
+escaped="$(printf '%s' "$program" | sed 's/[&|\\]/\\&/g')"
+sed "s|^Exec=oriel|Exec=$escaped|" "$here/$id.desktop" > "$to/share/applications/$id.desktop"
 echo "Oriel is in $prefix/bin. Start it from your applications, or with: $prefix/bin/oriel"
