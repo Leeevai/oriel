@@ -762,6 +762,7 @@ name = "oriel-platform"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "chrono",
  "dispatch2",
  "global-hotkey",
  "objc2",

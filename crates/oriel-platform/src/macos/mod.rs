@@ -20,6 +20,7 @@ use crate::{
     sampler::Sampler,
 };
 use block2::RcBlock;
+use chrono::Weekday;
 use dispatch2::DispatchQueue;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
@@ -32,7 +33,8 @@ use objc2_app_kit::{
     NSHapticFeedbackPerformer, NSPasteboard, NSRunningApplication, NSSound, NSWorkspace,
 };
 use objc2_foundation::{
-    NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer, ns_string,
+    NSCalendar, NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
+    ns_string,
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
 use oriel_core::media::MediaCommand;
@@ -536,6 +538,12 @@ fn preferences(mtm: MainThreadMarker) -> Preferences {
         Some(&locale),
     );
     let twelve_hours = format.is_some_and(|format| format.to_string().contains('a'));
+    // It counts from Sunday, which is 1.
+    let first_day = match NSCalendar::currentCalendar().firstWeekday() {
+        1 => Weekday::Sun,
+        7 => Weekday::Sat,
+        _ => Weekday::Mon,
+    };
     let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
     let _ = mtm;
     let reduce_motion: bool =
@@ -543,6 +551,7 @@ fn preferences(mtm: MainThreadMarker) -> Preferences {
     Preferences {
         offset,
         twelve_hours,
+        first_day,
         reduce_motion,
     }
 }

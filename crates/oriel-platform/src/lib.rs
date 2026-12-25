@@ -20,6 +20,7 @@ mod sampler;
 pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
 
+use chrono::Weekday;
 use oriel_core::{
     launcher::App,
     media::{MediaCommand, MediaState},
@@ -41,14 +42,27 @@ pub struct Display {
 }
 
 /// How the system is set up.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Preferences {
     /// Seconds that clocks here are ahead of UTC.
     pub offset: i32,
     /// Whether times are written like 3:05 PM.
     pub twelve_hours: bool,
+    /// The day on which weeks begin.
+    pub first_day: Weekday,
     /// Whether the person asked for less movement.
     pub reduce_motion: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            offset: 0,
+            twelve_hours: false,
+            first_day: Weekday::Mon,
+            reduce_motion: false,
+        }
+    }
 }
 
 /// Something that can be on the clipboard.
