@@ -20,6 +20,8 @@ pub struct Field<'a> {
     pub lines: bool,
     /// Whether these can begin with marks for headings, lists and boxes to tick.
     pub marks: bool,
+    /// Whether the text can only be read and copied.
+    pub fixed: bool,
     /// Size of the text.
     pub size: f32,
 }
@@ -31,6 +33,7 @@ impl Default for Field<'_> {
             icon: None,
             lines: false,
             marks: false,
+            fixed: false,
             size: 12.5,
         }
     }
@@ -146,7 +149,7 @@ impl Ui<'_> {
         let lit = self.ease_bool(id, response.hovered || editing.is_some(), area);
         self.canvas
             .rounded(area, radius, look.fill.mix(look.fill_strong, lit * 0.6));
-        if editing.is_some() {
+        if editing.is_some() && !field.fixed {
             let shape = Shape::Rounded(area, radius.into());
             self.canvas.outline(shape, 1.0, look.accent.faded(0.8));
         }
@@ -187,12 +190,12 @@ impl Ui<'_> {
                 &mut editing,
                 id.part("lines"),
                 inside,
-                (text, field.marks),
-                &style,
+                text,
+                &field,
                 &response,
             )
         } else {
-            let edited = self.edit_line(&mut editing, inside, text, &style, &response);
+            let edited = self.edit_line(&mut editing, inside, text, &field, &response);
             (edited, false)
         };
         // Escape leaves the field, and so does a click somewhere else.
@@ -221,10 +224,11 @@ impl Ui<'_> {
         editing: &mut Editing,
         area: Rect,
         text: &str,
-        style: &TextStyle,
+        field: &Field,
         response: &Response,
     ) -> Edited {
-        let laid_out = editing.lay_out(self, text, false, style, None);
+        let style = self.look.text(field.size).lines(1);
+        let laid_out = editing.lay_out(self, text, false, &style, None);
         let paragraph = &laid_out.paragraph;
         // Keep the cursor in sight.
         let cursor = editing.cursor(paragraph);
@@ -241,14 +245,14 @@ impl Ui<'_> {
         );
 
         self.point_at_text(editing, paragraph, text, origin, response);
-        let edited = self.change_text(editing, paragraph, text, None, area);
+        let edited = self.change_text(editing, paragraph, text, field, area);
         self.clipped(
             Rect {
                 w: area.w + 2.0,
                 ..area
             },
             |ui| {
-                ui.draw_text(editing, &laid_out, origin);
+                ui.draw_text(editing, &laid_out, origin, !field.fixed);
             },
         );
         editing.laid_out = Some(laid_out);
@@ -286,11 +290,12 @@ impl Ui<'_> {
         editing: &mut Editing,
         id: Id,
         area: Rect,
-        (text, marks): (&str, bool),
-        style: &TextStyle,
+        text: &str,
+        field: &Field,
         response: &Response,
     ) -> (Edited, bool) {
-        let laid_out = editing.lay_out(self, text, marks, style, Some(area.w));
+        let (marks, style) = (field.marks, self.look.text(field.size).lines(0));
+        let laid_out = editing.lay_out(self, text, marks, &style, Some(area.w));
         let paragraph = &laid_out.paragraph;
         // The text that was laid out, before anything changes it.
         let shown = editing.shown(text);
@@ -298,14 +303,14 @@ impl Ui<'_> {
         let (mut edited, boxes) = self.scroll(id, area, paragraph.size().h, |ui, whole| {
             let origin = Point::new(whole.x, whole.y);
             ui.point_at_text(editing, paragraph, text, origin, response);
-            let edited = ui.change_text(editing, paragraph, text, Some(marks), area);
-            ui.draw_text(editing, &laid_out, origin);
+            let edited = ui.change_text(editing, paragraph, text, field, area);
+            ui.draw_text(editing, &laid_out, origin, !field.fixed);
             (edited, laid_out.boxes(ui, id, &shown, origin, style.size))
         });
         editing.laid_out = Some(laid_out);
         if edited.text.is_some() || editing.editor.cursor() != before {
             let text = edited.text.as_deref().unwrap_or(text);
-            let laid_out = editing.lay_out(self, text, marks, style, Some(area.w));
+            let laid_out = editing.lay_out(self, text, marks, &style, Some(area.w));
             let cursor = editing.cursor(&laid_out.paragraph);
             self.scroll_to(id, area, cursor.y, cursor.bottom());
             editing.laid_out = Some(laid_out);
@@ -344,19 +349,28 @@ impl Ui<'_> {
         editing.touched = self.now();
     }
 
-    /// Changes the text and moves the cursor with the keyboard. `lines` says whether
-    /// there can be several, and whether they have marks.
+    /// Changes the text and moves the cursor with the keyboard.
     fn change_text(
         &mut self,
         editing: &mut Editing,
         paragraph: &Paragraph,
         text: &str,
-        lines: Option<bool>,
+        field: &Field,
         area: Rect,
     ) -> Edited {
-        let (lines, marks) = (lines.is_some(), lines == Some(true));
+        let (lines, marks) = (field.lines, field.marks);
         let mut edited = Edited::default();
-        let Some(event) = self.event.take() else {
+        let changes = |event: &mut Event| match event {
+            Event::Typed(_) | Event::Pasted(_) | Event::Composing(_) => true,
+            Event::Key { key, held } => match key {
+                Key::Enter | Key::Backspace | Key::Delete => true,
+                Key::Character(letter) => held.shortcut() && !matches!(letter, 'a' | 'c'),
+                _ => false,
+            },
+            _ => false,
+        };
+        // What would change a text that is only there to read is left for others.
+        let Some(event) = self.event.take_if(|event| !field.fixed || !changes(event)) else {
             return edited;
         };
         let mut changed = text.to_owned();
@@ -440,7 +454,7 @@ impl Ui<'_> {
         true
     }
 
-    fn draw_text(&mut self, editing: &Editing, laid_out: &Marked, origin: Point) {
+    fn draw_text(&mut self, editing: &Editing, laid_out: &Marked, origin: Point, cursor: bool) {
         if !self.is_painting() {
             return;
         }
@@ -462,6 +476,9 @@ impl Ui<'_> {
                 .rect(line.shifted(origin.x, origin.y), look.text);
         }
         laid_out.draw(self, origin);
+        if !cursor {
+            return;
+        }
         let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
         let place = Rect { w: 1.5, ..cursor }.inset_xy(0.0, 1.0);
         let blinks = ((self.now() - editing.touched) / BLINK) as u64;
@@ -573,6 +590,36 @@ mod tests {
             key: Key::Character(letter),
             held,
         }
+    }
+
+    #[test]
+    fn a_fixed_text_can_only_be_read_and_copied() {
+        let field = Field {
+            lines: true,
+            fixed: true,
+            ..Field::default()
+        };
+        let mut bench = Bench::new(200, 60);
+        let show = |bench: &mut Bench, event: Event| {
+            bench.send(event, |ui| {
+                let edited = ui.field("text", AREA, "good day", field);
+                (edited.text, ui.event.is_some())
+            })
+        };
+        bench.click(190.0, 50.0, |ui| ui.field("text", AREA, "good day", field));
+        for event in [
+            Event::Typed("x".into()),
+            Event::Pasted("x".into()),
+            key(Key::Backspace),
+            key(Key::Enter),
+            shortcut('x'),
+            shortcut('v'),
+        ] {
+            assert_eq!(show(&mut bench, event), (None, true), "others can have it");
+        }
+        assert_eq!(show(&mut bench, shortcut('a')), (None, false));
+        assert_eq!(show(&mut bench, shortcut('c')), (None, false));
+        assert_eq!(bench.memory.copied.as_deref(), Some("good day"));
     }
 
     #[test]
