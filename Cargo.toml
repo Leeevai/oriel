@@ -52,6 +52,7 @@ x11rb = { version = "0.14", features = ["allow-unsafe-code", "cursor", "dl-libxc
 xkbcommon-dl = { version = "0.4", features = ["x11"] }
 zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"] }
 zeno = "0.3"
+zruntime = { version = "0.2", default-features = false, features = ["helper", "mpmc", "unblock"] }
 
 [profile.release]
 codegen-units = 1

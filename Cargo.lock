@@ -1093,6 +1093,7 @@ dependencies = [
  "x11rb 0.14.0",
  "xkbcommon-dl",
  "zbus",
+ "zruntime",
 ]
 
 [[package]]
