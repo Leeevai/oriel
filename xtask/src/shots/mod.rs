@@ -60,6 +60,7 @@ const STATS: Option<View> = Some(View::Page(Page::Stats));
 const TIMERS: Option<View> = Some(View::Page(Page::Timers));
 const COUNTERS: Option<View> = Some(View::Page(Page::Counters));
 const TRANSLATE: Option<View> = Some(View::Page(Page::Translate));
+const MIRROR: Option<View> = Some(View::Page(Page::Mirror));
 const SETTINGS: Option<View> = Some(View::Settings);
 const WELCOME: Option<View> = Some(View::Welcome);
 
@@ -78,6 +79,7 @@ const SHOTS: &[Shot] = &[
     Shot::new("translate", 280.0, TRANSLATE)
         .with(|state| looks::translated(state, "de", "en", looks::ENGLISH))
         .then(|shell, state, now| looks::write(shell, state, looks::GERMAN, now)),
+    Shot::new("mirror", 330.0, MIRROR).with(looks::smile),
     Shot::new("settings", 360.0, SETTINGS)
         .then(|shell, state, now| looks::section(shell, state, "appearance", now)),
 ];

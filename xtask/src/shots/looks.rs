@@ -1,9 +1,10 @@
 //! The panel in situations that are easy to forget.
 
 use super::{
-    CALENDAR, CLIPBOARD, COUNTERS, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS,
-    TRANSLATE, WELCOME,
+    CALENDAR, CLIPBOARD, COUNTERS, HOME, LAUNCHER, MIRROR, NOTES, SETTINGS, SHELF, STATS, Shot,
+    TIMERS, TRANSLATE, WELCOME,
 };
+use crate::sample;
 use oriel_core::{
     calendar::{Access, Agenda},
     counters::{self, Counters},
@@ -11,8 +12,8 @@ use oriel_core::{
     media::MediaState,
     notes::{Note, Notes},
     settings::{
-        Background, Gauge, Glance, Graph, Icons, Idle, Metric, OpenOn, SECTIONS, Settings, Shape,
-        Tint, Visualizer,
+        Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, OpenOn, SECTIONS,
+        Settings, Shape, Tint, Visualizer,
     },
     stats::DiskInfo,
     themes::THEMES,
@@ -20,7 +21,7 @@ use oriel_core::{
     translate::{Answer, Problem, Question, Translated},
 };
 use oriel_draw::{Picture, Pixmap, Point, Rect};
-use oriel_ui::{Button, Cover, Event, Key, Modifiers, News, Shell, State, Wishes};
+use oriel_ui::{Button, Camera, Cover, Event, Key, Modifiers, News, Shell, State, Wishes};
 use std::sync::Arc;
 
 type Change = fn(&mut Settings);
@@ -680,12 +681,47 @@ pub(super) const LOOKS: &[Shot] = &[
         .then(|shell, state, now| tab(shell, state, 14, now)),
     Shot::new("keys-settings", 360.0, SETTINGS)
         .then(|shell, state, now| tab(shell, state, 28, now)),
+    Shot::new("mirror-off", 330.0, MIRROR),
+    Shot::new("mirror-starting", 330.0, MIRROR).with(|state| state.camera = Camera::Starting),
+    Shot::new("mirror-asking", 330.0, MIRROR).with(|state| state.camera = Camera::Asking),
+    Shot::new("mirror-denied", 330.0, MIRROR).with(|state| state.camera = Camera::Denied),
+    Shot::new("mirror-missing", 330.0, MIRROR).with(|state| state.camera = Camera::Missing),
+    Shot::new("mirror-broken", 330.0, MIRROR).with(|state| state.camera = Camera::Broken),
+    Shot::new("mirror-photo", 330.0, MIRROR).with(|state| {
+        state.settings.mirror.shape = MirrorShape::Photo;
+        smile(state);
+    }),
+    Shot::new("mirror-round", 330.0, MIRROR).with(|state| {
+        state.settings.mirror.shape = MirrorShape::Round;
+        smile(state);
+    }),
+    Shot::new("mirror-buttons", 330.0, MIRROR)
+        .with(smile)
+        .then(|shell, state, now| move_to(shell, state, (270.0, 250.0), now)),
+    Shot::new("mirror-focus", 330.0, MIRROR)
+        .with(smile)
+        .then(|shell, state, now| tab(shell, state, 13, now)),
+    Shot::new("mirror-light", 330.0, MIRROR).with(|state| {
+        light(state);
+        smile(state);
+    }),
+    Shot::new("mirror-off-light", 330.0, MIRROR).with(light),
+    Shot::new("mirror-1x", 330.0, MIRROR)
+        .with(smile)
+        .scaled(1.0),
 ];
 
 pub(super) const GERMAN: &str = "Guten Morgen! Wie war die Überfahrt? Die Laternen \
                                  brennen schon.";
 pub(super) const ENGLISH: &str = "Good morning! How was the crossing? The lanterns \
                                   are already lit.";
+
+/// Somebody looks into the mirror, with one of two cameras.
+pub(super) fn smile(state: &mut State) {
+    state.camera = Camera::On(sample::portrait(1200, 520));
+    state.cameras = vec!["Built-in Camera".into(), "Studio Display Camera".into()];
+    state.used = "Built-in Camera".into();
+}
 
 fn question(text: &str) -> Question {
     Question {

@@ -15,7 +15,7 @@ use oriel_core::{
     },
 };
 use oriel_draw::{
-    Cache, Canvas, Color, Icon, IconStyle, Paint, Path, Picture, Pixmap, Point, Rect, Size,
+    Cache, Canvas, Color, Icon, IconStyle, Paint, Path, Picture, Pixmap, Point, Ramp, Rect, Size,
 };
 use oriel_ui::{Cover, Screen, State};
 use std::sync::Arc;
@@ -419,4 +419,141 @@ fn cover() -> Pixmap {
         canvas.stroke_path(&string, size * 0.1, color("#ff9a4d"));
     }
     target
+}
+
+/// Somebody in front of a camera, at home in the evening. It fills the size, and what
+/// does not fit in is cut off, as with a real camera.
+pub fn portrait(width: usize, height: usize) -> Picture {
+    const WIDE: f32 = 1280.0;
+    const HIGH: f32 = 720.0;
+    let mut target = Pixmap::new(width, height);
+    let (area, mut cache) = (target.bounds(), Cache::new());
+    let scale = (width as f32 / WIDE).max(height as f32 / HIGH);
+    let mut canvas = Canvas::new(&mut target, &mut cache, scale, area);
+    canvas.shift(
+        (width as f32 / scale - WIDE) / 2.0,
+        (height as f32 / scale - HIGH) * 0.45,
+    );
+    let color = |hex| Color::from_hex(hex).unwrap();
+    let whole = Rect::new(0.0, 0.0, WIDE, HIGH);
+    canvas.rect(
+        whole,
+        Paint::Linear {
+            from: Point::new(0.0, 0.0),
+            to: Point::new(WIDE, HIGH * 0.8),
+            ramp: Ramp::even(&["#c98f78", "#7c5a73", "#3a3352"].map(color)),
+        },
+    );
+    // The window, with the last light of the day.
+    let window = Rect::new(70.0, 40.0, 330.0, 420.0);
+    let sky = ["#5b6fa8", "#d98f86", "#ffcf97"].map(color);
+    canvas.rounded(window.inset(-12.0), 10.0, color("#e9cdb8"));
+    canvas.rect(window, Paint::vertical(window, &sky));
+    canvas.circle(Point::new(180.0, 372.0), 34.0, color("#fff0cf").faded(0.9));
+    canvas.rect(window.centered(9.0, 420.0), color("#e9cdb8"));
+    canvas.rect(window.centered(330.0, 9.0), color("#e9cdb8"));
+    // A shelf with books, and a lamp.
+    canvas.rounded(Rect::new(930.0, 330.0, 350.0, 14.0), 3.0, color("#251f38"));
+    let books = [
+        ("#e2a15c", 118.0),
+        ("#4f8a8b", 140.0),
+        ("#c25b56", 104.0),
+        ("#d8d0c4", 128.0),
+    ];
+    for (at, (hex, tall)) in books.into_iter().enumerate() {
+        let left = 958.0 + 33.0 * at as f32;
+        let book = Rect::new(left, 330.0 - tall, 29.0, tall);
+        canvas.rounded(book, 3.0, color(hex));
+        canvas.rect(
+            Rect::new(left, 354.0 - tall, 29.0, 5.0),
+            Color::WHITE.faded(0.35),
+        );
+    }
+    canvas.circle(
+        Point::new(1190.0, 230.0),
+        128.0,
+        color("#ffcf97").faded(0.16),
+    );
+    canvas.circle(Point::new(1190.0, 230.0), 52.0, color("#ffe3b8"));
+    canvas.rect(Rect::new(1186.0, 280.0, 8.0, 50.0), color("#251f38"));
+    person(&mut canvas, Point::new(640.0, 0.0));
+    Picture::new(target)
+}
+
+/// Head and shoulders, below a place.
+fn person(canvas: &mut Canvas, top: Point) {
+    let color = |hex| Color::from_hex(hex).unwrap();
+    let at = |x: f32, y: f32| Point::new(top.x + x, top.y + y);
+    let round = |x: f32, y: f32, w: f32, h: f32| Rect::new(top.x + x, top.y + y, w, h);
+    let skin = ["#f3c3a0", "#dd9f7d"].map(color);
+    let hair = color("#35223a");
+    // Hair behind the head.
+    canvas.rounded(round(-148.0, 118.0, 296.0, 372.0), 146.0, hair);
+    // The shoulders, in a pullover.
+    let mut body = Path::new();
+    body.move_to(at(-330.0, 740.0))
+        .curve_to(at(-322.0, 560.0), at(-250.0, 520.0), at(-96.0, 482.0))
+        .line_to(at(96.0, 482.0))
+        .curve_to(at(250.0, 520.0), at(322.0, 560.0), at(330.0, 740.0));
+    body.close();
+    let knit = ["#3f8f8c", "#235a63"].map(color);
+    canvas.fill_path(
+        &body,
+        Paint::vertical(round(-330.0, 482.0, 660.0, 240.0), &knit),
+    );
+    canvas.rounded(round(-62.0, 400.0, 124.0, 128.0), 50.0, color("#cf8f6f"));
+    canvas.stroke_path(
+        Path::new().move_to(at(-92.0, 484.0)).curve_to(
+            at(-60.0, 556.0),
+            at(60.0, 556.0),
+            at(92.0, 484.0),
+        ),
+        22.0,
+        color("#54a7a2"),
+    );
+    // The face.
+    let face = round(-112.0, 148.0, 224.0, 296.0);
+    canvas.rounded(face, 110.0, Paint::vertical(face, &skin));
+    for x in [-62.0, 62.0] {
+        canvas.circle(at(x, 356.0), 22.0, color("#e9806f").faded(0.28));
+        canvas.circle(at(x * 0.74, 300.0), 10.5, color("#2a1b2b"));
+        canvas.circle(at(x * 0.74 + 3.5, 296.0), 3.2, Color::WHITE);
+        canvas.stroke_path(
+            Path::new().move_to(at(x * 0.74 - 19.0, 272.0)).curve_to(
+                at(x * 0.74 - 8.0, 264.0),
+                at(x * 0.74 + 8.0, 264.0),
+                at(x * 0.74 + 19.0, 272.0),
+            ),
+            6.0,
+            hair,
+        );
+    }
+    canvas.stroke_path(
+        Path::new().move_to(at(-2.0, 312.0)).curve_to(
+            at(-12.0, 340.0),
+            at(-8.0, 346.0),
+            at(5.0, 346.0),
+        ),
+        4.5,
+        color("#c27f62"),
+    );
+    canvas.stroke_path(
+        Path::new().move_to(at(-34.0, 378.0)).curve_to(
+            at(-18.0, 400.0),
+            at(18.0, 400.0),
+            at(34.0, 378.0),
+        ),
+        7.0,
+        color("#a8483f"),
+    );
+    // Hair in front, parted on one side.
+    let mut fringe = Path::new();
+    fringe
+        .move_to(at(-124.0, 300.0))
+        .curve_to(at(-140.0, 150.0), at(-70.0, 104.0), at(0.0, 106.0))
+        .curve_to(at(82.0, 106.0), at(142.0, 160.0), at(124.0, 300.0))
+        .curve_to(at(112.0, 232.0), at(70.0, 196.0), at(-20.0, 180.0))
+        .curve_to(at(-70.0, 204.0), at(-108.0, 240.0), at(-124.0, 300.0));
+    fringe.close();
+    canvas.fill_path(&fringe, hair);
 }
