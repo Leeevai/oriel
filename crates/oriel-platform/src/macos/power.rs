@@ -15,9 +15,13 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSNotificationName,
-    NSObjectProtocol, NSString,
+    NSObjectProtocol, NSString, NSTimer,
 };
 use std::ptr::NonNull;
+
+/// When windows are looked at again after the system told of a change, in seconds. One
+/// that leaves full screen still has all of the screen for a moment.
+const LATER: [f64; 2] = [0.8, 2.5];
 
 /// What a notification center gave for a block, to take it back with.
 type Token = Retained<ProtocolObject<dyn NSObjectProtocol>>;
@@ -56,7 +60,7 @@ impl Observers {
             ]
         };
         for name in spaces {
-            observers.listen(&workspace, name, check_full_screen);
+            observers.listen(&workspace, name, follow_full_screen);
         }
         // The lock is only told of by the whole system.
         let system: Retained<NSNotificationCenter> =
@@ -95,11 +99,24 @@ fn tell(event: SystemEvent) {
     with(move |runtime| runtime.message(Message::System(event)));
 }
 
-/// Looks whether an application has the whole screen the panel is on.
+/// Looks whether an application has the whole screen the panel is on, now and when the
+/// windows have come to rest.
+fn follow_full_screen() {
+    check_full_screen();
+    for wait in LATER {
+        let block = RcBlock::new(|_: NonNull<NSTimer>| check_full_screen());
+        let timer =
+            unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(wait, false, &block) };
+        timer.setTolerance(wait * 0.1);
+    }
+}
+
 fn check_full_screen() {
     with(|runtime| {
         let display = runtime.host.placed.map_or(0, |(display, _)| display);
         let full = screens::fullscreen_on(runtime.host.mtm, display);
-        runtime.message(Message::System(SystemEvent::FullScreen(full)));
+        if std::mem::replace(&mut runtime.host.full, full) != full {
+            runtime.message(Message::System(SystemEvent::FullScreen(full)));
+        }
     });
 }

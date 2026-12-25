@@ -150,6 +150,8 @@ pub(crate) struct MacHost {
     _signals: signals::Signals,
     /// Whether the window was ordered out, for an empty area.
     hidden: bool,
+    /// Whether an application has the whole screen the window is on.
+    full: bool,
     /// What watches for clicks in other applications.
     clicks: Option<Retained<AnyObject>>,
 }
@@ -184,6 +186,7 @@ impl MacHost {
             _power: power::Observers::start(),
             _signals: signals::Signals::start(),
             hidden: false,
+            full: false,
             clicks: None,
         }
     }
