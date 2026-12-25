@@ -42,6 +42,28 @@ struct State {
     clip: PxRect,
     shift: Point,
     opacity: f32,
+    fade: Option<Fade>,
+}
+
+/// Edges at which drawing fades out, with lengths in pixels.
+#[derive(Clone, Copy, Debug)]
+struct Fade {
+    area: PxRect,
+    across: i32,
+    down: i32,
+}
+
+impl Fade {
+    /// How visible a pixel between `from` and `to` is when both ends fade out
+    /// over `length` pixels.
+    fn at(at: i32, from: i32, to: i32, length: i32) -> u32 {
+        let distance = (at - from + 1).min(to - at).clamp(0, length);
+        if length == 0 {
+            255
+        } else {
+            (distance * 255 / length) as u32
+        }
+    }
 }
 
 /// Draws into a [`Pixmap`] with positions and sizes in logical units.
@@ -64,6 +86,7 @@ impl<'a> Canvas<'a> {
             clip,
             shift: Point::default(),
             opacity: 1.0,
+            fade: None,
         };
         Self {
             target,
@@ -117,6 +140,18 @@ impl<'a> Canvas<'a> {
     /// Whether anything drawn in `area` could be seen.
     pub fn shows(&self, area: Rect) -> bool {
         self.state.opacity > 0.0 && !self.pixels(area).intersect(self.state.clip).is_empty()
+    }
+
+    /// Fades out everything near the edges of `area` from now on: over a
+    /// distance of `across` at its sides, and of `down` at its top and bottom.
+    pub fn fade_edges(&mut self, area: Rect, across: f32, down: f32) {
+        let length = |distance: f32| (distance * self.scale).round() as i32;
+        let (across, down) = (length(across), length(down));
+        self.state.fade = Some(Fade {
+            area: self.pixels(area),
+            across,
+            down,
+        });
     }
 
     /// The device pixels of a rectangle. Its size stays the same wherever it is,
@@ -393,7 +428,12 @@ impl<'a> Canvas<'a> {
 
     /// Every pixel goes through here. `cover` starts at `x`.
     fn blend(&mut self, x: i32, y: i32, cover: Cover, shader: &Shader) {
-        let State { clip, opacity, .. } = self.state;
+        let State {
+            clip,
+            opacity,
+            fade,
+            ..
+        } = self.state;
         let from = x.max(clip.x0);
         let to = (x + cover.len() as i32).min(clip.x1);
         if from >= to || !(clip.y0..clip.y1).contains(&y) {
@@ -402,6 +442,23 @@ impl<'a> Canvas<'a> {
         let opacity = (opacity * 255.0).round() as u32;
         let cover = cover.part((from - x) as usize..(to - x) as usize);
         let target = &mut self.target.row_mut(y as usize)[from as usize..to as usize];
+        let mut faded = take(&mut self.cache.faded);
+        let cover = match fade {
+            Some(fade) => {
+                let row = Fade::at(y, fade.area.y0, fade.area.y1, fade.down);
+                faded.clear();
+                faded.extend((from..to).enumerate().map(|(i, x)| {
+                    let cover = match cover {
+                        Cover::Full(_) => 255,
+                        Cover::Mask(mask) => u32::from(mask[i]),
+                    };
+                    let column = Fade::at(x, fade.area.x0, fade.area.x1, fade.across);
+                    (cover * row / 255 * column / 255) as u8
+                }));
+                Cover::Mask(&faded)
+            }
+            None => cover,
+        };
         if let Shader::Solid(pixel) = shader {
             blend_solid(target, pixel::scale(*pixel, opacity), cover);
         } else {
@@ -410,6 +467,7 @@ impl<'a> Canvas<'a> {
             shader.row(from, y, row);
             blend_row(target, row, opacity, cover);
         }
+        self.cache.faded = faded;
     }
 }
 
@@ -745,5 +803,19 @@ mod tests {
             let mut width = |text: &str| canvas.measure(text, &style, 500.0).w;
             assert_eq!(width("1111"), width("8888"));
         });
+    }
+
+    #[test]
+    fn edges_can_fade_out() {
+        let area = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let map = draw(1.0, |canvas| {
+            canvas.fade_edges(area, 5.0, 0.0);
+            canvas.rect(area, RED);
+        });
+        let row: Vec<_> = map.row(0).iter().map(|pixel| pixel >> 24).collect();
+        assert!(row[..5].is_sorted() && row[0] < 60, "{row:?}");
+        assert!(row[4..16].iter().all(|&alpha| alpha == 255), "{row:?}");
+        assert!(row.iter().eq(row.iter().rev()));
+        assert_eq!(map.row(0), map.row(10));
     }
 }

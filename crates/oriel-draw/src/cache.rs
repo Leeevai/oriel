@@ -25,6 +25,8 @@ pub struct Cache {
     pub(crate) row: Vec<u32>,
     /// Spare memory for the coverage of a path.
     pub(crate) mask: Vec<u8>,
+    /// Spare memory for coverage that is being faded.
+    pub(crate) faded: Vec<u8>,
 }
 
 struct Scaled {
