@@ -237,8 +237,15 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
             response
         }
         What::Date(_) => {
-            // The picture once more, large and hardly to be seen.
-            let mark = Rect::new(area.right() - 78.0, area.bottom() - 78.0, 68.0, 68.0);
+            // The picture once more, large and hardly to be seen, between the
+            // name and the date.
+            let side = (area.h - 68.0).min(area.w * 0.36).clamp(0.0, 90.0);
+            let mark = Rect::new(
+                area.right() - side - 11.0,
+                area.y + 30.0,
+                side,
+                area.h - 66.0,
+            );
             ui.canvas.icon(mark, icon, look.icons, color.faded(0.13));
             ui.interact(id, area)
         }
