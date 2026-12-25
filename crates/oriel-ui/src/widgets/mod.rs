@@ -5,6 +5,7 @@ mod field;
 mod graph;
 mod menu;
 mod meters;
+mod running;
 mod scroll;
 mod segments;
 mod slider;

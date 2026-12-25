@@ -58,6 +58,8 @@ pub struct Memory {
     /// The widget on which the button went down.
     pub(crate) held: Option<Id>,
     tweens: HashMap<Id, (Tween, u32)>,
+    /// When widgets appeared.
+    appeared: HashMap<Id, (f64, u32)>,
     /// Counts paint passes.
     frame: u32,
     pub(crate) scrolls: HashMap<Id, Scroll>,
@@ -313,6 +315,21 @@ impl<'a> Ui<'a> {
         tween.at(now)
     }
 
+    /// How many seconds ago something was drawn first, without a pause since then.
+    pub fn since(&mut self, id: Id) -> f64 {
+        let (now, frame) = (self.now, self.memory.frame);
+        let Some((start, drawn)) = self.memory.appeared.get_mut(&id) else {
+            if self.painting {
+                self.memory.appeared.insert(id, (now, frame));
+            }
+            return 0.0;
+        };
+        if self.painting {
+            *drawn = frame;
+        }
+        now - *start
+    }
+
     /// 1 while `on`, 0 otherwise, and everything between on the way.
     pub fn ease_bool(&mut self, id: Id, on: bool, area: Rect) -> f32 {
         self.ease(id, if on { 1.0 } else { 0.0 }, area)
@@ -400,6 +417,7 @@ impl<'a> Ui<'a> {
         if self.painting {
             let frame = self.memory.frame;
             self.memory.tweens.retain(|_, (_, used)| *used == frame);
+            self.memory.appeared.retain(|_, (_, used)| *used == frame);
             self.memory.frame = frame.wrapping_add(1);
         }
     }

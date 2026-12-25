@@ -62,8 +62,9 @@ fn player(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let title_style = look.bold(15.0).align(Align::Center);
     let artist_style = look.dim(12.5).align(Align::Center);
     let row = area.cut_top(24.0);
-    ui.text(row, title, &title_style);
-    ui.text(area.cut_top(18.0), artist, &artist_style);
+    let moves = state.settings.player.scroll_titles;
+    ui.running_text("title", row, title, &title_style, moves);
+    ui.running_text("artist", area.cut_top(18.0), artist, &artist_style, moves);
     buttons(ui, area.cut_bottom(32.0), state, panel);
     position(ui, area.centered(area.w, 16.0), state, panel);
 }
