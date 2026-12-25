@@ -126,6 +126,25 @@ pub(super) const LOOKS: &[Shot] = &[
         state.settings.panel.closed_right = vec![Glance::Battery, Glance::Cpu, Glance::Memory];
         count(state, &[("Tea", 1240, 461)]);
     }),
+    Shot::new("closed-narrow", 60.0, None).with(|state| {
+        state.settings.panel.idle_width = 40.0;
+        state.shelf.clear();
+    }),
+    Shot::new("closed-narrow-files", 60.0, None).with(|state| {
+        nothing_plays(state);
+        state.settings.panel.idle_width = 40.0;
+    }),
+    Shot::new("closed-narrow-timer", 60.0, None).with(|state| {
+        state.settings.panel.idle_width = 40.0;
+        count(state, &[("Tea", 1240, 461)]);
+    }),
+    Shot::new("closed-narrow-alone", 60.0, None).with(|state| {
+        nothing_plays(state);
+        state.settings.panel.idle_width = 40.0;
+        state.settings.panel.closed_left = vec![Glance::Time];
+        count(state, &[("Tea", 1240, 461)]);
+        state.shelf.clear();
+    }),
     Shot::new("closed-notch-power", 100.0, None)
         .with(|state| {
             nothing_plays(state);

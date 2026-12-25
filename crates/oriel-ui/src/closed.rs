@@ -16,12 +16,16 @@ use std::f32::consts::PI;
 
 /// How long the player stays after the music stopped, in milliseconds.
 const LINGER: u64 = 30_000;
-/// Space at both ends of the shape.
-const END: f32 = 9.0;
+/// Space at both ends of the shape: in the narrowest one and usually.
+const END: (f32, f32) = (6.0, 9.0);
 /// Space between what is at the left and at the right, without a real notch.
 const MIDDLE: f32 = 40.0;
 /// The least of that.
 const CLOSE: f32 = 8.0;
+/// Space between two things.
+const GAP: f32 = 8.0;
+/// How wide the shape can be made and how wide it usually is, without a real notch.
+const WIDTH: (f32, f32) = (40.0, 190.0);
 /// The share of the screen that the shape may cover, besides a real notch.
 const MOST: f32 = 1.0 / 3.0;
 
@@ -60,31 +64,51 @@ impl Content {
         *self == Self::default()
     }
 
-    /// The width of what is at the left and at the right, in a shape of some height, with
-    /// so many small things.
-    fn sides(&self, height: f32, glances: &Glances, count: (usize, usize)) -> (f32, f32) {
+    /// The width of what is at the left and at the right, with so many small things.
+    fn sides(&self, place: &Place, glances: &Glances, count: (usize, usize)) -> (f32, f32) {
         let (mut left, mut right) = glances.sides(count);
         if self.artwork {
-            left += artwork_side(height) + 8.0;
+            left += artwork_side(place.idle.h) + GAP;
         }
         if self.visualizer {
-            right += VISUALIZER + 8.0;
+            right += VISUALIZER + GAP;
         }
         if let Some(timer) = self.timer {
             // Its mark is at the other end, unless the artwork is there.
             if self.artwork {
                 right += MARK + 5.0;
             } else {
-                left += MARK + 8.0;
+                left += MARK + GAP;
             }
-            right += time_width(timer) + 8.0;
+            right += time_width(timer) + GAP;
         }
         if self.files > 0 {
-            right += BADGE.0 + 8.0;
+            right += BADGE.0 + GAP;
         }
-        let end = |side: f32| if side > 0.0 { side + END } else { 0.0 };
+        let end = |side: f32| if side > 0.0 { side + end(place) } else { 0.0 };
         (end(left), end(right))
     }
+}
+
+/// How much space there is between things: 0 in the narrowest shape, and 1 in the usual one
+/// and around a real notch.
+fn loose(place: &Place) -> f32 {
+    let (least, usual) = WIDTH;
+    let share = (place.idle.w - least) / (usual - least);
+    place.notch.map_or(share.clamp(0.0, 1.0), |_| 1.0)
+}
+
+/// Space at both ends.
+fn end(place: &Place) -> f32 {
+    let (least, usual) = END;
+    (least + (usual - least) * loose(place)).round()
+}
+
+/// Space between what is at the left and at the right, besides that behind each of them. If
+/// there is only `one` of them, the least is as much as at the other end.
+fn middle(place: &Place, one: bool) -> f32 {
+    let least = if one { end(place) - GAP } else { -GAP / 2.0 };
+    (least + (MIDDLE - least) * loose(place)).round()
 }
 
 /// Width of the ring or the icon of a timer.
@@ -142,7 +166,7 @@ impl Fit {
         let (least, most) = TITLE;
         let room = room(place);
         loop {
-            let (left, right) = content.sides(place.idle.h, glances, count);
+            let (left, right) = content.sides(place, glances, count);
             // Beside a notch, each side has its own room.
             let (at_left, at_right) = match place.notch {
                 Some(_) => (room - left, room - right),
@@ -213,7 +237,8 @@ pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> (Size, f3
     }
     let (w, h) = (place.idle.w, place.idle.h);
     if place.notch.is_none() {
-        let middle = fit.title.unwrap_or(MIDDLE);
+        let one = left == 0.0 || right == 0.0;
+        let middle = fit.title.unwrap_or(middle(place, one));
         let w = w.max((left + right + middle).min(room(place)));
         return (Size { w, h }, 0.0);
     }
@@ -227,7 +252,7 @@ pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> (Size, f3
 pub(crate) fn artwork(body: Rect, state: &State, place: &Place) -> Option<Rect> {
     let height = place.idle.h;
     let side = artwork_side(height);
-    let mut row = Rect { h: height, ..body }.inset_xy(END, 0.0);
+    let mut row = Rect { h: height, ..body }.inset_xy(end(place), 0.0);
     let shown = Content::of(state).artwork;
     shown.then(|| row.cut_left(side).centered(side, side))
 }
@@ -257,7 +282,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     }
     let height = panel.place.idle.h;
     // While the shape grows, everything stays at its ends.
-    let mut row = Rect { h: height, ..body }.inset_xy(END, 0.0);
+    let mut row = Rect { h: height, ..body }.inset_xy(end(&panel.place), 0.0);
     if artwork > 0.0 {
         let side = artwork_side(height) * artwork;
         let place = row.cut_left(side).centered(side, side);
@@ -268,7 +293,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         } else if !panel.carries {
             cover::draw(ui, place, state, &panel.covers);
         }
-        row.cut_left(8.0 * artwork);
+        row.cut_left(GAP * artwork);
     }
     if visualizer > 0.0 {
         let player = &state.settings.player;
@@ -280,14 +305,14 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         ui.faded(visualizer, |ui| {
             ui.visualizer("closed", place, style, &colors, playing, rate);
         });
-        row.cut_right(8.0 * visualizer);
+        row.cut_right(GAP * visualizer);
     }
     if let Some(timer) = panel.closed.timer.filter(|_| timed > 0.0) {
         let place = at_right(&mut row, time_width(timer), timed);
         // Its mark is beside the time or, without artwork, at the other end.
         let beside = at_right(&mut row, MARK + 5.0, timed * artwork);
         let mark = Rect { w: MARK, ..beside };
-        let alone = row.cut_left((MARK + 8.0) * timed * (1.0 - artwork));
+        let alone = row.cut_left((MARK + GAP) * timed * (1.0 - artwork));
         let end = Rect { w: MARK, ..alone };
         ui.faded(timed, |ui| {
             let style = ui.look.bold(11.5).digits().align(Align::Right);
@@ -303,7 +328,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
                 }
             }
         });
-        row.cut_right(8.0 * timed);
+        row.cut_right(GAP * timed);
     }
     if filed > 0.0 {
         let place = at_right(&mut row, BADGE.0, filed);
@@ -311,7 +336,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         ui.faded(filed, |ui| {
             badge(ui, place.centered(BADGE.0, BADGE.1), files)
         });
-        row.cut_right(8.0 * filed);
+        row.cut_right(GAP * filed);
     }
     let (left, right) = fit.glances;
     panel.glances.draw_left(ui, &mut row, left, state, body);
@@ -457,7 +482,7 @@ mod tests {
         state.screen.notch = None;
         state.settings.panel.idle_width = 80.0;
         let shape = body(&state);
-        assert!(shape.w > 80.0 && shape.center().x == 500.0);
+        assert_eq!((shape.w, shape.center().x), (80.0, 500.0));
     }
 
     #[test]
@@ -537,6 +562,29 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_shape_is_packed_more_closely() {
+        let mut state = state(None, true);
+        let wide = |state: &mut State, idle: f32| {
+            state.settings.panel.idle_width = idle;
+            width(state)
+        };
+        let side = artwork_side(30.0);
+        // As much space between the two as at both ends together.
+        assert_eq!(wide(&mut state, 40.0), side + VISUALIZER + 4.0 * END.0);
+        let widths = (4..=19).map(|tens| wide(&mut state, tens as f32 * 10.0));
+        assert!(widths.is_sorted());
+        state.shelf.add("/tmp/one", 1, false, 0);
+        state.settings.player.closed_title = true;
+        let usual = wide(&mut state, 190.0);
+        let all = side + VISUALIZER + BADGE.0 + 3.0 * GAP;
+        assert_eq!(usual, all + 2.0 * END.1 + TITLE.1);
+        // Something on its own is in the middle.
+        state.media = MediaState::default();
+        let badge = wide(&mut state, 40.0);
+        assert_eq!(badge, BADGE.0 + 2.0 * END.0);
+    }
+
+    #[test]
     fn neither_side_of_a_notch_covers_the_whole_menu_bar() {
         let mut state = state(Some(NOTCH), true);
         state.settings.player.closed_title = true;
@@ -594,7 +642,8 @@ mod tests {
         let add = oriel_core::timers::Command::Add { name, length: 1 };
         state.timers.obey(add, state.unix, &plan);
         let content = Content::of(&state);
-        let sides = |content: Content| content.sides(32.0, &Glances::default(), (0, 0));
+        let place = Place::new(&state.screen, &state.settings);
+        let sides = |content: Content| content.sides(&place, &Glances::default(), (0, 0));
         let (left, right) = sides(content);
         assert!(left > MARK && right > left);
         // Beside music, both are at the right.
