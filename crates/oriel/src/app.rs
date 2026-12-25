@@ -76,6 +76,7 @@ impl App {
         if !changed.is_empty() {
             host.present(&self.pixels, &changed);
         }
+        host.show_pointer(self.shell.pointer());
         host.wake_at(self.next_wake(now));
     }
 

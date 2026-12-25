@@ -5,14 +5,15 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
 };
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSTrackingArea, NSTrackingAreaOptions, NSView,
-    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSCursor, NSEvent, NSPanel, NSTrackingArea, NSTrackingAreaOptions,
+    NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize,
 };
 use objc2_quartz_core::{CADisplayLink, CALayer};
 use oriel_draw::{Pixmap, Point, Rect};
+use oriel_ui::Pointer;
 use std::cell::RefCell;
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
@@ -97,6 +98,15 @@ impl Window {
         unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
         Some(link)
     }
+}
+
+pub(crate) fn show_pointer(pointer: Pointer) {
+    let cursor = match pointer {
+        Pointer::Arrow => NSCursor::arrowCursor(),
+        Pointer::Hand => NSCursor::pointingHandCursor(),
+        Pointer::Text => NSCursor::IBeamCursor(),
+    };
+    cursor.set();
 }
 
 define_class!(

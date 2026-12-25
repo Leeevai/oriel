@@ -16,6 +16,7 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationD
 use objc2_foundation::{NSObjectProtocol, NSTimer};
 use objc2_quartz_core::CADisplayLink;
 use oriel_draw::{Pixmap, PxRect, Rect};
+use oriel_ui::Pointer;
 use std::{
     cell::RefCell,
     ptr::NonNull,
@@ -155,6 +156,7 @@ struct MacHost {
     link: Option<Retained<CADisplayLink>>,
     proxy: Proxy,
     inbox: Receiver<Message>,
+    pointer: Pointer,
 }
 
 impl MacHost {
@@ -175,6 +177,7 @@ impl MacHost {
             link: None,
             proxy,
             inbox,
+            pointer: Pointer::Arrow,
         }
     }
 
@@ -243,6 +246,13 @@ impl Host for MacHost {
         // The system may group this with other work, to wake up less often.
         timer.setTolerance((wait * 0.1).clamp(0.001, 0.25));
         self.timer = Some(timer);
+    }
+
+    fn show_pointer(&mut self, pointer: Pointer) {
+        if pointer != self.pointer {
+            self.pointer = pointer;
+            window::show_pointer(pointer);
+        }
     }
 
     fn proxy(&self) -> Proxy {

@@ -84,6 +84,8 @@ pub trait Host {
     fn present(&mut self, pixels: &Pixmap, changed: &[PxRect]);
     /// Asks for [`Handler::wake`] at a time, or never. The last call counts.
     fn wake_at(&mut self, time: Option<f64>);
+    /// Gives the pointer a shape while it is over the window.
+    fn show_pointer(&mut self, pointer: Pointer);
     /// A way for other threads to reach the main thread.
     fn proxy(&self) -> Proxy;
     /// Ends the program.
