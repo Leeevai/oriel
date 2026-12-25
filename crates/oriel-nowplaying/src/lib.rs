@@ -9,8 +9,14 @@
 
 #![cfg(target_os = "macos")]
 
+use block2::RcBlock;
 use dispatch2::DispatchQueue;
+use objc2_core_foundation::{
+    CFData, CFDate, CFDictionary, CFNumber, CFRetained, CFString, CFType,
+    kCFAbsoluteTimeIntervalSince1970,
+};
 use std::{
+    cell::RefCell,
     ffi::{CStr, c_char, c_void},
     io::{self, Write},
     sync::OnceLock,
@@ -25,10 +31,18 @@ unsafe extern "C" {
 }
 
 type Queue = *const DispatchQueue;
+type Info = CFDictionary<CFString, CFType>;
+type InfoBlock = block2::Block<dyn Fn(*const Info)>;
+type FlagBlock = block2::Block<dyn Fn(u8)>;
+type ClientBlock = block2::Block<dyn Fn(*mut c_void)>;
 
 /// The functions of the framework that are used.
 struct MediaRemote {
     register: unsafe extern "C" fn(Queue),
+    get_info: unsafe extern "C" fn(Queue, *const InfoBlock),
+    is_playing: unsafe extern "C" fn(Queue, *const FlagBlock),
+    get_client: Option<unsafe extern "C" fn(Queue, *const ClientBlock)>,
+    client_bundle: Option<unsafe extern "C" fn(*mut c_void) -> *const CFString>,
 }
 
 impl MediaRemote {
@@ -50,8 +64,26 @@ impl MediaRemote {
                     c"MRMediaRemoteRegisterForNowPlayingNotifications",
                 )?)
             },
+            get_info: unsafe {
+                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Queue, *const InfoBlock)>(
+                    required(c"MRMediaRemoteGetNowPlayingInfo")?,
+                )
+            },
+            is_playing: unsafe {
+                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Queue, *const FlagBlock)>(
+                    required(c"MRMediaRemoteGetNowPlayingApplicationIsPlaying")?,
+                )
+            },
+            get_client: optional(symbol(c"MRMediaRemoteGetNowPlayingClient")),
+            client_bundle: optional(symbol(c"MRNowPlayingClientGetBundleIdentifier")),
         })
     }
+}
+
+/// A function that may not be there.
+fn optional<F: Copy>(pointer: *mut c_void) -> Option<F> {
+    assert_eq!(std::mem::size_of::<F>(), std::mem::size_of::<*mut c_void>());
+    (!pointer.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&pointer) })
 }
 
 static FUNCTIONS: OnceLock<MediaRemote> = OnceLock::new();
@@ -71,7 +103,137 @@ pub extern "C" fn oriel_nowplaying_main(_interpreter: *mut c_void, _subroutine: 
     let queue = DispatchQueue::main() as Queue;
     unsafe { (functions.register)(queue) };
     emit(&serde_json::json!({ "ready": true }));
+    refresh();
     dispatch2::dispatch_main();
+}
+
+/// Asks what plays and reports it.
+fn refresh() {
+    let Some(functions) = FUNCTIONS.get() else {
+        return;
+    };
+    let (get_info, is_playing) = (functions.get_info, functions.is_playing);
+    let queue = DispatchQueue::main() as Queue;
+    let on_info = RcBlock::new(move |info: *const Info| {
+        let report = unsafe { info.as_ref() }.map(describe).unwrap_or_default();
+        let on_flag = RcBlock::new(move |playing: u8| {
+            let mut report = report.clone();
+            report.playing = playing != 0;
+            with_client(move |bundle| {
+                report.bundle = bundle;
+                report.send();
+            });
+        });
+        unsafe { is_playing(queue, &*on_flag) };
+    });
+    unsafe { get_info(queue, &*on_info) };
+}
+
+/// Asks which application plays, then goes on.
+fn with_client(then: impl FnOnce(String) + 'static) {
+    let found = FUNCTIONS
+        .get()
+        .and_then(|functions| Some((functions.get_client?, functions.client_bundle?)));
+    let Some((get_client, client_bundle)) = found else {
+        then(String::new());
+        return;
+    };
+    let then = RefCell::new(Some(then));
+    let block = RcBlock::new(move |client: *mut c_void| {
+        let bundle = (!client.is_null())
+            .then(|| unsafe { client_bundle(client).as_ref() })
+            .flatten()
+            .map(|name| name.to_string())
+            .unwrap_or_default();
+        if let Some(then) = then.borrow_mut().take() {
+            then(bundle);
+        }
+    });
+    unsafe { get_client(DispatchQueue::main() as Queue, &*block) };
+}
+
+/// What plays, as far as the framework says.
+#[derive(Clone, Debug, Default)]
+struct Report {
+    playing: bool,
+    title: String,
+    artist: String,
+    album: String,
+    duration: Option<f64>,
+    elapsed: Option<f64>,
+    /// Seconds since 1970 at which `elapsed` was measured.
+    timestamp: Option<f64>,
+    rate: Option<f64>,
+    bundle: String,
+    artwork: Option<Vec<u8>>,
+    artwork_id: String,
+}
+
+fn describe(info: &Info) -> Report {
+    let key = |name: &str| CFString::from_str(&format!("kMRMediaRemoteNowPlayingInfo{name}"));
+    let value = |name: &str| info.get(&key(name));
+    let text = |name: &str| {
+        value(name)
+            .and_then(|v| v.downcast::<CFString>().ok())
+            .map(|s| s.to_string())
+            .unwrap_or_default()
+    };
+    let number = |name: &str| value(name).and_then(|v| v.downcast::<CFNumber>().ok()?.as_f64());
+    let date = |name: &str| {
+        let date: CFRetained<CFDate> = value(name)?.downcast().ok()?;
+        Some(date.absolute_time() + unsafe { kCFAbsoluteTimeIntervalSince1970 })
+    };
+    let artwork =
+        value("ArtworkData").and_then(|v| v.downcast::<CFData>().ok().map(|d| d.to_vec()));
+    let mut artwork_id = text("ArtworkIdentifier");
+    if artwork_id.is_empty()
+        && let Some(bytes) = &artwork
+    {
+        let hash = bytes
+            .iter()
+            .take(4096)
+            .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(*b)));
+        artwork_id = format!("{}:{hash}", bytes.len());
+    }
+    Report {
+        playing: false,
+        title: text("Title"),
+        artist: text("Artist"),
+        album: text("Album"),
+        duration: number("Duration"),
+        elapsed: number("ElapsedTime"),
+        timestamp: date("Timestamp"),
+        rate: number("PlaybackRate"),
+        bundle: String::new(),
+        artwork,
+        artwork_id,
+    }
+}
+
+impl Report {
+    /// Writes the report, with the artwork after it when it is new.
+    fn send(&self) {
+        let bytes = self.artwork.as_deref();
+        let report = serde_json::json!({
+            "playing": self.playing,
+            "title": self.title,
+            "artist": self.artist,
+            "album": self.album,
+            "duration": self.duration,
+            "elapsed": self.elapsed,
+            "timestamp": self.timestamp,
+            "rate": self.rate,
+            "bundle": self.bundle,
+            "artworkId": self.artwork_id,
+            "artwork": bytes.map_or(0, <[u8]>::len),
+        });
+        let mut out = io::stdout().lock();
+        let _ = writeln!(out, "{report}");
+        if let Some(bytes) = bytes {
+            let _ = out.write_all(bytes);
+        }
+        let _ = out.flush();
+    }
 }
 
 fn emit(report: &serde_json::Value) {
