@@ -364,6 +364,10 @@ impl Host for MacHost {
             self.clipboard = None;
         }
     }
+
+    fn boot_id(&self) -> String {
+        sysinfo::System::boot_time().map_or_else(|_| "unknown".into(), |time| time.to_string())
+    }
 }
 
 /// Asks the system how it is set up.

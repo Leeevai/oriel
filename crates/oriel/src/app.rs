@@ -1,8 +1,10 @@
 //! The program: the interface, the state it shows, and what it does for it.
 
+use crate::clips::Store;
 use oriel_core::{
+    clipboard::ClipboardHistory,
     media::NowPlaying,
-    settings::{Metric, Page, Settings},
+    settings::{Keep, Metric, Page, Settings},
     stats::{BatteryInfo, BatteryState},
 };
 use oriel_draw::{Pixmap, Size};
@@ -17,6 +19,8 @@ use std::{
 
 /// How long changes to the settings wait before they are written, in seconds.
 const SAVE_DELAY: f64 = 1.0;
+/// How long changes to the clipboard history wait before they are written.
+const CLIPS_SAVE_DELAY: f64 = 5.0;
 /// The longest side artwork is kept at, in pixels.
 const ARTWORK_SIDE: usize = 512;
 /// How long a change of power is announced, in seconds.
@@ -47,6 +51,10 @@ pub struct App {
     watching: Watching,
     /// Whether the battery was charging, once that is known.
     charging: Option<bool>,
+    /// Where the clipboard history is kept.
+    store: Store,
+    /// When the clipboard history is to be written, if it changed.
+    clips_save_at: Option<f64>,
 }
 
 impl App {
@@ -74,7 +82,20 @@ impl App {
             decoded: None,
             watching: Watching::default(),
             charging: None,
+            store: Store::nowhere(),
+            clips_save_at: None,
         }
+    }
+
+    /// The store for the clipboard history, as the settings say to keep it.
+    fn open_store(&self, host: &dyn Host) -> Store {
+        let folder = self.folders.data.join("clipboard");
+        Store::open(&folder, self.state.settings.clipboard.keep, &host.boot_id())
+    }
+
+    /// Has the clipboard history written soon.
+    fn clips_changed(&mut self, host: &dyn Host) {
+        self.clips_save_at = Some(host.now() + CLIPS_SAVE_DELAY);
     }
 
     /// Picks the display the panel belongs on, and takes its measurements.
@@ -177,13 +198,19 @@ impl App {
                 self.state.clips.touch(id, self.state.unix);
             }
             Action::PinClip(id, pinned) => {
-                self.state.clips.set_pinned(id, pinned);
+                if self.state.clips.set_pinned(id, pinned) {
+                    self.clips_changed(host);
+                }
             }
             Action::ForgetClip(id) => {
-                self.state.clips.remove(id);
+                if self.state.clips.remove(id).is_some() {
+                    self.clips_changed(host);
+                }
             }
             Action::ClearClips => {
-                self.state.clips.clear(true);
+                if !self.state.clips.clear(true).is_empty() {
+                    self.clips_changed(host);
+                }
             }
             Action::Shelve(paths) => self.shelve(&paths),
             Action::Unshelve(id) => {
@@ -233,6 +260,7 @@ impl App {
         let wakes = [
             self.shell.next_wake(),
             self.save_at,
+            self.clips_save_at,
             self.playing
                 .due()
                 .map(|due| now + (due.saturating_sub(self.state.unix)) as f64 / 1000.0),
@@ -245,6 +273,12 @@ impl App {
             self.save_at = None;
             if let Err(error) = save(&self.folders.settings_file(), &self.state.settings) {
                 eprintln!("oriel: could not save the settings: {error}");
+            }
+        }
+        if self.clips_save_at.is_some_and(|at| at <= now) {
+            self.clips_save_at = None;
+            if let Err(error) = self.store.save(&self.state.clips) {
+                eprintln!("oriel: could not save the clipboard history: {error}");
             }
         }
     }
@@ -319,6 +353,11 @@ impl Handler for App {
                 displays.get(self.display).map(|d| &d.name)
             );
         }
+        self.store = self.open_store(host);
+        self.state.clips = self.store.load();
+        let limit = self.state.settings.clipboard.limit as usize;
+        self.state.clips.set_max_entries(limit);
+        self.store.tidy(&self.state.clips);
         host.watch_media(self.state.settings.player.enabled, self.trace);
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -375,7 +414,14 @@ impl Handler for App {
     fn stop(&mut self, host: &mut dyn Host) {
         if self.save_at.is_some() {
             self.save_at = Some(0.0);
-            self.save_if_due(host.now());
+        }
+        if self.clips_save_at.is_some() {
+            self.clips_save_at = Some(0.0);
+        }
+        self.save_if_due(host.now());
+        // What was kept for a session goes with it, its pictures too.
+        if self.state.settings.clipboard.keep == Keep::Session {
+            self.store.tidy(&ClipboardHistory::new(0));
         }
     }
 }
@@ -474,6 +520,10 @@ mod tests {
         fn watch_clipboard(&mut self, on: bool) {
             self.asked.push(format!("clipboard {on}"));
         }
+
+        fn boot_id(&self) -> String {
+            "test".into()
+        }
     }
 
     /// A program in a folder of its own, started on a recorder.
@@ -502,6 +552,23 @@ mod tests {
         app.shell.close(&app.state, now);
         app.wake(&mut host);
         assert!(asks(&host, "stats off"), "{:?}", host.asked);
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn the_clipboard_history_is_written_when_the_program_stops() {
+        let (mut app, mut host, folder) = start("stops");
+        let content = oriel_core::clipboard::ClipContent::Text {
+            text: "kept".into(),
+        };
+        app.state.clips.push(content, None, 1);
+        let id = app.state.clips.iter().next().unwrap().id;
+        app.perform(&mut host, Action::PinClip(id, true));
+        app.stop(&mut host);
+        let mut again = App::new(Folders::under(&folder));
+        again.start(&mut host);
+        assert_eq!(again.state.clips.len(), 1);
+        assert!(again.state.clips.get(id).is_some_and(|entry| entry.pinned));
         fs::remove_dir_all(&folder).ok();
     }
 

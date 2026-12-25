@@ -207,6 +207,8 @@ pub trait Host {
     fn watch_battery(&mut self, on: bool);
     /// Reports what is copied as [`Message::Clipboard`], or stops doing so.
     fn watch_clipboard(&mut self, on: bool);
+    /// A name for this start of the computer, the same until it restarts.
+    fn boot_id(&self) -> String;
 }
 
 /// Runs a program until it quits.

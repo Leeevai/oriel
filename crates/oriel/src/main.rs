@@ -1,6 +1,7 @@
 //! Oriel: a panel below the notch, or where one would be.
 
 mod app;
+mod clips;
 
 use std::process::ExitCode;
 
