@@ -155,6 +155,11 @@ impl Desk {
         );
     }
 
+    /// Paints what is due.
+    pub fn paint(&mut self) {
+        self.shell.paint(&self.state, &mut self.target, self.now);
+    }
+
     /// Two fingers on the trackpad, or a pointer that wanders over the rows.
     pub fn move_pointer(&mut self, step: usize) {
         let body = self.shell.body(self.now);

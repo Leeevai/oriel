@@ -59,15 +59,22 @@ fn shot(height: f32, view: Option<View>, change: fn(&mut Settings)) -> Pixmap {
             h: height,
         },
         screen,
+        SCALE,
     )
 }
 
 /// Puts a window on the upper part of a screen, and cuts out its middle.
-fn on_wallpaper(window: Pixmap, place: Rect, size: Size, screen: Size) -> Pixmap {
-    let pixels = |length: f32| (length * SCALE) as usize;
+pub(crate) fn on_wallpaper(
+    window: Pixmap,
+    place: Rect,
+    size: Size,
+    screen: Size,
+    scale: f32,
+) -> Pixmap {
+    let pixels = |length: f32| (length * scale) as usize;
     let mut target = Pixmap::new(pixels(size.w), pixels(size.h));
     let (area, mut cache) = (target.bounds(), Cache::new());
-    let mut canvas = Canvas::new(&mut target, &mut cache, SCALE, area);
+    let mut canvas = Canvas::new(&mut target, &mut cache, scale, area);
     let colors = ["#27506f", "#5c6f9c", "#c38a9a"].map(|hex| Color::from_hex(hex).unwrap());
     canvas.rect(
         Rect::new(0.0, 0.0, size.w, size.h),
