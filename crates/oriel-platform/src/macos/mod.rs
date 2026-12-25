@@ -5,7 +5,7 @@ mod present;
 mod screens;
 mod window;
 
-use crate::{Display, Handler, Host, Message, Proxy};
+use crate::{Display, Handler, Host, Message, Preferences, Proxy};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -13,12 +13,12 @@ use objc2::{
     runtime::ProtocolObject,
 };
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
-use objc2_foundation::{NSObjectProtocol, NSTimer};
+use objc2_foundation::{NSDateFormatter, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer};
 use objc2_quartz_core::CADisplayLink;
 use oriel_draw::{Pixmap, PxRect, Rect};
 use oriel_ui::Pointer;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ptr::NonNull,
     sync::mpsc::{Receiver, channel},
     time::Instant,
@@ -158,6 +158,8 @@ struct MacHost {
     inbox: Receiver<Message>,
     pointer: Pointer,
     keys: bool,
+    /// What the system said, and when it was last asked.
+    preferences: Cell<(f64, Preferences)>,
 }
 
 impl MacHost {
@@ -180,6 +182,7 @@ impl MacHost {
             inbox,
             pointer: Pointer::Arrow,
             keys: false,
+            preferences: Cell::new((f64::MIN, Preferences::default())),
         }
     }
 
@@ -203,6 +206,17 @@ impl MacHost {
 impl Host for MacHost {
     fn now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
+    }
+
+    fn preferences(&self) -> Preferences {
+        let (asked, known) = self.preferences.get();
+        let now = self.now();
+        if now - asked < 30.0 {
+            return known;
+        }
+        let preferences = preferences(self.mtm);
+        self.preferences.set((now, preferences));
+        preferences
     }
 
     fn displays(&self) -> &[Display] {
@@ -270,5 +284,26 @@ impl Host for MacHost {
 
     fn quit(&mut self) {
         NSApplication::sharedApplication(self.mtm).terminate(None);
+    }
+}
+
+/// Asks the system how it is set up.
+fn preferences(mtm: MainThreadMarker) -> Preferences {
+    let offset = NSTimeZone::localTimeZone().secondsFromGMT() as i32;
+    let locale = NSLocale::currentLocale();
+    let format = NSDateFormatter::dateFormatFromTemplate_options_locale(
+        &objc2_foundation::NSString::from_str("j"),
+        0,
+        Some(&locale),
+    );
+    let twelve_hours = format.is_some_and(|format| format.to_string().contains('a'));
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    let _ = mtm;
+    let reduce_motion: bool =
+        unsafe { msg_send![&*workspace, accessibilityDisplayShouldReduceMotion] };
+    Preferences {
+        offset,
+        twelve_hours,
+        reduce_motion,
     }
 }

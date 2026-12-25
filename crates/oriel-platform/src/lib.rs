@@ -29,6 +29,17 @@ pub struct Display {
     pub main: bool,
 }
 
+/// How the system is set up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Preferences {
+    /// Seconds that clocks here are ahead of UTC.
+    pub offset: i32,
+    /// Whether times are written like 3:05 PM.
+    pub twelve_hours: bool,
+    /// Whether the person asked for less movement.
+    pub reduce_motion: bool,
+}
+
 /// Something that happened on another thread, told on the main thread.
 #[derive(Debug)]
 pub enum Message {
@@ -76,6 +87,8 @@ pub trait Handler: 'static {
 pub trait Host {
     /// Seconds since the program started.
     fn now(&self) -> f64;
+    /// How the system is set up.
+    fn preferences(&self) -> Preferences;
     /// The screens, with the main one first.
     fn displays(&self) -> &[Display];
     /// Puts the window at `area` on a display, in logical units from its top left.

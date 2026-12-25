@@ -81,11 +81,14 @@ impl App {
         host.wake_at(self.next_wake(now));
     }
 
-    fn keep_time(&mut self, _host: &dyn Host) {
+    fn keep_time(&mut self, host: &dyn Host) {
         let unix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64);
-        self.state.set_time(unix, 0);
+        let preferences = host.preferences();
+        self.state.set_time(unix, preferences.offset);
+        self.state.twelve_hours = preferences.twelve_hours;
+        self.state.reduce_motion = preferences.reduce_motion;
     }
 
     fn perform(&mut self, host: &mut dyn Host, action: Action) {
