@@ -1,6 +1,7 @@
 //! macOS: an application without a Dock icon, and its one window.
 
 mod events;
+mod media;
 mod present;
 mod screens;
 mod window;
@@ -12,9 +13,14 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
     runtime::ProtocolObject,
 };
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
-use objc2_foundation::{NSDateFormatter, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSWorkspace,
+};
+use objc2_foundation::{
+    NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
+};
 use objc2_quartz_core::CADisplayLink;
+use oriel_core::media::MediaCommand;
 use oriel_draw::{Pixmap, PxRect, Rect};
 use oriel_ui::Pointer;
 use std::{
@@ -160,6 +166,7 @@ struct MacHost {
     keys: bool,
     /// What the system said, and when it was last asked.
     preferences: Cell<(f64, Preferences)>,
+    media: Option<media::Helper>,
 }
 
 impl MacHost {
@@ -183,6 +190,7 @@ impl MacHost {
             pointer: Pointer::Arrow,
             keys: false,
             preferences: Cell::new((f64::MIN, Preferences::default())),
+            media: None,
         }
     }
 
@@ -280,6 +288,36 @@ impl Host for MacHost {
 
     fn proxy(&self) -> Proxy {
         self.proxy.clone()
+    }
+
+    fn watch_media(&mut self, on: bool) {
+        if on && self.media.is_none() {
+            match media::Helper::start(self.proxy.clone()) {
+                Ok(helper) => self.media = Some(helper),
+                Err(error) => eprintln!("oriel: cannot read what plays: {error}"),
+            }
+        } else if !on {
+            self.media = None;
+        }
+    }
+
+    fn media(&mut self, command: MediaCommand) {
+        if let Some(helper) = &mut self.media {
+            helper.send(command);
+        }
+    }
+
+    fn app_name(&self, id: &str) -> String {
+        let workspace = NSWorkspace::sharedWorkspace();
+        let url = workspace
+            .URLForApplicationWithBundleIdentifier(&objc2_foundation::NSString::from_str(id));
+        let name = url.and_then(|url| url.path()).map(|path| {
+            NSFileManager::defaultManager()
+                .displayNameAtPath(&path)
+                .to_string()
+        });
+        let name = name.unwrap_or_else(|| id.rsplit('.').next().unwrap_or(id).to_string());
+        name.strip_suffix(".app").unwrap_or(&name).to_string()
     }
 
     fn quit(&mut self) {

@@ -92,10 +92,16 @@ impl App {
     }
 
     fn perform(&mut self, host: &mut dyn Host, action: Action) {
-        if let Action::Set(key, value) = action
-            && self.state.settings.set(key, &value)
-        {
-            self.save_at = Some(host.now() + SAVE_DELAY);
+        match action {
+            Action::Set(key, value) => {
+                if self.state.settings.set(key, &value) {
+                    self.save_at = Some(host.now() + SAVE_DELAY);
+                }
+            }
+            Action::Media(command) => {
+                host.media(command);
+            }
+            _ => {}
         }
     }
 
@@ -118,6 +124,7 @@ impl App {
 impl Handler for App {
     fn start(&mut self, host: &mut dyn Host) {
         self.choose_display(host.displays());
+        host.watch_media(self.state.settings.player.enabled);
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
     }
@@ -129,6 +136,7 @@ impl Handler for App {
 
     fn message(&mut self, host: &mut dyn Host, message: Message) {
         match message {
+            Message::Media { state, .. } => self.state.media = state,
             Message::Note(_) => {}
         }
         self.shell.handle(&self.state, None, host.now());

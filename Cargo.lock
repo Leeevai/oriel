@@ -592,6 +592,7 @@ dependencies = [
  "oriel-core",
  "oriel-draw",
  "oriel-ui",
+ "serde_json",
 ]
 
 [[package]]

@@ -56,7 +56,12 @@ small library into `/usr/bin/perl`, which the system does allow. A prototype was
 checked on macOS 27.3.1 with a test player: title, artist, album, position and
 artwork arrive, and track changes arrive as notifications without polling.
 
-Two details matter for the real implementation:
+The library is `oriel-nowplaying`, loaded into `/usr/bin/perl` by `oriel-platform`.
+It writes one line of JSON for every change and, when the artwork is new, its
+bytes right after the line. Commands go the other way on its input. The
+technique of loading a library into perl comes from mediaremote-adapter.
+
+Two details matter for the implementation:
 
 - After a track change, the first notification can lack the artwork bytes and a
   second one brings them. Keep waiting for it, and never leave the previous

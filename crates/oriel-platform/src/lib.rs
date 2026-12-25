@@ -15,6 +15,7 @@ mod paths;
 pub use oriel_ui::{Event, Pointer, Screen};
 pub use paths::Folders;
 
+use oriel_core::media::{MediaCommand, MediaState};
 use oriel_draw::{Pixmap, PxRect, Rect};
 use std::sync::Arc;
 
@@ -43,6 +44,13 @@ pub struct Preferences {
 /// Something that happened on another thread, told on the main thread.
 #[derive(Debug)]
 pub enum Message {
+    /// A player said what it plays. Without artwork, nothing is known about it yet.
+    Media {
+        /// What plays.
+        state: MediaState,
+        /// Its artwork, as the player sent it.
+        artwork: Option<Arc<[u8]>>,
+    },
     /// Something the program sends itself.
     Note(String),
 }
@@ -103,6 +111,12 @@ pub trait Host {
     fn take_keys(&mut self, wanted: bool);
     /// A way for other threads to reach the main thread.
     fn proxy(&self) -> Proxy;
+    /// Starts or stops reading what plays.
+    fn watch_media(&mut self, on: bool);
+    /// Tells the player something.
+    fn media(&mut self, command: MediaCommand);
+    /// The name of an application, from its identifier.
+    fn app_name(&self, id: &str) -> String;
     /// Ends the program.
     fn quit(&mut self);
 }
