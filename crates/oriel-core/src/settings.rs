@@ -808,7 +808,7 @@ settings! {
         hide_fullscreen: bool = true, "Hide in full screen", Kind::Toggle;
         /// The pages of the panel, in the order of their icons.
         pages: Vec<Page> = Page::ALL.to_vec(), "Pages", Kind::Order(Page::OPTIONS);
-        /// The page the panel opens with.
+        /// The page the panel opens with. What a shortcut shows does not stay.
         first_page: FirstPage = FirstPage::default(),
             "Opens with", Kind::Choice(FirstPage::OPTIONS);
         /// Swipe sideways to go to the next page.

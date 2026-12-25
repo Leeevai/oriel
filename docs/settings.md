@@ -71,7 +71,7 @@ Where the panel is, how large it is and when it opens.
 | **Hide when idle**<br>Hide the closed shape while there is nothing but the time to show in it. | `panel.hide_idle` | Off | `on`, `off` |
 | **Hide in full screen**<br>Stay out of the way of apps that fill the screen. | `panel.hide_fullscreen` | On | `on`, `off` |
 | **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Calendar, Notes, Stats, Timers, Counters, Translate | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters), `translate` (Translate) |
-| **Opens with**<br>The page the panel opens with. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
+| **Opens with**<br>The page the panel opens with. What a shortcut shows does not stay. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
 | **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
 | **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |
 | **Show the battery**<br>Show the charge of the battery at the top of the panel. | `panel.show_battery` | On | `on`, `off` |

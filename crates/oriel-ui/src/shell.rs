@@ -4,7 +4,7 @@ use crate::{
     Action, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage, State, Ui, View,
     glance::Glances, pages::shelf::Target, panel::Panel,
 };
-use oriel_core::settings::{FirstPage, Page};
+use oriel_core::settings::Page;
 use oriel_draw::{Cache, Canvas, Color, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
@@ -115,6 +115,7 @@ impl Shell {
                         Target::Send => Action::Share(paths),
                     });
                     self.go_to(state, View::Page(Page::Shelf), now);
+                    self.panel.visits = None;
                 }
                 self.memory.dirty_all();
                 None
@@ -129,7 +130,7 @@ impl Shell {
                     if !self.is_open() {
                         self.opened_for_files = true;
                     }
-                    self.go_to(state, View::Page(Page::Shelf), now);
+                    self.visit(state, View::Page(Page::Shelf), now);
                     self.panel.presence.open(true);
                 }
                 if came {
@@ -163,13 +164,20 @@ impl Shell {
         }
     }
 
-    /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.
+    /// Goes to a view that nobody chose on the panel itself. Once that has closed, it
+    /// has the page from before again.
+    fn visit(&mut self, state: &State, view: View, now: f64) {
+        let chosen = self.panel.visits.unwrap_or(self.panel.view);
+        self.go_to(state, view, now);
+        self.panel.visits = Some(chosen);
+    }
+
+    /// Opens the panel, with a view that is only for this time or the usual one. If it
+    /// `stays`, the pointer has to come and go before it closes.
     pub fn open(&mut self, state: &State, view: Option<View>, stays: bool, now: f64) {
         self.sync(state, now);
         if let Some(view) = view {
-            self.go_to(state, view, now);
-        } else if !self.is_open() && state.settings.panel.first_page == FirstPage::First {
-            self.panel.view = View::first(state);
+            self.visit(state, view, now);
         }
         self.panel.presence.open(stays);
         self.handle(state, None, now);
@@ -410,7 +418,7 @@ impl Shell {
         }
         self.panel.listens &= self.is_open();
         if !self.is_open() && self.panel.is_still(now) {
-            self.panel.local.forget();
+            self.panel.rest(state);
         }
         let glances = Glances::new(state, &self.look, &mut self.cache.fonts);
         if glances != self.panel.glances {
@@ -428,6 +436,7 @@ impl Shell {
         let page = self.panel.news.as_ref().and_then(News::page);
         let view = page.map(View::Page);
         if let Some(view) = view.filter(|view| View::all(state).contains(view)) {
+            self.panel.visits.get_or_insert(self.panel.view);
             self.panel.view = view;
         }
     }
@@ -461,7 +470,10 @@ fn size(area: PxRect) -> usize {
 mod tests {
     use super::*;
     use crate::{Button, Cover, Modifiers, Screen};
-    use oriel_core::{media::MediaState, settings::Settings};
+    use oriel_core::{
+        media::MediaState,
+        settings::{FirstPage, Settings},
+    };
     use oriel_draw::{Picture, Point, Size};
     use std::sync::Arc;
 
@@ -507,6 +519,17 @@ mod tests {
         fn show(&mut self, page: Page) {
             let view = Some(View::Page(page));
             self.shell.open(&self.state, view, true, self.now);
+        }
+
+        /// Goes to a page with the keyboard, by its place in the row.
+        fn choose(&mut self, digit: char) {
+            let held = Modifiers {
+                command: true,
+                control: true,
+                ..Modifiers::default()
+            };
+            let key = Key::Character(digit);
+            self.send(Event::Key { key, held });
         }
 
         fn click(&mut self, x: f32, y: f32) {
@@ -896,6 +919,56 @@ mod tests {
         desk.shell.listen(&desk.state, desk.now);
         desk.send(Event::Typed("s".into()));
         assert_eq!(desk.shell.view(), home);
+    }
+
+    #[test]
+    fn a_page_that_nobody_chose_does_not_stay() {
+        let mut desk = Desk::new(Settings::default());
+        let show = |desk: &mut Desk, page: Page, chosen: Option<char>| {
+            desk.show(page);
+            assert_eq!(desk.shell.view(), View::Page(page));
+            if let Some(digit) = chosen {
+                desk.choose(digit);
+            }
+            desk.shell.close(&desk.state, desk.now);
+            desk.wait(2.0);
+            desk.shell.view()
+        };
+        let pages = View::all(&desk.state);
+        assert_eq!(show(&mut desk, Page::Clipboard, None), pages[0]);
+        assert_eq!(show(&mut desk, Page::Clipboard, Some('5')), pages[4]);
+        assert_eq!(show(&mut desk, Page::Notes, None), pages[4]);
+        // The page for files is not left again if some were put there.
+        let at = Point::new(500.0, 5.0);
+        desk.send(Event::FilesOver(at));
+        desk.send(Event::FilesLeft);
+        desk.wait(2.0);
+        assert_eq!(desk.shell.view(), pages[4]);
+        desk.send(Event::FilesOver(at));
+        desk.send(Event::FilesDropped(vec!["/a.txt".into()]));
+        desk.shell.close(&desk.state, desk.now);
+        desk.wait(2.0);
+        assert_eq!(desk.shell.view(), View::Page(Page::Shelf));
+        // There is another one if it is gone, or if that is wanted.
+        desk.state.settings.shelf.enabled = false;
+        desk.wait(1.0);
+        desk.shell.handle(&desk.state, None, desk.now);
+        assert_eq!(desk.shell.view(), pages[0]);
+    }
+
+    #[test]
+    fn it_opens_with_the_first_page_if_that_is_wanted() {
+        let mut desk = Desk::new(Settings::default());
+        desk.state.settings.panel.first_page = FirstPage::First;
+        desk.show(Page::Home);
+        desk.choose('7');
+        assert_ne!(desk.shell.view(), View::first(&desk.state));
+        desk.shell.close(&desk.state, desk.now);
+        desk.wait(2.0);
+        desk.point(500.0, 5.0);
+        desk.wait(1.0);
+        assert!(desk.shell.is_open());
+        assert_eq!(desk.shell.view(), View::first(&desk.state));
     }
 
     #[test]

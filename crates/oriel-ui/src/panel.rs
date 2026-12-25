@@ -12,7 +12,7 @@ use crate::{
 };
 use oriel_core::{
     media::MediaState,
-    settings::{Motion, Page},
+    settings::{FirstPage, Motion, Page},
 };
 use oriel_draw::{Rect, Size};
 
@@ -35,6 +35,8 @@ pub(crate) struct Panel {
     /// Whether it was opened with the keyboard, and has it until it closes.
     pub listens: bool,
     pub view: View,
+    /// The page that people chose, while something else showed them another one.
+    pub visits: Option<View>,
     /// Where the page comes from when it changes: 1 is right, -1 is left.
     turn: Tween,
     /// The page that makes room for it.
@@ -73,6 +75,7 @@ impl Panel {
             actions: Vec::new(),
             listens: false,
             view: View::default(),
+            visits: None,
             turn: Tween::default(),
             leaving: View::default(),
             swiped: (0.0, 0.0),
@@ -141,6 +144,19 @@ impl Panel {
             self.played.clone_from(&state.media);
         }
         self.covers.follow(state, now, pace)
+    }
+
+    /// What happens once it is closed. The next time, it is something else that people
+    /// look for, and on a page of their own choice.
+    pub fn rest(&mut self, state: &State) {
+        self.local.forget();
+        let view = self.visits.take().unwrap_or(self.view);
+        let first = state.settings.panel.first_page == FirstPage::First;
+        self.view = if first || !View::all(state).contains(&view) {
+            View::first(state)
+        } else {
+            view
+        };
     }
 
     /// Pulls the shape to where it should be. `pace` is 0 if nothing should move.
@@ -220,6 +236,7 @@ impl Panel {
                     news::draw(ui, body, state, self);
                 });
             }
+
             // The rest comes once there is enough room for it.
             let room = smooth((self.grown(state, body) - 0.3) / 0.6);
             let seen = shown * room;
@@ -320,7 +337,9 @@ impl Panel {
             self.local.launcher_text = text;
             self.local.launcher_at = None;
             self.local.starts_search = true;
+            let chosen = self.visits.unwrap_or(self.view);
             self.turn_to(ui, state, launcher);
+            self.visits = Some(chosen);
             // The next letter may already wait for the field to be there.
             ui.memory.again = true;
         }
@@ -336,8 +355,9 @@ impl Panel {
         ui.canvas.restore(saved);
     }
 
-    /// Goes to another page.
+    /// Goes to another page that somebody chose.
     pub fn turn_to(&mut self, ui: &mut Ui, state: &State, view: View) {
+        self.visits = None;
         self.turn_at(ui.now(), ui.look.pace, state, view);
         ui.redraw_everything();
     }
