@@ -13,6 +13,8 @@ mod keys;
 mod login;
 mod media;
 mod pictures;
+#[allow(dead_code)]
+mod pipe;
 mod power;
 mod preferences;
 mod programs;
