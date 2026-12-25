@@ -5,9 +5,9 @@ mod effect;
 
 use super::{Local, about, themes};
 use crate::{
-    Action, Event, Id, Key, Pointer, Response, State, Ui,
+    Action, Event, Id, Key, Pointer, Response, Stage, State, Ui,
     motion::FRAME,
-    panel::Panel,
+    panel::{Panel, shows},
     spoken,
     widgets::{Field, Meaning},
 };
@@ -59,6 +59,8 @@ struct Group {
     title: Option<&'static str>,
     /// Whether the themes come first.
     themes: bool,
+    /// Whether the closed shape can be looked at from there.
+    eye: bool,
     /// Whether it begins with what this program is.
     about: bool,
     entries: Vec<&'static Entry>,
@@ -114,7 +116,7 @@ struct List {
 }
 
 impl List {
-    fn new(local: &Local, frame: &Frame) -> Self {
+    fn new(state: &State, local: &Local, frame: &Frame) -> Self {
         let section = section(local);
         let looks = !local.settings_search.is_empty();
         let found = if looks {
@@ -139,6 +141,7 @@ impl List {
                     };
                     groups.push(std::mem::replace(&mut group, next));
                 }
+                group.eye |= !looks && shows(entry.key, state) == Some(Stage::Closed);
                 group.entries.push(entry);
             }
             groups.push(group);
@@ -174,7 +177,8 @@ impl List {
         };
         for group in &self.groups {
             if let Some(title) = group.title {
-                add(Part::Title(title), TITLE, 0.0);
+                let eye = group.eye;
+                add(Part::Title { title, eye }, TITLE, 0.0);
             }
             if group.themes {
                 add(Part::Themes, themes::height(width), GAP);
@@ -203,7 +207,10 @@ impl List {
 
 /// Something in the list.
 enum Part {
-    Title(&'static str),
+    Title {
+        title: &'static str,
+        eye: bool,
+    },
     Themes,
     /// What is behind the settings that belong together.
     Card,
@@ -231,7 +238,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     search(ui, frame.search, panel);
     sections(ui, frame.sections, frame.named, panel);
     let (area, mut help) = (frame.list, frame.help);
-    let list = List::new(&panel.local, &frame);
+    let list = List::new(state, &panel.local, &frame);
     let mut seen = Seen::default();
     if list.groups.is_empty() {
         let hint = "Try another word, such as colour.";
@@ -278,8 +285,8 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     ui.faded(shown, |ui| ui.text(inside, about, &style));
 }
 
-/// Where a setting is on a page of some size. If it was at the height `y` before, the
-/// list is scrolled so that it is there again.
+/// Where a setting or a title is on a page of some size. If it was at the height `y`
+/// before, the list is scrolled so that it is there again.
 pub(crate) fn place_of(
     ui: &mut Ui,
     area: Rect,
@@ -289,9 +296,13 @@ pub(crate) fn place_of(
     panel: &Panel,
 ) -> Option<Rect> {
     let frame = Frame::new(area, ui.look.room, panel, state);
-    let (list, area) = (List::new(&panel.local, &frame), frame.list);
+    let (list, area) = (List::new(state, &panel.local, &frame), frame.list);
     let (parts, height) = list.parts(ui, &state.settings.values(), state, area.w);
-    let is_it = |part: &Part| matches!(part, Part::Entry { entry, .. } if entry.key == key);
+    let is_it = |part: &Part| match part {
+        Part::Entry { entry, .. } => entry.key == key,
+        Part::Title { title, .. } => *title == key,
+        _ => false,
+    };
     let (place, _) = parts.into_iter().find(|(_, part)| is_it(part))?;
     if let Some(y) = y {
         ui.scroll_back(list.id, area, height, place, y);
@@ -299,11 +310,43 @@ pub(crate) fn place_of(
     Some(place.shifted(area.x, area.y - ui.seen_scrolled(list.id)))
 }
 
-/// Draws one setting that is not on its page.
-pub(crate) fn draw_alone(ui: &mut Ui, place: Rect, key: &str, state: &State, panel: &mut Panel) {
+/// Draws one setting that is not on its page, or a title.
+pub(crate) fn draw_alone(
+    ui: &mut Ui,
+    place: Rect,
+    key: &'static str,
+    state: &State,
+    panel: &mut Panel,
+) {
     if let Some(entry) = settings::entry(key) {
         draw_entry(ui, place, entry, &state.settings.values(), state, panel);
+    } else {
+        title(ui, place, key, true, state, panel);
     }
+}
+
+/// The title of a card, with a button to look at the closed shape if that is what the
+/// card is about.
+fn title(
+    ui: &mut Ui,
+    place: Rect,
+    title: &'static str,
+    eye: bool,
+    state: &State,
+    panel: &mut Panel,
+) {
+    let mut line = place.inset_xy(MARGIN, 0.0);
+    line.cut_bottom(5.0);
+    if eye {
+        let button = line.cut_right(20.0).centered(20.0, 20.0);
+        let id = Id::new(("look", title));
+        let response = ui.icon_button(id, button, Icon::Eye, 13.0, panel.is_trying());
+        ui.tip(&response, button, "Look at the closed shape");
+        if response.clicked {
+            panel.look_around(ui, state, title, place);
+        }
+    }
+    ui.heading(line, title, &ui.look.bold(11.0));
 }
 
 /// The field to find a setting with.
@@ -469,11 +512,11 @@ fn entries(ui: &mut Ui, area: Rect, list: &List, state: &State, panel: &mut Pane
             let place = place.shifted(full.x, full.y);
             match part {
                 Part::Card => ui.canvas.rounded(place, 12.0, look.card),
-                Part::Title(title) => {
-                    let mut place = place;
-                    place.cut_left(MARGIN);
-                    place.cut_bottom(5.0);
-                    ui.heading(place, title, &look.bold(11.0));
+                Part::Title { title: name, eye } => {
+                    let alone = panel.floating(name, ui.now());
+                    if alone.is_none() || !ui.is_painting() {
+                        title(ui, alone.unwrap_or(place), name, eye, state, panel);
+                    }
                 }
                 Part::Themes => {
                     ui.canvas.rounded(place, 12.0, look.card);

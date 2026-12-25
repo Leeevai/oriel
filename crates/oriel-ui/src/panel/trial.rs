@@ -11,6 +11,9 @@ use oriel_draw::{Color, Point, Rect, Shape};
 
 /// How long everything can be seen after the last change, in seconds.
 const LINGER: f64 = 1.1;
+/// How long the closed shape and then the open panel can be seen when somebody only wants
+/// to look at them.
+const LOOK: f64 = 1.4;
 /// The least distance between the panel and the card, where there is a choice.
 const APART: f32 = 12.0;
 /// How far the card reaches beyond the setting, and its shadow beyond the card.
@@ -23,6 +26,8 @@ const STEP: f32 = 60.0;
 pub(super) struct Trial {
     /// What can be seen, until the settings come back.
     shows: Option<Stage>,
+    /// What can be seen after that.
+    next: Option<Stage>,
     row: Row,
     /// When they come back. Never while a button is held.
     until: f64,
@@ -30,7 +35,7 @@ pub(super) struct Trial {
     page: f32,
 }
 
-/// The setting that is changed.
+/// The setting that is changed, or the title with the button that somebody clicked.
 struct Row {
     key: &'static str,
     /// Where it was when that began.
@@ -79,7 +84,7 @@ impl Row {
 }
 
 /// What a setting is about that has a size or a place, if that can be seen at all.
-fn shows(key: &str, state: &State) -> Option<Stage> {
+pub(crate) fn shows(key: &str, state: &State) -> Option<Stage> {
     const OPEN: [&str; 2] = ["panel.width", "panel.height"];
     const CLOSED: [&str; 10] = [
         "panel.shape",
@@ -144,16 +149,53 @@ impl Panel {
         let Some(shows) = shows(key, state) else {
             return;
         };
-        let (now, pace) = (ui.now(), ui.look.pace);
         let until = if ui.memory.held.is_some() {
             f64::INFINITY
         } else {
-            now + LINGER
+            ui.now() + LINGER
         };
         if let Some(trial) = self.trial.as_mut().filter(|trial| trial.shows.is_some()) {
             trial.until = until;
+        } else {
+            self.show(ui, state, (shows, until), key, place);
+        }
+    }
+
+    /// Shows the closed shape and then the open panel, each for a moment, or ends that.
+    /// `place` is where the title is on the page.
+    pub fn look_around(&mut self, ui: &mut Ui, state: &State, title: &'static str, place: Rect) {
+        let now = ui.now();
+        if let Some(trial) = self.trial.as_mut().filter(|trial| trial.shows.is_some()) {
+            (trial.next, trial.until) = (None, now);
             return;
         }
+        self.show(ui, state, (Stage::Closed, now + LOOK), title, place);
+        if let Some(trial) = &mut self.trial {
+            trial.next = Some(Stage::Open);
+        }
+    }
+
+    /// Goes on to the next thing to look at. Returns whether there is one.
+    pub fn look_further(&mut self, now: f64) -> bool {
+        let Some(trial) = &mut self.trial else {
+            return false;
+        };
+        let next = trial.next.take();
+        if next.is_some() {
+            (trial.shows, trial.until) = (next, now + LOOK);
+        }
+        next.is_some()
+    }
+
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        (shows, until): (Stage, f64),
+        key: &'static str,
+        place: Rect,
+    ) {
+        let (now, pace) = (ui.now(), ui.look.pace);
         let page = self.page_width(state);
         let before = self.seen(state);
         // It may still be on its way back from the last time.
@@ -163,6 +205,7 @@ impl Panel {
         self.rehearsal = None;
         self.trial = Some(Trial {
             shows: Some(shows),
+            next: None,
             row: Row {
                 key,
                 from: place,
@@ -189,11 +232,8 @@ impl Panel {
 
     /// Lets the settings come back in a moment. Nobody holds the button any more.
     pub fn let_go(&mut self, now: f64) {
-        if let Some(trial) = self
-            .trial
-            .as_mut()
-            .filter(|trial| trial.until > now + LINGER)
-        {
+        let held = |trial: &&mut Trial| trial.until.is_infinite();
+        if let Some(trial) = self.trial.as_mut().filter(held) {
             trial.until = now + LINGER;
         }
     }

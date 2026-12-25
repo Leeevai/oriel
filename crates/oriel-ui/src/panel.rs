@@ -22,6 +22,8 @@ use oriel_core::{
 use oriel_draw::{Point, Rect, Size};
 use trial::Trial;
 
+pub(crate) use trial::shows;
+
 /// Seconds until the panel opens again if it only shows how it closes and opens.
 const PAUSE: f32 = 0.5;
 

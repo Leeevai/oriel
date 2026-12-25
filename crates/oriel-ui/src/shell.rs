@@ -651,7 +651,10 @@ impl Shell {
         if std::mem::replace(&mut self.asks, asks) && !asks && self.is_open() {
             self.panel.presence.stay();
         }
-        if self.panel.tries_until().is_some_and(|until| until <= now) || self.chooses() {
+        let over = self.panel.tries_until().is_some_and(|until| until <= now);
+        if over && self.panel.look_further(now) {
+            self.memory.dirty_all();
+        } else if over || self.chooses() {
             self.stop_trying(state, now);
         }
         let before = self.panel.presence.stage();

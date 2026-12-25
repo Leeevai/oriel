@@ -354,6 +354,36 @@ fn only_what_can_be_seen_is_shown() {
 }
 
 #[test]
+fn a_button_shows_the_closed_shape_and_the_open_panel() {
+    let mut desk = desk(|_| {});
+    let row = desk.find("panel.position");
+    let is_eye = |part: &Part| part.name == "Look at the closed shape";
+    let eye = desk.hears(is_eye).expect("it is beside the title").center();
+    let click = |desk: &mut Desk| {
+        desk.press(eye);
+        desk.change(Event::Released(BUTTON));
+    };
+    click(&mut desk);
+    assert!(desk.tries());
+    desk.wait(1.0);
+    assert_eq!(desk.stage(), Stage::Closed);
+    desk.wait(1.0);
+    assert_eq!(desk.shell.shows(&desk.state), Some(View::Page(Page::Home)));
+    desk.wait(3.0);
+    assert!(!desk.tries());
+    assert_eq!(desk.shell.shows(&desk.state), Some(View::Settings));
+    assert_eq!(desk.shell.next_wake(), None);
+    assert_eq!(desk.find("panel.position"), row);
+    // Another click ends it.
+    click(&mut desk);
+    desk.wait(0.3);
+    assert!(desk.tries());
+    click(&mut desk);
+    desk.wait(0.1);
+    assert!(!desk.tries() && desk.shell.is_open());
+}
+
+#[test]
 fn without_motion_it_only_takes_the_time_to_look() {
     let mut desk = desk(|state| state.settings.appearance.motion = Motion::Off);
     let at = desk.find("panel.idle_width");

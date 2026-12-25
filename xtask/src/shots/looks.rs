@@ -991,6 +991,16 @@ pub(super) const LOOKS: &[Shot] = &[
             section(shell, state, "panel", now);
             move_to(shell, state, (300.0, 230.0), now);
         }),
+    Shot::new("settings-width", 360.0, SETTINGS)
+        .then(|shell, state, now| hold(shell, state, (390.0, 123.0), now)),
+    Shot::new("settings-width-notch", 360.0, SETTINGS)
+        .with(notch)
+        .then(|shell, state, now| hold(shell, state, (390.0, 124.0), now)),
+    Shot::new("settings-closed-width", 360.0, SETTINGS)
+        .then(|shell, state, now| hold(shell, state, (396.0, 264.0), now)),
+    Shot::new("settings-closed-light", 360.0, SETTINGS)
+        .with(light)
+        .then(|shell, state, now| hold(shell, state, (396.0, 264.0), now)),
     Shot::new("settings-player", 360.0, SETTINGS)
         .then(|shell, state, now| section(shell, state, "player", now)),
     Shot::new("settings-clipboard", 360.0, SETTINGS)
@@ -1435,6 +1445,18 @@ fn move_to(shell: &mut Shell, state: &State, (x, y): (f32, f32), now: f64) {
     let body = shell.body(now);
     let at = Point::new(body.x + x, body.y + y + lower(shell, state));
     shell.handle(state, Some(Event::Moved(at)), now);
+}
+
+/// Keeps the button down on a slider in the settings of the panel.
+fn hold(shell: &mut Shell, state: &State, at: (f32, f32), now: f64) {
+    section(shell, state, "panel", now);
+    move_to(shell, state, at, now);
+    let press = Event::Pressed {
+        button: Button::Primary,
+        clicks: 1,
+        held: Modifiers::default(),
+    };
+    shell.handle(state, Some(press), now);
 }
 
 fn click(shell: &mut Shell, state: &State, at: (f32, f32), button: Button, now: f64) {
