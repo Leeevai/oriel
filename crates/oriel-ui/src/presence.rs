@@ -100,10 +100,13 @@ impl Presence {
         true
     }
 
-    /// Does what is due. Returns whether that changed anything.
-    pub fn tick(&mut self, now: f64) -> bool {
+    /// Does what is due, but does not close it while it is `busy`. Returns whether
+    /// that changed anything.
+    pub fn tick(&mut self, busy: bool, now: f64) -> bool {
         match self.due.take_if(|(time, _)| *time <= now) {
             Some((_, Stage::Open)) => self.open(false),
+            // Someone began to type after the pointer left.
+            Some(_) if busy && self.is_open() => return false,
             Some(_) => self.close(),
             None => return false,
         }
@@ -127,10 +130,10 @@ mod tests {
     fn opens_when_the_pointer_rests_on_it() {
         let mut presence = Presence::default();
         presence.point(true, false, &panel(), 0.0);
-        assert!(!presence.tick(0.05));
+        assert!(!presence.tick(false, 0.05));
         presence.point(true, false, &panel(), 0.06);
         assert!(
-            presence.tick(0.1),
+            presence.tick(false, 0.1),
             "moving on it does not start the time again"
         );
         assert!(presence.is_open());
@@ -141,21 +144,21 @@ mod tests {
         let mut presence = Presence::default();
         presence.point(true, false, &panel(), 0.0);
         presence.point(false, false, &panel(), 0.05);
-        assert!(!presence.tick(1.0) && presence.due().is_none());
+        assert!(!presence.tick(false, 1.0) && presence.due().is_none());
     }
 
     #[test]
     fn closes_a_moment_after_the_pointer_left() {
         let mut presence = Presence::default();
         presence.point(true, false, &panel(), 0.0);
-        presence.tick(0.1);
+        presence.tick(false, 0.1);
         presence.point(false, false, &panel(), 1.0);
         presence.point(false, false, &panel(), 1.2);
-        assert!(!presence.tick(1.25));
+        assert!(!presence.tick(false, 1.25));
         presence.point(true, false, &panel(), 1.26);
-        assert!(!presence.tick(5.0), "it came back in time");
+        assert!(!presence.tick(false, 5.0), "it came back in time");
         presence.point(false, false, &panel(), 6.0);
-        assert!(presence.tick(6.3) && !presence.is_open());
+        assert!(presence.tick(false, 6.3) && !presence.is_open());
     }
 
     #[test]
@@ -163,9 +166,11 @@ mod tests {
         let mut presence = Presence::default();
         presence.open(false);
         presence.point(false, true, &panel(), 1.0);
-        assert!(!presence.tick(9.0));
+        assert!(!presence.tick(false, 9.0));
         presence.point(false, false, &panel(), 10.0);
-        assert!(presence.tick(10.3));
+        assert!(!presence.tick(true, 10.3), "it began to be used since");
+        presence.point(false, false, &panel(), 11.0);
+        assert!(presence.tick(false, 11.3));
     }
 
     #[test]
@@ -173,10 +178,10 @@ mod tests {
         let mut presence = Presence::default();
         presence.open(true);
         presence.point(false, false, &panel(), 1.0);
-        assert!(!presence.tick(9.0));
+        assert!(!presence.tick(false, 9.0));
         presence.point(true, false, &panel(), 10.0);
         presence.point(false, false, &panel(), 11.0);
-        assert!(presence.tick(12.0));
+        assert!(presence.tick(false, 12.0));
     }
 
     #[test]
@@ -187,7 +192,7 @@ mod tests {
         };
         let mut presence = Presence::default();
         presence.point(true, false, &click, 0.0);
-        assert!(!presence.tick(9.0));
+        assert!(!presence.tick(false, 9.0));
         assert!(presence.press() && presence.is_open());
         assert!(!presence.press(), "clicks inside go to the page");
         presence.point(false, false, &click, 1.0);
@@ -200,7 +205,7 @@ mod tests {
         assert!(presence.peek(2.0, 0.0));
         assert!(presence.peek(2.0, 1.0), "another one starts the time again");
         presence.point(false, false, &panel(), 1.5);
-        assert!(!presence.tick(2.5) && presence.tick(3.0));
+        assert!(!presence.tick(false, 2.5) && presence.tick(false, 3.0));
         assert_eq!(presence.stage(), Stage::Closed);
     }
 
@@ -209,14 +214,14 @@ mod tests {
         let mut presence = Presence::default();
         presence.peek(2.0, 0.0);
         presence.point(true, false, &panel(), 0.5);
-        assert!(presence.tick(0.6) && presence.is_open());
+        assert!(presence.tick(false, 0.6) && presence.is_open());
         assert!(!presence.peek(2.0, 1.0), "there is no room for one now");
         presence.close();
         presence.point(false, false, &panel(), 2.0);
         presence.peek(2.0, 3.0);
         presence.point(true, false, &panel(), 3.1);
         presence.point(false, false, &panel(), 3.15);
-        assert!(!presence.tick(4.9), "only passing by");
-        assert!(presence.tick(5.0) && !presence.is_open());
+        assert!(!presence.tick(false, 4.9), "only passing by");
+        assert!(presence.tick(false, 5.0) && !presence.is_open());
     }
 }

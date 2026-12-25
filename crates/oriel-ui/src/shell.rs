@@ -337,7 +337,8 @@ impl Shell {
             self.memory.dirty_all();
         }
         let before = self.panel.presence.stage();
-        if self.panel.presence.tick(now) {
+        let busy = self.is_busy();
+        if self.panel.presence.tick(busy, now) {
             self.opened_from(before, state);
             if !self.is_open() {
                 self.memory.close_all();
