@@ -1,6 +1,7 @@
 //! Everything that can be changed, section by section.
 
 mod color;
+mod effect;
 
 use super::{Local, about, themes};
 use crate::{
@@ -15,6 +16,8 @@ use oriel_core::settings::{
 };
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 use serde_json::{Value, json};
+
+pub(crate) use effect::why_idle;
 
 const SIDE: f32 = 134.0;
 /// The sections have no names on pages that are narrower than this.
@@ -33,6 +36,8 @@ const HELP: f32 = 28.0;
 const MARGIN: f32 = 12.0;
 /// The most room for something that changes a setting.
 const CONTROL: f32 = 160.0;
+/// How much of a setting is missing that does nothing right now.
+const IDLE: f32 = 0.55;
 const SEARCH: &str = "settings-search";
 /// The keys that lead to the search.
 const FIND: &str = if cfg!(target_os = "macos") {
@@ -249,7 +254,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let versions = about::explanation(state);
     let about = match explained.and_then(settings::entry) {
         Some(entry) if ui.is_unclear(setting(entry)) => NO_COLOR,
-        Some(entry) => entry.help,
+        Some(entry) => why_idle(entry.key, state).unwrap_or(entry.help),
         None if list.found => "",
         None if is_general(local) => versions.as_deref().unwrap_or(section(local).about),
         None => section(local).about,
@@ -441,9 +446,8 @@ fn entries(ui: &mut Ui, area: Rect, list: &List, state: &State, panel: &mut Pane
                         let line = Rect::new(place.x + MARGIN, place.y, place.w - MARGIN, 0.5);
                         ui.canvas.rect(line, look.line);
                     }
-                    let (pointed, keyed) = ui.named(entry.name(), entry.help, |ui| {
-                        ui.with_keys(|ui| draw_entry(ui, place, entry, &values, state, panel))
-                    });
+                    let (pointed, keyed) =
+                        ui.with_keys(|ui| draw_entry(ui, place, entry, &values, state, panel));
                     seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
                     seen.keyed = keyed.then_some(entry.key).or(seen.keyed);
                 }
@@ -470,8 +474,26 @@ fn setting(entry: &Entry) -> Id {
     Id::new(("setting", entry.key))
 }
 
-/// One setting and what changes it. Returns whether the pointer is at it.
+/// One setting and what changes it, dimmed if it does nothing right now. Returns whether
+/// the pointer is at it.
 fn draw_entry(
+    ui: &mut Ui,
+    row: Rect,
+    entry: &'static Entry,
+    values: &Values,
+    state: &State,
+    panel: &mut Panel,
+) -> bool {
+    let idle = why_idle(entry.key, state);
+    let dimmed = ui.ease_bool(Id::new(("idle", entry.key)), idle.is_some(), row);
+    ui.named(entry.name(), idle.unwrap_or(entry.help), |ui| {
+        ui.faded(1.0 - IDLE * dimmed, |ui| {
+            draw_line(ui, row, entry, values, state, panel)
+        })
+    })
+}
+
+fn draw_line(
     ui: &mut Ui,
     row: Rect,
     entry: &'static Entry,

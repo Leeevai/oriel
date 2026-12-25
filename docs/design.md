@@ -29,6 +29,8 @@ what was not right. Whoever adds something can hold it against them.
 - Names of settings have at most 24 letters. Their explanations are whole sentences.
 - Say what is missing, not only that something did not work: *Needs LocalSend or KDE
   Connect*.
+- A setting that does nothing right now is dimmed, not hidden, and says why instead of what
+  it does.
 - What cannot be undone asks for a second click in the same place. There are no dialogs. What
   goes with one click can be brought back for some seconds.
 

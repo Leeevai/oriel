@@ -985,6 +985,12 @@ pub(super) const LOOKS: &[Shot] = &[
         }),
     Shot::new("settings-panel", 360.0, SETTINGS)
         .then(|shell, state, now| section(shell, state, "panel", now)),
+    Shot::new("settings-panel-notch", 360.0, SETTINGS)
+        .with(notch)
+        .then(|shell, state, now| {
+            section(shell, state, "panel", now);
+            move_to(shell, state, (300.0, 138.0), now);
+        }),
     Shot::new("settings-player", 360.0, SETTINGS)
         .then(|shell, state, now| section(shell, state, "player", now)),
     Shot::new("settings-clipboard", 360.0, SETTINGS)

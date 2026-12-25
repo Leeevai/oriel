@@ -36,6 +36,9 @@ Versioning](https://semver.org/).
 - The launcher comes in more evenly: its icons are no longer all prepared at the same moment.
 - With another *Position* or *Island distance*, the panel glides to its new place. Before, it
   jumped.
+- Settings that do nothing right now are dimmed, and say why instead of what they do. On the
+  screen of a MacBook, those are *Position*, *Closed width* and others for screens without a
+  notch. They can still be changed, as another screen makes them useful again.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never
