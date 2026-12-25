@@ -7,7 +7,7 @@ use crate::sample;
 use oriel_core::{
     clipboard::ClipContent,
     counters::Command,
-    settings::{Closing, Opening, Page, Settings, Visualizer},
+    settings::{Closing, Opening, Page, Settings, Turning, Visualizer},
     timers::{self, Plan, Timers},
     translate::Question,
 };
@@ -150,6 +150,12 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("unfold", 0.7, |desk| desk.open_by(Opening::Unfold)),
     movement("fade out", 0.7, |desk| desk.close_by(Closing::Fade)),
     movement("fade in", 0.7, |desk| desk.open_by(Opening::Fade)),
+    movement("push a page", 0.7, |desk| {
+        desk.turn_by(Turning::Push, Page::Stats);
+    }),
+    movement("zoom to a page", 0.7, |desk| {
+        desk.turn_by(Turning::Zoom, Page::Clipboard);
+    }),
 ];
 
 /// Paints every movement and prints what its frames took.
@@ -236,6 +242,11 @@ impl Desk {
     fn close_by(&mut self, way: Closing) {
         self.state.settings.appearance.closing = way;
         self.close();
+    }
+
+    fn turn_by(&mut self, way: Turning, page: Page) {
+        self.state.settings.appearance.turning = way;
+        self.show(page);
     }
 
     /// Changes something as if the computer had said so.

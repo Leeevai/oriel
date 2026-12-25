@@ -50,6 +50,7 @@ Themes set several of these at once: Midnight, Artwork, Graphite, Snow, Paper, O
 | **Motion speed**<br>How fast things move. | `appearance.motion_speed` | 100% | 40 to 250% |
 | **Opening**<br>How the panel opens. | `appearance.opening` | Grow | `grow` (Grow), `drop` (Slide down), `zoom` (Zoom), `unfold` (Unfold), `fade` (Fade), `none` (None) |
 | **Closing**<br>How the panel closes. | `appearance.closing` | Shrink | `shrink` (Shrink), `lift` (Slide up), `zoom` (Zoom), `fold` (Fold), `fade` (Fade), `none` (None) |
+| **Changing pages**<br>How one page makes room for another. | `appearance.turning` | Slide | `slide` (Slide), `push` (Push), `zoom` (Zoom), `fade` (Fade), `none` (None) |
 
 ## Panel
 

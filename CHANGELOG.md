@@ -66,6 +66,8 @@ Versioning](https://semver.org/).
 - *Opening* and *Closing*, two settings for the way the panel comes and goes. It grows out of
   its closed shape as before, or it slides down from the edge of the screen, zooms, unfolds
   or fades, and it goes back in any of these ways.
+- *Changing pages*, a setting for the way one page makes room for another. They slide as
+  before, push each other away, zoom or fade.
 - A notice when the battery is low: at 20% and once more at 10%, with the time that is left.
   It also comes through while an app is in full screen. *Low battery* and *Very low battery*
   in the settings of the panel change the levels or switch them off.
@@ -137,6 +139,8 @@ Versioning](https://semver.org/).
   need a fraction of the memory. Before, every letter had all of the text laid out again.
 - What has no room yet while the panel opens, and none any more while it closes, fades out
   at the lower edge. Before, it was cut off there.
+- While a page makes room for another one, it keeps its size, and nothing jumps when you go
+  back to it before it is gone.
 - On a narrow panel, there is one of the two at a time: the note, or the list of all notes.
   *Notes*, above the note, leads to the list. Before, they were beside each other, and the
   note had room for a word or two.

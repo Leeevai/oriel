@@ -1,7 +1,7 @@
 //! How the panel comes and goes.
 
 use crate::motion::{Spring, Tween};
-use oriel_core::settings::{Closing, Motion, Opening};
+use oriel_core::settings::{Closing, Motion, Opening, Turning};
 use oriel_draw::{Point, Rect, Size};
 
 /// How far a spring moves from the closed shape to the open panel. It is about as many
@@ -411,6 +411,123 @@ impl Passage {
     }
 }
 
+/// How a page is seen that comes or leaves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Sight {
+    /// How far to the right it is.
+    pub shift: f32,
+    /// How large it is around its middle.
+    pub size: f32,
+    pub opacity: f32,
+}
+
+impl Sight {
+    /// How a page is seen that rests.
+    const REST: Self = Self {
+        shift: 0.0,
+        size: 1.0,
+        opacity: 1.0,
+    };
+
+    /// How it is seen when it begins to come in some way. From the right, `side` is 1, and
+    /// from the left -1. Where it leaves to is the same on the other side.
+    fn away(way: Turning, side: f32, width: f32) -> Self {
+        let (shift, size, opacity) = match way {
+            Turning::Slide => (30.0 * side, 1.0, 0.0),
+            Turning::Push => (width * side, 1.0, 1.0),
+            // A page further to the right comes from behind.
+            Turning::Zoom => (0.0, 1.0 - 0.07 * side, 0.0),
+            Turning::Fade | Turning::Off => (0.0, 1.0, 0.0),
+        };
+        Self {
+            shift,
+            size,
+            opacity,
+        }
+    }
+
+    fn mix(self, other: Self, share: f32) -> Self {
+        let mix = |from: f32, to: f32| from + (to - from) * share;
+        Self {
+            shift: mix(self.shift, other.shift),
+            size: mix(self.size, other.size),
+            opacity: mix(self.opacity, other.opacity),
+        }
+    }
+}
+
+/// How one page makes room for another.
+pub(crate) struct Turn {
+    /// How much of it is over, from 0 to 1.
+    share: Tween,
+    /// How the new page was seen when it began, and how the old one was.
+    began: [Sight; 2],
+    /// Where the old one goes.
+    gone: Sight,
+    /// How much of it is over before the new page gets clearer.
+    waits: f32,
+}
+
+impl Default for Turn {
+    fn default() -> Self {
+        Self {
+            share: Tween::resting(1.0),
+            began: [Sight::REST; 2],
+            gone: Sight::REST,
+            waits: 0.0,
+        }
+    }
+}
+
+impl Turn {
+    /// Starts to turn to a page from one `side`: 1 is right, -1 is left. If the new page is
+    /// the one that was about to leave, it is `back`.
+    pub fn go(&mut self, way: Turning, side: f32, width: f32, back: bool, pace: f32, now: f64) {
+        let leaves = self.comes(now);
+        let comes = self.leaves(now).filter(|_| back);
+        self.began = [comes.unwrap_or(Sight::away(way, side, width)), leaves];
+        self.gone = Sight {
+            // It fades so soon that nobody can see it get larger.
+            size: 1.0,
+            ..Sight::away(way, -side, width)
+        };
+        // If they do not move aside, nobody could read either of two texts in one place.
+        self.waits = match way {
+            Turning::Zoom | Turning::Fade => 0.3,
+            _ => 0.0,
+        };
+        let seconds = if way == Turning::Off { 0.0 } else { 0.3 };
+        self.share = Tween::resting(0.0);
+        self.share.go(1.0, seconds * pace, now);
+    }
+
+    pub fn is_done(&self, now: f64) -> bool {
+        self.share.is_done(now)
+    }
+
+    /// How the page that comes is seen, or the one that is there.
+    pub fn comes(&self, now: f64) -> Sight {
+        let share = self.share.at(now);
+        if share == 1.0 {
+            return Sight::REST;
+        }
+        let began = self.began[0];
+        let clear = ((share - self.waits) / (1.0 - self.waits)).max(0.0);
+        Sight {
+            opacity: began.mix(Sight::REST, clear).opacity,
+            ..began.mix(Sight::REST, share)
+        }
+    }
+
+    /// How the page that leaves is seen, as long as there is anything of it.
+    pub fn leaves(&self, now: f64) -> Option<Sight> {
+        // When it fades, it is quicker, so that the two do not get in each other's way.
+        let quick = if self.gone.opacity < 1.0 { 2.2 } else { 1.0 };
+        let share = self.share.at(now) * quick;
+        (share < 1.0).then(|| self.began[1].mix(self.gone, share))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,5 +655,28 @@ mod tests {
         let half = pose(Way::Slide, island, 0.5, 0.5);
         assert_eq!(half.body.size(), island.open.size(), "all of it moves");
         assert!(half.body.bottom() > 0.0 && half.body.y < 0.0);
+    }
+
+    #[test]
+    fn a_page_that_comes_back_does_not_jump() {
+        for way in Turning::ALL.iter().filter(|way| **way != Turning::Off) {
+            let mut turn = Turn::default();
+            assert_eq!((turn.comes(1.0), turn.leaves(1.0)), (Sight::REST, None));
+            turn.go(*way, 1.0, 500.0, false, 1.0, 1.0);
+            assert_eq!(turn.leaves(1.0), Some(Sight::REST), "{way:?}");
+            let (new, old) = (turn.comes(1.02), turn.leaves(1.02));
+            let both = new.opacity.min(old.map_or(0.0, |old| old.opacity));
+            assert!(both < 0.7 || *way == Turning::Push, "{way:?}");
+            assert!(new != Sight::REST && old.is_some());
+            turn.go(*way, -1.0, 500.0, true, 1.0, 1.02);
+            assert_eq!(
+                (turn.leaves(1.02), Some(turn.comes(1.02))),
+                (Some(new), old)
+            );
+            assert_eq!((turn.comes(1.4), turn.leaves(1.4)), (Sight::REST, None));
+        }
+        let mut turn = Turn::default();
+        turn.go(Turning::Off, 1.0, 500.0, false, 1.0, 1.0);
+        assert!(turn.is_done(1.0) && turn.leaves(1.0).is_none());
     }
 }

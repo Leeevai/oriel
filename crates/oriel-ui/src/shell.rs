@@ -638,7 +638,7 @@ mod tests {
     use oriel_core::{
         clipboard::ClipContent,
         media::MediaState,
-        settings::{Closing, FirstPage, Motion, Opening, Settings, Shape},
+        settings::{Closing, FirstPage, Motion, Opening, Settings, Shape, Turning},
     };
     use oriel_draw::{Picture, Point, Size};
     use std::sync::Arc;
@@ -1540,6 +1540,24 @@ mod tests {
                 desk.paint();
                 assert_eq!(desk.alpha(500.0, 0.0), 255, "{opening:?}, {step}");
             }
+        }
+    }
+
+    #[test]
+    fn every_way_to_change_pages_ends_in_the_same_place() {
+        let mut still = Desk::new(Settings::default());
+        still.show(Page::Shelf);
+        still.run(1.5);
+        for turning in Turning::ALL {
+            let mut settings = Settings::default();
+            settings.appearance.turning = *turning;
+            let mut desk = Desk::new(settings);
+            desk.show(Page::Home);
+            desk.run(1.5);
+            desk.show(Page::Shelf);
+            desk.run(1.5);
+            assert!(desk.target == still.target, "{turning:?}");
+            assert_eq!(desk.wait(9.0), 0, "{turning:?}: it is over");
         }
     }
 

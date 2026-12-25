@@ -5,12 +5,12 @@ use crate::{
     cover::{self, Covers},
     glance::Glances,
     header,
-    motion::{FRAME, Tween},
+    motion::FRAME,
     news::{self, News},
     pages,
     spoken::Kind,
     thumbs::Thumbs,
-    transition::{Ends, Extent, Passage, Pose, Springs, Way},
+    transition::{Ends, Extent, Passage, Pose, Sight, Springs, Turn, Way},
 };
 use oriel_core::{
     media::MediaState,
@@ -41,8 +41,8 @@ pub(crate) struct Panel {
     pub view: View,
     /// The page that people chose, while something else showed them another one.
     pub visits: Option<View>,
-    /// Where the page comes from when it changes: 1 is right, -1 is left.
-    turn: Tween,
+    /// How the page changes.
+    turn: Turn,
     /// The page that makes room for it.
     leaving: View,
     /// How far a swipe went, and when it last moved.
@@ -85,7 +85,7 @@ impl Panel {
             launches: false,
             view: View::default(),
             visits: None,
-            turn: Tween::default(),
+            turn: Turn::default(),
             leaving: View::default(),
             swiped: (0.0, 0.0),
             local: pages::Local::default(),
@@ -114,8 +114,13 @@ impl Panel {
     }
 
     fn open_size(&self, state: &State) -> Size {
+        self.size_with(self.view, state)
+    }
+
+    /// The size of the open panel with some page.
+    fn size_with(&self, view: View, state: &State) -> Size {
         let width = state.settings.panel.width.max(self.place.idle.w);
-        let page = pages::height(self.view, state, &self.local);
+        let page = pages::height(view, state, &self.local);
         let content = page + state.settings.appearance.padding;
         Size {
             w: width,
@@ -408,7 +413,7 @@ impl Panel {
             return None;
         }
         let from = closed::artwork(pose.body, state, &self.place)?;
-        let (_, page) = self.areas(state, pose.sheet);
+        let (_, page) = self.areas(self.view, state, pose.sheet);
         let to = pages::home::artwork(page);
         let to = Rect {
             x: pose.corner.x + (to.x - pose.sheet.x) * pose.size,
@@ -421,11 +426,11 @@ impl Panel {
 
     /// The row at the top of the open panel, and the page below it. Both are as
     /// wide as the shape is now, so that everything moves along with its edges.
-    /// They are as high as they will be.
-    fn areas(&self, state: &State, body: Rect) -> (Rect, Rect) {
+    /// They are as high as they will be with that page.
+    fn areas(&self, view: View, state: &State, body: Rect) -> (Rect, Rect) {
         let padding = state.settings.appearance.padding;
         let open = Rect {
-            h: self.open_size(state).h,
+            h: self.size_with(view, state).h,
             ..body
         };
         let mut area = open.inset_xy(padding, 0.0);
@@ -441,7 +446,7 @@ impl Panel {
             self.launches = false;
         }
         let open = self.place.body(self.open_size(state));
-        let (row, _) = self.areas(state, body);
+        let (row, _) = self.areas(self.view, state, body);
         if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
             // Whoever clicks on the launcher wants to type.
             self.local.starts_search = view == View::Page(Page::Launcher);
@@ -451,24 +456,22 @@ impl Panel {
         if self.launches && ui.memory.editing.is_none() {
             self.just_type(ui, state);
         }
-        let (_, area) = self.areas(state, body);
-        // The old page leaves to one side while the new one comes from the other.
-        let turn = self.turn.at(ui.now());
-        if !self.turn.is_done(ui.now()) {
-            ui.redraw_at(ui.now() + FRAME, open);
-            // It is quicker, so that the two do not get in each other's way.
-            let left = (1.0 - (1.0 - turn.abs()) * 2.2).max(0.0);
-            if ui.is_painting() && left > 0.0 {
-                self.page(ui, area, self.leaving, state, (left, -turn.signum()));
+        let (_, area) = self.areas(self.view, state, body);
+        let now = ui.now();
+        if !self.turn.is_done(now) {
+            ui.redraw_at(now + FRAME, open);
+            if let Some(sight) = self.turn.leaves(now).filter(|_| ui.is_painting()) {
+                let saved = ui.canvas.save();
+                if self.passage.is_done(now) {
+                    let size = self.size_with(self.leaving, state);
+                    end_page(ui, body.y + size.h, self.body(now).bottom());
+                }
+                let (_, area) = self.areas(self.leaving, state, body);
+                self.page(ui, area, self.leaving, state, sight);
+                ui.canvas.restore(saved);
             }
         }
-        self.page(
-            ui,
-            area,
-            self.view,
-            state,
-            (1.0 - turn.abs(), turn.signum()),
-        );
+        self.page(ui, area, self.view, state, self.turn.comes(now));
         // Pages come first: they may scroll sideways, or take what is typed.
         self.swipe(ui, state);
         self.just_type(ui, state);
@@ -509,17 +512,28 @@ impl Panel {
         ui.memory.again = true;
     }
 
-    /// Draws a page of which some share can be seen. The less that is, the further
-    /// it is off to a side.
-    fn page(&mut self, ui: &mut Ui, area: Rect, view: View, state: &State, seen: (f32, f32)) {
-        let (share, side) = seen;
-        let saved = ui.canvas.save();
-        ui.canvas.shift((1.0 - share) * side * 30.0, 0.0);
+    /// Draws a page that may be about to come or to leave.
+    fn page(&mut self, ui: &mut Ui, area: Rect, view: View, state: &State, sight: Sight) {
+        let Sight {
+            shift,
+            size,
+            opacity,
+        } = sight;
+        let same = looks_the_same(ui, area, size);
         let id = Id::new(("page", view));
-        ui.group(id, Kind::Group, view.name(), area, |ui| {
-            ui.faded(share, |ui| pages::draw(ui, area, view, state, self));
-        });
-        ui.canvas.restore(saved);
+        let mut page = |ui: &mut Ui| {
+            ui.group(id, Kind::Group, view.name(), area, |ui| {
+                pages::draw(ui, area, view, state, self);
+            });
+        };
+        if same {
+            ui.moved(shift, 0.0, |ui| ui.faded(opacity, page));
+        } else {
+            // What is on a page may glow a little beyond it.
+            let all = area.inset(-state.settings.appearance.padding);
+            let place = all.centered(all.w * size, all.h * size);
+            ui.apart(all, Point::new(place.x, place.y), size, opacity, &mut page);
+        }
     }
 
     /// Goes to another page that somebody chose.
@@ -543,9 +557,10 @@ impl Panel {
         } else {
             1.0
         };
+        let (back, width) = (view == self.leaving, self.large.target().0.w);
         self.leaving = std::mem::replace(&mut self.view, view);
-        self.turn = Tween::resting(side);
-        self.turn.go(0.0, 0.3 * pace, now);
+        let way = state.settings.appearance.turning;
+        self.turn.go(way, side, width, back, pace, now);
     }
 
     /// Goes to the next page with two fingers.

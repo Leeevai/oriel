@@ -693,6 +693,16 @@ choices! {
         Off = "none" "None",
     }
 
+    /// How one page makes room for another.
+    Turning {
+        #[default]
+        Slide = "slide" "Slide",
+        Push = "push" "Push",
+        Zoom = "zoom" "Zoom",
+        Fade = "fade" "Fade",
+        Off = "none" "None",
+    }
+
     /// The shape at the top of the screen.
     Shape {
         #[default]
@@ -978,6 +988,8 @@ settings! {
         opening: Opening = Opening::default(), "Opening", Kind::Choice(Opening::OPTIONS);
         /// How the panel closes.
         closing: Closing = Closing::default(), "Closing", Kind::Choice(Closing::OPTIONS);
+        /// How one page makes room for another.
+        turning: Turning = Turning::default(), "Changing pages", Kind::Choice(Turning::OPTIONS);
     }
 
     /// Where the panel is, how large it is and when it opens.

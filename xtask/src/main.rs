@@ -27,7 +27,7 @@ cargo xtask NAME
   heard [NAME]   write what a screen reader finds in the same situations
   film [DIR] [NAME]
                  draw every movement as a strip of frames, and every way to
-                 open and to close
+                 open, to close and to change pages
   demo [DIR]     draw every frame of a short film for the README
   frames         time every frame of every movement; run it with --release
   icon           draw the icon of the program for every system

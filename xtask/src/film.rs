@@ -5,7 +5,7 @@ use crate::{
     sample,
     shots::{notch, on_wallpaper},
 };
-use oriel_core::settings::{Closing, Opening, Page, Settings, Shape};
+use oriel_core::settings::{Closing, Opening, Page, Settings, Shape, Turning};
 use oriel_draw::{Cache, Canvas, Color, Picture, Pixmap, Rect, Size};
 use oriel_ui::State;
 use std::{fs, io, path::Path};
@@ -78,6 +78,12 @@ pub fn all(folder: &Path, name: &str) -> io::Result<()> {
             }
         }
     }
+    for (turning, _) in Turning::OPTIONS {
+        let title = format!("page-{turning}");
+        if title.starts_with(name) {
+            write(&title, turn(turning), WAY.1)?;
+        }
+    }
     Ok(())
 }
 
@@ -108,6 +114,26 @@ fn way(opening: &str, closing: &str, change: Change) -> Vec<Pixmap> {
     desk.wait(TURNS);
     desk.close();
     film(&mut desk, WAY.0, STEP, view, &mut frames);
+    frames
+}
+
+/// Another page comes, the first one comes back, and it does so before the other is there.
+fn turn(turning: &str) -> Vec<Pixmap> {
+    let mut state = sample::state(Settings::default(), 1.0);
+    assert!(state.settings.set("appearance.turning", &turning.into()));
+    let mut desk = Desk::new(state);
+    desk.show(Page::Home);
+    desk.rest();
+    let mut frames = Vec::new();
+    for page in [Page::Stats, Page::Home] {
+        desk.show(page);
+        film(&mut desk, WAY.0, STEP, VIEW, &mut frames);
+        desk.rest();
+    }
+    desk.show(Page::Stats);
+    desk.wait(TURNS);
+    desk.show(Page::Home);
+    film(&mut desk, WAY.0, STEP, VIEW, &mut frames);
     frames
 }
 
