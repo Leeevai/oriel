@@ -14,6 +14,7 @@ mod present;
 pub(crate) mod registry;
 mod screens;
 mod share;
+mod signals;
 mod tray;
 mod window;
 
@@ -64,6 +65,13 @@ pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     app.run();
     Ok(())
+}
+
+/// Ends the application, which lets the program write what it has not written yet.
+fn end() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(mtm).terminate(None);
+    }
 }
 
 struct DelegateIvars {
@@ -139,6 +147,7 @@ pub(crate) struct MacHost {
     shortcuts: Option<keys::Shortcuts>,
     /// What the system is asked to tell about itself.
     _power: power::Observers,
+    _signals: signals::Signals,
     /// Whether the window was ordered out, for an empty area.
     hidden: bool,
     /// What watches for clicks in other applications.
@@ -173,6 +182,7 @@ impl MacHost {
             tray: None,
             shortcuts: None,
             _power: power::Observers::start(),
+            _signals: signals::Signals::start(),
             hidden: false,
             clicks: None,
         }
@@ -348,7 +358,8 @@ impl Host for MacHost {
     }
 
     fn quit(&mut self) {
-        NSApplication::sharedApplication(self.mtm).terminate(None);
+        // Later, because the program cannot be told while it is at work.
+        DispatchQueue::main().exec_async(end);
     }
 
     fn watch_stats(&mut self, wanted: Option<Wanted>) {
