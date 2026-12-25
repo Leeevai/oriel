@@ -199,16 +199,39 @@ impl<'a> Canvas<'a> {
 
     /// The pixels of a shape whose edges are moved `inset` pixels inwards.
     fn silhouette(&mut self, shape: Shape, inset: i32) -> Silhouette {
-        let Shape::Rounded(area, radii) = shape;
-        let outer = self.pixels(area);
-        let limit = outer.width().min(outer.height()) as f32 / 2.0;
-        let corners = radii.list().map(|radius| {
-            let radius = (radius * self.scale).min(limit) - inset as f32;
-            self.corner(radius, limit - inset as f32)
-        });
-        Silhouette {
-            body: outer.grown(-inset),
-            corners,
+        let thinner = inset as f32;
+        match shape {
+            Shape::Rounded(area, radii) => {
+                let outer = self.pixels(area);
+                let limit = outer.width().min(outer.height()) as f32 / 2.0;
+                let corners = radii.list().map(|radius| {
+                    let radius = (radius * self.scale).min(limit) - thinner;
+                    self.corner(radius, limit - thinner)
+                });
+                Silhouette {
+                    body: outer.grown(-inset),
+                    corners,
+                    flare: self.corner(0.0, 0.0),
+                }
+            }
+            Shape::Notch {
+                body,
+                flare,
+                radius,
+            } => {
+                let outer = self.pixels(body);
+                let height = outer.height() as f32;
+                let limit = height.min(outer.width() as f32 / 2.0);
+                let square = self.corner(0.0, 0.0);
+                let round = (radius * self.scale).min(limit) - thinner;
+                let round = self.corner(round, limit - thinner);
+                let flare = (flare * self.scale).min(height) + thinner;
+                Silhouette {
+                    body: outer.grown(-inset),
+                    corners: [square.clone(), square, round.clone(), round],
+                    flare: self.corner(flare, height + thinner),
+                }
+            }
         }
     }
 

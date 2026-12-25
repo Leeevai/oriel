@@ -90,6 +90,16 @@ impl From<f32> for Radii {
 pub enum Shape {
     /// A rectangle with rounded corners.
     Rounded(Rect, Radii),
+    /// A panel hanging from the top edge of the screen. It widens in a curve
+    /// where it meets the edge, and its bottom corners are rounded.
+    Notch {
+        /// The panel without its curves at the top.
+        body: Rect,
+        /// How far the curves reach to both sides.
+        flare: f32,
+        /// Radius of the bottom corners.
+        radius: f32,
+    },
 }
 
 /// The top left corner of a rounded shape. The others are its mirror images.
@@ -153,19 +163,40 @@ pub(crate) struct Silhouette {
     pub body: PxRect,
     /// Clockwise from the top left.
     pub corners: [Rc<Corner>; 4],
+    /// The curves beside the top edge.
+    pub flare: Rc<Corner>,
 }
 
 impl Silhouette {
     /// The pixels it can touch.
     pub fn bounds(&self) -> PxRect {
-        self.body
+        let flare = self.flare.size as i32;
+        PxRect {
+            x0: self.body.x0 - flare,
+            x1: self.body.x1 + flare,
+            ..self.body
+        }
     }
 
     /// Writes the coverage of row `y`, one byte per pixel of
     /// [`bounds`](Self::bounds), and returns the part that is fully covered.
     pub fn row(&self, y: i32, cover: &mut [u8]) -> Range<usize> {
-        cover.fill(255);
-        self.round(y, cover)
+        let flare = self.flare.size;
+        let (left, rest) = cover.split_at_mut(flare);
+        let (body, right) = rest.split_at_mut(self.body.width());
+        left.fill(0);
+        right.fill(0);
+        // Outside the quarter circle is inside the shape.
+        let curve = self.flare.row((y - self.body.y0) as usize);
+        for (c, &value) in left.iter_mut().rev().zip(curve) {
+            *c = 255 - value;
+        }
+        for (c, &value) in right.iter_mut().zip(curve) {
+            *c = 255 - value;
+        }
+        body.fill(255);
+        let full = self.round(y, body);
+        full.start + flare..full.end + flare
     }
 
     fn round(&self, y: i32, cover: &mut [u8]) -> Range<usize> {
@@ -203,6 +234,7 @@ mod tests {
         Silhouette {
             body: PxRect::new(0, 0, width, height),
             corners,
+            flare: corner(0.0),
         }
     }
 
@@ -280,5 +312,22 @@ mod tests {
         assert_eq!(Corner::smooth_within(10.0, 0.6, 100.0), 0.6);
         let squeezed = Corner::smooth_within(10.0, 1.0, 12.0);
         assert!(Corner::new(10.0, squeezed).size <= 13);
+    }
+
+    #[test]
+    fn a_notch_widens_at_the_top() {
+        let shape = Silhouette {
+            body: PxRect::new(10, 0, 30, 20),
+            corners: [corner(0.0), corner(0.0), corner(5.0), corner(5.0)],
+            flare: corner(6.0),
+        };
+        assert_eq!(shape.bounds(), PxRect::new(4, 0, 36, 20));
+        let mut row = [0; 32];
+        assert_eq!(shape.row(0, &mut row), 6..26);
+        assert!(row[5] > 200 && row[26] > 200, "touches the body: {row:?}");
+        assert!(row[0] > 0 && row[0] < 120, "ends in a point: {row:?}");
+        assert!(row.iter().eq(row.iter().rev()));
+        shape.row(10, &mut row);
+        assert_eq!((row[5], row[6], row[25], row[26]), (0, 255, 255, 0));
     }
 }
