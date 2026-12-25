@@ -148,7 +148,7 @@ mod tests {
         state.cover = Some(Arc::new(Cover {
             picture: red,
             ambient,
-            accent: None,
+            accents: Vec::new(),
         }));
         let red = |pixel: u32| pixel >> 16 & 0xFF;
         assert!(red(at(&state, 100, 70)) > 60);

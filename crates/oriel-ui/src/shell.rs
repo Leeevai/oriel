@@ -327,7 +327,7 @@ impl Shell {
 }
 
 fn look(state: &State) -> Look {
-    let accent = state.cover.as_ref().and_then(|cover| cover.accent);
+    let accent = state.cover.as_ref().and_then(|cover| cover.accent());
     Look::new(&state.settings.appearance, accent, state.reduce_motion)
 }
 

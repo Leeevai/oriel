@@ -94,9 +94,10 @@ impl Picture {
         Self::new(small)
     }
 
-    /// The colour that stands out most. A picture without real colours, such as
-    /// a black and white photo, has none.
-    pub fn accent(&self) -> Option<Color> {
+    /// The colours that stand out, the strongest first, and at most as many as
+    /// asked for. They differ clearly in hue. A picture without real colours,
+    /// such as a black and white photo, has none.
+    pub fn accents(&self, most: usize) -> Vec<Color> {
         const HUES: usize = 24;
         let small = self.filling(48, 48);
         let mut sums = [[0.0_f32; 4]; HUES];
@@ -116,13 +117,27 @@ impl Picture {
             let parts = [sums[(i + HUES - 1) % HUES], sums[i], sums[(i + 1) % HUES]];
             [0, 1, 2, 3].map(|c| parts[0][c] + parts[1][c] + parts[2][c])
         };
-        let best = (0..HUES).map(around).max_by(|a, b| a[3].total_cmp(&b[3]))?;
-        let total = best[3];
-        if total < 0.004 * small.pixels().len() as f32 {
-            return None;
+        // How strong each one is, with the hues that are taken left out.
+        let mut free: [_; HUES] = std::array::from_fn(around);
+        let mut least = 0.004 * small.pixels().len() as f32;
+        let mut accents = Vec::new();
+        while accents.len() < most {
+            let strongest = (0..HUES).max_by(|&a, &b| free[a][3].total_cmp(&free[b][3]));
+            let Some((at, total)) = strongest.map(|at| (at, free[at][3])) else {
+                break;
+            };
+            if total < least {
+                break;
+            }
+            let [r, g, b, _] = free[at].map(|sum| (sum / total).round() as u8);
+            accents.push(Color::rgb(r, g, b));
+            // The others have to matter beside the first, and look different.
+            least = least.max(total * 0.08);
+            for step in 0..5 {
+                free[(at + HUES - 2 + step) % HUES] = [0.0; 4];
+            }
         }
-        let [r, g, b] = [best[0], best[1], best[2]].map(|sum| (sum / total).round() as u8);
-        Some(Color::rgb(r, g, b))
+        accents
     }
 }
 
@@ -266,16 +281,31 @@ mod tests {
         // Mostly grey, with a little vivid orange.
         let mut pixels = vec![0xFF60_6060; 100 * 100];
         pixels[..1200].fill(0xFFFF_7A00);
-        let color = Picture::new(Pixmap::from_pixels(100, 100, pixels))
-            .accent()
-            .unwrap();
-        let [hue, saturation, _] = color.to_hsl();
-        assert!((20.0..40.0).contains(&hue) && saturation > 0.8, "{color:?}");
+        let colors = Picture::new(Pixmap::from_pixels(100, 100, pixels)).accents(3);
+        let [hue, saturation, _] = colors[0].to_hsl();
+        assert!(
+            (20.0..40.0).contains(&hue) && saturation > 0.8,
+            "{colors:?}"
+        );
+        assert_eq!(colors.len(), 1, "the grey is no colour: {colors:?}");
+    }
+
+    #[test]
+    fn several_colours_come_with_the_strongest_first() {
+        let mut pixels = vec![0xFF10_20E0; 100 * 100];
+        pixels[..3000].fill(0xFFE0_2010);
+        pixels[3000..3040].fill(0xFF20_E010);
+        let picture = Picture::new(Pixmap::from_pixels(100, 100, pixels));
+        let hues: Vec<f32> = picture.accents(3).iter().map(|c| c.to_hsl()[0]).collect();
+        assert_eq!(hues.len(), 2, "a trace of green does not count: {hues:?}");
+        assert!((220.0..250.0).contains(&hues[0]), "{hues:?}");
+        assert!(!(20.0..340.0).contains(&hues[1]), "{hues:?}");
+        assert_eq!(picture.accents(1).len(), 1);
     }
 
     #[test]
     fn a_grey_picture_has_no_accent() {
-        assert_eq!(plain(10, 10, 0xFF80_8080).accent(), None);
-        assert_eq!(plain(10, 10, 0).accent(), None);
+        assert!(plain(10, 10, 0xFF80_8080).accents(2).is_empty());
+        assert!(plain(10, 10, 0).accents(2).is_empty());
     }
 }

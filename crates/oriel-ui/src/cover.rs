@@ -54,7 +54,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, covers: &mut Covers) 
     };
     let glow = state.settings.player.artwork_glow / 100.0;
     if area.w > 40.0 && glow > 0.0 && ui.is_painting() {
-        let accent = state.cover.as_ref().and_then(|cover| cover.accent);
+        let accent = state.cover.as_ref().and_then(|cover| cover.accent());
         let color = accent.unwrap_or(Color::BLACK).faded(glow * 0.8);
         ui.canvas
             .shadow(Shape::Rounded(area, radius.into()), 14.0, color);
@@ -102,7 +102,7 @@ mod tests {
         Some(Arc::new(Cover {
             ambient: picture.ambient(),
             picture,
-            accent: None,
+            accents: Vec::new(),
         }))
     }
 

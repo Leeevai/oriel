@@ -81,20 +81,25 @@ pub struct Cover {
     pub picture: Picture,
     /// Its colours without its shapes, to put behind things.
     pub ambient: Picture,
-    /// The colour that stands out.
-    pub accent: Option<Color>,
+    /// The colours that stand out, the strongest first. There may be none.
+    pub accents: Vec<Color>,
 }
 
 impl Cover {
     /// Reads an image file. `longest` is the most pixels a side has to have.
     pub fn new(bytes: &[u8], longest: usize) -> Option<Self> {
         let picture = Picture::decode(bytes, longest)?;
-        let (ambient, accent) = (picture.ambient(), picture.accent());
+        let (ambient, accents) = (picture.ambient(), picture.accents(2));
         Some(Self {
             picture,
             ambient,
-            accent,
+            accents,
         })
+    }
+
+    /// The colour that stands out most.
+    pub fn accent(&self) -> Option<Color> {
+        self.accents.first().copied()
     }
 }
 
