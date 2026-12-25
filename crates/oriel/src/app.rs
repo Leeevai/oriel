@@ -631,16 +631,17 @@ impl App {
             return;
         }
         let keys = &self.state.settings.shortcuts;
+        let show = |page| Request::Show(View::Page(page));
         let wanted = [
             (Request::Toggle, keys.toggle.clone()),
-            (
-                Request::Show(View::Page(Page::Clipboard)),
-                keys.clipboard.clone(),
-            ),
-            (
-                Request::Show(View::Page(Page::Launcher)),
-                keys.launcher.clone(),
-            ),
+            (show(Page::Clipboard), keys.clipboard.clone()),
+            (show(Page::Launcher), keys.launcher.clone()),
+            (show(Page::Notes), keys.notes.clone()),
+            (show(Page::Calendar), keys.calendar.clone()),
+            (show(Page::Timers), keys.timers.clone()),
+            (show(Page::Counters), keys.counters.clone()),
+            (show(Page::Shelf), keys.shelf.clone()),
+            (show(Page::Stats), keys.stats.clone()),
             (Request::Hide, keys.hide.clone()),
             (
                 Request::Media(MediaCommand::Toggle),

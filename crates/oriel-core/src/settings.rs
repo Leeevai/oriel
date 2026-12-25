@@ -965,6 +965,18 @@ settings! {
         clipboard: String = "CmdOrCtrl+Shift+V".into(), "Open the clipboard", Kind::Shortcut;
         /// Open the launcher.
         launcher: String = String::new(), "Open the launcher", Kind::Shortcut;
+        /// Open the notes.
+        notes: String = String::new(), "Open the notes", Kind::Shortcut;
+        /// Open the calendar.
+        calendar: String = String::new(), "Open the calendar", Kind::Shortcut;
+        /// Open the timers.
+        timers: String = String::new(), "Open the timers", Kind::Shortcut;
+        /// Open the counters.
+        counters: String = String::new(), "Open the counters", Kind::Shortcut;
+        /// Open the shelf.
+        shelf: String = String::new(), "Open the shelf", Kind::Shortcut;
+        /// Open the stats.
+        stats: String = String::new(), "Open the stats", Kind::Shortcut;
         /// Hide Oriel, or show it again.
         hide: String = String::new(), "Hide Oriel", Kind::Shortcut;
         /// Play or pause.

@@ -237,6 +237,12 @@ Keys that work in every app.
 | **Open the panel**<br>Open or close the panel. | `shortcuts.toggle` | CmdOrCtrl+Shift+Space | keys such as `Ctrl+Shift+V` |
 | **Open the clipboard**<br>Open the clipboard history. | `shortcuts.clipboard` | CmdOrCtrl+Shift+V | keys such as `Ctrl+Shift+V` |
 | **Open the launcher**<br>Open the launcher. | `shortcuts.launcher` | None | keys such as `Ctrl+Shift+V` |
+| **Open the notes**<br>Open the notes. | `shortcuts.notes` | None | keys such as `Ctrl+Shift+V` |
+| **Open the calendar**<br>Open the calendar. | `shortcuts.calendar` | None | keys such as `Ctrl+Shift+V` |
+| **Open the timers**<br>Open the timers. | `shortcuts.timers` | None | keys such as `Ctrl+Shift+V` |
+| **Open the counters**<br>Open the counters. | `shortcuts.counters` | None | keys such as `Ctrl+Shift+V` |
+| **Open the shelf**<br>Open the shelf. | `shortcuts.shelf` | None | keys such as `Ctrl+Shift+V` |
+| **Open the stats**<br>Open the stats. | `shortcuts.stats` | None | keys such as `Ctrl+Shift+V` |
 | **Hide Oriel**<br>Hide Oriel, or show it again. | `shortcuts.hide` | None | keys such as `Ctrl+Shift+V` |
 | **Play or pause**<br>Play or pause. | `shortcuts.play_pause` | None | keys such as `Ctrl+Shift+V` |
 | **Next track**<br>Go to the next track. | `shortcuts.next` | None | keys such as `Ctrl+Shift+V` |
