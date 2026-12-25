@@ -12,6 +12,8 @@ pub struct Cache {
     corners: HashMap<[u32; 2], Rc<Corner>>,
     /// Spare memory for the coverage of a row.
     pub(crate) cover: Vec<u8>,
+    /// The same for a second shape.
+    pub(crate) cut: Vec<u8>,
 }
 
 impl Cache {

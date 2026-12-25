@@ -140,8 +140,39 @@ impl<'a> Canvas<'a> {
     /// Fills a shape.
     pub fn fill(&mut self, shape: Shape, paint: impl Into<Paint>) {
         let shader = self.shader(paint);
-        let silhouette = self.silhouette(shape);
+        let silhouette = self.silhouette(shape, 0);
         self.fill_silhouette(&silhouette, &shader);
+    }
+
+    /// Draws a line of `width` along the inside of a shape's edge.
+    pub fn outline(&mut self, shape: Shape, width: f32, paint: impl Into<Paint>) {
+        let shader = self.shader(paint);
+        let width = ((width * self.scale).round() as i32).max(1);
+        let outer = self.silhouette(shape, 0);
+        let inner = self.silhouette(shape, width);
+        let (bounds, hole) = (outer.bounds(), inner.bounds());
+        let rows = bounds.intersect(self.state.clip);
+        let mut cover = take(&mut self.cache.cover);
+        let mut cut = take(&mut self.cache.cut);
+        cover.resize(bounds.width(), 0);
+        cut.resize(hole.width(), 0);
+        for y in rows.y0..rows.y1 {
+            outer.row(y, &mut cover);
+            let empty = inner.row(y, &mut cut);
+            // Positions inside the hole, as positions in `cover`.
+            let place = |i: usize| (hole.x0 - bounds.x0 + i as i32).clamp(0, cover.len() as i32);
+            let (from, to) = (place(empty.start) as usize, place(empty.end) as usize);
+            for i in (0..empty.start).chain(empty.end..cut.len()) {
+                let at = hole.x0 - bounds.x0 + i as i32;
+                if let Some(c) = usize::try_from(at).ok().and_then(|at| cover.get_mut(at)) {
+                    *c = c.saturating_sub(cut[i]);
+                }
+            }
+            self.blend(bounds.x0, y, Cover::Mask(&cover[..from]), &shader);
+            self.blend(bounds.x0 + to as i32, y, Cover::Mask(&cover[to..]), &shader);
+        }
+        self.cache.cover = cover;
+        self.cache.cut = cut;
     }
 
     fn shader(&self, paint: impl Into<Paint>) -> Shader {
@@ -155,14 +186,19 @@ impl<'a> Canvas<'a> {
             .corner(radius, Corner::smooth_within(radius, self.smooth, limit))
     }
 
-    fn silhouette(&mut self, shape: Shape) -> Silhouette {
+    /// The pixels of a shape whose edges are moved `inset` pixels inwards.
+    fn silhouette(&mut self, shape: Shape, inset: i32) -> Silhouette {
         let Shape::Rounded(area, radii) = shape;
-        let body = self.pixels(area);
-        let limit = body.width().min(body.height()) as f32 / 2.0;
-        let corners = radii
-            .list()
-            .map(|radius| self.corner(radius * self.scale, limit));
-        Silhouette { body, corners }
+        let outer = self.pixels(area);
+        let limit = outer.width().min(outer.height()) as f32 / 2.0;
+        let corners = radii.list().map(|radius| {
+            let radius = (radius * self.scale).min(limit) - inset as f32;
+            self.corner(radius, limit - inset as f32)
+        });
+        Silhouette {
+            body: outer.grown(-inset),
+            corners,
+        }
     }
 
     fn fill_silhouette(&mut self, shape: &Silhouette, shader: &Shader) {
@@ -323,5 +359,20 @@ mod tests {
             (0x8080_0000, 0x8080_0000, 0)
         );
         assert_eq!(map.row(2)[10], 0);
+    }
+
+    #[test]
+    fn an_outline_is_hollow() {
+        let shape = Shape::Rounded(Rect::new(2.0, 2.0, 16.0, 16.0), 5.0.into());
+        let map = draw(1.0, |canvas| canvas.outline(shape, 2.0, RED));
+        assert_eq!(drawn(&map), PxRect::new(2, 2, 18, 18));
+        assert_eq!(
+            [2, 3, 4, 10, 16, 17].map(|x| map.row(10)[x] >> 24),
+            [255, 255, 0, 0, 255, 255]
+        );
+        assert_eq!(
+            [2, 3, 4, 10].map(|y| map.row(y)[10] >> 24),
+            [255, 255, 0, 0]
+        );
     }
 }
