@@ -342,9 +342,12 @@ impl Settings {
     }
 
     /// Reads a settings file. What is missing, unknown or wrong in it gets its
-    /// default, and everything else is kept.
-    pub fn from_json(text: &str) -> Self {
-        let file: Value = serde_json::from_str(text).unwrap_or_default();
+    /// default, and everything else is kept. If the file as a whole makes no sense,
+    /// this says where it goes wrong.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        // Some editors begin a file with a mark that nobody can see.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let file: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
         let mut all = serde_json::to_value(Self::default()).unwrap_or_default();
         for entry in entries() {
             let (section, name) = entry.key.split_once('.').unwrap_or_default();
@@ -353,7 +356,7 @@ impl Settings {
                 all[section][name] = value;
             }
         }
-        serde_json::from_value(all).unwrap_or_default()
+        serde_json::from_value(all).map_err(|error| error.to_string())
     }
 
     /// Writes a settings file.
@@ -1233,13 +1236,23 @@ mod tests {
         let settings = Settings::from_json(
             r#"{"panel": {"width": 700, "shape": 3, "unknown": 1}, "player": 5, "other": {},
                 "clipboard": {"ignore_apps": ["  1Password ", ""]}}"#,
-        );
+        )
+        .unwrap();
         assert_eq!(settings.panel.width, 700.0);
         assert_eq!(settings.panel.shape, Shape::Auto);
         assert_eq!(settings.player, Player::default());
         assert_eq!(settings.clipboard.ignore_apps, ["1Password"]);
-        assert_eq!(Settings::from_json("not json"), Settings::default());
-        assert_eq!(Settings::from_json("[]"), Settings::default());
+        assert_eq!(Settings::from_json("[]"), Ok(Settings::default()));
+    }
+
+    #[test]
+    fn a_file_that_makes_no_sense_is_not_taken_for_defaults() {
+        let missing_comma = "{\"panel\": {\"width\": 700 \"height\": 90}}";
+        let error = Settings::from_json(missing_comma).unwrap_err();
+        assert!(error.contains("line 1 column 25"), "{error}");
+        assert!(Settings::from_json("").is_err());
+        let marked = "\u{feff}{\"panel\": {\"width\": 700}}";
+        assert_eq!(Settings::from_json(marked).unwrap().panel.width, 700.0);
     }
 
     #[test]
@@ -1248,7 +1261,7 @@ mod tests {
         settings.player.ignore_apps = vec!["Safari".into()];
         settings.panel.pages = vec![Page::Stats, Page::Home];
         settings.player.announce_seconds = 4.5;
-        assert_eq!(Settings::from_json(&settings.to_json()), settings);
+        assert_eq!(Settings::from_json(&settings.to_json()), Ok(settings));
     }
 
     #[test]

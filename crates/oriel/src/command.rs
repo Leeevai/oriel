@@ -136,12 +136,18 @@ impl Command {
     /// Does it without an Oriel that runs, as far as that is possible.
     pub fn alone(self, folders: &Folders) -> Result<String, String> {
         let file = folders.settings_file();
-        let mut settings = Kept::new(file.clone())
-            .read()
-            .map_or_else(Settings::default, |text| Settings::from_json(&text));
+        let text = Kept::new(file.clone()).read();
+        let read = text.map_or_else(
+            || Ok(Settings::default()),
+            |text| Settings::from_json(&text),
+        );
+        if let Self::Path(place) = self {
+            return Ok(place.path(folders, &read.unwrap_or_default()));
+        }
+        let mut settings =
+            read.map_err(|error| format!("cannot read {}: {error}", file.display()))?;
         let changes = match self {
             Self::Get(entries) => return Ok(describe(&entries, &settings)),
-            Self::Path(place) => return Ok(place.path(folders, &settings)),
             // The system keeps the list of what opens at login, not the file.
             Self::Set(key, value) if key != "general.launch_at_login" => vec![(key, value)],
             Self::Theme(theme) => theme.changes(&settings),
@@ -369,6 +375,13 @@ mod tests {
         );
         assert!(run("next").unwrap_err().contains("does not run"));
         assert!(run("set general.launch_at_login on").is_err());
+        // Nothing overwrites a file that somebody has to repair.
+        std::fs::write(folders.settings_file(), "{").unwrap();
+        let error = run("set stats.enabled off").unwrap_err();
+        assert!(error.contains("settings.json"), "{error}");
+        assert!(run("path").is_ok());
+        let left = std::fs::read_to_string(folders.settings_file());
+        assert_eq!(left.unwrap(), "{");
         std::fs::remove_dir_all(root).unwrap();
     }
 

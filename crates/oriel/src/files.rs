@@ -49,7 +49,20 @@ impl Kept {
 
     /// What the file says, if there is one.
     pub fn read(&self) -> Option<String> {
-        fs::read_to_string(&self.path).ok()
+        let bytes = fs::read(&self.path).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Copies a file that makes no sense to a place where it stays, so that whoever
+    /// wrote it can repair it.
+    pub fn set_aside(&self, why: &str) {
+        let mut aside = self.path.clone().into_os_string();
+        aside.push(".broken");
+        let done = match fs::copy(&self.path, &aside) {
+            Ok(_) => format!("it is kept as {}", aside.display()),
+            Err(error) => format!("it could not be kept: {error}"),
+        };
+        eprintln!("oriel: cannot read {}: {why}; {done}", self.path.display());
     }
 
     /// Has it written at a time. More changes until then are written with it.
@@ -100,6 +113,23 @@ mod tests {
         assert_eq!(kept.due(), None);
         let left = fs::read_dir(path.parent().unwrap()).unwrap().count();
         assert_eq!(left, 1, "nothing else is left behind");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_file_that_makes_no_sense_is_kept() {
+        let folder = folder("aside");
+        let path = folder.join("settings.json");
+        write(&path, "{\"panel\"").unwrap();
+        let mut kept = Kept::new(path.clone());
+        kept.set_aside("it ends too early");
+        kept.changed(0.0);
+        kept.save(0.0, || "{}".into());
+        assert_eq!(kept.read().as_deref(), Some("{}"));
+        let aside = fs::read_to_string(folder.join("settings.json.broken"));
+        assert_eq!(aside.unwrap(), "{\"panel\"");
+        fs::write(&path, [0xFF, 0xFE, b'{', 0]).unwrap();
+        assert!(kept.read().is_some(), "it is there, whatever it is");
         fs::remove_dir_all(folder).ok();
     }
 

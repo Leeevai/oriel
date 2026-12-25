@@ -140,7 +140,12 @@ impl App {
         let settings_file = Kept::new(folders.settings_file());
         let known = settings_file.read();
         let first = known.is_none();
-        let settings = known.map_or_else(Settings::default, |text| Settings::from_json(&text));
+        let settings = known.map_or_else(Settings::default, |text| {
+            Settings::from_json(&text).unwrap_or_else(|error| {
+                settings_file.set_aside(&error);
+                Settings::default()
+            })
+        });
         // Until the window system says otherwise.
         let screen = Screen {
             size: Size {

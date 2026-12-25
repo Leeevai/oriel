@@ -187,7 +187,7 @@ mod tests {
         for theme in THEMES {
             theme.apply(&mut settings.appearance);
             let read = Settings::from_json(&settings.to_json());
-            assert_eq!(read, settings, "{}", theme.name);
+            assert_eq!(read.as_ref(), Ok(&settings), "{}", theme.name);
         }
     }
 }
