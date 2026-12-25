@@ -1,7 +1,7 @@
 //! The one window. It is above all others, and a click does not give it the
 //! keyboard.
 
-use super::{events, surface::Surface};
+use super::{drop, events, surface::Surface};
 use crate::runtime::{Runtime, with};
 use oriel_draw::{Pixmap, PxRect};
 use oriel_ui::{Button, Event, Keyboard, Pointer};
@@ -353,7 +353,10 @@ unsafe extern "system" fn answer(
         WM_ENDSESSION if wparam.0 != 0 => {
             with(|runtime| runtime.handler.stop(&mut runtime.host));
         }
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => {
+            drop::forbid(window);
+            unsafe { PostQuitMessage(0) };
+        }
         _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
     LRESULT(0)

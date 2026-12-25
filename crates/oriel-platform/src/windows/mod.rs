@@ -3,6 +3,7 @@
 mod apps;
 mod clipboard;
 mod com;
+mod drop;
 mod events;
 mod files;
 mod frames;
@@ -94,6 +95,7 @@ impl WinHost {
                 unsafe { PostMessageW(Some(window), window::DELIVER, one, other) }.ok();
             }
         });
+        drop::allow(window.handle())?;
         let (displays, places) = screens::find();
         let clipboard = clipboard::Clipboard::new(window.handle(), proxy.clone());
         Ok(Self {
