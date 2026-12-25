@@ -12,6 +12,7 @@ mod event;
 mod look;
 pub mod motion;
 mod ui;
+pub mod widgets;
 
 pub use event::{Button, Event, Key, Modifiers, Pointer};
 pub use look::Look;
