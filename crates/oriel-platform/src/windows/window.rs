@@ -31,13 +31,13 @@ use windows::{
                 LoadCursorW, MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW,
                 SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SetCoalescableTimer, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow,
-                WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
-                WM_DPICHANGED, WM_ENDSESSION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-                WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_INPUT, WM_KEYDOWN, WM_KILLFOCUS,
-                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
-                WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SYSCHAR,
-                WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLIPBOARDUPDATE, WM_CLOSE, WM_DESTROY,
+                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_IME_COMPOSITION,
+                WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_INPUT,
+                WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+                WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
+                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -343,6 +343,7 @@ unsafe extern "system" fn answer(
         WM_IME_ENDCOMPOSITION => {
             with(|runtime| runtime.event(Event::Composing(String::new())));
         }
+        WM_CLIPBOARDUPDATE => with(|runtime| runtime.host.clipboard.read()),
         WM_CLOSE => {
             with(|runtime| runtime.handler.stop(&mut runtime.host));
             unsafe { DestroyWindow(window) }.ok();

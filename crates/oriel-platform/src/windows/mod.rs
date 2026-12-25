@@ -1,7 +1,10 @@
 //! Windows: a program that is only in its one window.
 
+mod clipboard;
+mod com;
 mod events;
 mod frames;
+mod programs;
 mod screens;
 mod surface;
 mod window;
@@ -70,6 +73,7 @@ pub(crate) struct WinHost {
     mouse: events::Mouse,
     keyboard: Keyboard,
     typing: events::Typing,
+    clipboard: clipboard::Clipboard,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
 }
@@ -87,6 +91,7 @@ impl WinHost {
             }
         });
         let (displays, places) = screens::find();
+        let clipboard = clipboard::Clipboard::new(window.handle(), proxy.clone());
         Ok(Self {
             clock: Clock::new(),
             displays,
@@ -101,6 +106,7 @@ impl WinHost {
             mouse: events::Mouse::default(),
             keyboard: Keyboard::default(),
             typing: events::Typing::default(),
+            clipboard,
             sampler: None,
         })
     }
@@ -355,7 +361,9 @@ impl Host for WinHost {
         }
     }
 
-    fn watch_clipboard(&mut self, _on: bool) {}
+    fn watch_clipboard(&mut self, on: bool) {
+        self.clipboard.watch(on);
+    }
 
     // The calendar of Windows is only for programs from its store. Those that a
     // link leads to work here too.
@@ -370,10 +378,12 @@ impl Host for WinHost {
         String::new()
     }
 
-    fn copy(&mut self, _clip: &Clip) {}
+    fn copy(&mut self, clip: &Clip) {
+        self.clipboard.write(clip);
+    }
 
     fn paste(&mut self) -> Option<String> {
-        None
+        clipboard::text(self.window.handle())
     }
 
     fn open(&mut self, _path: &str) {}
