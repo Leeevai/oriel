@@ -163,7 +163,10 @@ impl Shell {
 
     /// Goes to the page that translates, with a text on it.
     pub fn translate(&mut self, state: &State, text: String, now: f64) {
-        self.panel.local.translate.set(text);
+        let draft = &mut self.panel.local.translate;
+        draft.set(text);
+        // The page itself would only ask once it can be seen.
+        self.panel.actions.extend(draft.asks(state));
         self.panel.local.starts_search = true;
         let stays = !self.is_open();
         self.open(state, Some(View::Page(Page::Translate)), stays, now);

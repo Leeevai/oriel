@@ -50,6 +50,15 @@ impl Draft {
         self.from = None;
     }
 
+    /// What there is to ask, once the text or a language has changed.
+    pub fn asks(&mut self, state: &State) -> Option<Action> {
+        let question = self.question(state);
+        (question != self.asked).then(|| {
+            self.asked.clone_from(&question);
+            Action::Translate(question)
+        })
+    }
+
     /// The language to translate into, and the one for text that is in it already.
     fn pair(&self, state: &State) -> (&'static str, &'static str) {
         let settings = &state.settings.translate;
@@ -93,12 +102,10 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let row = Rect::new(area.x, area.y + ABOVE, area.w, ROW);
     let place = row.centered(SWAP, SWAP);
     swap_button(ui, place, state, panel);
-    // Whatever changed, the text or a language, is asked again.
-    let draft = &mut panel.local.translate;
-    let question = draft.question(state);
-    if !ui.is_painting() && question != draft.asked {
-        draft.asked.clone_from(&question);
-        panel.actions.push(Action::Translate(question));
+    if !ui.is_painting()
+        && let Some(action) = panel.local.translate.asks(state)
+    {
+        panel.actions.push(action);
         ui.redraw_everything();
     }
 }
