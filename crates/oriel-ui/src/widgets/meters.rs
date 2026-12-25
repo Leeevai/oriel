@@ -1,7 +1,7 @@
 //! Showing how much of something is used.
 
 use crate::Ui;
-use oriel_draw::{Color, Rect};
+use oriel_draw::{Color, Path, Rect};
 
 impl Ui<'_> {
     /// A bar that is filled up to `share`, from 0 to 1.
@@ -16,6 +16,20 @@ impl Ui<'_> {
                 ..area
             };
             self.canvas.rounded(filled, radius, color);
+        }
+    }
+
+    /// A ring that is closed up to `share`, as large as fits into `area`.
+    pub fn ring(&mut self, area: Rect, thickness: f32, share: f32, color: Color) {
+        let radius = (area.w.min(area.h) - thickness) / 2.0;
+        let mut path = Path::new();
+        path.arc(area.center(), radius, 0.0, 1.0);
+        self.canvas.stroke_path(&path, thickness, color.faded(0.22));
+        let share = share.clamp(0.0, 1.0);
+        if share > 0.0 {
+            let mut path = Path::new();
+            path.arc(area.center(), radius, 0.0, share);
+            self.canvas.stroke_path(&path, thickness, color);
         }
     }
 }
