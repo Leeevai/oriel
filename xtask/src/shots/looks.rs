@@ -1,11 +1,12 @@
 //! The panel in situations that are easy to forget.
 
-use super::{CLIPBOARD, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS};
+use super::{CALENDAR, CLIPBOARD, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS};
 use oriel_core::{
+    calendar::{Access, Agenda},
     launcher::Uses,
     media::MediaState,
     notes::{Note, Notes},
-    settings::{Background, Gauge, Graph, Icons, Metric, Shape},
+    settings::{Background, Gauge, Graph, Icons, Metric, SECTIONS, Shape},
     stats::DiskInfo,
     timers::{Command, Over, Phase, Plan},
 };
@@ -140,6 +141,29 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("launcher-menu", 310.0, LAUNCHER).then(|shell, state, now| {
         click(shell, state, (200.0, 130.0), Button::Secondary, now);
     }),
+    Shot::new("calendar-day", 280.0, CALENDAR).then(|shell, state, now| {
+        click(shell, state, (155.0, 150.0), Button::Primary, now);
+        move_to(shell, state, (400.0, 90.0), now);
+    }),
+    Shot::new("calendar-month", 280.0, CALENDAR).then(|shell, state, now| {
+        for key in [Key::PageDown, Key::PageDown, Key::Left] {
+            press(shell, state, key, now);
+        }
+    }),
+    Shot::new("calendar-numbers", 280.0, CALENDAR).with(|state| {
+        state.settings.calendar.week_numbers = true;
+        state.first_day = chrono::Weekday::Sun;
+        state.lost_calendars = vec![("https://example.org/a.ics".into(), "404".into())];
+    }),
+    Shot::new("calendar-new", 280.0, CALENDAR).with(|state| {
+        state.agenda = Agenda::default();
+    }),
+    Shot::new("calendar-denied", 280.0, CALENDAR).with(|state| {
+        state.agenda = Agenda::default();
+        state.access = Access::Denied;
+    }),
+    Shot::new("calendar-narrow", 280.0, CALENDAR).with(narrow),
+    Shot::new("calendar-light", 280.0, CALENDAR).with(light),
     Shot::new("notes-empty", 310.0, NOTES).with(|state| state.notes = known_notes(&[])),
     Shot::new("notes-new", 310.0, NOTES).then(|shell, state, now| {
         click(shell, state, (173.0, 49.0), Button::Primary, now);
@@ -275,6 +299,8 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("settings-6", 360.0, SETTINGS).then(section::<6>),
     Shot::new("settings-7", 360.0, SETTINGS).then(section::<7>),
     Shot::new("settings-8", 360.0, SETTINGS).then(section::<8>),
+    Shot::new("settings-9", 360.0, SETTINGS).then(section::<9>),
+    Shot::new("settings-10", 360.0, SETTINGS).then(section::<10>),
     Shot::new("settings-found", 360.0, SETTINGS)
         .with(|state| state.settings.stats.interval = 5.0)
         .then(|shell, state, now| {
@@ -292,7 +318,7 @@ pub(super) const LOOKS: &[Shot] = &[
             state.settings.shortcuts.next = "F9".into();
         })
         .then(|shell, state, now| {
-            section::<9>(shell, state, now);
+            section::<11>(shell, state, now);
             click(shell, state, (430.0, 193.0), Button::Primary, now);
         }),
     Shot::new("settings-narrow", 360.0, SETTINGS)
@@ -378,6 +404,17 @@ fn type_in(shell: &mut Shell, state: &State, text: &str, now: f64) {
 
 /// Shows one section of the settings.
 fn section<const INDEX: usize>(shell: &mut Shell, state: &State, now: f64) {
-    let y = 84.0 + 28.0 * INDEX as f32;
+    let mut y = 84.0 + 28.0 * INDEX as f32;
+    if INDEX > 7 {
+        // The last ones only come into sight at the end of the list.
+        move_to(shell, state, (80.0, 200.0), now);
+        let down = Event::Scrolled {
+            dx: 0.0,
+            dy: -1000.0,
+            exact: true,
+        };
+        shell.handle(state, Some(down), now);
+        y -= 28.0 * SECTIONS.len() as f32 - 256.0;
+    }
     click(shell, state, (80.0, y), Button::Primary, now);
 }

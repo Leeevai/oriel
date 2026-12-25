@@ -52,6 +52,7 @@ const HOME: Option<View> = Some(View::Page(Page::Home));
 const SHELF: Option<View> = Some(View::Page(Page::Shelf));
 const CLIPBOARD: Option<View> = Some(View::Page(Page::Clipboard));
 const LAUNCHER: Option<View> = Some(View::Page(Page::Launcher));
+const CALENDAR: Option<View> = Some(View::Page(Page::Calendar));
 const NOTES: Option<View> = Some(View::Page(Page::Notes));
 const STATS: Option<View> = Some(View::Page(Page::Stats));
 const TIMERS: Option<View> = Some(View::Page(Page::Timers));
@@ -64,6 +65,7 @@ const SHOTS: &[Shot] = &[
     Shot::new("clipboard", 300.0, CLIPBOARD),
     Shot::new("shelf", 200.0, SHELF),
     Shot::new("launcher", 310.0, LAUNCHER),
+    Shot::new("calendar", 280.0, CALENDAR),
     Shot::new("notes", 310.0, NOTES),
     Shot::new("stats", 280.0, STATS),
     Shot::new("timers", 240.0, TIMERS),

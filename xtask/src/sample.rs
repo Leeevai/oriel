@@ -1,6 +1,8 @@
 //! A computer that does not exist, to have something to show.
 
+use chrono::{NaiveTime, TimeDelta};
 use oriel_core::{
+    calendar::{Access, Event},
     clipboard::ClipContent,
     launcher::App,
     media::MediaState,
@@ -114,6 +116,26 @@ pub fn state(settings: Settings, scale: f32) -> State {
         changed: state.unix - minutes_ago * 60_000,
     });
     state.notes.take_in(notes.collect());
+    state.access = Access::Unasked;
+    let midnight = state.time.date().and_time(NaiveTime::MIN);
+    let events = EVENTS.iter().map(|(day, (from, to), title, place, color)| {
+        let at = |minutes: i64| midnight + TimeDelta::days(*day) + TimeDelta::minutes(minutes);
+        let is_call = place.is_empty() && *title != "Lantern night";
+        Event {
+            title: (*title).into(),
+            start: at(*from),
+            end: at(*to),
+            all_day: (to - from) % DAY == 0,
+            place: (*place).into(),
+            link: if is_call {
+                "https://meet.google.com/abc-defg-hij".into()
+            } else {
+                String::new()
+            },
+            color: Some(*color),
+        }
+    });
+    state.agenda.set("sample", events.collect());
     for (name, times) in [("Browser", 9), ("Editor", 7), ("Chat", 5), ("Mail", 3)] {
         for _ in 0..times {
             state.uses.count(&path(name), state.unix);
@@ -121,6 +143,36 @@ pub fn state(settings: Settings, scale: f32) -> State {
     }
     state
 }
+
+/// Minutes in a day.
+const DAY: i64 = 24 * 60;
+const BLUE: [u8; 3] = [0x3D, 0x9B, 0xFF];
+const GREEN: [u8; 3] = [0x30, 0xD1, 0x58];
+const PINK: [u8; 3] = [0xFF, 0x5C, 0x8A];
+
+/// Which day after today, from when to when in minutes, what, where, and its colour.
+type Planned = (i64, (i64, i64), &'static str, &'static str, [u8; 3]);
+
+/// What happens around that afternoon.
+const EVENTS: &[Planned] = &[
+    (-7, (600, 660), "Sail repair", "Harbour workshop", GREEN),
+    (-4, (1080, 1200), "Choir", "Old customs house", PINK),
+    (-1, (0, 2 * DAY), "Mira is in town", "", PINK),
+    (0, (420, 480), "Morning swim", "East pier", GREEN),
+    (0, (570, 600), "Standup", "", BLUE),
+    (0, (840, 900), "Tide tables review", "Room 4", BLUE),
+    (0, (875, 905), "Call with the lighthouse", "", BLUE),
+    (0, (1080, 1200), "Choir", "Old customs house", PINK),
+    (1, (570, 600), "Standup", "", BLUE),
+    (1, (720, 780), "Lunch with Noor", "The Net Loft", GREEN),
+    (4, (0, DAY), "Lantern night", "", PINK),
+    (4, (1260, 1500), "Lanterns on the water", "East pier", PINK),
+    (6, (840, 900), "Tide tables review", "Room 4", BLUE),
+    (9, (600, 630), "Dentist", "12 Mill Lane", GREEN),
+    (13, (840, 900), "Tide tables review", "Room 4", BLUE),
+    (17, (0, 5 * DAY), "Days off", "", GREEN),
+    (24, (1080, 1200), "Choir", "Old customs house", PINK),
+];
 
 /// The notes on that computer, and how many minutes ago they were written.
 const NOTES: &[(&str, u64)] = &[
