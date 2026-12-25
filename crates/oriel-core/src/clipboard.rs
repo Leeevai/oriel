@@ -89,9 +89,12 @@ impl ClipContent {
     pub fn preview(&self, max_chars: usize) -> String {
         match self {
             ClipContent::Text { text, .. } => {
-                let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                let mut out: String = collapsed.chars().take(max_chars).collect();
-                if collapsed.chars().count() > max_chars {
+                // Only as far as it is needed: this can be megabytes of text.
+                let words = text.split_whitespace();
+                let spaced = words.flat_map(|word| std::iter::once(' ').chain(word.chars()));
+                let mut chars = spaced.skip(1);
+                let mut out: String = chars.by_ref().take(max_chars).collect();
+                if chars.next().is_some() {
                     out.push('…');
                 }
                 out
