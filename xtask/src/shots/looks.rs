@@ -308,6 +308,23 @@ pub(super) const LOOKS: &[Shot] = &[
             count(state, &[("Tea", 240, 240)]);
         })
         .then(|shell, state, now| click(shell, state, MORE, Button::Primary, now)),
+    Shot::new("home-notch-pages-light", 320.0, HOME)
+        .with(|state| {
+            notch(state);
+            light(state);
+        })
+        .then(|shell, state, now| {
+            click(shell, state, MORE, Button::Primary, now);
+            press(shell, state, Key::Down, now);
+        }),
+    Shot::new("home-notch-choose", 320.0, HOME)
+        .with(notch)
+        .then(|shell, state, now| {
+            click(shell, state, MORE, Button::Primary, now);
+            press(shell, state, Key::Up, now);
+            press(shell, state, Key::Enter, now);
+        }),
+    Shot::new("translate-notch", 280.0, TRANSLATE).with(notch),
     Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
     Shot::new("home-idle-calm", 200.0, HOME).with(|state| {
         nothing_plays(state);

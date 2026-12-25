@@ -59,6 +59,8 @@ altogether.
 ## The pages
 
 You decide which pages there are, and in which order: *Pages* in the settings of the panel.
+Where there is no room for all of their icons, such as beside a notch, the others are in the
+menu of “…”.
 
 ### Home
 

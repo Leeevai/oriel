@@ -40,6 +40,8 @@ Versioning](https://semver.org/).
   covers more than a third of the menu bar, and what matters least gives way first.
 - The page that is open always has its icon at the top. Where not all of them fit, it takes
   the last place before “…”.
+- The menu of “…” shows the icons of the pages and the keys that lead to them. *Choose
+  pages…* opens the setting for which there are, and in which order.
 - A narrow *Closed width* brings what is in the closed shape closer together.
 - On the closed shape, the ring of a countdown is beside its time when something else is at the
   left, such as the clock.

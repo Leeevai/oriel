@@ -1,7 +1,11 @@
 //! The row at the top of the open panel.
 
-use crate::{Id, State, Ui, View, spoken::Kind};
-use oriel_core::stats::BatteryInfo;
+use crate::{
+    Id, State, Ui, View,
+    pages::{self, Local},
+    spoken::Kind,
+};
+use oriel_core::{keys::Chord, stats::BatteryInfo};
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 
 /// Width of an icon with the space around it.
@@ -20,10 +24,11 @@ pub(crate) fn draw(
     notch: Option<Rect>,
     state: &State,
     current: View,
+    local: &mut Local,
 ) -> Option<View> {
     let (mut left, mut right) = sides(area, notch);
     let views = View::all(state);
-    let (settings, pages) = views.split_last()?;
+    let (settings, others) = views.split_last()?;
     let mut picked = None;
     // The settings are apart, at the other end.
     let corner = right.cut_right(PILL.0);
@@ -51,8 +56,8 @@ pub(crate) fn draw(
         left.w = (right.right() - 8.0 - left.x).max(0.0);
     }
     right.cut_right(3.0);
-    let places = places(left, notch.map(|_| right), pages.len());
-    let (shown, hidden) = split(pages, places.len(), current);
+    let places = places(left, notch.map(|_| right), others.len());
+    let (shown, hidden) = split(others, places.len(), current);
     let chosen = hidden.iter().position(|view| *view == current);
     let at = shown.iter().position(|view| *view == current);
     let at = at.or(chosen.map(|_| shown.len()));
@@ -80,19 +85,35 @@ pub(crate) fn draw(
     }
     if let Some(place) = places.last().filter(|_| !hidden.is_empty()) {
         let id = Id::new("more pages");
-        let place = *place;
-        let calls = hidden.iter().enumerate();
-        let calls = calls.filter(|(_, view)| view.calls(state));
+        let place = place.centered(place.w, 26.0);
+        let calls = hidden
+            .iter()
+            .enumerate()
+            .filter(|(_, view)| view.calls(state));
         let calling: Vec<_> = calls.map(|(at, _)| at).collect();
-        let dots = ui.icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some());
-        ui.label(&dots, "More pages");
-        if dots.clicked {
-            let names: Vec<_> = hidden.iter().map(|view| view.name()).collect();
-            ui.open_menu(id, place.centered(TAB, 24.0), &names, chosen)
-                .with_dots(calling.clone());
+        let on = chosen.is_some();
+        let response = ui.icon_button(id, place, Icon::DotsThree, 16.0, on);
+        ui.tip(&response, place, "More pages");
+        if response.clicked {
+            let mut names: Vec<_> = hidden.iter().map(|view| view.name()).collect();
+            let mut icons: Vec<_> = hidden.iter().map(|view| view.icon()).collect();
+            let keys = hidden.iter().map(|view| keys(&views, *view));
+            names.push("Choose pages…");
+            icons.push(Icon::SlidersHorizontal);
+            // Close to the icon, because there is not much room below a low page.
+            ui.open_menu(id, place.centered(TAB, 18.0), &names, chosen)
+                .with_icons(icons)
+                .with_keys(keys.collect())
+                .with_dots(calling.clone())
+                .line_after(hidden.len());
         }
         dot(ui, place, Id::new(id), !calling.is_empty());
-        picked = ui.picked(id).map(|at| hidden[at]).or(picked);
+        if let Some(at) = ui.picked(id) {
+            picked = hidden.get(at).copied().or_else(|| {
+                pages::settings::show(local, "panel.pages");
+                Some(*settings)
+            });
+        }
     }
     // Last, because Tab goes from one to the next as they are drawn.
     let lit = ui.ease_bool(Id::new("settings lit"), current == *settings, corner);
@@ -128,6 +149,15 @@ fn split(pages: &[View], places: usize, current: View) -> (Vec<View>, Vec<View>)
         hidden.insert(0, std::mem::replace(last, current));
     }
     (shown, hidden)
+}
+
+/// The keys that lead to a view, if there are some.
+fn keys(views: &[View], view: View) -> String {
+    let at = views.iter().position(|other| *other == view);
+    let chord = at.and_then(|at| Chord::parse(&format!("CmdOrCtrl+{}", at + 1)));
+    let chord = chord.filter(|_| at < Some(9));
+    let between = if cfg!(target_os = "macos") { "" } else { "+" };
+    chord.map_or_else(String::new, |chord| chord.caps().join(between))
 }
 
 /// Remembers how far the icon of a view can be seen.
@@ -308,12 +338,22 @@ mod tests {
         )
     }
 
+    fn show(
+        ui: &mut Ui,
+        row: Rect,
+        notch: Option<Rect>,
+        state: &State,
+        current: View,
+    ) -> Option<View> {
+        draw(ui, row, notch, state, current, &mut Local::default())
+    }
+
     #[test]
     fn icons_lead_to_their_pages() {
         let (state, mut bench) = (state(), Bench::new(440, 60));
         let home = View::Page(Page::Home);
         let mut click =
-            |x: f32, current| bench.click(x, 18.0, |ui| draw(ui, ROW, None, &state, current));
+            |x: f32, current| bench.click(x, 18.0, |ui| show(ui, ROW, None, &state, current));
         assert_eq!(click(22.0 + TAB, home), Some(View::Page(Page::Shelf)));
         assert_eq!(click(ROW.right() - 8.0, home), Some(View::Settings));
         assert_eq!(
@@ -331,7 +371,7 @@ mod tests {
         for expected in View::all(&state) {
             let mut send = |key| {
                 bench.send(Event::Key { key, held }, |ui| {
-                    draw(ui, ROW, None, &state, View::default())
+                    show(ui, ROW, None, &state, View::default())
                 })
             };
             assert_eq!(send(Key::Tab), None);
@@ -346,7 +386,7 @@ mod tests {
         let count = View::all(&state).len() - 1;
         let last = ROW.x + TAB * (count as f32 - 0.5);
         assert!(last > ROW.center().x || count < 7);
-        let page = |ui: &mut Ui| draw(ui, ROW, None, &state, View::default());
+        let page = |ui: &mut Ui| show(ui, ROW, None, &state, View::default());
         let expected = View::all(&state)[count - 1];
         assert_eq!(bench.click(last, 18.0, page), Some(expected));
     }
@@ -363,7 +403,7 @@ mod tests {
     fn icons_go_on_beside_a_notch() {
         let (state, mut bench) = (state(), Bench::new(440, 60));
         let notch = Some(Rect::new(90.0, 0.0, 200.0, 32.0));
-        let page = |ui: &mut Ui| draw(ui, ROW, notch, &state, View::default());
+        let page = |ui: &mut Ui| show(ui, ROW, notch, &state, View::default());
         let stats = Some(View::Page(Page::Stats));
         // The last one is next to the settings.
         let last = ROW.right() - PILL.0 - 9.0 - TAB / 2.0;
@@ -395,6 +435,40 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_leads_to_the_choice_of_pages() {
+        let (state, mut bench) = (state(), Bench::new(440, 200));
+        let notch = Some(Rect::new(100.0, 0.0, 280.0, 32.0));
+        let mut local = Local::default();
+        let mut page = |ui: &mut Ui| {
+            let picked = draw(ui, ROW, notch, &state, View::default(), &mut local);
+            ui.overlays(Rect::new(0.0, 0.0, 440.0, 200.0));
+            picked
+        };
+        bench.click(15.0 + TAB * 1.5, 18.0, &mut page);
+        bench.paint(&mut page);
+        let held = Modifiers::default();
+        bench.send(Event::Key { key: Key::Up, held }, &mut page);
+        let enter = Event::Key {
+            key: Key::Enter,
+            held,
+        };
+        bench.send(enter, &mut page);
+        let picked = bench.send(Event::Left, &mut page);
+        assert_eq!(picked, Some(View::Settings));
+        assert_eq!(local.sought, Some("panel.pages"));
+    }
+
+    #[test]
+    fn keys_lead_to_the_first_nine() {
+        let mut state = state();
+        state.settings.panel.pages = Page::ALL.to_vec();
+        let views = View::all(&state);
+        assert!(["⌘2", "Ctrl+2"].contains(&keys(&views, views[1]).as_str()));
+        assert!(keys(&views, views[8]).ends_with('9'));
+        assert_eq!(keys(&views, views[9]), "");
+    }
+
+    #[test]
     fn a_finished_timer_calls_from_the_menu() {
         let mut state = state();
         state.settings.panel.pages = Page::ALL.to_vec();
@@ -402,7 +476,7 @@ mod tests {
         let row = Rect::new(18.0, 0.0, 504.0, 37.0);
         let notch = Some(Rect::new(177.5, 0.0, 185.0, 32.0));
         let page = |ui: &mut Ui, state: &State| {
-            draw(ui, row, notch, state, View::default());
+            show(ui, row, notch, state, View::default());
             ui.overlays(Rect::new(0.0, 0.0, 540.0, 300.0));
         };
         let more = row.right() - PILL.0 - 9.0 - TAB / 2.0;
@@ -432,7 +506,7 @@ mod tests {
         let (state, mut bench) = (state(), Bench::new(440, 200));
         let notch = Some(Rect::new(100.0, 0.0, 280.0, 32.0));
         let page = |ui: &mut Ui| {
-            let picked = draw(ui, ROW, notch, &state, View::default());
+            let picked = show(ui, ROW, notch, &state, View::default());
             ui.overlays(Rect::new(0.0, 0.0, 440.0, 200.0));
             picked
         };

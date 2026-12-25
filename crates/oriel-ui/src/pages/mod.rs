@@ -12,7 +12,7 @@ pub(crate) mod launcher;
 mod mirror;
 mod notes;
 pub(crate) mod readings;
-mod settings;
+pub(crate) mod settings;
 pub(crate) mod shelf;
 mod stats;
 mod themes;

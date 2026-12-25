@@ -5,13 +5,15 @@ use crate::{
     spoken::{Kind, Wish},
     ui::Response,
 };
-use oriel_draw::{Color, Icon, IconStyle, Point, Rect, Shape, TextStyle};
+use oriel_draw::{Align, Color, Icon, IconStyle, Point, Rect, Shape, TextStyle};
 use std::hash::Hash;
 
 const ROW: f32 = 25.0;
 const MARGIN: f32 = 5.0;
 /// Room for a dot behind an option.
 const DOT: f32 = 14.0;
+/// Space between an option and its keys.
+const BEFORE: f32 = 18.0;
 /// How far the shadow reaches.
 const SHADOW: f32 = 32.0;
 /// The least height that is good enough for a long menu.
@@ -34,6 +36,8 @@ pub(crate) struct Menu {
     line: Option<usize>,
     /// The options where something waits for the person.
     calls: Vec<usize>,
+    /// The keys that do the same, for the first options.
+    keys: Vec<String>,
     /// Whether it begins where the anchor does, and not ends there.
     leads: bool,
     /// The option that the pointer or the keyboard is at.
@@ -51,6 +55,18 @@ impl Menu {
     /// Draws a line after the first options.
     pub fn line_after(&mut self, count: usize) -> &mut Self {
         self.line = Some(count);
+        self
+    }
+
+    /// Puts an icon before every option.
+    pub fn with_icons(&mut self, icons: Vec<Icon>) -> &mut Self {
+        self.icons = icons;
+        self
+    }
+
+    /// Shows at the right which keys do the same. The last options may have none.
+    pub fn with_keys(&mut self, keys: Vec<String>) -> &mut Self {
+        self.keys = keys;
         self
     }
 
@@ -144,6 +160,7 @@ impl Ui<'_> {
             chosen,
             line: None,
             calls: Vec::new(),
+            keys: Vec::new(),
             leads: false,
             at: None,
             by_pointer: true,
@@ -183,6 +200,7 @@ impl Ui<'_> {
                 chosen: None,
                 line: None,
                 calls: Vec::new(),
+                keys: Vec::new(),
                 leads: true,
                 at: by_keys.then_some(0),
                 by_pointer: !by_keys,
@@ -228,7 +246,9 @@ impl Ui<'_> {
         let widest = menu.width.unwrap_or_else(|| {
             let style = look.text(12.0);
             let mut width = |label: &String| self.canvas.measure(label, &style, f32::MAX).w;
-            menu.labels.iter().map(&mut width).fold(0.0, f32::max)
+            let mut widest = |texts: &[String]| texts.iter().map(&mut width).fold(0.0, f32::max);
+            let keys = widest(&menu.keys);
+            widest(&menu.labels) + if keys > 0.0 { keys + BEFORE } else { 0.0 }
         });
         menu.width = Some(widest);
         let bounds = bounds.inset(4.0);
@@ -369,6 +389,19 @@ impl Ui<'_> {
                     .icon(mark, Icon::Check, IconStyle::Outlined, color);
             }
             line.cut_left(6.0);
+            if let Some(keys) = menu.keys.get(index) {
+                let quiet = if menu.at == Some(index) {
+                    color
+                } else {
+                    look.dim
+                };
+                let style = look.text(12.0).align(Align::Right);
+                let style = TextStyle {
+                    color: quiet,
+                    ..style
+                };
+                self.silent(|ui| ui.text(line, keys, &style));
+            }
             let style = TextStyle {
                 color,
                 ..look.text(12.0)

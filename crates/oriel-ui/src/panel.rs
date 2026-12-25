@@ -541,7 +541,8 @@ impl Panel {
         }
         let open = self.place.body(self.open_size(state));
         let (row, _) = self.areas(self.view, state, body);
-        if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
+        let (notch, view) = (self.place.notch, self.view);
+        if let Some(view) = header::draw(ui, row, notch, state, view, &mut self.local) {
             // Whoever clicks on the launcher wants to type.
             self.local.starts_search = view == View::Page(Page::Launcher);
             self.turn_to(ui, state, view);
