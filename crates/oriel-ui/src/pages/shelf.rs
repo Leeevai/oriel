@@ -1,5 +1,6 @@
 //! Files put aside for a moment, to be dragged, shared or opened.
 
+use super::files;
 use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::Tone};
 use oriel_core::{format, shelf::ShelfItem};
 use oriel_draw::{Align, Icon, Rect};
@@ -116,24 +117,9 @@ fn share_name() -> &'static str {
 
 fn icon(item: &ShelfItem) -> Icon {
     if item.is_dir {
-        return Icon::Folder;
-    }
-    let extension = item
-        .name
-        .rsplit('.')
-        .next()
-        .unwrap_or_default()
-        .to_lowercase();
-    match extension.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "svg" | "bmp" | "tiff" => Icon::Image,
-        "mp4" | "mov" | "mkv" | "avi" | "webm" => Icon::FilmStrip,
-        "mp3" | "m4a" | "flac" | "wav" | "aac" | "ogg" => Icon::MusicNote,
-        "txt" | "md" | "rtf" | "doc" | "docx" | "pdf" | "pages" => Icon::FileText,
-        "rs" | "py" | "js" | "ts" | "c" | "h" | "cpp" | "go" | "java" | "swift" | "sh" => {
-            Icon::Code
-        }
-        "zip" | "tar" | "gz" | "7z" | "dmg" | "rar" => Icon::Stack,
-        _ => Icon::File,
+        Icon::Folder
+    } else {
+        files::icon(&item.name)
     }
 }
 
@@ -182,16 +168,6 @@ mod tests {
         }
         let panel = Panel::new(&state);
         (state, panel)
-    }
-
-    #[test]
-    fn icons_follow_the_kind_of_file() {
-        let (state, _) = with_files(&["photo.JPG", "notes.txt", "song.mp3", "thing"]);
-        let icons: Vec<Icon> = state.shelf.items().iter().map(icon).collect();
-        assert_eq!(
-            icons,
-            [Icon::Image, Icon::FileText, Icon::MusicNote, Icon::File]
-        );
     }
 
     #[test]

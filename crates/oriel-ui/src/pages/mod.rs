@@ -1,6 +1,7 @@
 //! The pages of the open panel.
 
 mod clipboard;
+mod files;
 pub(crate) mod home;
 mod readings;
 mod settings;
