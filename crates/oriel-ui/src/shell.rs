@@ -621,6 +621,24 @@ mod tests {
     }
 
     #[test]
+    fn a_click_on_a_notice_leads_to_what_it_was_about() {
+        let mut desk = Desk::new(Settings::default());
+        let news = News::Copied("text".into());
+        desk.shell.tell(&desk.state, news, 5.0, desk.now);
+        desk.now += 1.0;
+        desk.click(500.0, 10.0);
+        assert!(desk.shell.is_open());
+        assert_eq!(desk.shell.view(), View::Page(Page::Clipboard));
+        // Later, the panel opens where it was.
+        desk.shell.panel.view = View::Settings;
+        desk.shell.close(&desk.state, desk.now);
+        desk.now += 1.0;
+        desk.point(500.0, 400.0);
+        desk.click(500.0, 10.0);
+        assert_eq!(desk.shell.view(), View::Settings);
+    }
+
+    #[test]
     fn a_new_track_is_announced_below_the_shape() {
         let mut desk = Desk::new(Settings::default());
         desk.paint();
