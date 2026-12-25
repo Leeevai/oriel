@@ -43,6 +43,12 @@ impl View {
         }
     }
 
+    /// Whether something on it waits for the person.
+    pub fn calls(self, state: &State) -> bool {
+        let mut countdowns = state.timers.countdowns.iter();
+        self == Self::Page(Page::Timers) && countdowns.any(|countdown| countdown.over)
+    }
+
     /// Its name for people.
     pub fn name(self) -> &'static str {
         match self {

@@ -3,7 +3,7 @@
 use crate::{Id, State, Ui, View};
 use chrono::Timelike;
 use oriel_core::stats::{BatteryInfo, BatteryState};
-use oriel_draw::{Align, Icon, Rect, TextStyle};
+use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 
 /// Width of an icon with the space around it.
 const TAB: f32 = 32.0;
@@ -19,8 +19,7 @@ pub(crate) fn draw(
     state: &State,
     current: View,
 ) -> Option<View> {
-    let (left, right) = sides(area, notch);
-    let mut right = right;
+    let (mut left, mut right) = sides(area, notch);
     let views = View::all(state);
     let (settings, pages) = views.split_last()?;
     let mut picked = None;
@@ -58,6 +57,10 @@ pub(crate) fn draw(
         let left = 60.0 - f64::from(state.time.second());
         ui.redraw_at(ui.now() + left, area);
     }
+    if notch.is_none() {
+        // The icons may take all that the other side does not need.
+        left.w = (right.right() - 8.0 - left.x).max(0.0);
+    }
     // What does not fit is in a menu.
     let mut left = Rect {
         x: left.x - (TAB - PILL.0) / 2.0,
@@ -74,8 +77,13 @@ pub(crate) fn draw(
     let at = shown.iter().position(|view| *view == current);
     pill(ui, left, at.or(chosen.map(|_| shown.len())));
     for view in shown {
-        if tab(ui, left.cut_left(TAB), *view, current) {
+        let place = left.cut_left(TAB);
+        if tab(ui, place, *view, current) {
             picked = Some(*view);
+        }
+        if view.calls(state) {
+            let at = Point::new(place.center().x + 8.0, place.center().y - 7.0);
+            ui.canvas.circle(at, 2.75, ui.look.warning);
         }
     }
     if !hidden.is_empty() {
@@ -197,8 +205,10 @@ mod tests {
 
     fn state() -> State {
         let size = Size { w: 440.0, h: 300.0 };
+        let mut settings = Settings::default();
+        settings.panel.pages = vec![Page::Home, Page::Shelf, Page::Clipboard, Page::Stats];
         State::new(
-            Settings::default(),
+            settings,
             Screen {
                 size,
                 scale: 1.0,
@@ -221,6 +231,18 @@ mod tests {
             "and back"
         );
         assert_eq!(click(180.0, home), None);
+    }
+
+    #[test]
+    fn all_pages_have_an_icon_where_there_is_room() {
+        let (mut state, mut bench) = (state(), Bench::new(440, 60));
+        state.settings.panel.pages = Page::ALL.to_vec();
+        let count = View::all(&state).len() - 1;
+        let last = ROW.x + TAB * (count as f32 - 0.5);
+        assert!(last > ROW.center().x || count < 7);
+        let page = |ui: &mut Ui| draw(ui, ROW, None, &state, View::default());
+        let expected = View::all(&state)[count - 1];
+        assert_eq!(bench.click(last, 18.0, page), Some(expected));
     }
 
     #[test]
