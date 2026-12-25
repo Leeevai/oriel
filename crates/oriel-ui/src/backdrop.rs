@@ -1,8 +1,11 @@
 //! What is behind the content: the shape itself, its shadow and its edge.
 
-use crate::{State, Ui};
+use crate::{Look, State, Ui};
 use oriel_core::settings::Background;
-use oriel_draw::{Color, Paint, Point, Rect, Shape};
+use oriel_draw::{Color, Paint, Picture, Point, Rect, Shape};
+
+/// Pixels of the light behind the content, before it is stretched.
+const LIGHT: (usize, usize) = (36, 20);
 
 /// Draws the shape, which is `open` to some extent from 0 to 1.
 pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &State) {
@@ -24,39 +27,24 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
         look.background
     };
     let plain = closed.mix(look.background, open);
-    match appearance.background {
-        Background::Solid => ui.canvas.fill(shape, plain),
-        Background::Gradient => {
-            ui.canvas.fill(shape, plain);
-            let second = Color::from_hex(&appearance.gradient_color).unwrap_or(look.background);
-            let colors = [look.background.faded(open), second.faded(open)];
-            ui.canvas
-                .fill(shape, slanted(body, appearance.gradient_angle, &colors));
+    let strength = open * appearance.artwork_strength / 100.0;
+    let lit = |light: Picture| Paint::Stretch {
+        picture: light,
+        area: body,
+    };
+    // Everything is mixed before it is drawn, to fill the shape only once.
+    let paint = match (appearance.background, &state.cover) {
+        _ if open == 0.0 => plain.into(),
+        (Background::Aurora, _) => lit(aurora(plain, lights(state, look), strength)),
+        (Background::Artwork, Some(cover)) => lit(blurred(plain, &cover.ambient, strength)),
+        (Background::Gradient, _) => {
+            let second = Color::from_hex(&appearance.gradient_color).unwrap_or(plain);
+            let colors = [plain, plain.mix(second, open)];
+            slanted(body, appearance.gradient_angle, &colors)
         }
-        Background::Artwork => {
-            ui.canvas.fill(shape, plain);
-            if let Some(cover) = &state.cover {
-                let strength = open * appearance.artwork_strength / 100.0;
-                let picture = cover.ambient.clone();
-                ui.faded(strength, |ui| {
-                    ui.canvas.fill(
-                        shape,
-                        Paint::Stretch {
-                            picture,
-                            area: body,
-                        },
-                    );
-                });
-                // The top stays as it is, to go with the edge of the screen.
-                let upper = Rect {
-                    h: body.h * 0.7,
-                    ..body
-                };
-                let colors = [plain, plain.faded(0.0)];
-                ui.canvas.fill(shape, Paint::vertical(upper, &colors));
-            }
-        }
-    }
+        _ => plain.into(),
+    };
+    ui.canvas.fill(shape, paint);
     if appearance.opacity < 100.0 && open > 0.0 {
         let seen = 1.0 - open * (1.0 - appearance.opacity / 100.0);
         ui.canvas.see_through(shape, seen);
@@ -65,6 +53,70 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
     if border > 0.0 {
         ui.canvas.outline(shape, 1.0, look.text.faded(border * 0.8));
     }
+}
+
+/// The two colours that light up the panel: those of the artwork, or those of
+/// the settings while nothing plays.
+fn lights(state: &State, look: &Look) -> [Color; 2] {
+    let found = state.cover.as_ref().map(|cover| cover.accents.as_slice());
+    let colors = match found.unwrap_or_default() {
+        [first, second, ..] => [*first, *second],
+        [only] => {
+            // Its neighbour goes well with it.
+            let [hue, saturation, lightness] = only.to_hsl();
+            let next = Color::from_hsl((hue + 330.0) % 360.0, saturation, lightness);
+            [*only, next]
+        }
+        [] => {
+            let second = &state.settings.appearance.gradient_color;
+            [look.accent, Color::from_hex(second).unwrap_or(look.accent)]
+        }
+    };
+    let (low, high) = if look.text == Color::WHITE {
+        (0.36, 0.56)
+    } else {
+        (0.6, 0.8)
+    };
+    colors.map(|color| {
+        let [hue, saturation, lightness] = color.to_hsl();
+        // Dark orange and yellow look like mud, and dark wine red does not.
+        let warm = (1.0 - (hue - 35.0).abs() / 45.0).max(0.0);
+        let hue = (hue - 52.0 * warm).rem_euclid(360.0);
+        Color::from_hsl(
+            hue,
+            (saturation * 1.3).min(0.85),
+            lightness.clamp(low, high),
+        )
+    })
+}
+
+/// Light that rises from the lower corners. The top stays plain, to go with the
+/// edge of the screen.
+fn aurora(plain: Color, colors: [Color; 2], strength: f32) -> Picture {
+    /// Where each light is, how far it reaches, and how strong it is.
+    const PLACES: [([f32; 2], [f32; 2], f32); 2] = [
+        ([0.12, 1.16], [0.78, 0.98], 0.9),
+        ([0.88, 1.18], [0.78, 1.02], 1.0),
+    ];
+    Picture::from_fn(LIGHT.0, LIGHT.1, |across, down| {
+        let mut color = plain;
+        for (light, (center, reach, share)) in colors.iter().zip(PLACES) {
+            let x = (across - center[0]) / reach[0];
+            let y = (down - center[1]) / reach[1];
+            let near = (1.0 - x * x - y * y).max(0.0);
+            color = color.mix(*light, near * near * share * strength);
+        }
+        color
+    })
+}
+
+/// The artwork without its shapes, coming up from below.
+fn blurred(plain: Color, ambient: &Picture, strength: f32) -> Picture {
+    Picture::from_fn(LIGHT.0, LIGHT.1, |across, down| {
+        let rise = (down * 1.15).min(1.0);
+        let rise = rise * rise * (3.0 - 2.0 * rise);
+        plain.mix(ambient.color_at(across, down), rise * strength)
+    })
 }
 
 /// A gradient across `area`. At 180° it goes from top to bottom, at 90° from
@@ -141,9 +193,31 @@ mod tests {
     }
 
     #[test]
+    fn an_aurora_has_the_colours_of_the_artwork_in_the_lower_corners() {
+        let mut state = state(|settings| settings.appearance.artwork_strength = 100.0);
+        let picture = Picture::new(Pixmap::new(1, 1));
+        state.cover = Some(Arc::new(Cover {
+            ambient: picture.clone(),
+            picture,
+            accents: vec![Color::rgb(255, 0, 0), Color::rgb(0, 0, 255)],
+        }));
+        let channels = |x: usize, y: usize| {
+            let pixel = at(&state, x, y);
+            (pixel >> 16 & 0xFF, pixel & 0xFF)
+        };
+        let (left, right) = (channels(55, 77), channels(148, 77));
+        assert!(left.0 > 90 && left.0 > left.1, "{left:?}");
+        assert!(right.1 > 90 && right.1 > right.0, "{right:?}");
+        assert_eq!(channels(100, 2), (0, 0), "the top is plain");
+    }
+
+    #[test]
     fn artwork_shines_through_at_the_bottom() {
         let red = Picture::new(Pixmap::from_pixels(4, 4, vec![0xFFFF_0000; 16]));
-        let mut state = state(|settings| settings.appearance.artwork_strength = 50.0);
+        let mut state = state(|settings| {
+            settings.appearance.background = Background::Artwork;
+            settings.appearance.artwork_strength = 50.0;
+        });
         let ambient = red.ambient();
         state.cover = Some(Arc::new(Cover {
             picture: red,

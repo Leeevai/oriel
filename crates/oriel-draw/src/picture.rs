@@ -30,6 +30,27 @@ impl Picture {
         }))
     }
 
+    /// A picture whose colours are worked out one by one. `color` gets the
+    /// place of the pixel's middle, from 0 to 1 across and down.
+    pub fn from_fn(width: usize, height: usize, color: impl Fn(f32, f32) -> Color) -> Self {
+        let place = |at: usize, length: usize| (at as f32 + 0.5) / length as f32;
+        let pixels = (0..width * height).map(|i| {
+            let (x, y) = (place(i % width, width), place(i / width, height));
+            pixel::pack(color(x, y))
+        });
+        Self::new(Pixmap::from_pixels(width, height, pixels.collect()))
+    }
+
+    /// The colour at a place, from 0 to 1 across and down.
+    pub fn color_at(&self, across: f32, down: f32) -> Color {
+        let pixels = self.pixels();
+        let place = |share: f32, length: usize| {
+            ((share * length as f32) as usize).min(length.saturating_sub(1))
+        };
+        let row = pixels.row(place(down, pixels.height()));
+        pixel::unpack(row[place(across, pixels.width())])
+    }
+
     /// Reads a BMP, GIF, JPEG, PNG, TIFF or WebP file. A picture that is wider
     /// or higher than `longest` is scaled down to it. Returns nothing when the
     /// data is damaged, unknown or unreasonably large.
@@ -274,6 +295,19 @@ mod tests {
             reds.windows(2).all(|pair| pair[0] - pair[1] < 60),
             "{reds:?}"
         );
+    }
+
+    #[test]
+    fn pictures_can_be_worked_out_and_looked_up() {
+        let color =
+            |across: f32, down: f32| Color::rgb((across * 255.0) as u8, (down * 255.0) as u8, 0);
+        let picture = Picture::from_fn(4, 2, color);
+        assert_eq!(
+            (picture.pixels().width(), picture.pixels().height()),
+            (4, 2)
+        );
+        assert_eq!(picture.color_at(0.99, 0.0), color(0.875, 0.25));
+        assert_eq!(picture.color_at(0.0, 1.0), color(0.125, 0.75));
     }
 
     #[test]

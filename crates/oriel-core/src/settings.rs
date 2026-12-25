@@ -385,10 +385,11 @@ choices! {
 
     /// What is behind everything on the panel.
     Background {
-        Solid = "solid" "One colour",
-        Gradient = "gradient" "Gradient",
         #[default]
-        Artwork = "artwork" "Artwork",
+        Aurora = "aurora" "Aurora",
+        Artwork = "artwork" "Blurred artwork",
+        Gradient = "gradient" "Gradient",
+        Solid = "solid" "One colour",
     }
 
     /// Where the accent colour comes from.
@@ -550,7 +551,7 @@ settings! {
 
     /// Colours, shapes, type and motion.
     appearance: Appearance, "Appearance", "paint-brush" {
-        /// What is behind everything on the panel. Artwork uses the colours of what is playing.
+        /// What is behind everything on the panel. Aurora is light in the colours of what is playing.
         background: Background = Background::default(),
             "Background", Kind::Choice(Background::OPTIONS);
         /// The colour of the panel, and the first colour of a gradient.
@@ -559,8 +560,8 @@ settings! {
         gradient_color: String = "#2b1b54".into(), "Second colour", Kind::Color;
         /// The direction of the gradient. 180° goes from top to bottom.
         gradient_angle: f32 = 180.0, "Gradient direction", number(0.0, 360.0, 5.0, "°");
-        /// How strongly the artwork colours the background.
-        artwork_strength: f32 = 45.0, "Artwork strength", percent(5.0, 100.0);
+        /// How strongly aurora and blurred artwork colour the background.
+        artwork_strength: f32 = 45.0, "Colour strength", percent(5.0, 100.0);
         /// How solid the open panel is. The screen shines through below 100%.
         opacity: f32 = 100.0, "Opacity", percent(30.0, 100.0);
         /// Where the accent colour comes from. Artwork picks one that suits what is playing.
