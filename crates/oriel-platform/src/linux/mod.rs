@@ -3,6 +3,7 @@
 // Nothing uses this before all of it is there.
 #![allow(dead_code)]
 
+mod desktop;
 mod entries;
 mod files;
 mod formats;
