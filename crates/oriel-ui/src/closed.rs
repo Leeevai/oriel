@@ -2,6 +2,7 @@
 
 use crate::{
     Place, State, Ui, cover,
+    glance::Glances,
     pages::timers::{next_second, remaining},
     panel::Panel,
 };
@@ -54,9 +55,8 @@ impl Content {
     }
 
     /// The width of what is at the left and at the right, in a shape of some height.
-    fn sides(&self, height: f32) -> (f32, f32) {
-        let mut left = 0.0;
-        let mut right = 0.0;
+    fn sides(&self, height: f32, glances: &Glances) -> (f32, f32) {
+        let (mut left, mut right) = glances.sides();
         if self.artwork {
             left += artwork_side(height) + 8.0;
         }
@@ -73,7 +73,7 @@ impl Content {
             right += time_width(timer) + 8.0;
         }
         if self.files > 0 {
-            right += BADGE + 6.0;
+            right += BADGE.0 + 8.0;
         }
         let end = |side: f32| if side > 0.0 { side + END } else { 0.0 };
         (end(left), end(right))
@@ -100,7 +100,8 @@ fn time_width(timer: Current) -> f32 {
 }
 
 const VISUALIZER: f32 = 21.0;
-const BADGE: f32 = 17.0;
+/// The size of what says how many files there are.
+const BADGE: (f32, f32) = (31.0, 17.0);
 /// The most a title may take beside a real notch.
 const TITLE: f32 = 96.0;
 
@@ -122,10 +123,14 @@ fn artwork_side(height: f32) -> f32 {
 }
 
 /// The size of the closed shape.
-pub(crate) fn size(state: &State, place: &Place) -> Size {
+pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> Size {
     let content = Content::of(state);
-    let (left, right) = content.sides(place.idle.h);
-    if content.is_empty() && state.settings.panel.hide_idle && place.notch.is_none() {
+    let (left, right) = content.sides(place.idle.h, glances);
+    if content.is_empty()
+        && glances.is_empty()
+        && state.settings.panel.hide_idle
+        && place.notch.is_none()
+    {
         // A strip stays, to have something to point at.
         return Size {
             w: place.idle.w,
@@ -161,7 +166,7 @@ const STRIP: f32 = 4.0;
 /// Draws what is on the closed shape, in the upper part of `body`.
 pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     let content = Content::of(state);
-    if content.is_empty() {
+    if content.is_empty() && panel.glances.is_empty() {
         return;
     }
     let height = panel.place.idle.h;
@@ -201,15 +206,21 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     }
     if content.files > 0 {
         let look = ui.look;
-        let place = row.cut_right(BADGE).centered(BADGE, BADGE);
-        ui.canvas.rounded(place, BADGE / 2.0, look.fill_strong);
+        let mut place = row.cut_right(BADGE.0).centered(BADGE.0, BADGE.1);
+        ui.canvas.rounded(place, BADGE.1 / 2.0, look.fill_strong);
+        place.cut_left(6.0);
+        let icon = place.cut_left(10.5).centered(10.5, 10.5);
+        ui.canvas.icon(icon, Icon::Tray, look.icons, look.dim);
+        place.cut_right(4.0);
         let count = content.files.min(99).to_string();
-        ui.text(
-            place,
-            &count,
-            &look.bold(10.0).digits().align(Align::Center),
-        );
-        row.cut_right(6.0);
+        let style = look.bold(10.0).digits().align(Align::Center);
+        ui.text(place, &count, &style);
+        row.cut_right(8.0);
+    }
+    panel.glances.draw_left(ui, &mut row, state);
+    panel.glances.draw_right(ui, &mut row, state);
+    if let Some(due) = panel.glances.due(state, ui.now()) {
+        ui.redraw_at(due, body);
     }
     if content.title {
         if let Some(notch) = panel.place.notch {
@@ -278,7 +289,12 @@ mod tests {
     }
 
     fn width(state: &State) -> f32 {
-        size(state, &Place::new(&state.screen, &state.settings)).w
+        size(
+            state,
+            &Place::new(&state.screen, &state.settings),
+            &Glances::default(),
+        )
+        .w
     }
 
     #[test]
@@ -326,13 +342,13 @@ mod tests {
         let add = oriel_core::timers::Command::Add { name, length: 1 };
         state.timers.obey(add, state.unix, &plan);
         let content = Content::of(&state);
-        let (left, right) = content.sides(32.0);
+        let (left, right) = content.sides(32.0, &Glances::default());
         assert!(left > MARK && right > left);
         // Beside music, both are at the right.
         state.media.available = true;
         state.media.title = "Song".into();
         state.media.playing = true;
-        let (_, with_music) = Content::of(&state).sides(32.0);
+        let (_, with_music) = Content::of(&state).sides(32.0, &Glances::default());
         assert!(with_music > right + VISUALIZER);
         state.settings.timers.closed = false;
         assert_eq!(Content::of(&state).timer, None);
@@ -342,7 +358,10 @@ mod tests {
     fn an_idle_shape_can_hide() {
         let mut state = state(None, false);
         state.settings.panel.hide_idle = true;
-        let height = |state: &State| size(state, &Place::new(&state.screen, &state.settings)).h;
+        let height = |state: &State| {
+            let place = Place::new(&state.screen, &state.settings);
+            size(state, &place, &Glances::default()).h
+        };
         assert_eq!(height(&state), 30.0, "there is still a song");
         state.media = MediaState::default();
         assert_eq!(height(&state), STRIP);

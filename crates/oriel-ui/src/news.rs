@@ -1,6 +1,6 @@
 //! Short notices below the closed shape.
 
-use crate::{Place, State, Ui, closed, panel::Panel};
+use crate::{Place, State, Ui, closed, glance::Glances, panel::Panel};
 use oriel_core::{
     format,
     settings::Page,
@@ -55,8 +55,8 @@ impl News {
 const HEIGHT: f32 = 32.0;
 
 /// The size of the closed shape with a notice below.
-pub(crate) fn size(state: &State, place: &Place) -> Size {
-    let closed = closed::size(state, place);
+pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> Size {
+    let closed = closed::size(state, place, glances);
     Size {
         w: closed.w.max(280.0),
         h: closed.h.max(place.idle.h) + HEIGHT,

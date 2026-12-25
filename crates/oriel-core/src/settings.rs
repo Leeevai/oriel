@@ -488,6 +488,20 @@ choices! {
         Island = "island" "Island",
     }
 
+    /// Something small for the closed shape.
+    Glance {
+        #[default]
+        Time = "time" "Time",
+        Date = "date" "Date",
+        Event = "event" "Next event",
+        Battery = "battery" "Battery",
+        Cpu = "cpu" "CPU",
+        Memory = "memory" "Memory",
+        Gpu = "gpu" "GPU",
+        Temperature = "temperature" "Temperature",
+        Network = "network" "Network",
+    }
+
     /// What opens the panel.
     OpenOn {
         #[default]
@@ -640,6 +654,20 @@ choices! {
     }
 }
 
+impl Glance {
+    /// What has to be measured for it.
+    pub fn metric(self) -> Option<Metric> {
+        match self {
+            Self::Cpu => Some(Metric::Cpu),
+            Self::Memory => Some(Metric::Memory),
+            Self::Gpu => Some(Metric::Gpu),
+            Self::Temperature => Some(Metric::Temperature),
+            Self::Network => Some(Metric::Network),
+            Self::Time | Self::Date | Self::Event | Self::Battery => None,
+        }
+    }
+}
+
 settings! {
     /// Starting Oriel, and what is the same everywhere.
     general: General, "General", "gear-six" {
@@ -720,6 +748,11 @@ settings! {
         extra_width: f32 = 0.0, "Extra width", number(0.0, 60.0, 1.0, "pt");
         /// Make the closed shape taller than the real notch.
         extra_height: f32 = 0.0, "Extra height", number(0.0, 30.0, 1.0, "pt");
+        /// What the closed shape shows at the left, besides music and timers.
+        closed_left: Vec<Glance> = Vec::new(), "Left when closed", Kind::Order(Glance::OPTIONS);
+        /// What the closed shape shows at the right.
+        closed_right: Vec<Glance> = Vec::new(),
+            "Right when closed", Kind::Order(Glance::OPTIONS);
         /// What opens the panel.
         open_on: OpenOn = OpenOn::default(), "Open with", Kind::Choice(OpenOn::OPTIONS);
         /// How long to point at the closed shape until it opens.

@@ -2,7 +2,7 @@
 
 use crate::{
     Action, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage, State, Ui, View,
-    pages::shelf::Target, panel::Panel,
+    glance::Glances, pages::shelf::Target, panel::Panel,
 };
 use oriel_core::settings::{FirstPage, Page};
 use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
@@ -379,6 +379,11 @@ impl Shell {
             self.memory.dirty_all();
         }
         self.panel.listens &= self.is_open();
+        let glances = Glances::new(state, &self.look, &mut self.cache.fonts);
+        if glances != self.panel.glances {
+            self.panel.glances = glances;
+            self.memory.dirty_all();
+        }
         self.panel.aim(state, self.look.pace, now);
     }
 

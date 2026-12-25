@@ -14,6 +14,7 @@ mod closed;
 mod cover;
 mod edit;
 mod event;
+mod glance;
 mod header;
 mod look;
 pub mod motion;

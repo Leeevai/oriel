@@ -66,7 +66,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mu
 }
 
 /// What goes on now or begins within a day, the first one first.
-fn coming(state: &State) -> Vec<&Event> {
+pub(crate) fn coming(state: &State) -> Vec<&Event> {
     if !View::all(state).contains(&View::Page(Page::Calendar)) {
         return Vec::new();
     }

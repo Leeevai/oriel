@@ -162,7 +162,7 @@ fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> bool {
 }
 
 /// Draws a battery with the charge in it.
-fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
+pub(crate) fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
     let look = ui.look;
     let mut body = area;
     let cap = body.cut_right(3.0);

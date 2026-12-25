@@ -3,6 +3,7 @@
 use crate::{
     Action, Event, Key, Place, Presence, Stage, State, Ui, View, backdrop, closed,
     cover::{self, Covers},
+    glance::Glances,
     header,
     motion::{FRAME, Spring, Tween},
     news::{self, News},
@@ -46,6 +47,8 @@ pub(crate) struct Panel {
     pub thumbs: Thumbs,
     /// What is told below the closed shape.
     pub news: Option<News>,
+    /// The small things that people put on it.
+    pub glances: Glances,
     width: Spring,
     height: Spring,
     /// 1 while the panel is open, 0 while it is closed.
@@ -71,6 +74,7 @@ impl Panel {
             carries: false,
             thumbs: Thumbs::default(),
             news: None,
+            glances: Glances::default(),
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
             shown: Tween::default(),
@@ -81,8 +85,8 @@ impl Panel {
     /// The size the shape should have.
     fn size(&self, state: &State) -> Size {
         match self.presence.stage() {
-            Stage::Closed => closed::size(state, &self.place),
-            Stage::Peek => news::size(state, &self.place),
+            Stage::Closed => closed::size(state, &self.place, &self.glances),
+            Stage::Peek => news::size(state, &self.place, &self.glances),
             Stage::Open => self.open_size(state),
         }
     }
@@ -231,7 +235,8 @@ impl Panel {
 
     /// How far the shape has grown from closed to open, from 0 to 1.
     fn grown(&self, state: &State, body: Rect) -> f32 {
-        let (least, most) = (closed::size(state, &self.place).w, self.open_size(state).w);
+        let closed = closed::size(state, &self.place, &self.glances);
+        let (least, most) = (closed.w, self.open_size(state).w);
         if (most - least).abs() < 1.0 {
             return 1.0;
         }
