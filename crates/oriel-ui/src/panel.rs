@@ -141,6 +141,16 @@ impl Panel {
         self.body(now).union(self.place.body(target))
     }
 
+    /// Asks for something. When that opens a link, the panel closes too, since it would
+    /// be in front of what opens.
+    pub fn act(&mut self, action: Action) {
+        let leaves = matches!(action, Action::OpenLink(_));
+        self.actions.push(action);
+        if leaves {
+            self.actions.push(Action::Close);
+        }
+    }
+
     /// Takes in what plays. Returns whether the artwork is another one.
     pub fn follow(&mut self, state: &State, pace: f32, now: f64) -> bool {
         if state.media.has_content() && self.played != state.media {

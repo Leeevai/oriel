@@ -480,8 +480,7 @@ fn draw_event(
         let width = ui.button_width("Join");
         let button = inside.cut_right(width).centered(width, 24.0);
         if ui.button(id.part("join"), button, "Join", Tone::Accent) {
-            panel.actions.push(Action::OpenLink(event.link.clone()));
-            panel.actions.push(Action::Close);
+            panel.act(Action::OpenLink(event.link.clone()));
         }
         inside.cut_right(8.0);
     } else if has_link && lit > 0.0 {
@@ -647,7 +646,7 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     };
     if let Some((label, action, width)) = first {
         if ui.button("connect", row.cut_left(width), label, Tone::Accent) {
-            panel.actions.push(action);
+            panel.act(action);
         }
         row.cut_left(gap);
     }
@@ -807,6 +806,15 @@ mod tests {
         assert_eq!(asked, [Action::AskCalendar]);
         assert_eq!(panel.view, View::Settings, "the other one leads there");
         assert_eq!(SECTIONS[panel.local.section].id, "calendar");
+
+        state.access = Access::Denied;
+        let first = (230..490).step_by(10).find_map(|x| {
+            bench.click(x as f32, row, |ui| draw(ui, AREA, &state, &mut panel));
+            let asked = std::mem::take(&mut panel.actions);
+            (!asked.is_empty()).then_some(asked)
+        });
+        let settings = Action::OpenLink(PRIVACY.into());
+        assert_eq!(first.unwrap(), [settings, Action::Close]);
     }
 
     /// The lines of the list, in words.

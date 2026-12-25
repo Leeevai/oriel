@@ -132,7 +132,7 @@ fn explain(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     if let Some((label, action)) = button {
         let place = rows.cut_bottom(28.0).centered(ui.button_width(label), 28.0);
         if ui.button("camera", place, label, Tone::Accent) {
-            panel.actions.push(action);
+            panel.act(action);
         }
     }
 }
@@ -235,7 +235,7 @@ mod tests {
     fn a_button_says_what_can_be_done() {
         let below = HEIGHT / 2.0 + 56.0 - 14.0;
         let on = vec![Action::Camera(true)];
-        let settings = PRIVACY.map(|link| vec![Action::OpenLink(link.into())]);
+        let settings = PRIVACY.map(|link| vec![Action::OpenLink(link.into()), Action::Close]);
         for (camera, wanted) in [
             (Camera::Off, on.clone()),
             (Camera::Starting, vec![]),

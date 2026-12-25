@@ -470,7 +470,7 @@ fn explain_problem(ui: &mut Ui, area: Rect, problem: &Problem, state: &State, pa
             .centered(ui.button_width(label), 26.0);
         if ui.button("solve translation", place, label, Tone::Plain) {
             if matches!(problem, Problem::Missing { .. }) {
-                panel.actions.push(Action::OpenLink(GET_LANGUAGES.into()));
+                panel.act(Action::OpenLink(GET_LANGUAGES.into()));
             } else {
                 show_settings(ui, state, panel);
             }
