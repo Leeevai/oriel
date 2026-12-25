@@ -202,8 +202,13 @@ impl Panel {
             }
             // The rest comes once there is enough room for it.
             let room = smooth((self.grown(state, body) - 0.3) / 0.6);
-            if shown * room > 0.0 && (paints || open) {
-                ui.faded(shown * room, |ui| self.draw_open(ui, state, body));
+            let seen = shown * room;
+            if seen > 0.0 && (paints || open) {
+                ui.faded(seen, |ui| self.draw_open(ui, state, body));
+            } else if open && matches!(ui.event, Some(Event::Typed(_) | Event::Key { .. })) {
+                // People type as soon as they have pressed a shortcut.
+                let body = self.place.body(self.open_size(state));
+                self.draw_open(ui, state, body);
             }
             if let Some(place) = carried.filter(|_| paints) {
                 cover::carry(ui, place, state, &self.covers);
