@@ -6,13 +6,15 @@ use objc2_app_kit::{
     NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
-use oriel_draw::Rect;
+use objc2_quartz_core::CALayer;
+use oriel_draw::{Pixmap, Rect};
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
 const LEVEL: isize = 26;
 
 pub(crate) struct Window {
     panel: Retained<Panel>,
+    layer: Retained<CALayer>,
 }
 
 impl Window {
@@ -44,9 +46,15 @@ impl Window {
         panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
         panel.setAcceptsMouseMovedEvents(true);
         let view = View::new(mtm, rect);
+        let layer = CALayer::new();
+        layer.setAnchorPoint(objc2_foundation::NSPoint::new(0.0, 0.0));
+        layer.setContentsGravity(unsafe { objc2_quartz_core::kCAGravityTopLeft });
+        layer.setOpaque(false);
+        view.setLayer(Some(&layer));
+        view.setWantsLayer(true);
         panel.setContentView(Some(&view));
         panel.orderFrontRegardless();
-        Self { panel }
+        Self { panel, layer }
     }
 
     /// Puts the window at `area`, in logical units from the top left of a
@@ -59,6 +67,17 @@ impl Window {
         let size = NSSize::new(f64::from(area.w), f64::from(area.h));
         self.panel
             .setFrame_display(NSRect::new(origin, size), false);
+        self.layer
+            .setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
+    }
+
+    /// Shows pixels, which are `scale` to one logical unit.
+    pub fn show(&self, pixels: &Pixmap, scale: f32) {
+        let Some(image) = super::present::image(pixels) else {
+            return;
+        };
+        self.layer.setContentsScale(f64::from(scale));
+        unsafe { self.layer.setContents(Some(image.as_ref())) };
     }
 }
 
