@@ -13,6 +13,8 @@ mod camera;
 mod clock;
 mod covers;
 mod drives;
+#[cfg(any(target_os = "macos", windows))]
+mod gate;
 mod gpu;
 mod heat;
 mod line;

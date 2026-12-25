@@ -32,6 +32,8 @@ Versioning](https://semver.org/).
   took another start of Oriel.
 - The panel comes back when its display is unplugged while an app fills it. Before, it
   stayed away for good.
+- When you switch the player on again, it shows what plays. Before, that took another start
+  of Oriel, too.
 
 ## [0.2.2] - 2026-12-25
 

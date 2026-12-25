@@ -31,6 +31,7 @@ mod window;
 use crate::{
     Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock,
+    gate::Gate,
     runtime::{self, Runtime},
     sampler::Sampler,
 };
@@ -139,7 +140,7 @@ pub(crate) struct WinHost {
     clipboard: clipboard::Clipboard,
     pictures: pictures::Pictures,
     share: share::Share,
-    media: Option<media::Media>,
+    media: Option<(Gate, media::Media)>,
     camera: Option<camera::Camera>,
     tray: Option<tray::Tray>,
     shortcuts: keys::Shortcuts,
@@ -498,12 +499,13 @@ impl Host for WinHost {
         if !on {
             self.media = None;
         } else if self.media.is_none() {
-            self.media = Some(media::Media::start(self.proxy(), trace));
+            let (gate, proxy) = Gate::new(self.proxy());
+            self.media = Some((gate, media::Media::start(proxy, trace)));
         }
     }
 
     fn media(&mut self, command: MediaCommand) {
-        if let Some(media) = &self.media {
+        if let Some((_, media)) = &self.media {
             media.send(command);
         }
     }

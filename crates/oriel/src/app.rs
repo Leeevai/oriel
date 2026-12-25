@@ -69,6 +69,7 @@ const TYPING: f64 = 0.4;
 struct Watching {
     stats: Option<Wanted>,
     battery: bool,
+    media: bool,
     clipboard: bool,
     clicks: bool,
     /// The applications are not watched, but looked for when the launcher opens.
@@ -340,6 +341,7 @@ impl App {
         let wanted = Watching {
             stats,
             battery: awake && battery,
+            media: settings.player.enabled,
             clipboard: awake && settings.clipboard.enabled,
             clicks: self.shell.is_open(),
             apps: self.shell.is_open() && view == View::Page(Page::Launcher),
@@ -356,6 +358,13 @@ impl App {
         }
         if wanted.battery != self.watching.battery {
             host.watch_battery(wanted.battery);
+        }
+        if wanted.media != self.watching.media {
+            host.watch_media(wanted.media, self.trace);
+            if !wanted.media {
+                self.playing = NowPlaying::default();
+                self.show_playing();
+            }
         }
         if wanted.clipboard != self.watching.clipboard {
             host.watch_clipboard(wanted.clipboard);
@@ -1249,6 +1258,10 @@ impl App {
 
     /// Takes in what a player says.
     fn hear(&mut self, host: &mut dyn Host, state: MediaState, cover: Option<Arc<Cover>>) {
+        // This may have been on its way when the player was switched off.
+        if !self.watching.media {
+            return;
+        }
         let (mut state, mut cover) = (state, cover);
         if state.app_name.is_empty() && !state.app_id.is_empty() {
             state.app_name = host.app_name(&state.app_id);
@@ -1352,7 +1365,6 @@ impl Handler for App {
             self.state.settings.general.launch_at_login = opens;
             self.settings_file.changed(host.now() + SAVE_DELAY);
         }
-        host.watch_media(self.state.settings.player.enabled, self.trace);
         if let Some(line) = &mut self.line {
             line.listen(host.proxy());
         }
@@ -1582,7 +1594,9 @@ mod tests {
             })
         }
 
-        fn watch_media(&mut self, _on: bool, _trace: bool) {}
+        fn watch_media(&mut self, on: bool, _trace: bool) {
+            self.asked.push(format!("media {on}"));
+        }
 
         fn media(&mut self, _command: oriel_core::media::MediaCommand) {}
 
@@ -1834,6 +1848,33 @@ mod tests {
             let cover = cover.clone();
             app.message(&mut host, Message::Media { state, cover });
             assert_eq!(&app.state.cover, shown, "{title}");
+        }
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn the_player_can_be_switched_off_and_on() {
+        let (mut app, mut host, folder) = start("player");
+        assert!(host.asked.contains(&"media true".to_string()));
+        let one = MediaState {
+            available: true,
+            title: "One".into(),
+            ..MediaState::default()
+        };
+        // What the panel shows once a player has said this.
+        let hear = |app: &mut App, host: &mut Recorder| {
+            let (state, cover) = (one.clone(), None);
+            app.message(host, Message::Media { state, cover });
+            app.state.media.title.clone()
+        };
+        assert_eq!(hear(&mut app, &mut host), "One");
+        for (on, then) in [(false, ""), (true, "One")] {
+            host.asked.clear();
+            app.perform(&mut host, Action::Set("player.enabled", on.into()));
+            app.flush(&mut host);
+            assert_eq!(host.asked, [format!("media {on}")]);
+            assert_eq!(app.state.media.title, "", "nobody has said it again");
+            assert_eq!(hear(&mut app, &mut host), then, "on: {on}");
         }
         fs::remove_dir_all(folder).ok();
     }

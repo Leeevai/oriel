@@ -23,6 +23,7 @@ mod window;
 use crate::{
     Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock,
+    gate::Gate,
     runtime::{self, Runtime, with},
     sampler::Sampler,
     zone,
@@ -158,7 +159,7 @@ pub(crate) struct MacHost {
     keyboard: Keyboard,
     /// What the system said, and when it was last asked.
     preferences: Cell<(f64, Preferences)>,
-    media: Option<media::Helper>,
+    media: Option<(Gate, media::Helper)>,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
     clipboard: Option<clipboard::Watcher>,
@@ -350,8 +351,9 @@ impl Host for MacHost {
 
     fn watch_media(&mut self, on: bool, trace: bool) {
         if on && self.media.is_none() {
-            match media::Helper::start(self.proxy.clone(), trace) {
-                Ok(helper) => self.media = Some(helper),
+            let (gate, proxy) = Gate::new(self.proxy.clone());
+            match media::Helper::start(proxy, trace) {
+                Ok(helper) => self.media = Some((gate, helper)),
                 Err(error) => eprintln!("oriel: cannot read what plays: {error}"),
             }
         } else if !on {
@@ -360,7 +362,7 @@ impl Host for MacHost {
     }
 
     fn media(&mut self, command: MediaCommand) {
-        if let Some(helper) = &mut self.media {
+        if let Some((_, helper)) = &mut self.media {
             helper.send(command);
         }
     }
