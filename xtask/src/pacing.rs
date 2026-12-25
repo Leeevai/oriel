@@ -1,7 +1,7 @@
 //! How evenly the frames of every movement come on a real display.
 
 use crate::{
-    frames::{Desk, MOVEMENTS},
+    frames::{Desk, MOVEMENTS, Meanwhile},
     sample,
 };
 use oriel_core::settings::Settings;
@@ -99,7 +99,7 @@ impl Handler for Pacing {
         let seconds = current.map_or(0.0, |movement| movement.seconds);
         if lasted < seconds {
             let clock = Instant::now();
-            self.desk.move_pointer(self.steps);
+            self.desk.go_on(self.steps);
             self.show(host);
             self.work += clock.elapsed().as_secs_f64();
             self.seen.push(now);
@@ -117,7 +117,7 @@ impl Handler for Pacing {
             self.next += 1;
             (self.began, self.steps, self.work) = (now, 0, 0.0);
             self.seen.clear();
-            (self.desk.scrolling, self.desk.pointing) = (false, false);
+            self.desk.meanwhile = Meanwhile::Nothing;
             (movement.start)(&mut self.desk);
         }
         // Frames are asked for all the time, to see whether one is missing.

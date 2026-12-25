@@ -10,13 +10,15 @@ use oriel_core::{
     settings::{Page, Settings, Visualizer},
     translate::Question,
 };
-use oriel_draw::{Pixmap, Point};
-use oriel_ui::{Button, Event, Modifiers, News, Shell, State, View};
+use oriel_draw::{Picture, Pixmap, Point};
+use oriel_ui::{Button, Camera, Event, Modifiers, News, Shell, State, View};
 use std::time::{Duration, Instant};
 
 /// Frames of a fast display in a second.
 const RATE: f64 = 120.0;
 const SCALE: f32 = 2.0;
+/// Pictures of a camera in a second.
+const FILM: f64 = 30.0;
 
 /// Something the panel does, and for how many seconds to watch it.
 pub(crate) struct Movement {
@@ -70,8 +72,20 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("turn to the clipboard", 0.7, |desk| {
         desk.show(Page::Clipboard);
     }),
-    movement("scroll the clipboard", 2.0, |desk| desk.scrolling = true),
-    movement("point at the clipboard", 2.0, |desk| desk.pointing = true),
+    movement("scroll the clipboard", 2.0, |desk| {
+        desk.meanwhile = Meanwhile::Scroll;
+    }),
+    movement("point at the clipboard", 2.0, |desk| {
+        desk.meanwhile = Meanwhile::Point;
+    }),
+    movement("turn to the mirror", 0.7, |desk| desk.show(Page::Mirror)),
+    movement("the camera goes on", 0.7, Desk::look),
+    movement("look into the mirror", 3.0, |desk| {
+        desk.meanwhile = Meanwhile::Look;
+    }),
+    movement("the camera goes off", 0.7, |desk| {
+        desk.change(|state| state.camera = Camera::Off);
+    }),
     movement("close again", 0.7, Desk::close),
     movement("closed, music playing", 5.0, |_| {}),
     movement("another track while closed", 0.7, |desk| {
@@ -106,14 +120,30 @@ pub fn all() {
     }
 }
 
+/// What goes on during a movement.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Meanwhile {
+    #[default]
+    Nothing,
+    /// Two fingers scroll.
+    Scroll,
+    /// The pointer wanders over the rows.
+    Point,
+    /// The camera sees something else all the time.
+    Look,
+}
+
 /// The panel and a state to show, without a window.
 pub(crate) struct Desk {
     pub state: State,
     pub shell: Shell,
     pub target: Pixmap,
     pub now: f64,
-    pub scrolling: bool,
-    pub pointing: bool,
+    pub meanwhile: Meanwhile,
+    /// What the camera sees in turn.
+    film: [Picture; 2],
+    /// Which picture of the camera was the last one.
+    shown: u64,
     /// What Oriel does on another thread, so that no frame waits for it.
     elsewhere: Duration,
 }
@@ -133,8 +163,9 @@ impl Desk {
             state,
             target: Pixmap::new(0, 0),
             now: 0.0,
-            scrolling: false,
-            pointing: false,
+            meanwhile: Meanwhile::Nothing,
+            film: [(); 2].map(|()| sample::portrait(1260, 480)),
+            shown: 0,
             elsewhere: Duration::ZERO,
         }
     }
@@ -161,6 +192,12 @@ impl Desk {
 
     fn end_music(&mut self) {
         self.change(|state| (state.media, state.cover) = Default::default());
+    }
+
+    /// Shows what the camera sees.
+    fn look(&mut self) {
+        self.state.camera = Camera::On(self.film[0].clone());
+        self.shell.handle(&self.state, None, self.now);
     }
 
     /// Types something to translate, and waits.
@@ -215,7 +252,7 @@ impl Desk {
         for step in 0..steps {
             self.now = began + step as f64 / RATE;
             let clock = Instant::now();
-            self.move_pointer(step);
+            self.go_on(step);
             let due = self
                 .shell
                 .next_wake()
@@ -231,7 +268,7 @@ impl Desk {
                 took.push(spent * 1000.0);
             }
         }
-        (self.scrolling, self.pointing) = (false, false);
+        self.meanwhile = Meanwhile::Nothing;
         // Let everything come to rest before the next one.
         for _ in 0..200 {
             self.now += 1.0 / RATE;
@@ -254,25 +291,31 @@ impl Desk {
         self.shell.paint(&self.state, &mut self.target, self.now);
     }
 
-    /// Two fingers on the trackpad, or a pointer that wanders over the rows.
-    pub fn move_pointer(&mut self, step: usize) {
+    /// Does the next step of what goes on.
+    pub fn go_on(&mut self, step: usize) {
         let body = self.shell.body(self.now);
         let middle = Point::new(body.x + body.w * 0.4, body.y + body.h * 0.6);
-        let event = if self.scrolling {
-            if step == 0 {
-                Event::Moved(middle)
-            } else {
-                Event::Scrolled {
-                    dx: 0.0,
-                    dy: -14.0,
-                    exact: true,
-                }
+        let event = match self.meanwhile {
+            Meanwhile::Nothing => return,
+            Meanwhile::Scroll if step == 0 => Event::Moved(middle),
+            Meanwhile::Scroll => Event::Scrolled {
+                dx: 0.0,
+                dy: -14.0,
+                exact: true,
+            },
+            Meanwhile::Point => {
+                let along = (step as f32 * 0.05).sin();
+                Event::Moved(Point::new(middle.x, middle.y + along * body.h * 0.25))
             }
-        } else if self.pointing {
-            let along = (step as f32 * 0.05).sin();
-            Event::Moved(Point::new(middle.x, middle.y + along * body.h * 0.25))
-        } else {
-            return;
+            Meanwhile::Look => {
+                let number = (self.now * FILM) as u64;
+                if std::mem::replace(&mut self.shown, number) != number {
+                    let picture = &self.film[number as usize % self.film.len()];
+                    self.state.camera = Camera::On(picture.clone());
+                    self.shell.refresh(&self.state, self.now);
+                }
+                return;
+            }
         };
         self.shell.handle(&self.state, Some(event), self.now);
     }
