@@ -87,6 +87,14 @@ impl Seen {
     }
 }
 
+/// The application that is in front of the others.
+#[derive(Clone, Copy)]
+struct Active {
+    process: i32,
+    /// Whether it hides the menu bar and the Dock.
+    hides: bool,
+}
+
 /// A screen that an application may have for itself.
 struct Stage {
     screen: CGRect,
@@ -95,8 +103,9 @@ struct Stage {
     /// Whether the menu bar and the Dock take nothing of it, so that any window can be as
     /// large as the screen.
     bare: bool,
-    /// The active application, if it hides the menu bar and the Dock.
-    alone: Option<i32>,
+    /// Whether it has a menu bar. The active application may hide that.
+    menu_bar: bool,
+    active: Option<Active>,
 }
 
 impl Stage {
@@ -119,32 +128,34 @@ impl Stage {
             let owner = covers(0.0).then(|| application(window.process)).flatten();
             return owner.is_some_and(|app| BACKDROPS.contains(&app.as_str()));
         }
-        // Some applications do without it, and put a window over everything. The active one
-        // hides the menu bar and the Dock for that. Then it can also be above other windows,
-        // or leave out what is beside the camera.
-        let mine = window.process == std::process::id() as i32;
-        let alone = self.alone == Some(window.process);
-        let below_the_panel = (0..=LEVEL as i64).contains(&window.layer);
-        !mine
-            && window.alpha >= 0.5
-            && if alone {
+        if window.alpha < 0.5 || window.process == std::process::id() as i32 {
+            return false;
+        }
+        // Some applications do without it, and put a window over everything.
+        match self.active.filter(|app| app.process == window.process) {
+            // This one hides the menu bar and the Dock for that. Then the window can also be
+            // above others, or leave out what is beside the camera.
+            Some(app) if app.hides => {
+                let below_the_panel = (0..=LEVEL as i64).contains(&window.layer);
                 below_the_panel && (covers(0.0) || covers(self.camera))
-            } else {
-                !self.bare && window.layer == 0 && covers(0.0)
             }
+            // Its menu bar is in front of the window, so that is only large.
+            Some(_) if self.menu_bar => false,
+            _ => !self.bare && window.layer == 0 && covers(0.0),
+        }
     }
 }
 
-/// The active application, if it hides the menu bar and the Dock.
-fn alone(mtm: MainThreadMarker) -> Option<i32> {
+/// The application in front of the others, if there is one.
+fn active(mtm: MainThreadMarker) -> Option<Active> {
     let hidden = NSApplication::sharedApplication(mtm).currentSystemPresentationOptions();
     let menu_bar = hidden.intersects(Hides::HideMenuBar | Hides::AutoHideMenuBar);
     let dock = hidden.intersects(Hides::HideDock | Hides::AutoHideDock);
-    if !(menu_bar && dock) {
-        return None;
-    }
     let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
-    Some(front.processIdentifier())
+    Some(Active {
+        process: front.processIdentifier(),
+        hides: menu_bar && dock,
+    })
 }
 
 /// Whether an application has the whole of a screen.
@@ -161,7 +172,8 @@ pub(crate) fn fullscreen_on(mtm: MainThreadMarker, index: usize) -> bool {
         screen,
         camera: on.safeAreaInsets().top,
         bare: on.visibleFrame() == on.frame(),
-        alone: alone(mtm),
+        menu_bar: index == 0 || NSScreen::screensHaveSeparateSpaces(mtm),
+        active: active(mtm),
     };
     let on_screen = CGWindowListOption::OptionOnScreenOnly;
     let Some(windows) = CGWindowListCopyWindowInfo(on_screen, kCGNullWindowID) else {
@@ -184,13 +196,20 @@ mod tests {
     }
 
     /// The screen of a laptop with a notch.
-    fn stage(alone: Option<i32>) -> Stage {
+    fn stage(active: Option<Active>) -> Stage {
         Stage {
             screen: area(0.0, 0.0, 1512.0, 982.0),
             camera: 32.0,
             bare: false,
-            alone,
+            menu_bar: true,
+            active,
         }
+    }
+
+    /// An application that hides the menu bar and the Dock.
+    fn alone(process: i32) -> Option<Active> {
+        let hides = true;
+        Some(Active { process, hides })
     }
 
     #[test]
@@ -223,7 +242,7 @@ mod tests {
 
     #[test]
     fn some_fill_the_screen_by_themselves() {
-        let stage = stage(Some(7));
+        let stage = stage(alone(7));
         let below_the_camera = area(0.0, 32.0, 1512.0, 950.0);
         let taken = |process, layer, bounds| {
             let window = Seen {
@@ -244,10 +263,35 @@ mod tests {
     }
 
     #[test]
+    fn below_its_own_menu_bar_a_window_is_only_large() {
+        let shows = Active {
+            process: 7,
+            hides: false,
+        };
+        let taken = |process, menu_bar| {
+            let stage = Stage {
+                menu_bar,
+                ..stage(Some(shows))
+            };
+            let window = Seen {
+                layer: 0,
+                process,
+                alpha: 1.0,
+                bounds: stage.screen,
+            };
+            stage.is_taken(&window, |_| None)
+        };
+        assert!(!taken(7, true));
+        assert!(taken(7, false), "there is none on this screen");
+        // A film goes on while somebody works on another screen.
+        assert!(taken(1, true));
+    }
+
+    #[test]
     fn any_window_can_be_as_large_as_a_bare_screen() {
-        let bare = |alone| Stage {
+        let bare = |active| Stage {
             bare: true,
-            ..stage(alone)
+            ..stage(active)
         };
         let window = Seen {
             layer: 0,
@@ -256,8 +300,8 @@ mod tests {
             bounds: bare(None).screen,
         };
         assert!(!bare(None).is_taken(&window, |_| None), "only zoomed");
-        assert!(!bare(Some(1)).is_taken(&window, |_| None));
-        assert!(bare(Some(7)).is_taken(&window, |_| None));
+        assert!(!bare(alone(1)).is_taken(&window, |_| None));
+        assert!(bare(alone(7)).is_taken(&window, |_| None));
         let backdrop = Seen {
             layer: -2_147_483_622,
             ..window
@@ -273,11 +317,11 @@ mod tests {
             alpha: 0.1,
             bounds: stage(None).screen,
         };
-        for alone in [None, Some(1)] {
+        for active in [None, alone(1)] {
             window.alpha = 0.1;
-            assert!(!stage(alone).is_taken(&window, |_| None));
+            assert!(!stage(active).is_taken(&window, |_| None));
             window.alpha = 1.0;
-            assert!(stage(alone).is_taken(&window, |_| None));
+            assert!(stage(active).is_taken(&window, |_| None));
         }
         window.process = std::process::id() as i32;
         assert!(!stage(None).is_taken(&window, |_| None), "its own");

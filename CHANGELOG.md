@@ -30,7 +30,8 @@ Versioning](https://semver.org/).
 - Oriel says at once that the charger came or went. Before, that could take half a minute.
 - Laptops with two batteries show both as one. Before, only the first one counted.
 - On macOS, a window that is only as large as the screen does not hide the panel any more.
-  With the menu bar and the Dock out of sight, it did.
+  It did when it went on behind the menu bar, or with the menu bar and the Dock out of
+  sight.
 - On macOS, the panel moves along when displays are arranged in another way. Before, it
   stayed where its display had been, which could be nowhere.
 - The panel goes to another display as soon as you choose it in the settings. Before, that
