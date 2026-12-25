@@ -1,6 +1,7 @@
 //! The pages of the open panel.
 
 mod home;
+mod readings;
 
 use crate::{State, Ui, View, panel::Panel};
 use oriel_core::settings::Page;

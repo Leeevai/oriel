@@ -1,5 +1,6 @@
 //! What is playing, with a few numbers beside it.
 
+use super::readings;
 use crate::{Action, Id, Pointer, State, Ui, cover, panel::Panel};
 use oriel_core::{
     format,
@@ -28,6 +29,16 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             }
         }
         rest.cut_left(18.0);
+    }
+    let metrics = &state.settings.stats.home;
+    if state.settings.stats.enabled && !metrics.is_empty() {
+        let width = if state.settings.player.enabled {
+            116.0
+        } else {
+            rest.w
+        };
+        readings::column(ui, rest.cut_right(width), metrics, state);
+        rest.cut_right(20.0);
     }
     if state.settings.player.enabled && rest.w > 60.0 {
         player(ui, rest.centered(rest.w, HEIGHT), state, panel);
@@ -258,8 +269,8 @@ mod tests {
 
     /// The middle of what is between the artwork and the numbers.
     fn middle(state: &State) -> f32 {
-        let _ = state;
-        (HEIGHT + 18.0 + 500.0) / 2.0
+        assert!(!state.settings.stats.home.is_empty());
+        (HEIGHT + 18.0 + 500.0 - 136.0) / 2.0
     }
 
     #[test]
@@ -325,6 +336,6 @@ mod tests {
 
     /// The distance between two of five buttons.
     fn jump_gap() -> f32 {
-        54.0
+        (500.0_f32 - 136.0 - HEIGHT - 18.0).min(5.0 * 54.0) / 5.0
     }
 }
