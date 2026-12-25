@@ -25,6 +25,7 @@ use windows::Win32::{
     System::Ole::OleInitialize,
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        Input::KeyboardAndMouse::VK_F4,
         WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, PostMessageW, TranslateMessage},
     },
 };
@@ -67,6 +68,8 @@ pub(crate) struct WinHost {
     pub(crate) inbox: Receiver<Message>,
     pointer: Pointer,
     mouse: events::Mouse,
+    keyboard: Keyboard,
+    typing: events::Typing,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
 }
@@ -96,6 +99,8 @@ impl WinHost {
             inbox,
             pointer: Pointer::Arrow,
             mouse: events::Mouse::default(),
+            keyboard: Keyboard::default(),
+            typing: events::Typing::default(),
             sampler: None,
         })
     }
@@ -115,6 +120,18 @@ impl WinHost {
             (at.x - place.left) as f32 / scale,
             (at.y - place.top) as f32 / scale,
         ))
+    }
+
+    /// Input methods show what else they can write just below the panel.
+    fn suggest(&self) {
+        let Some((display, area)) = self.placed else {
+            return;
+        };
+        let scale = self.displays.get(display).map_or(1.0, |on| on.screen.scale);
+        self.window.suggest_at(POINT {
+            x: ((self.body.x - area.x) * scale) as i32,
+            y: ((self.body.bottom() - area.y) * scale) as i32,
+        });
     }
 }
 
@@ -195,6 +212,40 @@ impl Runtime {
             self.event(Event::Released(button));
         }
     }
+
+    fn key(&mut self, code: u16, held: Modifiers) {
+        let recording = match self.host.keyboard {
+            Keyboard::Nothing => return,
+            Keyboard::Typing => false,
+            Keyboard::Recording => true,
+        };
+        if !recording && held.alt && code == VK_F4.0 {
+            // This closes the panel, but the program goes on.
+            self.event(Event::PressedOutside);
+        } else if let Some(key) = events::key(code, held, recording) {
+            self.event(Event::Key { key, held });
+        }
+    }
+
+    fn typed(&mut self, unit: u16, held: Modifiers) {
+        let text = self.host.typing.add(unit);
+        // Some keys type something with Ctrl too, such as the space bar.
+        let shortcut = held.control && !held.alt;
+        if let Some(text) = text
+            && self.host.keyboard == Keyboard::Typing
+            && !shortcut
+        {
+            self.event(Event::Typed(text));
+        }
+    }
+
+    /// Another window has the keyboard now. If it was not given back, the person went
+    /// there, which is like a click there.
+    fn lost_keys(&mut self) {
+        if self.host.keyboard != Keyboard::Nothing {
+            self.event(Event::PressedOutside);
+        }
+    }
 }
 
 impl Host for WinHost {
@@ -257,7 +308,12 @@ impl Host for WinHost {
         }
     }
 
-    fn take_keys(&mut self, _needed: Keyboard) {}
+    fn take_keys(&mut self, needed: Keyboard) {
+        if needed != self.keyboard {
+            self.keyboard = needed;
+            self.window.take_keys(needed);
+        }
+    }
 
     fn proxy(&self) -> Proxy {
         self.proxy.clone()

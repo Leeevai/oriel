@@ -4,7 +4,7 @@
 use super::{events, surface::Surface};
 use crate::runtime::{Runtime, with};
 use oriel_draw::{Pixmap, PxRect};
-use oriel_ui::{Button, Pointer};
+use oriel_ui::{Button, Event, Keyboard, Pointer};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
@@ -12,19 +12,30 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Controls::WM_MOUSELEAVE,
-            Input::KeyboardAndMouse::{
-                ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+            Input::{
+                Ime::{
+                    CANDIDATEFORM, CFS_CANDIDATEPOS, HIMC, IACE_DEFAULT,
+                    ISC_SHOWUICOMPOSITIONWINDOW, ImmAssociateContextEx, ImmGetContext,
+                    ImmReleaseContext, ImmSetCandidateWindow,
+                },
+                KeyboardAndMouse::{
+                    INPUT, ReleaseCapture, SendInput, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
+                    TrackMouseEvent,
+                },
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, GetMessageTime, HTCLIENT,
-                HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, KillTimer, LoadCursorW,
-                MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE,
-                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetCoalescableTimer,
-                SetCursor, SetWindowPos, ShowWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE,
-                WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONDOWN,
-                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-                WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow,
+                GetMessageTime, HTCLIENT, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, KillTimer,
+                LoadCursorW, MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW,
+                SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SetCoalescableTimer, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow,
+                WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
+                WM_DPICHANGED, WM_ENDSESSION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
+                WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KILLFOCUS,
+                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
+                WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SYSCHAR,
+                WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -43,6 +54,8 @@ pub(crate) struct Window {
     surface: Surface,
     /// Whether it is on the screen.
     shown: bool,
+    /// Which window had the keyboard before.
+    before: Option<HWND>,
 }
 
 impl Window {
@@ -80,6 +93,7 @@ impl Window {
             handle,
             surface: Surface::new(),
             shown: false,
+            before: None,
         })
     }
 
@@ -151,6 +165,61 @@ impl Window {
         }
     }
 
+    /// Takes the keyboard, or gives it back to whoever had it.
+    pub fn take_keys(&mut self, needed: Keyboard) {
+        let front = unsafe { GetForegroundWindow() };
+        if needed == Keyboard::Nothing {
+            let before = self.before.take();
+            if front != self.handle {
+                return;
+            }
+            let given = before.is_some_and(|before| unsafe { SetForegroundWindow(before) }.into());
+            if !given && self.shown {
+                // It is gone. The system finds another one when this window goes too.
+                unsafe {
+                    let _ = ShowWindow(self.handle, SW_HIDE);
+                    let _ = ShowWindow(self.handle, SW_SHOWNOACTIVATE);
+                }
+            }
+            return;
+        }
+        // Input methods would keep the keys that are to be recorded for themselves.
+        let methods = match needed {
+            Keyboard::Recording => 0,
+            _ => IACE_DEFAULT,
+        };
+        unsafe { ImmAssociateContextEx(self.handle, HIMC::default(), methods) }
+            .ok()
+            .ok();
+        if front == self.handle {
+            return;
+        }
+        self.before = (!front.is_invalid()).then_some(front);
+        if !unsafe { SetForegroundWindow(self.handle) }.as_bool() {
+            // Only whoever had the last input may come to the front. This is one that
+            // does nothing.
+            let nothing = [INPUT::default()];
+            unsafe {
+                SendInput(&nothing, size_of::<INPUT>() as i32);
+                let _ = SetForegroundWindow(self.handle);
+            }
+        }
+    }
+
+    /// Has input methods show what else they can write at a place in the window.
+    pub fn suggest_at(&self, at: POINT) {
+        let form = CANDIDATEFORM {
+            dwStyle: CFS_CANDIDATEPOS,
+            ptCurrentPos: at,
+            ..Default::default()
+        };
+        unsafe {
+            let context = ImmGetContext(self.handle);
+            let _ = ImmSetCandidateWindow(context, &form);
+            let _ = ImmReleaseContext(self.handle, context);
+        }
+    }
+
     /// Asks the window to go away, and the program to end with it.
     pub fn close(&self) {
         unsafe { PostMessageW(Some(self.handle), WM_CLOSE, WPARAM(0), LPARAM(0)) }.ok();
@@ -219,6 +288,31 @@ unsafe extern "system" fn answer(
         WM_SETCURSOR if lparam.0 as u16 == HTCLIENT as u16 => {
             with(|runtime| show_pointer(runtime.host.pointer));
             return LRESULT(1);
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let (code, held) = (wparam.0 as u16, events::held());
+            with(move |runtime| runtime.key(code, held));
+        }
+        WM_CHAR => {
+            let (unit, held) = (wparam.0 as u16, events::held());
+            with(move |runtime| runtime.typed(unit, held));
+        }
+        // The system would look for a menu.
+        WM_SYSKEYUP | WM_SYSCHAR => {}
+        WM_KILLFOCUS => with(Runtime::lost_keys),
+        WM_IME_SETCONTEXT => {
+            // What is being composed is shown in the panel, not in a window above it.
+            let parts = LPARAM(lparam.0 & !(ISC_SHOWUICOMPOSITIONWINDOW as isize));
+            return unsafe { DefWindowProcW(window, message, wparam, parts) };
+        }
+        WM_IME_STARTCOMPOSITION => with(|runtime| runtime.host.suggest()),
+        WM_IME_COMPOSITION => {
+            for event in events::composed(window, lparam.0 as u32) {
+                with(move |runtime| runtime.event(event));
+            }
+        }
+        WM_IME_ENDCOMPOSITION => {
+            with(|runtime| runtime.event(Event::Composing(String::new())));
         }
         WM_CLOSE => {
             with(|runtime| runtime.handler.stop(&mut runtime.host));
