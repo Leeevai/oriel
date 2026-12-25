@@ -8,6 +8,8 @@ use std::hash::Hash;
 /// Height of a key.
 const CAP: f32 = 20.0;
 const GAP: f32 = 3.0;
+/// Width of the place for the mark of keys that are taken.
+const MARK: f32 = 18.0;
 
 /// The widget that waits for keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +17,21 @@ pub(crate) struct Recording {
     id: Id,
     /// Whether a key was pressed that needs another one with it.
     alone: bool,
+}
+
+/// Turns the widths of names into those of keys that have them, side by side in a place
+/// of some width. Where it is narrow, the keys are closer around their names, and then
+/// the names get smaller. Returns by how much.
+fn widen(names: &mut [f32], place: f32) -> f32 {
+    let count = names.len() as f32;
+    let place = place - GAP * (count - 1.0);
+    let wanted = names.iter().sum::<f32>();
+    let scale = ((place - 4.0 * count) / wanted).clamp(0.7, 1.0);
+    let around = ((place - scale * wanted) / count).clamp(4.0, 10.0);
+    for name in names {
+        *name = (*name * scale + around).max(CAP);
+    }
+    scale
 }
 
 impl Ui<'_> {
@@ -54,9 +71,14 @@ impl Ui<'_> {
             .rounded(area, radius, fill.mix(look.fill_strong, lit * 0.6));
         self.focus_ring(&response, area, radius);
         if let Some(chord) = chord {
-            let mut rest = self.caps(area.inset_xy((area.h - CAP) / 2.0, 0.0), &chord);
+            let mut place = area.inset_xy((area.h - CAP) / 2.0, 0.0);
+            let room = if taken { MARK } else { 0.0 };
+            place.cut_left(room);
+            let rest = self.caps(place, &chord);
             if taken {
-                let mark = rest.cut_right(18.0).centered(14.0, 14.0);
+                // Beside the keys, however many there are.
+                let beside = Rect::new(rest.right() - room, rest.y, room, rest.h);
+                let mark = beside.centered(14.0, 14.0);
                 self.canvas
                     .icon(mark, Icon::Warning, look.icons, look.warning);
                 self.tip(&response, area, "Something else has these keys already");
@@ -81,10 +103,15 @@ impl Ui<'_> {
     /// of it.
     pub fn caps(&mut self, mut area: Rect, chord: &Chord) -> Rect {
         let look = self.look;
-        let style = look.text(11.5).weight(550).align(Align::Center);
-        for cap in chord.caps().into_iter().rev() {
-            let width = self.canvas.measure(cap, &style, f32::MAX).w.ceil() + 10.0;
-            let place = area.cut_right(width.max(CAP));
+        let style = |size| look.text(size).weight(550).align(Align::Center);
+        let (caps, usual) = (chord.caps(), style(11.5));
+        let mut widths = caps
+            .iter()
+            .map(|cap| self.canvas.measure(cap, &usual, f32::MAX).w.ceil())
+            .collect::<Vec<f32>>();
+        let style = style(11.5 * widen(&mut widths, area.w));
+        for (cap, width) in caps.into_iter().zip(widths).rev() {
+            let place = area.cut_right(width);
             let place = place.centered(place.w, CAP);
             self.canvas.rounded(place, 5.5, look.fill_strong);
             self.text(place, cap, &style);
@@ -204,6 +231,26 @@ mod tests {
     }
 
     #[test]
+    fn long_names_of_keys_fit_where_there_is_little_room() {
+        let fit = |place| {
+            let mut keys = [20.0, 26.0, 35.0];
+            let scale = widen(&mut keys, place);
+            (keys, scale)
+        };
+        assert_eq!(fit(155.0), ([30.0, 36.0, 45.0], 1.0));
+        assert_eq!(fit(108.0), ([27.0, 33.0, 42.0], 1.0));
+        // On a narrow panel, their names get smaller, too.
+        let (keys, scale) = fit(88.0);
+        assert!(scale > 0.8 && scale < 0.9, "{scale}");
+        let all = keys.iter().sum::<f32>() + 2.0 * GAP;
+        assert!((all - 88.0).abs() < 0.01, "{all}");
+        // No key is narrower than it is high.
+        let mut sign = [8.0];
+        widen(&mut sign, 155.0);
+        assert_eq!(sign, [CAP]);
+    }
+
+    #[test]
     fn keys_that_something_else_has_are_marked() {
         let mut bench = Bench::new(200, 25);
         let mut lit = |taken| {
@@ -215,6 +262,20 @@ mod tests {
         };
         assert_eq!(lit(false), 0);
         assert!(lit(true) > 4);
+    }
+
+    #[test]
+    fn the_mark_has_a_place_beside_many_keys() {
+        let mut bench = Bench::new(160, 25);
+        let all = "Cmd+Ctrl+Alt+Shift+Space";
+        bench.paint(|ui| ui.shortcut("keys", AREA, all, true));
+        let lit = |row| {
+            bench.target.row(row)[..20]
+                .iter()
+                .any(|pixel| pixel >> 24 > 0)
+        };
+        assert!(lit(14), "it is at the left end");
+        assert!(!lit(4), "and no key is below it");
     }
 
     #[test]
