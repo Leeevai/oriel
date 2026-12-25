@@ -1,7 +1,7 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Place, Presence, State, Ui, backdrop,
+    Action, Place, Presence, State, Ui, View, backdrop, header,
     motion::{FRAME, Spring, Tween},
 };
 use oriel_core::settings::Motion;
@@ -14,6 +14,7 @@ pub(crate) struct Panel {
     pub place: Place,
     pub presence: Presence,
     pub actions: Vec<Action>,
+    pub view: View,
     width: Spring,
     height: Spring,
     /// 1 while the panel is open, 0 while it is closed.
@@ -29,6 +30,7 @@ impl Panel {
             place,
             presence: Presence::default(),
             actions: Vec::new(),
+            view: View::default(),
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
             shown: Tween::default(),
@@ -49,7 +51,17 @@ impl Panel {
 
     fn open_size(&self, state: &State) -> Size {
         let width = state.settings.panel.width.max(self.place.idle.w);
-        Size { w: width, h: 180.0 }
+        Size {
+            w: width,
+            h: self.header_height() + 140.0,
+        }
+    }
+
+    /// Height of the row at the top of the open panel.
+    fn header_height(&self) -> f32 {
+        self.place
+            .notch
+            .map_or(36.0, |notch| notch.h.max(30.0) + 5.0)
     }
 
     /// The shape as it is now, without the curves at its top.
@@ -123,6 +135,26 @@ impl Panel {
         }
         let shape = self.place.shape(body, shown);
         backdrop::draw(ui, shape, body, shown, state);
+        // While it opens or closes, both can be seen, but only one can be used.
+        let open = self.presence.is_open();
+        let paints = ui.is_painting();
+        ui.clipped(body, |ui| {
+            if shown > 0.0 && (paints || open) {
+                ui.faded(shown, |ui| self.draw_open(ui, state));
+            }
+        });
         ui.overlays(window);
+    }
+
+    /// The header and the page, already where they are once the shape is open.
+    fn draw_open(&mut self, ui: &mut Ui, state: &State) {
+        let open = self.place.body(self.open_size(state));
+        let padding = state.settings.appearance.padding;
+        let mut area = open.inset_xy(padding, 0.0);
+        let row = area.cut_top(self.header_height());
+        if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
+            self.view = view;
+            ui.redraw_everything();
+        }
     }
 }
