@@ -19,9 +19,10 @@ use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
 use std::{
     cell::RefCell,
     ffi::{CStr, c_char, c_void},
+    hash::{DefaultHasher, Hash, Hasher},
     io::{self, BufRead, Write},
     ptr::NonNull,
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, PoisonError},
 };
 
 const FRAMEWORK: &CStr = c"/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote";
@@ -119,8 +120,9 @@ fn trace(what: impl FnOnce() -> String) {
 }
 
 static FUNCTIONS: OnceLock<MediaRemote> = OnceLock::new();
-/// The artwork that was sent last, so that it is not sent again.
-static SENT_ARTWORK: Mutex<Option<String>> = Mutex::new(None);
+/// What the artwork that was sent last is called, and the mark of its bytes, so that it
+/// is not sent again.
+static SENT_ARTWORK: Mutex<Option<(String, u64)>> = Mutex::new(None);
 
 /// The entry point. Perl calls it with its interpreter and the subroutine, which
 /// play no part here.
@@ -226,8 +228,10 @@ struct Report {
     timestamp: Option<f64>,
     rate: Option<f64>,
     bundle: String,
-    artwork: Option<Vec<u8>>,
+    artwork: Option<CFRetained<CFData>>,
     artwork_id: String,
+    /// What tells the bytes of the artwork from others.
+    artwork_mark: u64,
 }
 
 fn describe(info: &Info) -> Report {
@@ -244,17 +248,13 @@ fn describe(info: &Info) -> Report {
         let date: CFRetained<CFDate> = value(name)?.downcast().ok()?;
         Some(date.absolute_time() + unsafe { kCFAbsoluteTimeIntervalSince1970 })
     };
-    let artwork =
-        value("ArtworkData").and_then(|v| v.downcast::<CFData>().ok().map(|d| d.to_vec()));
+    let artwork = value("ArtworkData").and_then(|v| v.downcast::<CFData>().ok());
+    let mut hasher = DefaultHasher::new();
+    artwork.as_deref().map(bytes).hash(&mut hasher);
+    let artwork_mark = hasher.finish();
     let mut artwork_id = text("ArtworkIdentifier");
-    if artwork_id.is_empty()
-        && let Some(bytes) = &artwork
-    {
-        let hash = bytes
-            .iter()
-            .take(4096)
-            .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(*b)));
-        artwork_id = format!("{}:{hash}", bytes.len());
+    if artwork_id.is_empty() && artwork.is_some() {
+        artwork_id = artwork_mark.to_string();
     }
     Report {
         playing: false,
@@ -268,26 +268,38 @@ fn describe(info: &Info) -> Report {
         bundle: String::new(),
         artwork,
         artwork_id,
+        artwork_mark,
     }
 }
 
+/// What is in the data that the framework gave.
+fn bytes(data: &CFData) -> &[u8] {
+    // It is a copy for this program, which nobody changes.
+    unsafe { data.as_bytes_unchecked() }
+}
+
 impl Report {
-    /// Writes the report, with the artwork after it when it is new.
-    fn send(&self) {
-        let bytes = {
-            let mut sent = SENT_ARTWORK
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let is_new =
-                self.artwork.is_some() && sent.as_deref() != Some(self.artwork_id.as_str());
-            if is_new {
-                *sent = Some(self.artwork_id.clone());
-            }
+    /// The artwork, unless it is what was sent last. Safari has another picture under the
+    /// same name after a moment.
+    fn new_artwork(&self) -> Option<&[u8]> {
+        let mut sent = SENT_ARTWORK.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(artwork) = &self.artwork else {
             if self.artwork_id.is_empty() {
                 *sent = None;
             }
-            is_new.then_some(self.artwork.as_deref()).flatten()
+            return None;
         };
+        let this = Some((self.artwork_id.clone(), self.artwork_mark));
+        if *sent == this {
+            return None;
+        }
+        *sent = this;
+        Some(bytes(artwork))
+    }
+
+    /// Writes the report, with the artwork after it when it is new.
+    fn send(&self) {
+        let bytes = self.new_artwork();
         let report = serde_json::json!({
             "playing": self.playing,
             "title": self.title,
@@ -361,5 +373,44 @@ fn command(line: &str) {
                 trace(|| format!("sought {seconds}"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A report about a song with this artwork, which may have a name.
+    fn report(id: &str, artwork: Option<&[u8]>) -> Report {
+        let keys = ["Title", "ArtworkIdentifier", "ArtworkData"]
+            .map(|name| CFString::from_str(&format!("kMRMediaRemoteNowPlayingInfo{name}")));
+        let (title, id) = (CFString::from_str("Song"), CFString::from_str(id));
+        let artwork = artwork.map(CFData::from_bytes);
+        let keys: Vec<&CFString> = keys.iter().map(|key| &**key).collect();
+        let mut values: Vec<&CFType> = vec![&title, &id];
+        values.extend(artwork.as_deref().map(|data| -> &CFType { data }));
+        describe(&CFDictionary::from_slices(&keys[..values.len()], &values))
+    }
+
+    #[test]
+    fn artwork_is_sent_when_it_is_new() {
+        let sent = |id: &str, artwork: Option<&'static [u8]>| {
+            let report = report(id, artwork);
+            assert_eq!(report.title, "Song");
+            let bytes = report.new_artwork();
+            assert!(bytes.is_none() || bytes == artwork);
+            bytes.is_some()
+        };
+        let (one, two) = (Some(b"one".as_slice()), Some(b"two".as_slice()));
+        assert!(sent("a", one));
+        assert!(!sent("a", one), "it is there already");
+        assert!(!sent("a", None));
+        assert!(sent("a", two), "another picture under the same name");
+        assert!(sent("b", two), "another name");
+        // Without a name, the bytes tell.
+        assert!(sent("", two));
+        assert!(!sent("", two));
+        assert!(!sent("", None));
+        assert!(sent("", two), "it was forgotten meanwhile");
     }
 }
