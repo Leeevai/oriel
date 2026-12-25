@@ -32,14 +32,20 @@ use std::{
     ops::Range,
     sync::mpsc::{Receiver, channel},
 };
-use windows::Win32::{
-    Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
-    System::Ole::OleInitialize,
-    UI::{
-        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-        Input::KeyboardAndMouse::VK_F4,
-        WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, PostMessageW, TranslateMessage},
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
+        Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT},
+        System::Ole::OleInitialize,
+        UI::{
+            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+            Input::KeyboardAndMouse::VK_F4,
+            WindowsAndMessaging::{
+                DispatchMessageW, GetMessageW, MSG, PostMessageW, TranslateMessage,
+            },
+        },
     },
+    core::w,
 };
 
 /// What is to happen within this many seconds waits for the next frame. The
@@ -467,7 +473,11 @@ impl Host for WinHost {
     // There is nothing in these computers that could tap.
     fn tap(&mut self) {}
 
-    fn ring(&mut self) {}
+    fn ring(&mut self) {
+        // The person may have chosen another sound for this, or none.
+        let sound = w!("Notification.Reminder");
+        let _ = unsafe { PlaySoundW(sound, None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
+    }
 
     fn show_tray(&mut self, _on: bool) {}
 
