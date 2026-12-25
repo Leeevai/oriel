@@ -187,7 +187,7 @@ fn press_keys(ui: &mut Ui, area: Rect, hits: &[Hit], state: &State, panel: &mut 
 /// Does what someone chose.
 fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
     match hit {
-        Hit::App { index, .. } => {
+        Hit::App(index) => {
             let Some(app) = state.apps.get(*index) else {
                 return;
             };
@@ -226,7 +226,7 @@ fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
 /// is, and what happens to it.
 fn words(hit: &Hit, state: &State) -> (Icon, String, String, &'static str) {
     match hit {
-        Hit::App { index, .. } => {
+        Hit::App(index) => {
             let name = state.apps.get(*index).map(|app| app.name.clone());
             let name = name.unwrap_or_default();
             (Icon::AppWindow, name, String::new(), "Open")
@@ -281,7 +281,7 @@ fn draw_hit(ui: &mut Ui, row: Rect, hit: &Hit, chosen: bool, state: &State, pane
         open(ui, hit, state, panel);
     }
     let app = match hit {
-        Hit::App { index, .. } => state.apps.get(*index),
+        Hit::App(index) => state.apps.get(*index),
         _ => None,
     };
     if let Some(app) = app {

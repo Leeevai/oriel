@@ -20,8 +20,8 @@ pub struct App {
 /// Something to choose.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hit {
-    /// An application: its place in the list, and the letters that were meant.
-    App { index: usize, letters: Vec<usize> },
+    /// An application, by its place in the list.
+    App(usize),
     /// A page of Oriel.
     Page(Page),
     /// The result of a calculation, as it is shown and as it is copied.
@@ -102,23 +102,22 @@ impl Choice<'_> {
     fn names(&self, text: &str, marks: &[Bookmark]) -> Vec<Hit> {
         let mut found: Vec<(i32, Hit)> = Vec::new();
         for (index, app) in self.apps.iter().enumerate() {
-            if let Some(fit) = fuzzy::find(text, &app.name) {
+            if let Some(score) = fuzzy::score(text, &app.name) {
                 let uses = self.uses.score(&app.path, self.now);
                 // What is used all the time wins against a name that fits a bit better.
                 let bonus = (uses.min(20.0) * 2.0) as i32;
-                let letters = fit.at;
-                found.push((fit.score + bonus, Hit::App { index, letters }));
+                found.push((score + bonus, Hit::App(index)));
             }
         }
         for mark in marks {
-            if let Some(fit) = fuzzy::find(text, mark.name) {
-                found.push((fit.score, mark.open()));
+            if let Some(score) = fuzzy::score(text, mark.name) {
+                found.push((score, mark.open()));
             }
         }
         for page in self.pages {
-            if let Some(fit) = fuzzy::find(text, page.label()) {
+            if let Some(score) = fuzzy::score(text, page.label()) {
                 // An application with such a name is meant more often.
-                found.push((fit.score - 12, Hit::Page(*page)));
+                found.push((score - 12, Hit::Page(*page)));
             }
         }
         found.sort_by_key(|(score, _)| Reverse(*score));
@@ -353,7 +352,7 @@ mod tests {
             now: 100 * DAY,
         };
         let words = |hit: Hit| match hit {
-            Hit::App { index, .. } => apps[index].name.clone(),
+            Hit::App(index) => apps[index].name.clone(),
             Hit::Page(page) => format!("page {}", page.label()),
             Hit::Result { plain, .. } => format!("= {plain}"),
             Hit::Converted { shown, .. } => format!("= {shown}"),
