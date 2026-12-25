@@ -49,6 +49,8 @@ pub struct Notes {
     list: Vec<Note>,
     /// The files of notes that were changed here since they were written.
     unsaved: BTreeSet<String>,
+    /// Whether the files were read.
+    known: bool,
 }
 
 impl Notes {
@@ -60,11 +62,16 @@ impl Notes {
         self.list.is_empty()
     }
 
+    /// Whether the files were read, so that these are all notes there are.
+    pub fn are_known(&self) -> bool {
+        self.known
+    }
+
     pub fn get(&self, file: &str) -> Option<&Note> {
         self.list.iter().find(|note| note.file == file)
     }
 
-    /// Changes the text of a note, or makes a new one.
+    /// Changes the text of a note, or makes a new one if there is some text.
     pub fn write(&mut self, file: &str, text: String, now: u64) {
         match self.list.iter_mut().find(|note| note.file == file) {
             Some(note) if note.text == text => return,
@@ -72,6 +79,7 @@ impl Notes {
                 note.text = text;
                 note.changed = now;
             }
+            None if text.trim().is_empty() => return,
             None => self.list.push(Note {
                 file: file.into(),
                 text,
@@ -97,6 +105,7 @@ impl Notes {
         let others = files.into_iter();
         self.list
             .extend(others.filter(|note| !unsaved.contains(&note.file)));
+        self.known = true;
         self.sort();
     }
 
@@ -183,6 +192,7 @@ mod tests {
         notes.write("a.md", "more".into(), 30);
         assert_eq!(files(&notes), ["a.md", "b.md"]);
         notes.write("b.md", "two".into(), 40);
+        notes.write("c.md", " \n".into(), 40);
         assert_eq!(files(&notes), ["a.md", "b.md"], "nothing has changed");
         assert_eq!(notes.remove("a.md").unwrap().text, "more");
         assert_eq!(notes.remove("a.md"), None);
@@ -198,7 +208,9 @@ mod tests {
         assert!(!notes.has_unsaved());
         notes.write("a.md", "typed again".into(), 20);
         let found = vec![note("a.md", "typed", 10), note("c.md", "new", 15)];
+        assert!(!notes.are_known());
         notes.take_in(found);
+        assert!(notes.are_known());
         assert_eq!(files(&notes), ["a.md", "c.md"]);
         assert_eq!(notes.get("a.md").unwrap().text, "typed again");
         let unsaved = notes.take_unsaved();
@@ -212,8 +224,8 @@ mod tests {
     fn new_files_have_names_of_their_own() {
         let mut notes = Notes::default();
         assert_eq!(notes.new_file("2026-12-25"), "2026-12-25.md");
-        notes.write("2026-12-25.md", String::new(), 0);
-        notes.write("2026-12-25 2.md", String::new(), 0);
+        notes.write("2026-12-25.md", "one".into(), 0);
+        notes.write("2026-12-25 2.md", "two".into(), 0);
         assert_eq!(notes.new_file("2026-12-25"), "2026-12-25 3.md");
     }
 
