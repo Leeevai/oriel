@@ -984,9 +984,9 @@ settings! {
         motion: Motion = Motion::default(), "Motion", Kind::Choice(Motion::OPTIONS);
         /// How fast things move.
         motion_speed: f32 = 100.0, "Motion speed", percent(40.0, 250.0);
-        /// How the panel opens.
+        /// How the panel opens. It shows you as soon as you choose something.
         opening: Opening = Opening::default(), "Opening", Kind::Choice(Opening::OPTIONS);
-        /// How the panel closes.
+        /// How the panel closes. It shows you as soon as you choose something.
         closing: Closing = Closing::default(), "Closing", Kind::Choice(Closing::OPTIONS);
         /// How one page makes room for another.
         turning: Turning = Turning::default(), "Changing pages", Kind::Choice(Turning::OPTIONS);

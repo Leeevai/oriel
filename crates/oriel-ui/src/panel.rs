@@ -14,9 +14,20 @@ use crate::{
 };
 use oriel_core::{
     media::MediaState,
-    settings::{FirstPage, Page},
+    settings::{Closing, FirstPage, Motion, Opening, Page, Turning},
 };
 use oriel_draw::{Point, Rect, Size};
+
+/// Seconds until the panel opens again if it only shows how it closes and opens.
+const PAUSE: f32 = 0.5;
+
+/// What the panel shows of the ways that somebody chooses for it.
+#[derive(Clone, Copy, PartialEq)]
+enum Rehearsal {
+    /// It closes, and opens again once it has done that, but not before some time.
+    Closes(f64),
+    Opens,
+}
 
 /// Space around the open panel for its shadow.
 const MARGIN: f32 = 30.0;
@@ -72,6 +83,9 @@ pub(crate) struct Panel {
     passage: Passage,
     /// Everything the shape covered since it started to move.
     trail: Option<Rect>,
+    /// How everything moves by now, and what is shown of that.
+    ways: Option<(Motion, Opening, Closing, Turning)>,
+    rehearsal: Option<Rehearsal>,
 }
 
 impl Panel {
@@ -101,6 +115,8 @@ impl Panel {
             large: Extent::resting(place.idle.size(), 0.0),
             passage: Passage::default(),
             trail: None,
+            ways: None,
+            rehearsal: None,
         }
     }
 
@@ -159,7 +175,13 @@ impl Panel {
 
     /// The shape as it is now, without the curves at its top.
     pub fn body(&self, now: f64) -> Rect {
-        self.pose(now).covers()
+        let covers = self.pose(now).covers();
+        if self.rehearsal.is_some() {
+            // It is still open for everybody who points at it.
+            covers.union(self.place.beside(self.large.target()))
+        } else {
+            covers
+        }
     }
 
     /// The size at the end of its way.
@@ -217,11 +239,18 @@ impl Panel {
     pub fn aim(&mut self, state: &State, pace: f32, now: f64) {
         let appearance = &state.settings.appearance;
         let springs = Springs::new(appearance.motion, pace);
-        if self.is_still(now) {
+        let plays = self.is_rehearsing();
+        let hides = self.rehearse(state, springs, now);
+        if plays && !self.is_rehearsing() && self.presence.is_open() {
+            // Where a window only has the pointer on what is painted, that has left by now.
+            self.presence.stay();
+        }
+        if self.is_still(now) && self.rehearsal.is_none() {
             self.trail = None;
         }
         let covered = self.reach(now);
-        let (open, opens) = (self.presence.is_open(), self.passage.opens());
+        let open = self.presence.is_open() && !hides;
+        let opens = self.passage.opens();
         // One of the ends is out of sight then, and needs no time to change.
         let rests = self.passage.is_done(now);
         let mut moves = opens != open;
@@ -258,6 +287,47 @@ impl Panel {
         self.passage.is_done(now) && self.end().is_done(now)
     }
 
+    /// Shows somebody who chooses how the panel moves what that looks like: it closes and
+    /// opens, or changes the page. Returns whether it has to be closed for that now.
+    fn rehearse(&mut self, state: &State, springs: Option<Springs>, now: f64) -> bool {
+        let appearance = &state.settings.appearance;
+        let ways = (
+            appearance.motion,
+            appearance.opening,
+            appearance.closing,
+            appearance.turning,
+        );
+        let before = self.ways.replace(ways).unwrap_or(ways);
+        let Some(springs) = springs.filter(|_| self.presence.is_open()) else {
+            self.rehearsal = None;
+            return false;
+        };
+        if before != ways && self.view == View::Settings {
+            if (ways.0, ways.1, ways.2) != (before.0, before.1, before.2) {
+                let until = now + f64::from(PAUSE * springs.pace);
+                self.rehearsal = Some(Rehearsal::Closes(until));
+            } else {
+                self.leaving = self.view;
+                let width = self.large.target().0.w;
+                self.turn.go(ways.3, 1.0, width, false, springs.pace, now);
+            }
+        }
+        let rests = self.passage.is_done(now);
+        self.rehearsal = match self.rehearsal {
+            Some(Rehearsal::Closes(until)) if rests && !self.passage.opens() && until <= now => {
+                Some(Rehearsal::Opens)
+            }
+            Some(Rehearsal::Opens) if rests && self.passage.opens() => None,
+            other => other,
+        };
+        matches!(self.rehearsal, Some(Rehearsal::Closes(_)))
+    }
+
+    /// Whether it shows how it moves, and is only closed for that.
+    pub fn is_rehearsing(&self) -> bool {
+        self.rehearsal.is_some()
+    }
+
     /// Whether nothing of the open panel can be seen any more.
     pub fn is_closed(&self, now: f64) -> bool {
         !self.passage.opens() && self.is_still(now)
@@ -266,7 +336,7 @@ impl Panel {
     /// The part of the screen that is needed. It stays the same while the shape
     /// moves, because moving a window takes longer than drawing.
     pub fn window(&self, now: f64) -> Rect {
-        let still = self.is_still(now);
+        let still = self.is_still(now) && self.rehearsal.is_none();
         let goal = self.goal();
         let all = self
             .trail
@@ -293,6 +363,24 @@ impl Panel {
         };
         if !self.is_still(now) || self.covers.share() < 1.0 {
             ui.redraw_at(now + FRAME, window);
+        }
+        let covered = ui.covered;
+        match self.rehearsal {
+            Some(Rehearsal::Closes(until)) => ui.redraw_at(until.max(now + FRAME), window),
+            Some(Rehearsal::Opens) => ui.redraw_at(now + FRAME, window),
+            None => {}
+        }
+        if self.rehearsal.is_some() && !ui.is_painting() && !ui.describes() {
+            // Whoever goes on with something else has seen enough. A click only says so, but
+            // for a screen reader, everything is where it was.
+            let clicked = ui
+                .event
+                .take_if(|event| matches!(event, Event::Pressed { .. }));
+            let wished = matches!(ui.event, Some(Event::Wished(..)));
+            if clicked.is_some() || wished || covered {
+                self.rehearsal = Some(Rehearsal::Opens);
+            }
+            ui.covered |= !wished;
         }
         let carried = self.carried(state, &pose);
         self.carries = carried.is_some();
@@ -327,6 +415,7 @@ impl Panel {
         } else {
             panel(ui);
         }
+        ui.covered = covered;
         ui.overlays(window);
     }
 

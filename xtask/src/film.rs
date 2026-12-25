@@ -7,7 +7,7 @@ use crate::{
 };
 use oriel_core::settings::{Closing, Opening, Page, Settings, Shape, Turning};
 use oriel_draw::{Cache, Canvas, Color, Picture, Pixmap, Rect, Size};
-use oriel_ui::State;
+use oriel_ui::{State, View};
 use std::{fs, io, path::Path};
 
 /// Frames of a movement beside each other and below each other.
@@ -84,7 +84,21 @@ pub fn all(folder: &Path, name: &str) -> io::Result<()> {
             write(&title, turn(turning), WAY.1)?;
         }
     }
+    if "choice".starts_with(name) {
+        write("choice", choice(), WAY.1)?;
+    }
     Ok(())
+}
+
+/// Somebody chooses in the settings how the panel opens.
+fn choice() -> Vec<Pixmap> {
+    let mut desk = Desk::new(sample::state(Settings::default(), 1.0));
+    desk.open(View::Settings);
+    desk.rest();
+    desk.change(|state| state.settings.appearance.opening = Opening::Drop);
+    let mut frames = Vec::new();
+    film(&mut desk, 20, 0.07, VIEW, &mut frames);
+    frames
 }
 
 /// The panel opens, closes, and closes before it is open.

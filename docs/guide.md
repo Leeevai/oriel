@@ -254,7 +254,8 @@ panel follows at once. You can also type a colour: `#ff9f0a`, `fa0`, `rgb(255, 1
 How the panel moves is up to you, too. It can grow out of its closed shape, slide down from
 the edge of the screen, zoom, unfold or fade, and it can go back in each of these ways. The
 pages slide, push each other away, zoom or fade. Look for *Opening*, *Closing* and *Changing
-pages* in the section *Appearance*.
+pages* in the section *Appearance*. As soon as you choose something there, the panel shows
+what it looks like.
 
 Oriel follows the wishes you have told your system: with less motion, things do not fly
 around, and with more contrast, text and borders stand out more. It also writes times,

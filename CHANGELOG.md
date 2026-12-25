@@ -68,6 +68,8 @@ Versioning](https://semver.org/).
   or fades, and it goes back in any of these ways.
 - *Changing pages*, a setting for the way one page makes room for another. They slide as
   before, push each other away, zoom or fade.
+- As soon as you choose how the panel moves, it shows you: it closes and opens in that way,
+  or changes the page, and then the settings are back where they were.
 - A notice when the battery is low: at 20% and once more at 10%, with the time that is left.
   It also comes through while an app is in full screen. *Low battery* and *Very low battery*
   in the settings of the panel change the levels or switch them off.

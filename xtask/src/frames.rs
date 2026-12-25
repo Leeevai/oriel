@@ -222,7 +222,7 @@ impl Desk {
         }
     }
 
-    fn open(&mut self, view: View) {
+    pub fn open(&mut self, view: View) {
         self.shell.open(&self.state, Some(view), self.now);
     }
 
@@ -250,7 +250,7 @@ impl Desk {
     }
 
     /// Changes something as if the computer had said so.
-    fn change(&mut self, change: fn(&mut State)) {
+    pub fn change(&mut self, change: fn(&mut State)) {
         let clock = Instant::now();
         change(&mut self.state);
         self.elsewhere = clock.elapsed();

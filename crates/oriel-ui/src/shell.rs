@@ -361,6 +361,9 @@ impl Shell {
             // It is there only once, so it waits for an answer.
             return true;
         }
+        if self.panel.is_rehearsing() {
+            return true;
+        }
         let memory = &self.memory;
         let editing = memory.editing.as_ref();
         let typing = editing.is_some_and(|editing| !editing.quiet) || memory.recording.is_some();
@@ -1541,6 +1544,108 @@ mod tests {
                 assert_eq!(desk.alpha(500.0, 0.0), 255, "{opening:?}, {step}");
             }
         }
+    }
+
+    #[test]
+    fn a_way_that_somebody_chooses_is_shown_at_once() {
+        let mut desk = Desk::new(Settings::default());
+        desk.shell.open(&desk.state, Some(View::Settings), desk.now);
+        desk.run(1.0);
+        desk.point(500.0, 150.0);
+        desk.run(0.5);
+        let body = desk.shell.body(desk.now);
+        let changes: [fn(&mut Settings); 3] = [
+            |settings| settings.appearance.opening = Opening::Drop,
+            |settings| settings.appearance.closing = Closing::Fade,
+            |settings| settings.appearance.motion = Motion::Bouncy,
+        ];
+        for change in changes {
+            change(&mut desk.state.settings);
+            desk.shell.handle(&desk.state, None, desk.now);
+            let mut hidden = 0;
+            for _ in 0..80 {
+                desk.now += 1.0 / 30.0;
+                desk.paint();
+                hidden += u32::from(desk.alpha(500.0, 150.0) == 0);
+                assert!(desk.shell.is_open() && desk.shell.view() == View::Settings);
+                assert!(
+                    desk.shell.body(desk.now).encloses(body),
+                    "it can be pointed at"
+                );
+            }
+            assert!((5..30).contains(&hidden), "{hidden}");
+            assert_eq!(desk.alpha(500.0, 150.0), 255);
+            assert_eq!(desk.wait(9.0), 0, "it is over");
+        }
+        // It does not happen again, and never without movement.
+        desk.state.settings.appearance.motion_speed = 200.0;
+        desk.shell.handle(&desk.state, None, desk.now);
+        assert!(desk.wait(3.0) < 3);
+        desk.state.settings.appearance.motion = Motion::Off;
+        desk.state.settings.appearance.opening = Opening::Zoom;
+        desk.shell.handle(&desk.state, None, desk.now);
+        assert!(desk.wait(3.0) < 3);
+    }
+
+    #[test]
+    fn whoever_has_seen_enough_goes_on() {
+        let mut desk = Desk::new(Settings::default());
+        desk.shell.open(&desk.state, Some(View::Settings), desk.now);
+        desk.wait(2.0);
+        let closed = |desk: &mut Desk| {
+            desk.state.settings.appearance.closing = Closing::Off;
+            desk.state.settings.appearance.opening = Opening::Off;
+            desk.shell.handle(&desk.state, None, desk.now);
+            desk.wait(0.1);
+            assert_eq!(desk.alpha(500.0, 150.0), 0);
+        };
+        closed(&mut desk);
+        desk.click(500.0, 150.0);
+        desk.paint();
+        assert_eq!(desk.alpha(500.0, 150.0), 255, "a click ends it");
+        desk.state.settings.appearance.closing = Closing::Fold;
+        desk.shell.handle(&desk.state, None, desk.now);
+        desk.run(2.0);
+        closed(&mut desk);
+        let spoken = desk.hear().expect("something has changed");
+        let mut parts = spoken.parts.iter();
+        let tab = parts.find(|part| part.name == "Timers");
+        let id = tab.expect("a screen reader still finds everything").id;
+        desk.wish(id, Wish::Press);
+        desk.run(1.0);
+        assert_eq!(desk.shell.view(), View::Page(Page::Timers));
+        assert_eq!(desk.alpha(500.0, 100.0), 255);
+        desk.shell.open(&desk.state, Some(View::Settings), desk.now);
+        desk.state.settings.appearance.closing = Closing::Fold;
+        desk.shell.handle(&desk.state, None, desk.now);
+        desk.run(2.0);
+        closed(&mut desk);
+        let (key, held) = (Key::Escape, Modifiers::default());
+        desk.send(Event::Key { key, held });
+        desk.run(1.0);
+        assert!(!desk.shell.is_open(), "Escape closes the panel as always");
+        assert_eq!(desk.alpha(500.0, 150.0), 0);
+    }
+
+    #[test]
+    fn it_opens_again_if_the_pointer_left_when_it_closed_to_show_that() {
+        let mut desk = Desk::new(Settings::default());
+        desk.shell.open(&desk.state, Some(View::Settings), desk.now);
+        desk.run(1.0);
+        // It was there, so nothing else keeps the panel open.
+        desk.point(500.0, 150.0);
+        desk.state.settings.appearance.opening = Opening::Zoom;
+        desk.shell.handle(&desk.state, None, desk.now);
+        desk.run(0.2);
+        // The window only has the pointer where something is painted.
+        desk.send(Event::Left);
+        desk.run(5.0);
+        assert!(desk.shell.is_open());
+        assert_eq!(desk.alpha(500.0, 150.0), 255);
+        desk.point(500.0, 150.0);
+        desk.send(Event::Left);
+        desk.run(2.0);
+        assert!(!desk.shell.is_open(), "whoever leaves later closes it");
     }
 
     #[test]
