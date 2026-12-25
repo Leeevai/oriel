@@ -1,8 +1,8 @@
 //! The interface as a whole, for whatever window it is in.
 
 use crate::{
-    Action, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage, State, Ui, View,
-    glance::Glances, pages::shelf::Target, panel::Panel,
+    Action, Camera, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage, State,
+    Ui, View, glance::Glances, pages::shelf::Target, panel::Panel,
 };
 use oriel_core::settings::Page;
 use oriel_draw::{Cache, Canvas, Color, Pixmap, PxRect, Rect};
@@ -26,6 +26,8 @@ pub struct Shell {
     opened_for_files: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// Whether the system asks for something that the open page needs.
+    asks: bool,
     /// When to see whether the installed fonts have been found.
     fonts_due: Option<f64>,
 }
@@ -43,6 +45,7 @@ impl Shell {
             nowhere: Pixmap::new(0, 0),
             opened_for_files: false,
             hidden: false,
+            asks: false,
             fonts_due: None,
         }
     }
@@ -54,7 +57,8 @@ impl Shell {
             self.memory.dirty_all();
         }
         if matches!(event, Some(Event::PressedOutside)) {
-            if self.is_open() {
+            // An answer to the system is no reason to close.
+            if self.is_open() && !self.asks {
                 self.close(state, now);
             }
             return;
@@ -286,7 +290,7 @@ impl Shell {
         let editing = memory.editing.as_ref();
         let typing = editing.is_some_and(|editing| !editing.quiet) || memory.recording.is_some();
         let files = self.panel.local.dropping.is_some();
-        memory.held.is_some() || memory.menu.is_some() || typing || files
+        memory.held.is_some() || memory.menu.is_some() || typing || files || self.asks
     }
 
     /// What the panel, or something on it, needs the keyboard for.
@@ -442,6 +446,11 @@ impl Shell {
             self.panel.place = place;
             self.look = look;
             self.memory.dirty_all();
+        }
+        // Whoever answers the system comes back from there.
+        let asks = state.camera == Camera::Asking && self.is_open();
+        if std::mem::replace(&mut self.asks, asks) && !asks && self.is_open() {
+            self.panel.presence.stay();
         }
         let before = self.panel.presence.stage();
         let busy = self.is_busy();
@@ -1141,6 +1150,30 @@ mod tests {
             !desk.paint().is_empty(),
             "it is painted again when it is back"
         );
+    }
+
+    #[test]
+    fn whoever_answers_the_system_finds_the_panel_open() {
+        let mut desk = Desk::new(Settings::default());
+        desk.shell
+            .open(&desk.state, Some(View::Page(Page::Mirror)), desk.now);
+        desk.point(500.0, 100.0);
+        desk.state.camera = Camera::Asking;
+        desk.shell.handle(&desk.state, None, desk.now);
+        desk.point(500.0, 500.0);
+        desk.wait(30.0);
+        desk.send(Event::PressedOutside);
+        assert!(desk.shell.is_open(), "the question is somewhere else");
+
+        desk.state.camera = Camera::Starting;
+        desk.shell.handle(&desk.state, None, desk.now);
+        desk.point(500.0, 400.0);
+        desk.wait(8.0);
+        assert!(desk.shell.is_open(), "nobody was back yet");
+        desk.point(500.0, 100.0);
+        desk.point(500.0, 500.0);
+        desk.wait(5.0);
+        assert!(!desk.shell.is_open());
     }
 
     #[test]

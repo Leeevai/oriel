@@ -82,6 +82,12 @@ impl Presence {
         self.due = None;
     }
 
+    /// Keeps it open until the pointer was there, if that is somewhere else.
+    pub fn stay(&mut self) {
+        self.stays = !self.inside;
+        self.due = None;
+    }
+
     pub fn close(&mut self) {
         self.stage = Stage::Closed;
         self.due = None;
@@ -182,6 +188,21 @@ mod tests {
         presence.point(true, false, &panel(), 10.0);
         presence.point(false, false, &panel(), 11.0);
         assert!(presence.tick(false, 12.0));
+    }
+
+    #[test]
+    fn it_can_be_kept_open_for_somebody_who_is_elsewhere() {
+        let mut presence = Presence::default();
+        presence.open(false);
+        presence.point(true, false, &panel(), 0.0);
+        presence.point(false, false, &panel(), 1.0);
+        presence.stay();
+        presence.point(false, false, &panel(), 2.0);
+        assert!(!presence.tick(false, 9.0));
+        presence.point(true, false, &panel(), 10.0);
+        presence.stay();
+        presence.point(false, false, &panel(), 11.0);
+        assert!(presence.tick(false, 12.0), "it was there already");
     }
 
     #[test]
