@@ -33,8 +33,8 @@ pub(crate) struct Menu {
     /// Whether the pointer was used last. One that only lies there is no reason to
     /// leave what the keyboard went to.
     by_pointer: bool,
-    /// Whether it was not drawn yet.
-    fresh: bool,
+    /// The width of all of it, once that is known.
+    width: Option<f32>,
     /// What was typed to find an option, and when.
     typed: (String, f64),
 }
@@ -125,7 +125,7 @@ impl Ui<'_> {
             leads: false,
             at: None,
             by_pointer: true,
-            fresh: true,
+            width: None,
             typed: Default::default(),
         })
     }
@@ -152,7 +152,7 @@ impl Ui<'_> {
                 leads: true,
                 at: None,
                 by_pointer: true,
-                fresh: true,
+                width: None,
                 typed: Default::default(),
             });
             self.memory.again = true;
@@ -190,13 +190,15 @@ impl Ui<'_> {
         let behind = self.interact(menu.id.part("behind"), bounds);
         let keep = behind.pressed.is_none() && !behind.secondary;
 
-        let widest = menu
-            .labels
-            .iter()
-            .map(|label| self.canvas.measure(label, &look.text(12.0), f32::MAX).w);
-        let widest = widest.fold(0.0, f32::max).ceil() + 46.0;
+        let opens = menu.width.is_none();
+        let widest = menu.width.unwrap_or_else(|| {
+            let style = look.text(12.0);
+            let mut width = |label: &String| self.canvas.measure(label, &style, f32::MAX).w;
+            menu.labels.iter().map(&mut width).fold(0.0, f32::max)
+        });
+        menu.width = Some(widest);
         let bounds = bounds.inset(4.0);
-        let width = widest.max(menu.anchor.w).min(bounds.w);
+        let width = (widest.ceil() + 46.0).max(menu.anchor.w).min(bounds.w);
         let rows = menu.labels.len() as f32 * ROW;
         let (y, height) = place(menu.anchor, rows + 2.0 * MARGIN, bounds);
         let x = if menu.leads {
@@ -210,7 +212,7 @@ impl Ui<'_> {
         let mut picked = None;
         let inside = area.inset(MARGIN);
         let scroll = menu.id.part("scroll");
-        if std::mem::take(&mut menu.fresh) {
+        if opens {
             let chosen = menu.chosen.unwrap_or(0) as f32;
             self.start_scrolled(scroll, inside, (chosen + 0.5) * ROW);
         }
