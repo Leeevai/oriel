@@ -157,6 +157,7 @@ struct MacHost {
     proxy: Proxy,
     inbox: Receiver<Message>,
     pointer: Pointer,
+    keys: bool,
 }
 
 impl MacHost {
@@ -178,6 +179,7 @@ impl MacHost {
             proxy,
             inbox,
             pointer: Pointer::Arrow,
+            keys: false,
         }
     }
 
@@ -252,6 +254,13 @@ impl Host for MacHost {
         if pointer != self.pointer {
             self.pointer = pointer;
             window::show_pointer(pointer);
+        }
+    }
+
+    fn take_keys(&mut self, wanted: bool) {
+        if wanted != self.keys {
+            self.keys = wanted;
+            self.window.take_keys(wanted);
         }
     }
 

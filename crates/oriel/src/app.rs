@@ -77,6 +77,7 @@ impl App {
             host.present(&self.pixels, &changed);
         }
         host.show_pointer(self.shell.pointer());
+        host.take_keys(self.shell.wants_keys());
         host.wake_at(self.next_wake(now));
     }
 

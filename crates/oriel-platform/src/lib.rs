@@ -86,6 +86,8 @@ pub trait Host {
     fn wake_at(&mut self, time: Option<f64>);
     /// Gives the pointer a shape while it is over the window.
     fn show_pointer(&mut self, pointer: Pointer);
+    /// Takes the keyboard for the window, or gives it back.
+    fn take_keys(&mut self, wanted: bool);
     /// A way for other threads to reach the main thread.
     fn proxy(&self) -> Proxy;
     /// Ends the program.

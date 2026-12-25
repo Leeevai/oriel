@@ -53,6 +53,8 @@ impl Window {
         panel.setMovable(false);
         panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
         panel.setAcceptsMouseMovedEvents(true);
+        // Clicks do not take the keyboard. Only a text field asks for it.
+        panel.setBecomesKeyOnlyIfNeeded(true);
         let view = View::new(mtm, rect);
         let layer = CALayer::new();
         layer.setAnchorPoint(objc2_foundation::NSPoint::new(0.0, 0.0));
@@ -61,6 +63,7 @@ impl Window {
         view.setLayer(Some(&layer));
         view.setWantsLayer(true);
         panel.setContentView(Some(&view));
+        panel.makeFirstResponder(Some(&view));
         panel.orderFrontRegardless();
         Self { panel, view, layer }
     }
@@ -97,6 +100,18 @@ impl Window {
         };
         unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
         Some(link)
+    }
+
+    /// Takes the keyboard, or gives it back to whoever had it.
+    pub fn take_keys(&self, wanted: bool) {
+        if wanted {
+            self.panel.makeKeyAndOrderFront(None);
+            self.panel.makeFirstResponder(Some(&self.view));
+        } else if self.panel.isKeyWindow() {
+            // Nothing takes it back on its own. Going away for a moment does.
+            self.panel.orderOut(None);
+            self.panel.orderFrontRegardless();
+        }
     }
 }
 
