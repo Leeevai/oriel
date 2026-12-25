@@ -52,6 +52,8 @@ pub(crate) struct Local {
     pub settings_search: String,
     /// The setting that the pointer is at.
     pub pointed: Option<&'static str>,
+    /// The setting that the keyboard acts on.
+    pub keyed: Option<&'static str>,
     /// Which kind of timers is shown.
     pub timers: timers::Mode,
     /// The countdown that is being typed.

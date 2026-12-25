@@ -57,7 +57,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
             entries,
         })
         .collect();
-    let mut pointed = None;
+    let mut seen = Seen::default();
     if groups.is_empty() {
         let hint = "Try another word, such as colour.";
         super::nothing(ui, area, Icon::MagnifyingGlass, "No such setting", hint);
@@ -66,19 +66,22 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         let id = Id::new(("entries", titled, panel.local.section));
         let shown = ui.ease_from(id, 0.0, 1.0, 0.18, area);
         ui.faded(shown, |ui| {
-            let height;
-            (pointed, height) = entries(ui, id, area, &groups, state, panel);
+            seen = entries(ui, id, area, &groups, state, panel);
             // The words stay close to a short list.
-            help.y = help.y.min(area.y + height + 8.0);
+            help.y = help.y.min(area.y + seen.height + 8.0);
         });
     }
-    if panel.local.pointed != pointed.map(|entry| entry.key) {
-        panel.local.pointed = pointed.map(|entry| entry.key);
+    let local = &mut panel.local;
+    if std::mem::replace(&mut local.pointed, seen.pointed) != seen.pointed {
         // What is under the pointer is only certain while painting, and then this
         // may be outside of what is painted now.
         ui.redraw_at(ui.now(), help);
     }
-    let about = match panel.local.pointed.and_then(settings::entry) {
+    if !ui.is_painting() && std::mem::replace(&mut local.keyed, seen.keyed) != seen.keyed {
+        ui.redraw(help);
+    }
+    let explained = local.pointed.or(local.keyed);
+    let about = match explained.and_then(settings::entry) {
         Some(entry) => entry.help,
         None if titled => "",
         None => section.about,
@@ -182,8 +185,18 @@ fn icon(section: &Section) -> Icon {
     Icon::from_name(section.icon).unwrap_or(Icon::SlidersHorizontal)
 }
 
-/// Cards with settings. Returns the one that the pointer is at, and how high they
-/// are together.
+/// What is known once the settings are drawn.
+#[derive(Default)]
+struct Seen {
+    /// The one that the pointer is at.
+    pointed: Option<&'static str>,
+    /// The one that the keyboard acts on, except while painting.
+    keyed: Option<&'static str>,
+    /// How high they are together.
+    height: f32,
+}
+
+/// Cards with settings.
 fn entries(
     ui: &mut Ui,
     id: Id,
@@ -191,7 +204,7 @@ fn entries(
     groups: &[Group],
     state: &State,
     panel: &mut Panel,
-) -> (Option<&'static Entry>, f32) {
+) -> Seen {
     let look = ui.look;
     let values = state.settings.values();
     // The heights depend on how many lines the chips need.
@@ -210,7 +223,10 @@ fn entries(
     let all: f32 = groups.iter().map(title).sum::<f32>()
         + heights.iter().flatten().sum::<f32>()
         + 10.0 * (groups.len() - 1) as f32;
-    let mut pointed = None;
+    let mut seen = Seen {
+        height: all,
+        ..Seen::default()
+    };
     ui.scroll(id, area, all, |ui, full| {
         let mut y = full.y;
         for (group, heights) in groups.iter().zip(&heights) {
@@ -240,14 +256,15 @@ fn entries(
                     let line = Rect::new(row.x + MARGIN, row.y, row.w - MARGIN, 0.5);
                     ui.canvas.rect(line, look.line);
                 }
-                if draw_entry(ui, row, entry, &values, state, panel) {
-                    pointed = Some(*entry);
-                }
+                let (pointed, keyed) =
+                    ui.with_keys(|ui| draw_entry(ui, row, entry, &values, state, panel));
+                seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
+                seen.keyed = keyed.then_some(entry.key).or(seen.keyed);
             }
             y += 10.0;
         }
     });
-    (pointed, all)
+    seen
 }
 
 fn row_height(ui: &mut Ui, entry: &Entry, values: &Values, width: f32) -> f32 {
@@ -657,6 +674,30 @@ mod tests {
             draw(ui, area, &state, &mut panel)
         });
         assert_eq!(panel.local.section, 2);
+    }
+
+    #[test]
+    fn the_keyboard_has_the_setting_explained_that_it_is_on() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 290);
+        // The search, every section, and then the second setting.
+        for _ in 0..1 + SECTIONS.len() + 2 {
+            let (key, held) = (Key::Tab, Modifiers::default());
+            let mut event = Event::Key { key, held };
+            loop {
+                bench.send(event, |ui| draw(ui, AREA, &state, &mut panel));
+                if !std::mem::take(&mut bench.memory.again) {
+                    break;
+                }
+                event = Event::FilesLeft;
+            }
+        }
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        let second = SECTIONS[0].entries[1].key;
+        assert_eq!(
+            (panel.local.pointed, panel.local.keyed),
+            (None, Some(second))
+        );
     }
 
     #[test]

@@ -414,6 +414,16 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Runs `content`, and says whether the keyboard acts on something in it. That
+    /// is not known while painting.
+    pub(crate) fn with_keys<R>(&mut self, content: impl FnOnce(&mut Self) -> R) -> (R, bool) {
+        let before = self.memory.order.len();
+        let result = content(self);
+        let inside = self.memory.order.get(before..).unwrap_or_default();
+        let focus = self.memory.focus;
+        (result, focus.is_some_and(|id| inside.contains(&id)))
+    }
+
     /// Shows which widget the keyboard acts on.
     pub fn focus_ring(&mut self, response: &Response, area: Rect, radius: f32) {
         if response.focused {
