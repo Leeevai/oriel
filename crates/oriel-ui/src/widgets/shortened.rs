@@ -36,6 +36,14 @@ impl Ui<'_> {
         with(least)
     }
 
+    /// The first of some `texts` that fits into `width`, or else the last.
+    pub fn fitting<'a>(&mut self, texts: &[&'a str], style: &TextStyle, width: f32) -> &'a str {
+        let style = style.lines(1);
+        let mut fits = |text: &&&str| self.canvas.measure(text, &style, f32::MAX).w <= width;
+        let found = texts.iter().find(&mut fits).or(texts.last());
+        found.copied().unwrap_or_default()
+    }
+
     /// Puts a name on two lines if one is too short for it, and shortens the second
     /// if that has to be. A line ends between two words where that is possible.
     pub fn in_two(&mut self, name: &str, style: &TextStyle, width: f32) -> [String; 2] {
@@ -85,6 +93,18 @@ mod tests {
                 let short = ui.shortened("Night Swim.jpg", &style, width as f32);
                 assert!(!short.contains("…."), "{short}");
             }
+        });
+    }
+
+    #[test]
+    fn the_longest_words_that_fit_are_taken() {
+        let mut bench = Bench::new(100, 20);
+        bench.paint(|ui| {
+            let style = ui.look.text(11.0);
+            let texts = ["in 3 min, until 15:05", "in 3 min", "soon"];
+            let mut taken = |width: f32| ui.fitting(&texts, &style, width);
+            assert_eq!([200.0, 60.0, 1.0].map(&mut taken), texts);
+            assert_eq!(ui.fitting(&[], &style, 200.0), "");
         });
     }
 

@@ -536,8 +536,11 @@ fn draw_event(
         } else {
             style
         };
-        let width = ui.canvas.measure(&when, &style, lines.w).w.ceil() + 1.0;
-        ui.text(lines.cut_left(width), &when, &style);
+        // How long until then says more than when it ends.
+        let short = when.split(',').next().unwrap_or_default();
+        let when = ui.fitting(&[&when, short], &style, lines.w);
+        let width = ui.canvas.measure(when, &style, lines.w).w.ceil() + 1.0;
+        ui.text(lines.cut_left(width), when, &style);
         let place = event.place.lines().next().unwrap_or_default();
         // A link is no place that says something to people.
         if !place.is_empty() && !place.starts_with("http") {
