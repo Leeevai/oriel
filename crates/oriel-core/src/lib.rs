@@ -5,6 +5,7 @@
 //! around it, so that all of it can be unit tested on any machine.
 
 pub mod calc;
+pub mod calendar;
 pub mod clipboard;
 pub mod format;
 pub mod fuzzy;
