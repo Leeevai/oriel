@@ -30,6 +30,7 @@ impl View {
             Page::Notes => settings.notes.enabled,
             Page::Stats => settings.stats.enabled,
             Page::Timers => settings.timers.enabled,
+            Page::Counters => settings.counters.enabled,
         });
         let pages = shown.map(|page| Self::Page(*page));
         pages.chain([Self::Settings]).collect()
@@ -45,6 +46,7 @@ impl View {
             Self::Page(Page::Notes) => Icon::Notepad,
             Self::Page(Page::Stats) => Icon::ChartBar,
             Self::Page(Page::Timers) => Icon::Timer,
+            Self::Page(Page::Counters) => Icon::Target,
             Self::Settings => Icon::GearSix,
         }
     }

@@ -2,6 +2,7 @@
 
 mod calendar;
 mod clipboard;
+mod counters;
 mod files;
 pub(crate) mod home;
 pub(crate) mod launcher;
@@ -57,6 +58,8 @@ pub(crate) struct Local {
     pub launcher_found: launcher::Found,
     /// Where the arrow keys went to in the launcher.
     pub launcher_at: Option<usize>,
+    /// The counter that is being typed.
+    pub counter: counters::Draft,
     /// The month and the day that are shown.
     pub calendar: calendar::Shown,
     /// The note that is shown, as it is typed.
@@ -86,6 +89,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Notes) => notes::HEIGHT,
         View::Page(Page::Stats) => 210.0,
         View::Page(Page::Timers) => timers::HEIGHT,
+        View::Page(Page::Counters) => counters::HEIGHT,
         View::Settings => 290.0,
     };
     (height * state.settings.panel.height / 100.0).round()
@@ -101,6 +105,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
         View::Page(Page::Notes) => notes::draw(ui, area, state, panel),
         View::Page(Page::Stats) => stats::draw(ui, area, state),
         View::Page(Page::Timers) => timers::draw(ui, area, state, panel),
+        View::Page(Page::Counters) => counters::draw(ui, area, state, panel),
         View::Settings => settings::draw(ui, area, state, panel),
     }
 }

@@ -1,6 +1,6 @@
 //! What the interface asks for.
 
-use oriel_core::{media::MediaCommand, timers};
+use oriel_core::{counters, media::MediaCommand, timers};
 
 /// Something to do that the interface cannot do itself.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +45,8 @@ pub enum Action {
     Share(Vec<String>),
     /// Start, pause or change a timer.
     Timer(timers::Command),
+    /// Count something, or change what is counted.
+    Counter(counters::Command),
     /// Open an application, by its path.
     Launch(String),
     /// Find out what the icon of an application looks like.

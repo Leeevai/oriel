@@ -78,6 +78,7 @@ pub struct App {
     folders: Folders,
     settings_file: Kept,
     timers_file: Kept,
+    counters_file: Kept,
     /// What was opened with the launcher.
     uses_file: Kept,
     /// Whether to say on the error output what happens.
@@ -137,6 +138,7 @@ impl App {
             display: 0,
             settings_file,
             timers_file: Kept::new(folders.data.join("timers.json")),
+            counters_file: Kept::new(folders.data.join("counters.json")),
             uses_file: Kept::new(folders.data.join("launcher.json")),
             notes_folder: folders.notes(&state.settings.notes.folder),
             notes_save_at: None,
@@ -360,6 +362,10 @@ impl App {
             self.feeds.read_again(self.state.unix);
         }
         self.state.reduce_motion = preferences.reduce_motion;
+        // Some counters begin with 0 every day.
+        if self.state.counters.begin(self.state.counting_day()) {
+            self.counters_file.changed(host.now() + SAVE_DELAY);
+        }
     }
 
     fn perform(&mut self, host: &mut dyn Host, action: Action) {
@@ -432,6 +438,10 @@ impl App {
                 let plan = Plan::new(&self.state.settings.timers);
                 self.state.timers.obey(command, self.state.unix, &plan);
                 self.timers_file.changed(host.now() + SAVE_DELAY);
+            }
+            Action::Counter(command) => {
+                self.state.counters.obey(command, self.state.counting_day());
+                self.counters_file.changed(host.now() + SAVE_DELAY);
             }
             Action::Launch(path) => {
                 self.state.uses.count(&path, self.state.unix);
@@ -818,6 +828,7 @@ impl App {
             self.shell.next_wake(),
             self.settings_file.due(),
             self.timers_file.due(),
+            self.counters_file.due(),
             self.uses_file.due(),
             self.clips_save_at,
             self.notes_save_at,
@@ -845,6 +856,9 @@ impl App {
             .save(now, || self.state.settings.to_json());
         self.timers_file.save(now, || {
             serde_json::to_string(&self.state.timers).unwrap_or_default()
+        });
+        self.counters_file.save(now, || {
+            serde_json::to_string(&self.state.counters).unwrap_or_default()
         });
         self.uses_file.save(now, || {
             serde_json::to_string(&self.state.uses).unwrap_or_default()
@@ -940,6 +954,11 @@ impl Handler for App {
         // What ended while Oriel did not run is shown, but it is too late to ring.
         let plan = Plan::new(&self.state.settings.timers);
         self.state.timers.tick(self.state.unix, &plan);
+        let counters = self.counters_file.read();
+        self.state.counters = counters
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        self.state.counters.begin(self.state.counting_day());
         let uses = self.uses_file.read();
         self.state.uses = uses
             .and_then(|text| serde_json::from_str(&text).ok())
@@ -1066,6 +1085,7 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oriel_core::counters;
     use oriel_draw::{Picture, Point, PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
@@ -1304,6 +1324,35 @@ mod tests {
         let mut again = App::new(Folders::under(&folder));
         again.start(&mut host);
         assert_eq!(over(&again), [true, false]);
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn counters_are_kept() {
+        let (mut app, mut host, folder) = start("counters");
+        let day = app.state.counting_day();
+        let (name, what) = counters::read("Water 2 glasses", day).unwrap();
+        let count = |app: &App| match &app.state.counters.list[0].what {
+            counters::What::Tally(tally) => tally.count,
+            counters::What::Date(date) => panic!("{date:?}"),
+        };
+        app.perform(
+            &mut host,
+            Action::Counter(counters::Command::Add { name, what }),
+        );
+        let id = app.state.counters.list[0].id;
+        for _ in 0..2 {
+            let command = counters::Command::Step { id, back: false };
+            app.perform(&mut host, Action::Counter(command));
+        }
+        app.stop(&mut host);
+        let mut again = App::new(Folders::under(&folder));
+        again.start(&mut host);
+        assert_eq!(count(&again), 2);
+        // The next day has not seen any water yet.
+        let tomorrow = again.state.counting_day() + chrono::Days::new(1);
+        assert!(again.state.counters.begin(tomorrow));
+        assert_eq!(count(&again), 0);
         fs::remove_dir_all(folder).ok();
     }
 

@@ -1,0 +1,754 @@
+//! Things to count, and the days until something.
+
+use crate::{
+    Action, Id, State, Ui,
+    look::Look,
+    panel::Panel,
+    widgets::{Field, Tone},
+};
+use chrono::{Datelike, NaiveDate};
+use oriel_core::{
+    calendar,
+    counters::{self, Command, Counter, Tally, What},
+};
+use oriel_draw::{Align, Color, Icon, Paint, Path, Point, Rect, Shape, TextStyle};
+use std::f32::consts::TAU;
+
+pub(crate) const HEIGHT: f32 = 168.0;
+const GAP: f32 = 8.0;
+const RADIUS: f32 = 14.0;
+/// The least width of a card.
+const CARD: f32 = 152.0;
+const FIELD: &str = "counter-field";
+/// How long it takes something new to come into sight, in seconds.
+const APPEAR: f32 = 0.22;
+/// How long the level takes to rise, in seconds.
+const RISE: f32 = 0.7;
+/// What is offered while there is nothing to count.
+const IDEAS: [&str; 4] = [
+    "Water 8 glasses",
+    "Coffee a day",
+    "Push-ups 50",
+    "New Year 1 January",
+];
+
+/// The words that are being typed.
+#[derive(Default)]
+pub(crate) struct Draft {
+    text: String,
+    /// The counter that they change. Otherwise, they make a new one.
+    id: Option<u64>,
+    /// How many counters there were in the last pass.
+    known: usize,
+}
+
+/// What can be done with a counter.
+enum Task {
+    Rewrite,
+    Obey(Command),
+}
+
+pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+    let mut top = area.cut_top(26.0);
+    area.cut_top(10.0);
+    let field = top.cut_right((top.w * 0.5).max(210.0).min(top.w));
+    top.cut_right(GAP);
+    summary(ui, top, state);
+    entry(ui, field, state, panel);
+    if state.counters.list.is_empty() {
+        ideas(ui, area, state, panel);
+    } else {
+        cards(ui, area, state, panel);
+    }
+}
+
+/// How many goals are reached.
+fn summary(ui: &mut Ui, mut area: Rect, state: &State) {
+    let look = ui.look;
+    let goals = state.counters.list.iter().filter_map(|counter| {
+        let What::Tally(tally) = &counter.what else {
+            return None;
+        };
+        (tally.goal > 0 && tally.daily).then(|| tally.is_enough())
+    });
+    let (mut all, mut reached) = (0, 0);
+    for enough in goals {
+        all += 1;
+        reached += usize::from(enough);
+    }
+    area.cut_left(2.0);
+    let (title, more) = match (all, reached) {
+        _ if state.counters.list.is_empty() => ("Count something", String::new()),
+        (0, _) => ("Counters", String::new()),
+        (all, reached) if all == reached => ("All done", String::from("for today")),
+        (1, _) => ("Today", String::from("1 goal")),
+        (all, reached) => ("Today", format!("{reached} of {all} goals")),
+    };
+    let style = look.bold(13.5);
+    let width = ui.canvas.measure(title, &style, area.w).w + 7.0;
+    ui.text(area.cut_left(width), title, &style);
+    ui.text(area, &more, &look.dim(12.0).digits());
+}
+
+/// The field to type a counter into.
+fn entry(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let look = ui.look;
+    let today = state.time.date();
+    let draft = &mut panel.local.counter;
+    let changes = draft.id.is_some();
+    let field = Field {
+        hint: "Water 8 glasses, or Trip 14 Feb",
+        icon: Some(if changes {
+            Icon::PencilSimple
+        } else {
+            Icon::Plus
+        }),
+        ..Field::default()
+    };
+    let edited = ui.field(FIELD, area, &draft.text, field);
+    if let Some(text) = edited.text {
+        draft.text = text;
+        ui.redraw(area);
+    }
+    if draft.text.is_empty() {
+        draft.id = None;
+        return;
+    }
+    // What is typed is said back the way it was understood.
+    let mut end = area.inset_xy(3.0, 3.0);
+    let mut start = edited.entered;
+    let read = counters::read(&draft.text, today);
+    if let Some((_, what)) = &read {
+        let label = promise(what, today);
+        let place = end.cut_right(ui.button_width(&label).min(end.w * 0.6));
+        start |= ui.button("counter-add", place, &label, Tone::Accent);
+    } else {
+        let style = look.dim(10.5).align(Align::Right);
+        ui.text(end.inset_xy(6.0, 0.0), "Count what?", &style);
+    }
+    if let Some((name, what)) = read.filter(|_| start) {
+        let command = match draft.id.take() {
+            Some(id) => Command::Change { id, name, what },
+            None => Command::Add { name, what },
+        };
+        draft.text.clear();
+        panel.actions.push(Action::Counter(command));
+    }
+}
+
+/// What will happen with what was typed.
+fn promise(what: &What, today: NaiveDate) -> String {
+    match what {
+        What::Tally(tally) if tally.goal > 0 => format!("Count to {}", tally.goal),
+        What::Tally(_) => "Count".into(),
+        What::Date(date) => match date.days(today) {
+            0 => "Today".into(),
+            1 => "Tomorrow".into(),
+            days if days > 0 => format!("In {days} days"),
+            -1 => "Yesterday".into(),
+            days => format!("{} days ago", -days),
+        },
+    }
+}
+
+/// Things that many people count, to start with.
+fn ideas(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let look = ui.look;
+    let today = state.time.date();
+    for (place, text) in area.columns(IDEAS.len(), GAP).zip(IDEAS) {
+        let Some((name, what)) = counters::read(text, today) else {
+            continue;
+        };
+        ui.canvas.rounded(place, RADIUS, look.fill);
+        let id = Id::new(("idea", text));
+        let response = ui.tile(id, place, RADIUS);
+        let give = ui.pressed(id, &response, place);
+        let counter = Counter { id: 0, name, what };
+        let icon = icon(&counter);
+        let mut rows = place.centered(place.w - 12.0, 76.0);
+        let size = 24.0 * (1.0 - 0.08 * give);
+        let mark = rows.cut_top(30.0).centered(size, size);
+        ui.canvas.icon(mark, icon, look.icons, color(icon, look));
+        rows.cut_top(8.0);
+        let title = look.bold(12.5).align(Align::Center);
+        ui.text(rows.cut_top(18.0), &counter.name, &title);
+        let note = match &counter.what {
+            What::Tally(tally) if tally.goal == 0 => "every day".into(),
+            What::Tally(tally) if tally.unit.is_empty() => format!("{} a day", tally.goal),
+            What::Tally(tally) => format!("{} {} a day", tally.goal, tally.unit),
+            What::Date(_) => promise(&counter.what, today),
+        };
+        let style = look.dim(11.0).align(Align::Center);
+        ui.text(rows.cut_top(16.0), &note, &style);
+        if response.clicked {
+            let Counter { name, what, .. } = counter;
+            let command = Command::Add { name, what };
+            panel.actions.push(Action::Counter(command));
+        }
+    }
+}
+
+fn cards(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let list = &state.counters.list;
+    let fitting = ((area.w + GAP) / (CARD + GAP)).max(1.0) as usize;
+    let count = list.len() as f32;
+    let width = if list.len() > fitting {
+        CARD.min(area.w)
+    } else {
+        (area.w + GAP) / count - GAP
+    };
+    let all = (width + GAP) * count - GAP;
+    let known = std::mem::replace(&mut panel.local.counter.known, list.len());
+    if list.len() > known && known > 0 {
+        // A new one is at the end.
+        ui.scroll_across_to("counters", area, all - width, all);
+    }
+    ui.scroll_across("counters", area, all, |ui, whole| {
+        for (index, counter) in list.iter().enumerate() {
+            // The others make room for a new one, and close the gap of an old one.
+            let id = Id::new(("counter", counter.id));
+            let left = (width + GAP) * index as f32;
+            let left = ui.ease_from(id.part("left"), left, left, APPEAR, whole);
+            let width = ui.ease_from(id.part("width"), width, width, APPEAR, whole);
+            let place = Rect::new(whole.x + left, whole.y, width, whole.h);
+            let shown = ui.ease_from(id.part("shown"), 0.0, 1.0, APPEAR, place);
+            if ui.sees(place) {
+                ui.exactly(|ui| {
+                    ui.faded(shown, |ui| card(ui, id, place, counter, state, panel));
+                });
+            }
+        }
+    });
+}
+
+fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel: &mut Panel) {
+    let look = ui.look;
+    let icon = icon(counter);
+    let color = color(icon, look);
+    ui.canvas.rounded(area, RADIUS, look.fill);
+    let mut response = match &counter.what {
+        What::Tally(tally) => {
+            water(ui, id, area, tally.share(), color);
+            // Everywhere on it, a click counts one more.
+            ui.tile(id, area, RADIUS)
+        }
+        What::Date(_) => {
+            // The picture once more, large and hardly to be seen.
+            let mark = Rect::new(area.right() - 78.0, area.bottom() - 78.0, 68.0, 68.0);
+            ui.canvas.icon(mark, icon, look.icons, color.faded(0.13));
+            ui.interact(id, area)
+        }
+    };
+    if response.clicked {
+        step(panel, counter.id, false);
+    }
+    let mut inside = area.inset_xy(13.0, 11.0);
+
+    let mut top = inside.cut_top(18.0);
+    let mark = top.cut_left(15.0).centered(15.0, 15.0);
+    ui.canvas.icon(mark, icon, look.icons, color);
+    top.cut_left(7.0);
+    let more = area.right() - 31.0;
+    let more = Rect::new(more, area.y + 7.0, 24.0, 24.0);
+    let seen = ui.ease_bool(id.part("more seen"), response.hovered, more);
+    top.w -= 14.0 * seen;
+    let name = if counter.name.is_empty() {
+        "Without a name"
+    } else {
+        &counter.name
+    };
+    ui.running_text(id.part("name"), top, name, &look.bold(13.0), true);
+    if seen > 0.0 {
+        ui.faded(seen, |ui| {
+            let dots = ui.icon_button(id.part("more"), more, Icon::DotsThree, 15.0, false);
+            // The same list as for the second button.
+            response.secondary |= dots.clicked;
+        });
+    }
+
+    let row = inside.cut_bottom(24.0);
+    let middle = inside.centered(inside.w, 42.0);
+    match &counter.what {
+        What::Tally(tally) => {
+            let beside = amount(ui, id, middle, tally, color);
+            controls(ui, id, row, counter.id, tally, (beside, color), panel);
+        }
+        What::Date(date) => {
+            let today = state.time.date();
+            days(ui, middle, date.days(today), color);
+            let style = look.dim(11.0).digits();
+            let [long, short] = written(date.day(today), today);
+            let fits = ui.canvas.measure(&long, &style, f32::MAX).w <= row.w;
+            ui.text(row, if fits { &long } else { &short }, &style);
+        }
+    }
+
+    let place = state.counters.list.iter().position(|c| c.id == counter.id);
+    let place = place.unwrap_or(0);
+    let task = ui.actions(id, &response, || {
+        let is_last = place + 1 == state.counters.list.len();
+        things_to_do(counter, place == 0, is_last)
+    });
+    match task {
+        Some(Task::Rewrite) => {
+            let text = counters::write(counter);
+            ui.edit(FIELD, &text);
+            panel.local.counter.text = text;
+            panel.local.counter.id = Some(counter.id);
+            ui.redraw_everything();
+        }
+        Some(Task::Obey(command)) => panel.actions.push(Action::Counter(command)),
+        None => {}
+    }
+}
+
+fn step(panel: &mut Panel, id: u64, back: bool) {
+    let command = Command::Step { id, back };
+    panel.actions.push(Action::Counter(command));
+}
+
+fn things_to_do(
+    counter: &Counter,
+    is_first: bool,
+    is_last: bool,
+) -> Vec<(Icon, &'static str, Task)> {
+    let id = counter.id;
+    let obey = |icon, label, command| (icon, label, Task::Obey(command));
+    let mut list = vec![(Icon::PencilSimple, "Change", Task::Rewrite)];
+    if matches!(counter.what, What::Tally(_)) {
+        let again = Icon::ArrowCounterClockwise;
+        list.push(obey(again, "Start over", Command::Reset(id)));
+    }
+    if !is_first {
+        let to = Command::Move(id, -1);
+        list.push(obey(Icon::CaretLeft, "Move to the left", to));
+    }
+    if !is_last {
+        let to = Command::Move(id, 1);
+        list.push(obey(Icon::CaretRight, "Move to the right", to));
+    }
+    list.push(obey(Icon::Trash, "Remove", Command::Remove(id)));
+    list
+}
+
+/// Fills a card up to a level, with waves that rest once it is reached.
+fn water(ui: &mut Ui, id: Id, area: Rect, share: f32, color: Color) {
+    let level = ui.ease_from(id.part("level"), share, share, RISE, area);
+    if level <= 0.0 {
+        return;
+    }
+    // Nothing moves where it is empty or full.
+    let height = 3.2 * (4.0 * level * (1.0 - level)).max(0.0).sqrt();
+    let surface = area.bottom() - level * area.h;
+    let shape = Shape::Rounded(area, RADIUS.into());
+    for (behind, strength) in [(0.4, 0.2), (0.0, 0.3)] {
+        let turns = level * 2.0 + behind;
+        let points: Vec<Point> = (0..=(area.w / 8.0).ceil() as usize)
+            .map(|step| {
+                let x = step as f32 * 8.0;
+                let y = surface + height * (TAU * (x / 104.0 + turns)).sin();
+                Point::new(area.x + x, y)
+            })
+            .collect();
+        let mut path = Path::new();
+        path.smooth_through(&points)
+            .line_to(Point::new(area.right() + 8.0, area.bottom()))
+            .line_to(Point::new(area.x, area.bottom()))
+            .close();
+        let full = Rect::new(area.x, surface - height, area.w, area.bottom() - surface);
+        let colors = [color.faded(strength), color.faded(strength * 0.55)];
+        ui.canvas
+            .fill_path_within(&path, shape, Paint::vertical(full, &colors));
+    }
+}
+
+/// A day as people write it, in full and as short as it can be.
+fn written(day: NaiveDate, today: NaiveDate) -> [String; 2] {
+    let (weekday, month) = (
+        calendar::day_name(day.weekday()),
+        calendar::month_name(day.month()),
+    );
+    let (weekday, day) = (&weekday[..3], (day.day(), day.year()));
+    [month, &month[..3]].map(|month| {
+        if day.1 == today.year() {
+            format!("{weekday}, {} {month}", day.0)
+        } else {
+            format!("{weekday}, {} {month} {}", day.0, day.1)
+        }
+    })
+}
+
+/// How far a small text has to go down to stand on the same line as a large one.
+fn same_line(look: &Look, large: f32, small: f32) -> f32 {
+    (large - small) * 0.36 * look.type_scale
+}
+
+/// Writes how much was counted. Returns whether there was room for the goal.
+fn amount(ui: &mut Ui, id: Id, area: Rect, tally: &Tally, color: Color) -> bool {
+    let look = ui.look;
+    let count = tally.count.to_string();
+    let goal = goal(tally);
+    let small = look.dim(12.5).digits();
+    let width = |ui: &mut Ui, text: &str, style: &TextStyle| {
+        ui.canvas.measure(text, style, f32::MAX).w.ceil() + 1.0
+    };
+    let mut size = 36.0;
+    let mut needed = width(ui, &count, &look.bold(size).digits());
+    if needed > area.w {
+        size *= area.w / needed;
+        needed = width(ui, &count, &look.bold(size).digits());
+    }
+    let mut rest = area;
+    let place = rest.cut_left(needed);
+    let large = look.bold(size).digits();
+    ui.changing_text(id.part("count"), place, &count, &large, false);
+    rest.cut_left(6.0);
+    let done = ui.ease_bool(id.part("done"), tally.is_enough(), area);
+    let fits = width(ui, &goal, &small) + 20.0 * done <= rest.w;
+    if fits && !goal.is_empty() {
+        let line = rest.shifted(0.0, same_line(look, size, 12.5));
+        let end = ui.text(line, &goal, &small);
+        rest.cut_left(end.w + 6.0);
+    }
+    if done > 0.0 && rest.w >= 16.0 {
+        let side = 16.0 * (0.6 + 0.4 * done);
+        let mark = rest.shifted(0.0, same_line(look, size, 12.5));
+        let mark = Rect { w: 16.0, ..mark }.centered(side, side);
+        ui.canvas
+            .icon(mark, Icon::CheckCircle, look.icons, color.faded(done));
+    }
+    fits
+}
+
+/// The goal after the number, such as `of 8 glasses`.
+fn goal(tally: &Tally) -> String {
+    if tally.goal == 0 {
+        return String::new();
+    }
+    let goal = format!("of {} {}", tally.goal, tally.unit);
+    goal.trim_end().into()
+}
+
+/// What is to say about a count, and the buttons to change it.
+fn controls(
+    ui: &mut Ui,
+    id: Id,
+    mut row: Rect,
+    counter: u64,
+    tally: &Tally,
+    (says_goal, color): (bool, Color),
+    panel: &mut Panel,
+) {
+    let look = ui.look;
+    let place = row.cut_right(24.0);
+    ui.canvas.rounded(place, 8.6, color.faded(0.28));
+    let more = ui.icon_button(id.part("plus"), place, Icon::Plus, 13.0, true);
+    row.cut_right(4.0);
+    let place = row.cut_right(24.0);
+    let less = ui.icon_button(id.part("minus"), place, Icon::Minus, 13.0, false);
+    if more.clicked || less.clicked && tally.count > 0 {
+        step(panel, counter, less.clicked);
+    }
+    row.cut_right(4.0);
+    let days = tally.days_in_a_row();
+    let mut mark = |ui: &mut Ui, icon: Icon, color: Color| {
+        let mark = row.cut_left(12.0).centered(12.0, 12.0);
+        ui.canvas.icon(mark, icon, look.icons, color);
+        row.cut_left(4.0);
+    };
+    let note = if !says_goal {
+        if tally.is_enough() {
+            mark(ui, Icon::CheckCircle, color);
+        }
+        goal(tally)
+    } else if days > 1 {
+        mark(ui, Icon::Flame, look.warning);
+        format!("{days} days")
+    } else if tally.is_enough() {
+        "Done".into()
+    } else if tally.goal > 0 {
+        format!("{} to go", tally.goal - tally.count)
+    } else if tally.daily {
+        "today".into()
+    } else {
+        "in total".into()
+    };
+    ui.text(row, &note, &look.dim(11.0).digits());
+}
+
+/// Writes how many days are left, or have passed.
+fn days(ui: &mut Ui, area: Rect, days: i64, color: Color) {
+    let look = ui.look;
+    let word = match days {
+        0 => "Today",
+        1 => "Tomorrow",
+        -1 => "Yesterday",
+        _ => "",
+    };
+    if !word.is_empty() {
+        let style = look.bold(24.0);
+        let style = TextStyle {
+            color: if days < 0 { look.text } else { color },
+            ..style
+        };
+        ui.text(area, word, &style);
+        return;
+    }
+    let number = days.unsigned_abs().to_string();
+    let unit = if days < 0 { "days ago" } else { "days" };
+    let small = look.dim(12.5);
+    let unit_width = ui.canvas.measure(unit, &small, f32::MAX).w.ceil() + 7.0;
+    let mut size = 36.0;
+    let mut width = |size: f32| {
+        let large = look.bold(size).digits();
+        ui.canvas.measure(&number, &large, f32::MAX).w.ceil()
+    };
+    let room = (area.w - unit_width).max(1.0);
+    size *= (room / width(size)).min(1.0);
+    let width = width(size);
+    let mut rest = area;
+    let large = look.bold(size).digits();
+    ui.text(rest.cut_left(width + 1.0), &number, &large);
+    rest.cut_left(6.0);
+    let line = rest.shifted(0.0, same_line(look, size, 12.5));
+    ui.text(line, unit, &small);
+}
+
+/// A picture for what a counter is about, by the words in its name.
+fn icon(counter: &Counter) -> Icon {
+    const KNOWN: [(Icon, &[&str]); 16] = [
+        (Icon::Drop, &["water", "drink", "glass"]),
+        (Icon::Coffee, &["coffee", "tea", "espresso", "cup"]),
+        (
+            Icon::Barbell,
+            &[
+                "push", "pull", "sit-up", "squat", "gym", "train", "workout", "plank",
+            ],
+        ),
+        (
+            Icon::PersonSimpleRun,
+            &["run", "walk", "step", "sport", "marathon", "lap", "race"],
+        ),
+        (Icon::BookOpen, &["book", "read", "page", "chapter"]),
+        (
+            Icon::GraduationCap,
+            &[
+                "exam",
+                "stud",
+                "school",
+                "university",
+                "thesis",
+                "learn",
+                "graduat",
+            ],
+        ),
+        (Icon::Pill, &["pill", "vitamin", "medic", "tablet"]),
+        (
+            Icon::Heart,
+            &["wedding", "married", "annivers", "valentine", "together"],
+        ),
+        (Icon::Cake, &["birthday", "born"]),
+        (
+            Icon::Confetti,
+            &["party", "new year", "festival", "concert"],
+        ),
+        (Icon::Gift, &["christmas", "gift", "present"]),
+        (
+            Icon::AirplaneTilt,
+            &["trip", "flight", "holiday", "vacation", "travel", "journey"],
+        ),
+        (Icon::RocketLaunch, &["launch", "release", "ship"]),
+        (Icon::Briefcase, &["work", "job", "meeting", "deadline"]),
+        (
+            Icon::Leaf,
+            &["fruit", "vegetable", "plant", "salad", "apple"],
+        ),
+        (Icon::Moon, &["sleep", "nap", "meditat"]),
+    ];
+    let name = counter.name.to_lowercase();
+    // A word can begin with one of these, so that `studies` is found but
+    // `watercolour` is all the same.
+    let begins = |start: &&str| {
+        name.match_indices(*start)
+            .any(|(at, _)| at == 0 || !name.as_bytes()[at - 1].is_ascii_alphanumeric())
+    };
+    let known = KNOWN.iter().find(|(_, starts)| starts.iter().any(begins));
+    let other = match counter.what {
+        What::Tally(_) => Icon::Hash,
+        What::Date(_) => Icon::CalendarBlank,
+    };
+    known.map_or(other, |(icon, _)| *icon)
+}
+
+/// The colour that goes with a picture.
+fn color(icon: Icon, look: &Look) -> Color {
+    let color = match icon {
+        Icon::Drop => Color::rgb(64, 156, 255),
+        Icon::Coffee => Color::rgb(214, 153, 104),
+        Icon::Barbell | Icon::PersonSimpleRun => Color::rgb(255, 122, 89),
+        Icon::BookOpen | Icon::GraduationCap | Icon::Moon => Color::rgb(168, 138, 255),
+        Icon::Pill | Icon::Heart | Icon::Cake | Icon::Gift => Color::rgb(255, 105, 151),
+        Icon::Confetti | Icon::RocketLaunch => Color::rgb(255, 184, 56),
+        Icon::AirplaneTilt | Icon::Briefcase => Color::rgb(56, 196, 204),
+        Icon::Leaf => Color::rgb(82, 206, 116),
+        _ => return look.accent,
+    };
+    look.visible(color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Button, Event, Modifiers, Screen, bench::Bench};
+    use oriel_core::settings::Settings;
+    use oriel_draw::Size;
+
+    const AREA: Rect = Rect::new(0.0, 0.0, 508.0, HEIGHT);
+
+    fn with(texts: &[&str]) -> (State, Panel) {
+        let screen = Screen {
+            size: Size { w: 508.0, h: 400.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        state.time = NaiveDate::from_ymd_opt(2026, 12, 25)
+            .and_then(|day| day.and_hms_opt(12, 0, 0))
+            .unwrap();
+        for text in texts {
+            let (name, what) = counters::read(text, state.time.date()).unwrap();
+            state
+                .counters
+                .obey(Command::Add { name, what }, state.time.date());
+        }
+        let panel = Panel::new(&state);
+        (state, panel)
+    }
+
+    fn click(state: &State, panel: &mut Panel, x: f32, y: f32) -> Vec<Action> {
+        let mut bench = Bench::new(508, 400);
+        bench.click(x, y, |ui| draw(ui, AREA, state, panel));
+        std::mem::take(&mut panel.actions)
+    }
+
+    fn counted(id: u64, back: bool) -> Vec<Action> {
+        vec![Action::Counter(Command::Step { id, back })]
+    }
+
+    #[test]
+    fn a_click_anywhere_on_a_card_counts() {
+        let (mut state, mut panel) = with(&["Water 8 glasses", "Trip 14 Feb"]);
+        let id = state.counters.list[0].id;
+        assert_eq!(click(&state, &mut panel, 120.0, 90.0), counted(id, false));
+        let (plus, minus) = (250.0 - 25.0, 250.0 - 53.0);
+        let row = HEIGHT - 11.0 - 12.0;
+        assert_eq!(click(&state, &mut panel, plus, row), counted(id, false));
+        assert_eq!(
+            click(&state, &mut panel, minus, row),
+            [],
+            "there is nothing yet"
+        );
+        let today = state.time.date();
+        state
+            .counters
+            .obey(Command::Step { id, back: false }, today);
+        assert_eq!(click(&state, &mut panel, minus, row), counted(id, true));
+        assert_eq!(
+            click(&state, &mut panel, 400.0, 90.0),
+            [],
+            "days pass alone"
+        );
+    }
+
+    #[test]
+    fn what_is_typed_becomes_a_counter() {
+        let (state, mut panel) = with(&[]);
+        panel.local.counter.text = "Water 8 glasses".into();
+        let actions = click(&state, &mut panel, 508.0 - 20.0, 13.0);
+        let (name, what) = counters::read("Water 8 glasses", state.time.date()).unwrap();
+        assert_eq!(actions, [Action::Counter(Command::Add { name, what })]);
+        assert!(panel.local.counter.text.is_empty());
+        // One of the ideas does the same.
+        let actions = click(&state, &mut panel, 60.0, 90.0);
+        assert!(matches!(
+            &actions[..],
+            [Action::Counter(Command::Add { .. })]
+        ));
+    }
+
+    #[test]
+    fn a_counter_is_changed_in_the_field() {
+        let (state, mut panel) = with(&["Water 8 glasses"]);
+        let mut bench = Bench::new(508, 400);
+        let mut page = |ui: &mut Ui| {
+            draw(ui, AREA, &state, &mut panel);
+            ui.overlays(Rect::new(0.0, 0.0, 508.0, 400.0));
+        };
+        bench.send(Event::Moved(Point::new(200.0, 60.0)), &mut page);
+        let press = Event::Pressed {
+            button: Button::Secondary,
+            clicks: 1,
+            held: Modifiers::default(),
+        };
+        bench.send(press, &mut page);
+        bench.paint(&mut page);
+        bench.click(230.0, 60.0 + 21.0, &mut page);
+        bench.send(Event::Left, &mut page);
+        assert_eq!(panel.local.counter.text, "Water 8 glasses");
+        let id = state.counters.list[0].id;
+        assert_eq!(panel.local.counter.id, Some(id));
+        let actions = click(&state, &mut panel, 508.0 - 20.0, 13.0);
+        assert!(
+            matches!(&actions[..], [Action::Counter(Command::Change { id: changed, .. })] if *changed == id)
+        );
+    }
+
+    #[test]
+    fn a_new_counter_comes_into_sight() {
+        let (mut state, mut panel) = with(&["A", "B", "C"]);
+        let mut bench = Bench::new(508, 400);
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        let today = state.time.date();
+        let (name, what) = counters::read("D", today).unwrap();
+        state.counters.obey(Command::Add { name, what }, today);
+        for _ in 0..60 {
+            bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+            bench.now += 0.05;
+        }
+        // The last card ends where the page does.
+        bench.click(508.0 - 60.0, 90.0, |ui| draw(ui, AREA, &state, &mut panel));
+        let id = state.counters.list[3].id;
+        assert_eq!(panel.actions, counted(id, false));
+    }
+
+    #[test]
+    fn dates_can_be_written_short() {
+        let day = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
+        let today = day(2026, 12, 25);
+        assert_eq!(
+            written(day(2027, 2, 14), today),
+            ["Sun, 14 February 2027", "Sun, 14 Feb 2027"]
+        );
+        assert_eq!(written(today, today)[1], "Fri, 25 Dec");
+    }
+
+    #[test]
+    fn names_have_pictures() {
+        let (state, _) = with(&[
+            "Water 8",
+            "Green tea 3",
+            "Steak 2",
+            "Dad's birthday 3 May",
+            "Something 1 May",
+        ]);
+        let icons: Vec<Icon> = state.counters.list.iter().map(icon).collect();
+        let expected = [
+            Icon::Drop,
+            Icon::Coffee,
+            Icon::Hash,
+            Icon::Cake,
+            Icon::CalendarBlank,
+        ];
+        assert_eq!(icons, expected);
+    }
+}

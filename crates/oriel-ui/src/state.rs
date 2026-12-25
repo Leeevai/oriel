@@ -1,10 +1,11 @@
 //! What the interface shows.
 
 use crate::Screen;
-use chrono::{DateTime, NaiveDateTime, TimeDelta, Timelike, Weekday};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Timelike, Weekday};
 use oriel_core::{
     calendar::{Access, Agenda},
     clipboard::ClipboardHistory,
+    counters::Counters,
     format,
     launcher::{App, Uses},
     media::MediaState,
@@ -45,6 +46,7 @@ pub struct State {
     /// The names of all screens.
     pub screens: Vec<String>,
     pub timers: Timers,
+    pub counters: Counters,
     /// The applications that are installed, sorted by their names.
     pub apps: Arc<[App]>,
     /// What was opened with the launcher.
@@ -83,6 +85,7 @@ impl State {
             measured: f64::NEG_INFINITY,
             screens: Vec::new(),
             timers: Timers::default(),
+            counters: Counters::default(),
             apps: Arc::default(),
             uses: Uses::default(),
             icons: HashMap::new(),
@@ -102,6 +105,12 @@ impl State {
             WeekStart::Saturday => Weekday::Sat,
             WeekStart::Sunday => Weekday::Sun,
         }
+    }
+
+    /// The day that counters are at. It may begin some hours after midnight.
+    pub fn counting_day(&self) -> NaiveDate {
+        let hours = self.settings.counters.new_day.into();
+        (self.time - TimeDelta::hours(hours)).date()
     }
 
     /// Takes in which applications are installed.

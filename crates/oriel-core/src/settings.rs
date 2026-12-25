@@ -506,6 +506,7 @@ choices! {
         Notes = "notes" "Notes",
         Stats = "stats" "Stats",
         Timers = "timers" "Timers",
+        Counters = "counters" "Counters",
     }
 
     /// The page the panel opens with.
@@ -927,6 +928,14 @@ settings! {
         rounds: u32 = 4, "Rounds", number(1.0, 8.0, 1.0, "");
         /// Start the next round or break right away. Otherwise it waits for a click.
         goes_on: bool = true, "Go on by itself", Kind::Toggle;
+    }
+
+    /// Counting things such as glasses of water, and the days until something.
+    counters: Counters, "Counters", "target" {
+        /// Keep counters and dates on a page.
+        enabled: bool = true, "Counters", Kind::Toggle;
+        /// When counters begin with 0 again. Until then, the night belongs to the day before.
+        new_day: u32 = 0, "A new day begins at", Kind::Number { min: 0.0, max: 6.0, step: 1.0, unit: "am", zero: "Midnight" };
     }
 
     /// Keys that work in every app.
