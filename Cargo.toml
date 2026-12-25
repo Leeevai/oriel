@@ -58,6 +58,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 windows = "0.62"
 windows-collections = "0.3"
 windows-core = "0.62"
+windows-future = "0.3"
 x11rb = { version = "0.14", features = ["allow-unsafe-code", "cursor", "dl-libxcb", "dri3", "extra-traits", "present", "randr", "render", "resource_manager", "shape", "shm", "xfixes", "xinput", "xkb"] }
 xkbcommon-dl = { version = "0.4", features = ["x11"] }
 zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"] }

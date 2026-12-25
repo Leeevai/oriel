@@ -8,6 +8,7 @@ mod drop;
 mod events;
 mod files;
 mod frames;
+mod media;
 mod pictures;
 mod programs;
 mod screens;
@@ -82,6 +83,7 @@ pub(crate) struct WinHost {
     clipboard: clipboard::Clipboard,
     pictures: pictures::Pictures,
     share: share::Share,
+    media: Option<media::Media>,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
 }
@@ -112,6 +114,7 @@ impl WinHost {
             clipboard: clipboard::Clipboard::new(handle, proxy.clone()),
             pictures: pictures::Pictures::new(proxy.clone()),
             share: share::Share::new(handle),
+            media: None,
             proxy,
             inbox,
             pointer: Pointer::Arrow,
@@ -344,9 +347,19 @@ impl Host for WinHost {
         self.proxy.clone()
     }
 
-    fn watch_media(&mut self, _on: bool, _trace: bool) {}
+    fn watch_media(&mut self, on: bool, trace: bool) {
+        if !on {
+            self.media = None;
+        } else if self.media.is_none() {
+            self.media = Some(media::Media::start(self.proxy(), trace));
+        }
+    }
 
-    fn media(&mut self, _command: MediaCommand) {}
+    fn media(&mut self, command: MediaCommand) {
+        if let Some(media) = &self.media {
+            media.send(command);
+        }
+    }
 
     fn find_apps(&mut self) {
         apps::find(self.proxy());

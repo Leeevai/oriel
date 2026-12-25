@@ -51,6 +51,7 @@ objc2-quick-look-thumbnailing = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "ApplicationModel_DataTransfer",
+    "Media_Control",
     "Storage_Search",
     "Storage_Streams",
     "Win32_Devices_Display",
@@ -81,3 +82,4 @@ windows = { workspace = true, features = [
 ] }
 windows-collections = { workspace = true }
 windows-core = { workspace = true }
+windows-future = { workspace = true }
