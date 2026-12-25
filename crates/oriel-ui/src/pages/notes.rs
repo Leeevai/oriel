@@ -35,10 +35,9 @@ impl Draft {
 
     fn new(state: &State) -> Self {
         // Not every system allows colons in the names of files.
-        let time = state.time.to_string().replace(':', ".");
-        let minute = time.get(..16).unwrap_or(&time);
+        let minute = state.time.strftime("%Y-%m-%d %H.%M").to_string();
         Self {
-            file: state.notes.new_file(minute),
+            file: state.notes.new_file(&minute),
             ..Self::default()
         }
     }
@@ -342,13 +341,14 @@ mod tests {
     #[test]
     fn a_new_note_is_kept_once_it_says_something() {
         let mut desk = Desk::new(&["old"]);
+        desk.state.time = jiff::civil::date(2026, 9, 4).at(9, 5, 40, 0);
         desk.click(155.0, 13.0);
         assert_eq!(desk.texts(), ["old"]);
         desk.send(Event::Typed("new".into()));
         assert_eq!(desk.texts(), ["new", "old"]);
         assert_eq!(
             desk.state.notes.iter().next().unwrap().file,
-            "1970-01-01 00.00.md"
+            "2026-09-04 09.05.md"
         );
         let held = Modifiers {
             command: true,
@@ -358,7 +358,7 @@ mod tests {
         desk.press(Key::Character('n'), held);
         desk.send(Event::Typed("newer".into()));
         assert_eq!(desk.texts().len(), 3);
-        assert_eq!(desk.panel.local.note.file, "1970-01-01 00.00 2.md");
+        assert_eq!(desk.panel.local.note.file, "2026-09-04 09.05 2.md");
         // Nothing is left of one that was never written.
         desk.press(Key::Character('n'), held);
         desk.press(Key::Escape, Modifiers::default());
