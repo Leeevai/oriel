@@ -249,7 +249,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     }
     inside.cut_top(3.0);
     let style = look.text(11.0).align(Align::Center);
-    let [name, rest] = ui.in_two(&item.name, &style, inside.w);
+    let [name, rest] = named(ui, &item.name, &style, inside.w);
     ui.text(inside.cut_top(14.0), &name, &style);
     if rest.is_empty() {
         ui.text(inside, &details, &look.dim(10.0).align(Align::Center));
@@ -265,6 +265,17 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
             panel.actions.push(Action::Unshelve(item.id));
         }
     }
+}
+
+/// The name of a file on one line, which leaves the other for its size. It takes both if
+/// more than a third of it would be missing.
+fn named(ui: &mut Ui, name: &str, style: &TextStyle, width: f32) -> [String; 2] {
+    let short = ui.shortened(name, style, width);
+    let missing = name.chars().count() + 1 - short.chars().count();
+    if short == name || 3 * missing <= name.chars().count() {
+        return [short, String::new()];
+    }
+    ui.in_two(name, style, width)
 }
 
 /// The largest place in the middle of `area` that has the shape of a picture.
@@ -487,6 +498,25 @@ mod tests {
         for (files, wide) in [(1, 112.0), (3, 112.0), (4, 83.0), (5, 95.0), (90, 95.0)] {
             assert_eq!(tile_width(files, ROOM), wide, "{files}");
         }
+    }
+
+    #[test]
+    fn a_name_that_almost_fits_stays_on_one_line() {
+        let mut bench = Bench::new(100, 20);
+        bench.paint(|ui| {
+            let style = ui.look.text(11.0);
+            let [name, rest] = named(ui, "notes.md", &style, 70.0);
+            assert_eq!((&*name, &*rest), ("notes.md", ""));
+            let [name, rest] = named(ui, "Night Swim.jpg", &style, 70.0);
+            assert!(
+                name.starts_with("Night") && name.ends_with(".jpg"),
+                "{name}"
+            );
+            assert!(name.contains('…') && rest.is_empty(), "{name} {rest}");
+            let long = "Minutes of the meeting in March (final).pdf";
+            let [name, rest] = named(ui, long, &style, 70.0);
+            assert!(name.starts_with("Minutes") && rest.ends_with(".pdf"));
+        });
     }
 
     #[test]
