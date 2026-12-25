@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod action;
+mod backdrop;
 #[cfg(test)]
 mod bench;
 mod edit;

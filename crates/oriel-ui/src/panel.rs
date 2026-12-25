@@ -1,7 +1,7 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Place, Presence, State, Ui,
+    Action, Place, Presence, State, Ui, backdrop,
     motion::{FRAME, Spring, Tween},
 };
 use oriel_core::settings::Motion;
@@ -114,7 +114,7 @@ impl Panel {
     }
 
     /// Runs everything in one pass.
-    pub fn draw(&mut self, ui: &mut Ui, _state: &State) {
+    pub fn draw(&mut self, ui: &mut Ui, state: &State) {
         let now = ui.now();
         let (body, window) = (self.body(now), self.window(now));
         let shown = self.shown.at(now);
@@ -122,8 +122,7 @@ impl Panel {
             ui.redraw_at(now + FRAME, window);
         }
         let shape = self.place.shape(body, shown);
-        let background = ui.look.background;
-        ui.canvas.fill(shape, background);
+        backdrop::draw(ui, shape, body, shown, state);
         ui.overlays(window);
     }
 }
