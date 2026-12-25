@@ -1,5 +1,8 @@
 //! macOS: an application without a Dock icon, and its one window.
 
+mod screens;
+mod window;
+
 use crate::{Display, Handler, Host};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
@@ -110,6 +113,9 @@ struct MacHost {
     mtm: MainThreadMarker,
     started: Instant,
     displays: Vec<Display>,
+    window: window::Window,
+    /// Where the window is: the display, and the area on it.
+    placed: Option<(usize, Rect)>,
 }
 
 impl MacHost {
@@ -118,6 +124,8 @@ impl MacHost {
             mtm,
             started: Instant::now(),
             displays: Vec::new(),
+            window: window::Window::new(mtm),
+            placed: None,
         }
     }
 }
@@ -131,7 +139,16 @@ impl Host for MacHost {
         &self.displays
     }
 
-    fn place(&mut self, _display: usize, _area: Rect) {}
+    fn place(&mut self, display: usize, area: Rect) {
+        if self.placed == Some((display, area)) {
+            return;
+        }
+        let Some(frame) = screens::frame(self.mtm, display) else {
+            return;
+        };
+        self.window.place(frame, area);
+        self.placed = Some((display, area));
+    }
 
     fn present(&mut self, _pixels: &Pixmap, _changed: &[PxRect]) {}
 
