@@ -10,6 +10,7 @@
 
 mod color;
 mod geom;
+pub mod pixel;
 
 pub use color::Color;
 pub use geom::{Point, PxRect, Rect, Size};
