@@ -1,6 +1,6 @@
 //! What is kept between frames.
 
-use crate::{Picture, Pixmap, shape::Corner};
+use crate::{Fonts, Picture, Pixmap, shape::Corner};
 use std::{collections::HashMap, rc::Rc};
 
 /// Pictures scaled for the screen are dropped after this many unused frames.
@@ -12,6 +12,8 @@ const PICTURE_FRAMES: u32 = 30;
 /// [`Canvas`](crate::Canvas).
 #[derive(Default)]
 pub struct Cache {
+    /// Fonts, and the text already laid out with them.
+    pub fonts: Fonts,
     corners: HashMap<[u32; 2], Rc<Corner>>,
     pictures: HashMap<(u64, usize, usize), Scaled>,
     frame: u32,

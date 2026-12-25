@@ -1,0 +1,337 @@
+//! Fonts, and turning text into lines of glyphs.
+
+use crate::{Color, Pixmap, pixel};
+use cosmic_text::{
+    Align as Edge, Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FeatureTag, FontFeatures,
+    FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping, SwashCache, SwashContent, SwashImage,
+    Weight, Wrap, fontdb,
+};
+use std::{borrow::Cow, collections::HashMap, rc::Rc, sync::Arc};
+
+/// Inter with Latin, Greek and Cyrillic letters, from regular to bold.
+static INTER: &[u8] = include_bytes!("../assets/Inter.ttf");
+const INTER_NAME: &str = "Inter Variable";
+
+/// Where text goes when its area is wider.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Align {
+    /// At the left edge.
+    #[default]
+    Left,
+    /// In the middle.
+    Center,
+    /// At the right edge.
+    Right,
+}
+
+impl Align {
+    /// How much of the free space is on the left.
+    pub(crate) fn share(self) -> f32 {
+        match self {
+            Self::Left => 0.0,
+            Self::Center => 0.5,
+            Self::Right => 1.0,
+        }
+    }
+}
+
+/// How text looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyle {
+    /// Height of the font in logical units.
+    pub size: f32,
+    /// Thickness, from 400 for regular to 700 for bold.
+    pub weight: u16,
+    /// Colour. Emoji keep their own.
+    pub color: Color,
+    /// Horizontal position.
+    pub align: Align,
+    /// Whether all digits are equally wide, so that changing numbers stay put.
+    pub digits: bool,
+    /// Height of a line, as a multiple of `size`.
+    pub leading: f32,
+    /// The most lines to show, or 0 for all of them.
+    pub lines: usize,
+}
+
+impl TextStyle {
+    /// One line of regular text.
+    pub const fn new(size: f32, color: Color) -> Self {
+        Self {
+            size,
+            weight: 400,
+            color,
+            align: Align::Left,
+            digits: false,
+            leading: 1.3,
+            lines: 1,
+        }
+    }
+
+    /// The same style with another thickness.
+    pub const fn weight(self, weight: u16) -> Self {
+        Self { weight, ..self }
+    }
+
+    /// The same style with another position.
+    pub const fn align(self, align: Align) -> Self {
+        Self { align, ..self }
+    }
+
+    /// The same style for numbers that change.
+    pub const fn digits(self) -> Self {
+        Self {
+            digits: true,
+            ..self
+        }
+    }
+
+    /// The same style with at most this many lines, or 0 for all of them.
+    pub const fn lines(self, lines: usize) -> Self {
+        Self { lines, ..self }
+    }
+}
+
+/// Text as positioned glyphs, in device pixels.
+#[derive(Debug, Default)]
+pub(crate) struct Layout {
+    pub width: f32,
+    pub height: f32,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Line {
+    pub width: f32,
+    pub spots: Vec<Spot>,
+}
+
+impl Line {
+    fn new(run: &LayoutRun<'_>) -> Self {
+        let spots = run
+            .glyphs
+            .iter()
+            .map(|glyph| Spot::new(glyph, run.line_y))
+            .collect();
+        Self {
+            width: run.line_w,
+            spots,
+        }
+    }
+}
+
+/// A glyph, placed relative to the top left corner of its layout.
+#[derive(Debug)]
+pub(crate) struct Spot {
+    font: fontdb::ID,
+    glyph: u16,
+    size: f32,
+    weight: Weight,
+    flags: CacheKeyFlags,
+    x: f32,
+    baseline: f32,
+    rise: f32,
+}
+
+impl Spot {
+    fn new(glyph: &LayoutGlyph, baseline: f32) -> Self {
+        Self {
+            font: glyph.font_id,
+            glyph: glyph.glyph_id,
+            size: glyph.font_size,
+            weight: glyph.font_weight,
+            flags: glyph.cache_key_flags,
+            x: glyph.x + glyph.x_offset * glyph.font_size,
+            baseline,
+            rise: glyph.y_offset * glyph.font_size - glyph.y,
+        }
+    }
+
+    /// The glyph to draw and the pixel at which to draw it, for a layout that
+    /// starts at `left`, `top`. Baselines are on whole pixels to look crisp.
+    pub fn place(&self, left: f32, top: f32) -> (CacheKey, i32, i32) {
+        let position = (
+            left + self.x,
+            (top + self.baseline).round() - self.rise.round(),
+        );
+        CacheKey::new(
+            self.font,
+            self.glyph,
+            self.size,
+            position,
+            self.weight,
+            self.flags,
+        )
+    }
+}
+
+/// A drawn glyph.
+pub(crate) struct Glyph {
+    /// Distance from the position to the left edge.
+    pub left: i32,
+    /// Distance from the baseline up to the top edge.
+    pub top: i32,
+    pub width: usize,
+    pub ink: Ink,
+}
+
+pub(crate) enum Ink {
+    /// Coverage, to be drawn in the colour of the text.
+    Mask(Vec<u8>),
+    /// A picture, such as an emoji.
+    Color(Rc<Pixmap>),
+}
+
+impl Glyph {
+    fn new(image: SwashImage) -> Option<Self> {
+        let place = image.placement;
+        let (width, height) = (place.width as usize, place.height as usize);
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let ink = match image.content {
+            SwashContent::Mask => Ink::Mask(image.data),
+            SwashContent::Color => {
+                let (pixels, _) = image.data.as_chunks::<4>();
+                let pack = |&[r, g, b, a]: &[u8; 4]| pixel::pack(Color::rgba(r, g, b, a));
+                let pixels = pixels.iter().map(pack).collect();
+                Ink::Color(Rc::new(Pixmap::from_pixels(width, height, pixels)))
+            }
+            // Only made on request, and Oriel does not ask for it.
+            SwashContent::SubpixelMask => return None,
+        };
+        Some(Self {
+            left: place.left,
+            top: place.top,
+            width,
+            ink,
+        })
+    }
+}
+
+/// Fonts, drawn glyphs and laid out text.
+pub struct Fonts {
+    system: FontSystem,
+    scaler: SwashCache,
+    glyphs: HashMap<CacheKey, Option<Rc<Glyph>>>,
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        let mut fonts = fontdb::Database::new();
+        fonts.load_font_source(fontdb::Source::Binary(Arc::new(INTER)));
+        fonts.set_sans_serif_family(INTER_NAME);
+        Self {
+            system: FontSystem::new_with_locale_and_db("en-US".into(), fonts),
+            scaler: SwashCache::new(),
+            glyphs: HashMap::new(),
+        }
+    }
+}
+
+impl Fonts {
+    /// Splits text into positioned glyphs. `scale` is the number of device
+    /// pixels in a logical unit.
+    pub(crate) fn layout(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        _width: f32,
+        scale: f32,
+    ) -> Layout {
+        let buffer = self.shape(text, style, scale);
+        let mut layout = Layout::default();
+        for run in buffer.layout_runs() {
+            let line = Line::new(&run);
+            layout.width = layout.width.max(line.width);
+            layout.height = run.line_top + run.line_height;
+            layout.lines.push(line);
+        }
+        layout
+    }
+
+    fn shape(&mut self, text: &str, style: &TextStyle, scale: f32) -> Buffer {
+        let size = style.size * scale;
+        let mut buffer = Buffer::new_empty(Metrics::new(size, (size * style.leading).round()));
+        buffer.set_wrap(Wrap::None);
+        let mut features = FontFeatures::new();
+        if style.digits {
+            features.enable(FeatureTag::new(b"tnum"));
+        }
+        let family = Family::Name(INTER_NAME);
+        let attrs = Attrs::new()
+            .family(family)
+            .weight(Weight(style.weight))
+            .font_features(features);
+        buffer.set_text(
+            &tidy(text, style.lines),
+            &attrs,
+            Shaping::Advanced,
+            Some(Edge::Left),
+        );
+        buffer.shape_until_scroll(&mut self.system, false);
+        buffer
+    }
+
+    /// The picture of a glyph. Spaces have none.
+    pub(crate) fn glyph(&mut self, key: CacheKey) -> Option<Rc<Glyph>> {
+        if let Some(glyph) = self.glyphs.get(&key) {
+            return glyph.clone();
+        }
+        if self.glyphs.len() > 4096 {
+            self.glyphs.clear();
+        }
+        let image = self.scaler.get_image_uncached(&mut self.system, key);
+        let glyph = image.and_then(Glyph::new).map(Rc::new);
+        self.glyphs.insert(key, glyph.clone());
+        glyph
+    }
+}
+
+/// Text without what a few lines cannot show: line breaks when there is only
+/// one, and the rest of a very long text.
+fn tidy(text: &str, lines: usize) -> Cow<'_, str> {
+    if lines == 0 {
+        return text.into();
+    }
+    let end = text
+        .char_indices()
+        .nth(lines * 512)
+        .map_or(text.len(), |(at, _)| at);
+    let text = &text[..end];
+    if lines == 1 && text.contains(char::is_control) {
+        return text.replace(char::is_control, " ").into();
+    }
+    text.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STYLE: TextStyle = TextStyle::new(10.0, Color::WHITE);
+
+    #[test]
+    fn one_line_has_no_breaks() {
+        assert_eq!(tidy("one\ntwo\tthree", 1), "one two three");
+        assert_eq!(tidy("one\ntwo", 2), "one\ntwo");
+        assert_eq!(tidy("one\ntwo", 0), "one\ntwo");
+    }
+
+    #[test]
+    fn very_long_text_is_cut_between_characters() {
+        let text = "é".repeat(5000);
+        assert_eq!(tidy(&text, 2).chars().count(), 1024);
+        assert_eq!(tidy(&text, 0).len(), text.len());
+    }
+
+    #[test]
+    fn spaces_have_no_picture() {
+        let mut fonts = Fonts::default();
+        let layout = fonts.layout("a b", &STYLE, 100.0, 1.0);
+        let spots = &layout.lines[0].spots;
+        assert_eq!(spots.len(), 3);
+        assert!(fonts.glyph(spots[0].place(0.0, 0.0).0).is_some());
+        assert!(fonts.glyph(spots[1].place(0.0, 0.0).0).is_none());
+    }
+}

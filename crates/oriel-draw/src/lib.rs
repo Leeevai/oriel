@@ -19,6 +19,7 @@ pub mod pixel;
 mod pixmap;
 mod resample;
 mod shape;
+mod text;
 
 pub use cache::Cache;
 pub use canvas::Canvas;
@@ -29,3 +30,4 @@ pub use path::Path;
 pub use picture::Picture;
 pub use pixmap::Pixmap;
 pub use shape::{Radii, Shape};
+pub use text::{Align, Fonts, TextStyle};

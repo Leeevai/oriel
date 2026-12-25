@@ -1,10 +1,12 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Color, Paint, Path, Picture, Pixmap, Point, PxRect, Radii, Rect, Shape,
+    Cache, Color, Fonts, Paint, Path, Picture, Pixmap, Point, PxRect, Radii, Rect, Shape,
+    TextStyle,
     paint::{Mapping, Shader},
     pixel,
     shape::{Corner, Shadow, Silhouette},
+    text::{Ink, Line},
 };
 use std::{mem::take, ops::Range, rc::Rc};
 use zeno::{Cap, Join, Stroke, Style, Transform};
@@ -75,6 +77,11 @@ impl<'a> Canvas<'a> {
     /// Device pixels in a logical unit.
     pub fn scale(&self) -> f32 {
         self.scale
+    }
+
+    /// The fonts that text is drawn with.
+    pub fn fonts(&mut self) -> &mut Fonts {
+        &mut self.cache.fonts
     }
 
     /// Sets how gradually corners bend, from 0 for circles to 1.
@@ -240,6 +247,55 @@ impl<'a> Canvas<'a> {
         let body = silhouette.body;
         let scaled = self.cache.scaled(picture, body.width(), body.height());
         self.fill_silhouette(&silhouette, &Shader::Copy(scaled, body.x0, body.y0));
+    }
+
+    /// Draws text and returns the area it covers. A single line sits in the
+    /// middle of `area`, several lines start at its top.
+    pub fn text(&mut self, area: Rect, text: &str, style: &TextStyle) -> Rect {
+        let layout = self.cache.fonts.layout(text, style, area.w, self.scale);
+        let share = style.align.share();
+        let (width, height) = (layout.width / self.scale, layout.height / self.scale);
+        let top = if style.lines == 1 {
+            area.y + (area.h - height) / 2.0
+        } else {
+            area.y
+        };
+        let place = Rect::new(area.x + (area.w - width) * share, top, width, height);
+        if self.shows(place) {
+            for line in &layout.lines {
+                let left = area.x + (area.w - line.width / self.scale) * share;
+                self.line(Point::new(left, top), line, style.color);
+            }
+        }
+        place
+    }
+
+    /// Draws a line of text whose layout starts at `origin`.
+    fn line(&mut self, origin: Point, line: &Line, color: Color) {
+        let shader = self.shader(color);
+        let shift = self.state.shift;
+        let left = (origin.x + shift.x) * self.scale;
+        let top = (origin.y + shift.y) * self.scale;
+        for spot in &line.spots {
+            let (key, x, y) = spot.place(left, top);
+            let Some(glyph) = self.cache.fonts.glyph(key) else {
+                continue;
+            };
+            let (x, y) = (x + glyph.left, y - glyph.top);
+            match &glyph.ink {
+                Ink::Mask(cover) => {
+                    for (row, y) in cover.chunks_exact(glyph.width).zip(y..) {
+                        self.blend(x, y, Cover::Mask(row), &shader);
+                    }
+                }
+                Ink::Color(pixels) => {
+                    let shader = Shader::Copy(pixels.clone(), x, y);
+                    for y in y..y + pixels.height() as i32 {
+                        self.blend(x, y, Cover::Full(glyph.width), &shader);
+                    }
+                }
+            }
+        }
     }
 
     fn draw_path(&mut self, path: &Path, style: Style, paint: impl Into<Paint>) {
@@ -614,5 +670,29 @@ mod tests {
             cache.end_frame();
         }
         assert!(!Rc::ptr_eq(&first, &cache.scaled(&picture, 5, 5)));
+    }
+
+    #[test]
+    fn text_stays_in_its_area() {
+        let style = TextStyle::new(10.0, RED);
+        let area = Rect::new(2.0, 2.0, 16.0, 16.0);
+        let mut place = Rect::default();
+        let map = draw(1.0, |canvas| place = canvas.text(area, "Hi", &style));
+        let ink = drawn(&map);
+        assert!(!ink.is_empty() && ink.x0 >= 2 && ink.y0 >= 2 && ink.x1 <= 18 && ink.y1 <= 18);
+        assert_eq!((place.x, place.center().y), (2.0, 10.0));
+        assert!((8.0..12.0).contains(&place.w), "{place:?}");
+    }
+
+    #[test]
+    fn text_can_be_aligned() {
+        let area = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let ink = |align| {
+            let style = TextStyle::new(8.0, RED).align(align);
+            drawn(&draw(1.0, |canvas| _ = canvas.text(area, "II", &style)))
+        };
+        let (left, center) = (ink(crate::Align::Left), ink(crate::Align::Center));
+        let right = ink(crate::Align::Right);
+        assert!(left.x0 <= 1 && left.x0 < center.x0 && center.x0 < right.x0 && right.x1 >= 19);
     }
 }

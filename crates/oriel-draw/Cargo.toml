@@ -8,5 +8,6 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+cosmic-text = { workspace = true }
 image = { workspace = true }
 zeno = { workspace = true }
