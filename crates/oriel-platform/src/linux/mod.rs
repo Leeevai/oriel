@@ -5,6 +5,7 @@
 
 mod entries;
 mod formats;
+mod icons;
 mod locale;
 mod login;
 mod mail;
