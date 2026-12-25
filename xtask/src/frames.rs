@@ -8,6 +8,7 @@ use oriel_core::{
     clipboard::ClipContent,
     counters::Command,
     settings::{Page, Settings, Visualizer},
+    timers::{self, Plan, Timers},
     translate::Question,
 };
 use oriel_draw::{Picture, Pixmap, Point};
@@ -60,7 +61,17 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     }),
     movement("turn to the notes", 0.7, |desk| desk.show(Page::Notes)),
     movement("turn to the timers", 0.7, |desk| desk.show(Page::Timers)),
+    movement("start four countdowns", 0.7, Desk::count_down),
+    movement("pause the first countdown", 0.7, |desk| {
+        desk.change(|state| {
+            let plan = Plan::new(&state.settings.timers);
+            let id = state.timers.in_order()[0].id;
+            let pause = timers::Command::Toggle(id);
+            state.timers.obey(pause, state.unix, &plan);
+        });
+    }),
     movement("turn to the counters", 0.7, |desk| {
+        desk.state.timers = Timers::default();
         desk.show(Page::Counters);
     }),
     movement("count something", 0.9, Desk::count),
@@ -224,6 +235,18 @@ impl Desk {
         for event in [Event::Moved(at), pressed, Event::Released(Button::Primary)] {
             self.shell.handle(&self.state, Some(event), self.now);
         }
+    }
+
+    /// Starts countdowns.
+    fn count_down(&mut self) {
+        self.change(|state| {
+            let plan = Plan::new(&state.settings.timers);
+            for (name, minutes) in [("Bread", 45), ("Eggs", 10), ("Laundry", 50), ("Nap", 20)] {
+                let (name, length) = (name.into(), minutes * 60_000);
+                let add = timers::Command::Add { name, length };
+                state.timers.obey(add, state.unix, &plan);
+            }
+        });
     }
 
     /// Counts the first thing that is counted one step further.

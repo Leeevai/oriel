@@ -60,6 +60,8 @@ pub(crate) struct Local {
     pub timers: timers::Mode,
     /// The countdown that is being typed.
     pub timer_text: String,
+    /// The countdowns that are shown.
+    pub countdowns: timers::Shown,
     /// What is looked for in the launcher.
     pub launcher_text: String,
     /// What was found in the launcher.

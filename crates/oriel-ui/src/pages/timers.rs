@@ -10,7 +10,7 @@ use oriel_core::{
     format,
     timers::{self, Command, Countdown, Phase, Plan},
 };
-use oriel_draw::{Align, Color, Icon, Rect};
+use oriel_draw::{Align, Color, Icon, Rect, Shape};
 use std::f32::consts::PI;
 
 pub(crate) const HEIGHT: f32 = 168.0;
@@ -25,6 +25,10 @@ const QUICK: (f32, f32) = (92.0, 60.0);
 const FIELD: &str = "timer-field";
 /// How long it takes something new to come into sight, in seconds.
 const APPEAR: f32 = 0.22;
+/// How long a countdown takes to its new place, in seconds.
+const MOVE: f32 = 0.3;
+/// How long all of them keep their places after a click, in seconds.
+const HOLD: f64 = 3.0;
 
 /// What the page shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -40,6 +44,36 @@ const MODES: [(Mode, &str); 3] = [
     (Mode::Stopwatch, "Stopwatch"),
     (Mode::Rounds, "Rounds"),
 ];
+
+/// The countdowns as they were shown last.
+#[derive(Default)]
+pub(crate) struct Shown {
+    /// Which ones there were, and whether they were over.
+    known: Vec<(u64, bool)>,
+    /// Until when they keep that order.
+    held: f64,
+    /// The one that the keyboard acts on.
+    keyed: Option<u64>,
+}
+
+impl Shown {
+    /// Takes in how they are shown now. Returns the place of one that has to be seen:
+    /// it is new or over since then, or was moved while the keyboard acts on it.
+    fn update(&mut self, list: &[&Countdown]) -> Option<usize> {
+        let now = list.iter().map(|countdown| (countdown.id, countdown.over));
+        let known = std::mem::replace(&mut self.known, now.collect());
+        if known.is_empty() {
+            return None;
+        }
+        let new = self.known.iter().position(|one| !known.contains(one));
+        let place = |list: &[(u64, bool)]| {
+            let mut list = list.iter();
+            list.position(|(id, _)| Some(*id) == self.keyed)
+        };
+        let moved = place(&self.known).filter(|at| place(&known) != Some(*at));
+        new.or(moved)
+    }
+}
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let whole = area;
@@ -107,13 +141,14 @@ fn quick(state: &State) -> impl Iterator<Item = (String, u64)> {
 }
 
 fn countdowns(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let list = &state.timers.countdowns;
-    if list.is_empty() {
+    if state.timers.countdowns.is_empty() {
+        panel.local.countdowns = Shown::default();
         quick_tiles(ui, area, state, panel);
         return;
     }
     quick_row(ui, area.cut_bottom(24.0), state, panel);
     area.cut_bottom(GAP);
+    let list = in_order(ui, area, state, &panel.local.countdowns);
     let count = list.len() as f32;
     let width = if count < 3.0 {
         (area.w + GAP) / count - GAP
@@ -122,22 +157,63 @@ fn countdowns(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         CARD.min(area.w)
     };
     let all = (width + GAP) * count - GAP;
+    if let Some(at) = panel.local.countdowns.update(&list) {
+        let left = (width + GAP) * at as f32;
+        ui.scroll_across_to("countdowns", area, left, left + width);
+    }
     ui.scroll_across("countdowns", area, all, |ui, whole| {
-        for (index, countdown) in list.iter().enumerate() {
-            // The others make room for a new one, and close the gap of an old one.
+        let places = list.iter().enumerate().map(|(index, countdown)| {
+            // They make room for a new one, and close the gap of an old one.
             let id = Id::new(("countdown", countdown.id));
-            let left = (width + GAP) * index as f32;
-            let left = ui.ease_from(id.part("left"), left, left, APPEAR, whole);
+            let to = (width + GAP) * index as f32;
+            let left = ui.ease_from(id.part("left"), to, to, MOVE, whole);
             let width = ui.ease_from(id.part("width"), width, width, APPEAR, whole);
             let place = Rect::new(whole.x + left, whole.y, width, whole.h);
+            ((to - left).abs(), id, place, *countdown)
+        });
+        let mut places: Vec<_> = places.collect();
+        if ui.is_painting() {
+            // The one that goes furthest passes in front of the others.
+            places.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        let mut keyed = None;
+        for (index, (_, id, place, countdown)) in places.iter().copied().enumerate() {
             let shown = ui.ease_from(id.part("shown"), 0.0, 1.0, APPEAR, place);
-            if ui.sees(place) {
-                ui.exactly(|ui| {
-                    ui.faded(shown, |ui| card(ui, id, place, countdown, state, panel));
-                });
+            if !ui.sees(place) {
+                continue;
             }
+            let behind = places[..index].iter();
+            let covered = behind.map(|(.., other, _)| place.intersect(*other).w);
+            let covered = covered.fold(0.0, f32::max);
+            let content = |ui: &mut Ui| {
+                if covered > 0.0 {
+                    let (look, solid) = (ui.look, (covered / 24.0).min(1.0));
+                    let shape = Shape::Rounded(place, RADIUS.into());
+                    ui.canvas.fill(shape, look.background.faded(solid));
+                    ui.canvas.outline(shape, 1.0, look.line.faded(solid));
+                }
+                card(ui, id, place, countdown, state, panel);
+            };
+            let ((), has_keys) = ui.with_keys(|ui| ui.exactly(|ui| ui.faded(shown, content)));
+            keyed = keyed.or(has_keys.then_some(countdown.id));
+        }
+        if !ui.is_painting() {
+            panel.local.countdowns.keyed = keyed;
         }
     });
+}
+
+/// The countdowns in the order in which they matter. After a click, all of them stay
+/// where they are for a moment, so that the next click is for the same one.
+fn in_order<'a>(ui: &mut Ui, area: Rect, state: &'a State, shown: &Shown) -> Vec<&'a Countdown> {
+    let mut list = state.timers.in_order();
+    let pointer = ui.memory.pointer;
+    let on_it = ui.memory.tabbed().is_some() || pointer.is_some_and(|at| area.contains(at));
+    if on_it && ui.now() < shown.held {
+        list.sort_by_key(|countdown| shown.known.iter().position(|(id, _)| *id == countdown.id));
+        ui.redraw_at(shown.held, area);
+    }
+    list
 }
 
 /// One countdown: a ring with what is left, its name, and what can be done.
@@ -214,6 +290,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, p
         ui.tip(&response, place, tip);
         if response.clicked {
             panel.actions.push(Action::Timer(command));
+            panel.local.countdowns.held = ui.now() + HOLD;
         }
         buttons.cut_left(gap);
     }
@@ -689,6 +766,79 @@ mod tests {
             bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
         }
         assert!(bench.memory.wakes.is_empty());
+    }
+
+    /// Paints until everything has come to rest, and returns the order of the countdowns.
+    fn rest(bench: &mut Bench, state: &State, panel: &mut Panel) -> Vec<u64> {
+        for _ in 0..80 {
+            bench.paint(|ui| draw(ui, AREA, state, panel));
+            bench.now += 0.01;
+        }
+        panel.local.countdowns.known.iter().map(|c| c.0).collect()
+    }
+
+    #[test]
+    fn what_is_over_comes_first_and_into_sight() {
+        let (mut state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 168);
+        for (id, seconds) in [2, 2700, 3000, 1200].into_iter().enumerate() {
+            let (name, length) = (format!("{}", id + 1), seconds * 1000);
+            let add = Command::Add { name, length };
+            panel.actions.push(Action::Timer(add));
+            obey(&mut state, &mut panel);
+            rest(&mut bench, &state, &mut panel);
+        }
+        let left = |bench: &mut Bench, panel: &mut Panel, state: &State| {
+            bench.paint(|ui| {
+                let mut first = 0.0;
+                ui.scroll_across("countdowns", AREA, 900.0, |_, whole| first = whole.x);
+                draw(ui, AREA, state, panel);
+                first
+            })
+        };
+        panel.actions.push(Action::Timer(Command::Remove(1)));
+        obey(&mut state, &mut panel);
+        let name = "Long".into();
+        let add = Command::Add {
+            name,
+            length: 9_000_000,
+        };
+        panel.actions.push(Action::Timer(add));
+        obey(&mut state, &mut panel);
+        assert_eq!(rest(&mut bench, &state, &mut panel), [4, 2, 3, 5]);
+        let far = left(&mut bench, &mut panel, &state);
+        assert!(far < -200.0, "the new one is the last one: {far}");
+        state.unix += 2_700_000;
+        let plan = Plan::new(&state.settings.timers);
+        assert_eq!(state.timers.tick(state.unix, &plan).len(), 2);
+        assert_eq!(rest(&mut bench, &state, &mut panel)[2..], [3, 5]);
+        assert_eq!(left(&mut bench, &mut panel, &state), 0.0);
+    }
+
+    #[test]
+    fn countdowns_stay_under_the_pointer_after_a_click() {
+        let (mut state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 168);
+        for length in [600_000, 300_000] {
+            let name = String::new();
+            panel
+                .actions
+                .push(Action::Timer(Command::Add { name, length }));
+        }
+        obey(&mut state, &mut panel);
+        assert_eq!(rest(&mut bench, &state, &mut panel), [2, 1]);
+        // The first button of the first one.
+        bench.click(112.0, 106.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(obey(&mut state, &mut panel), [Command::Toggle(2)]);
+        assert_eq!(rest(&mut bench, &state, &mut panel), [2, 1]);
+        bench.now += HOLD;
+        assert_eq!(rest(&mut bench, &state, &mut panel), [1, 2]);
+        // Going on with it brings it back as soon as the pointer is gone.
+        bench.click(362.0, 106.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(obey(&mut state, &mut panel), [Command::Toggle(2)]);
+        assert_eq!(rest(&mut bench, &state, &mut panel), [1, 2]);
+        bench.send(Event::Left, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(rest(&mut bench, &state, &mut panel), [2, 1]);
     }
 
     #[test]

@@ -148,7 +148,8 @@ measured while nothing shows it.
 ![Timers](images/timers.webp)
 
 Countdowns with a name, a stopwatch with laps, and work in rounds with breaks. What is left
-can be seen beside the closed shape.
+can be seen beside the closed shape. A countdown that is over comes first, then the one that
+ends next, and what is paused comes last.
 
 ### Counters
 

@@ -15,6 +15,8 @@ Versioning](https://semver.org/).
   on Windows and Linux, brings it back.
 - Dates have the order that your system uses: *December 8* in the United States, and *8
   December* in most other places. *Dates*, a new setting, has both.
+- Countdowns are in the order in which they matter: what is over comes first, then what ends
+  next, and what is paused. Before, one that was over could hide behind newer ones.
 
 ### Added
 

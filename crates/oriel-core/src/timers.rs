@@ -219,7 +219,7 @@ const LATE: u64 = 5 * 60_000;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Timers {
-    /// The newest one comes first.
+    /// The newest one comes first, before it whatever is over since. See [`Self::in_order`].
     pub countdowns: Vec<Countdown>,
     pub stopwatch: Stopwatch,
     pub rounds: Rounds,
@@ -318,19 +318,36 @@ impl Timers {
         countdowns.find(|countdown| countdown.id == id)
     }
 
+    /// The countdowns in the order in which they matter: what is over, the last one
+    /// first, then what ends next, and what is paused.
+    pub fn in_order(&self) -> Vec<&Countdown> {
+        let mut list: Vec<_> = self.countdowns.iter().collect();
+        list.sort_by_key(
+            |countdown| match countdown.watch.reaches(countdown.length) {
+                _ if countdown.over => (0, 0),
+                Some(end) => (1, end),
+                None => (2, countdown.left(0)),
+            },
+        );
+        list
+    }
+
     /// Ends what is over by now.
     pub fn tick(&mut self, now: u64, plan: &Plan) -> Vec<Over> {
-        let mut over = Vec::new();
+        let (mut over, mut ended) = (Vec::new(), Vec::new());
         for countdown in &mut self.countdowns {
             if countdown.watch.is_running() && countdown.left(now) == 0 {
                 countdown.over = true;
                 countdown.watch = Watch::default();
+                ended.push(countdown.id);
                 over.push(Over::Countdown {
                     name: countdown.name.clone(),
                     length: countdown.length,
                 });
             }
         }
+        self.countdowns
+            .sort_by_key(|countdown| !ended.contains(&countdown.id));
         let rounds = &mut self.rounds;
         let end = rounds.watch.reaches(plan.length(rounds.phase));
         if let Some(end) = end.filter(|end| *end <= now) {
@@ -543,6 +560,39 @@ mod tests {
         assert_eq!(timers.next_end(&PLAN), Some(260_000), "a minute from now");
         timers.obey(Command::Remove(id), 0, &PLAN);
         assert!(timers.countdowns.is_empty());
+    }
+
+    #[test]
+    fn what_is_over_comes_first_and_then_what_ends_next() {
+        let mut timers = Timers::default();
+        let mut now = 0;
+        for (name, seconds) in [
+            ("Eggs", 2),
+            ("Bread", 2700),
+            ("Laundry", 3000),
+            ("Nap", 1200),
+        ] {
+            let (name, length) = (name.into(), seconds * 1000);
+            now += 1;
+            timers.obey(Command::Add { name, length }, now, &PLAN);
+        }
+        let names = |timers: &Timers| {
+            let list = timers.in_order();
+            list.iter().map(|c| c.name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&timers), ["Eggs", "Nap", "Bread", "Laundry"]);
+        timers.tick(3000, &PLAN);
+        assert_eq!(names(&timers), ["Eggs", "Nap", "Bread", "Laundry"]);
+        // What is paused waits for nobody, however little is left of it.
+        timers.obey(Command::Toggle(4), 1_190_000, &PLAN);
+        assert_eq!(names(&timers), ["Eggs", "Bread", "Laundry", "Nap"]);
+        timers.tick(2_800_000, &PLAN);
+        assert_eq!(names(&timers), ["Bread", "Eggs", "Laundry", "Nap"]);
+        // One more minute, and it runs again.
+        timers.obey(Command::Extend(1, MINUTE), 2_800_000, &PLAN);
+        assert_eq!(names(&timers), ["Bread", "Eggs", "Laundry", "Nap"]);
+        timers.obey(Command::Remove(2), 2_800_000, &PLAN);
+        assert_eq!(names(&timers), ["Eggs", "Laundry", "Nap"]);
     }
 
     #[test]
