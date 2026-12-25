@@ -1,12 +1,39 @@
 # Changelog
 
-All notable changes to Oriel are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
-uses [Semantic Versioning](https://semver.org/).
+What is new in every version of Oriel. The format is that of [Keep a
+Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic
+Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
+The first release, for macOS 14 and newer, Windows 10 and 11, and Linux desktops with
+Wayland or X11.
+
 ### Added
 
-- Core library: now-playing model, clipboard history, file shelf, window
-  geometry, statistics and settings.
+- **The panel.** A notch at the top of the screen that opens when you point at it, or an
+  island. It finds the notch of a Mac, moves in step with displays of any rate, and hides
+  behind applications that fill the screen.
+- **Now playing.** Title, artist, artwork and position from any player that the system
+  knows, with buttons, a bar to drag and moving bars beside the artwork. Colours follow the
+  artwork.
+- **Clipboard history.** Text with its formatting, links, colours, code, pictures and files,
+  without a limit until the computer restarts. Search, filters, pins, and secrets of
+  password managers left out.
+- **Shelf.** Files dropped on the notch, to be dragged out again or sent with AirDrop, the
+  sharing window of Windows, or LocalSend, KDE Connect and Bluetooth on Linux.
+- **Stats.** Processor, memory, disks, network, graphics, battery, power, temperature, load,
+  uptime and the busiest apps, as bars, rings, graphs and numbers, also on the closed notch.
+- **Launcher.** Applications, calculations, units, countdowns, bookmarks and web searches.
+- **Calendar.** A month with the events of the Mac or of calendar links, reminders, and a
+  button to join calls.
+- **Notes** in Markdown files, **timers** with rounds of work and breaks, **counters** with
+  goals for every day, and **translations** on the Mac or with a server of your choice.
+- **Settings.** More than 150, with twelve themes, a search, and shortcuts for everything.
+- **Commands**, such as `oriel toggle` and `oriel timer tea 4 min`, for scripts and for the
+  shortcuts of a desktop.
+
+[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Leeevai/oriel/releases/tag/v0.1.0
