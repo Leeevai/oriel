@@ -2,13 +2,16 @@
 
 use crate::{
     Action, Camera, Event, Id, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage,
-    State, Ui, View,
+    State, Ui, View, closed,
     glance::Glances,
     pages::shelf::Target,
     panel::{CLOSED, Panel},
     spoken::{Spoken, Wish},
 };
-use oriel_core::{calendar::Access, settings::Page};
+use oriel_core::{
+    calendar::Access,
+    settings::{Glance, Page},
+};
 use oriel_draw::{Cache, Canvas, Color, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
@@ -319,6 +322,11 @@ impl Shell {
     /// What the panel shows, or would show when it opens.
     pub fn view(&self) -> View {
         self.panel.view
+    }
+
+    /// The small things on the closed shape that there is room for.
+    pub fn glances(&self, state: &State) -> impl Iterator<Item = Glance> {
+        closed::glances(state, &self.panel.place, &self.panel.glances)
     }
 
     /// Keeps the window off the screen, or lets it back.

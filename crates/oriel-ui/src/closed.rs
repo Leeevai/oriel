@@ -8,7 +8,7 @@ use crate::{
 };
 use oriel_core::{
     format,
-    settings::Visualizer,
+    settings::{Glance, Visualizer},
     timers::{Current, Plan},
 };
 use oriel_draw::{Align, Icon, Rect, Size};
@@ -218,6 +218,15 @@ fn lingers(state: &State) -> u64 {
     }
 }
 
+/// The small things that there is room for.
+pub(crate) fn glances(
+    state: &State,
+    place: &Place,
+    glances: &Glances,
+) -> impl Iterator<Item = Glance> {
+    glances.first(Fit::new(state, place, glances).glances)
+}
+
 fn artwork_side(height: f32) -> f32 {
     (height - 9.0).clamp(10.0, 40.0)
 }
@@ -417,10 +426,7 @@ fn draw_timer(ui: &mut Ui, mark: Rect, time: Rect, timer: Current) {
 mod tests {
     use super::*;
     use crate::{Look, Screen, Shell};
-    use oriel_core::{
-        media::MediaState,
-        settings::{Glance, Settings},
-    };
+    use oriel_core::{media::MediaState, settings::Settings};
     use oriel_draw::Fonts;
 
     const NOTCH: Rect = Rect::new(400.0, 0.0, 200.0, 32.0);

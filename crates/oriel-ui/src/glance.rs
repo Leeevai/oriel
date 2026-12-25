@@ -70,6 +70,13 @@ impl Glances {
         (self.left.len(), self.right.len())
     }
 
+    /// So many of those the settings ask for, whether they have something to say or not.
+    pub fn first(&self, count: (usize, usize)) -> impl Iterator<Item = Glance> {
+        let left = self.left.iter().take(count.0);
+        let items = left.chain(self.right.iter().take(count.1));
+        items.map(|item| item.what)
+    }
+
     /// The width of so many at the left and at the right, with a space behind each.
     pub fn sides(&self, count: (usize, usize)) -> (f32, f32) {
         let width = |items: &[Item], count: usize| {

@@ -374,7 +374,7 @@ impl App {
         let glances = || left.iter().chain(right).copied();
         let (mut metrics, interval): (Vec<Metric>, f32) = match view {
             _ if !open => {
-                let metrics = glances().filter_map(Glance::metric);
+                let metrics = self.shell.glances(&self.state).filter_map(Glance::metric);
                 (metrics.collect(), settings.stats.closed_interval)
             }
             View::Page(Page::Stats) => (settings.stats.page.clone(), settings.stats.interval),
@@ -2701,14 +2701,27 @@ mod tests {
         host.asked.clear();
         let glances = Action::Set("panel.closed_right", serde_json::json!(["power"]));
         app.perform(&mut host, glances);
+        app.shell.handle(&app.state, None, host.now());
         app.wake(&mut host);
         let measures = |asked: &String| asked.starts_with("stats");
         assert!(!host.asked.iter().any(measures), "{:?}", host.asked);
         // On the closed shape, it takes its time.
         let glances = Action::Set("panel.closed_right", serde_json::json!(["time", "cpu"]));
         app.perform(&mut host, glances);
+        app.shell.handle(&app.state, None, host.now());
         app.wake(&mut host);
         assert!(asks(&host, "stats every 5s"), "{:?}", host.asked);
+        // What there is no room for is not measured either.
+        host.asked.clear();
+        app.state.settings.panel.idle_width = 40.0;
+        let width = std::mem::replace(&mut app.state.screen.size.w, 120.0);
+        app.shell.handle(&app.state, None, host.now());
+        app.wake(&mut host);
+        assert!(asks(&host, "stats off"), "{:?}", host.asked);
+        app.state.screen.size.w = width;
+        app.shell.handle(&app.state, None, host.now());
+        app.wake(&mut host);
+        host.asked.clear();
         app.message(&mut host, Message::Asked(Request::Hide));
         assert!(asks(&host, "stats off"), "nobody sees it");
         fs::remove_dir_all(&folder).ok();
