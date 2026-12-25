@@ -290,8 +290,16 @@ impl Runtime {
         self.wake();
     }
 
+    /// These keys are held now.
+    fn holds(&mut self, held: Modifiers) {
+        if std::mem::replace(&mut self.host.mouse.keys, held) != held {
+            self.event(Event::Held(held));
+        }
+    }
+
     /// The pointer is over the window.
-    fn pointed(&mut self, at: POINT) {
+    fn pointed(&mut self, at: POINT, held: Modifiers) {
+        self.holds(held);
         if !std::mem::replace(&mut self.host.mouse.inside, true) {
             self.host.window.await_leaving();
         }

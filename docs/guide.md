@@ -164,7 +164,7 @@ What you type can say how it looks, as in Markdown:
 | `**bold**`, `*italic*`, `~~struck~~` | words that stand out |
 | `` `code` `` | code, and so is what is between two lines with ` ``` ` |
 | `---` | a line across the note |
-| `[words](https://…)`, `https://…` | a link |
+| `[words](https://…)`, `https://…` | a link, which opens with <kbd>⌘</kbd> or <kbd>Ctrl</kbd> and a click |
 
 The files stay plain text. *Show Markdown* in the settings shows them as they are.
 

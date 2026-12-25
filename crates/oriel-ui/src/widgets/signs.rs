@@ -3,7 +3,7 @@
 use super::marked::{Line, Marked};
 use crate::{Id, Pointer, Ui, spoken::Kind as What};
 use oriel_core::marks::{self, Block, Kind, Part};
-use oriel_draw::{Icon, IconStyle, Point, Radii, Rect, Shape};
+use oriel_draw::{Color, Icon, IconStyle, Point, Radii, Rect, Shape};
 use std::ops::Range;
 
 /// How round the corners are behind code.
@@ -80,6 +80,7 @@ impl Marked {
     /// Draws the text, with room where other things are shown for signs.
     pub fn draw(&self, ui: &mut Ui, origin: Point) {
         let look = ui.look;
+        let link = self.link_color(ui, origin);
         for (line, known) in self.laid_out() {
             let at = Point::new(origin.x, origin.y + line.top);
             let read = &known.read;
@@ -90,7 +91,7 @@ impl Marked {
             };
             let color = |part: &Part| match part.kind {
                 Kind::Sign => Some(look.faint),
-                Kind::Words(own) if own.link && !read.done => Some(look.accent),
+                Kind::Words(own) if own.link && !read.done => Some(link),
                 Kind::Words(own) if own.struck => Some(look.dim),
                 Kind::Words(_) => Some(words),
                 Kind::Number => Some(look.dim),
@@ -111,6 +112,19 @@ impl Marked {
                 ui.canvas.rect(line, look.dim);
             }
         }
+    }
+
+    /// The accent colour, as it can be read where the text is.
+    fn link_color(&self, ui: &Ui, origin: Point) -> Color {
+        let mut links = self.laid_out().filter(|(_, known)| !known.links.is_empty());
+        let Some((first, _)) = links.next() else {
+            return ui.look.accent;
+        };
+        let last = links.last().map_or(first, |(line, _)| line);
+        let width = self.style.and_then(|style| style.width).unwrap_or_default();
+        let height = last.top + last.height - first.top;
+        let area = Rect::new(origin.x, origin.y + first.top, width, height);
+        ui.legible(ui.look.accent, area, ui.look.card)
     }
 
     /// Draws what is shown for signs: those of lists and quotes, boxes, and lines across

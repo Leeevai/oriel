@@ -23,7 +23,7 @@ use frames::Frames;
 use link::Link;
 use oriel_core::keys::Chord;
 use oriel_draw::PxRect;
-use oriel_ui::{Button, Event as Told, Keyboard, Pointer};
+use oriel_ui::{Button, Event as Told, Keyboard, Modifiers, Pointer};
 use others::Others;
 use pointer::Pointing;
 use screens::{Place, Screens};
@@ -58,6 +58,8 @@ pub(crate) struct X11 {
     panel: Panel,
     pointing: Pointing,
     typing: Typing,
+    /// The keys that were held when that was told last.
+    keys: Modifiers,
     frames: Frames,
     others: Others,
     /// Whether to tell when somebody goes to another window, the one that they were in
@@ -85,6 +87,7 @@ impl X11 {
             display: 0,
             pointing: Pointing::new(&link, panel.id)?,
             typing: Typing::new(&link),
+            keys: Modifiers::default(),
             frames: Frames::new(&link, panel.id),
             others: Others::new(&link),
             follows: false,
@@ -119,6 +122,13 @@ impl X11 {
         }
     }
 
+    /// Tells which keys are held, if those are others than before.
+    fn hold(&mut self, held: Modifiers, news: &mut Vec<News>) {
+        if std::mem::replace(&mut self.keys, held) != held {
+            tell(news, Told::Held(held));
+        }
+    }
+
     /// Sorts out what the server said.
     fn heard(&mut self, event: Event, news: &mut Vec<News>) {
         let screen = self.screen();
@@ -131,6 +141,7 @@ impl X11 {
                     drag.moved(link, &self.panel, at, event.time);
                     return;
                 }
+                self.hold(pointer::modifiers(event.mods.effective), news);
                 for event in self.pointing.moved(&event, screen) {
                     tell(news, event);
                 }
@@ -193,7 +204,11 @@ impl X11 {
                     tell(news, event);
                 }
             }
-            Event::XkbStateNotify(event) => self.typing.held(&event),
+            Event::XkbStateNotify(event) => {
+                self.typing.held(&event);
+                let held = self.typing.keys.as_ref().map(|keys| keys.held());
+                self.hold(held.unwrap_or(self.keys), news);
+            }
             Event::XkbMapNotify(_) | Event::XkbNewKeyboardNotify(_) => {
                 if self.typing.keys.is_some() {
                     self.typing.read_keys(link);

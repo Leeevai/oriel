@@ -223,6 +223,11 @@ impl Dispatch<WlKeyboard, ()> for State {
             wl_keyboard::Event::Leave { .. } => {
                 typing.held = None;
                 typing.lost |= std::mem::take(&mut typing.focused);
+                // Nobody tells when they are let go from now on.
+                if let Some(keys) = &mut typing.keys {
+                    keys.hold([0; 3], [0; 3]);
+                    tell(&mut state.news, Event::Held(keys.held()));
+                }
             }
             wl_keyboard::Event::Key {
                 key,
@@ -251,6 +256,7 @@ impl Dispatch<WlKeyboard, ()> for State {
                 if let Some(keys) = &mut typing.keys {
                     let modifiers = [mods_depressed, mods_latched, mods_locked];
                     keys.hold(modifiers, [0, 0, group]);
+                    tell(&mut state.news, Event::Held(keys.held()));
                 }
             }
             wl_keyboard::Event::RepeatInfo { rate, delay } => {

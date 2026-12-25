@@ -664,6 +664,22 @@ pub(super) const LOOKS: &[Shot] = &[
         .then(|shell, state, now| {
             click(shell, state, (274.0, 176.0), Button::Primary, now);
         }),
+    Shot::new("notes-link", 310.0, NOTES)
+        .with(marked)
+        .then(|shell, state, now| {
+            move_to(shell, state, (330.0, 206.0), now);
+            let held = Modifiers {
+                control: true,
+                command: true,
+                ..Modifiers::default()
+            };
+            shell.handle(state, Some(Event::Held(held)), now);
+        }),
+    Shot::new("notes-link-menu", 310.0, NOTES)
+        .with(marked)
+        .then(|shell, state, now| {
+            click(shell, state, (330.0, 206.0), Button::Secondary, now);
+        }),
     Shot::new("notes-menu", 310.0, NOTES).then(|shell, state, now| {
         click(shell, state, (100.0, 140.0), Button::Secondary, now);
     }),

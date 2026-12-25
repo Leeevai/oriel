@@ -27,6 +27,8 @@ pub(crate) struct Marked {
     pub(super) cursor: Option<usize>,
     /// What stays where it is while something changes.
     held: [Held; 2],
+    /// The link that a menu is about.
+    pub(super) offered: String,
     /// The key of the line that comes next.
     next: u32,
     /// The frame in which it was painted last.
@@ -70,6 +72,8 @@ pub(super) struct LaidOut {
     pub(super) code: Vec<Rect>,
     pub(super) struck: Vec<Rect>,
     pub(super) done: Vec<Rect>,
+    /// The rows of each link, with its signs, and of its words alone.
+    pub(super) links: Vec<[Vec<Rect>; 2]>,
     /// Whether a ticked box is shown as it was typed.
     typed: bool,
 }
@@ -162,6 +166,14 @@ impl Style {
         } else {
             Vec::new()
         };
+        let links = read.links.iter().map(|link| {
+            let is_word = |part: &&Part| matches!(part.kind, Kind::Words(look) if look.link);
+            let words = read.parts.iter().filter(is_word);
+            let words = words.filter(|part| link.range.contains(&part.range.start));
+            let words = words.flat_map(|part| rows(part.range.clone()));
+            [rows(link.range.clone()), words.collect()]
+        });
+        let links = links.collect();
         LaidOut {
             paragraph,
             left,
@@ -170,6 +182,7 @@ impl Style {
             code,
             struck,
             done,
+            links,
             typed,
         }
     }

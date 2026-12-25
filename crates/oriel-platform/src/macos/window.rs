@@ -261,6 +261,8 @@ struct ViewIvars {
     recording: Cell<bool>,
     /// Until when the pointer only seems to leave the window.
     blinks: Cell<f64>,
+    /// The keys that were held when that was told last.
+    held: Cell<oriel_ui::Modifiers>,
     /// The files that are on their way to another program.
     dragged: RefCell<Vec<String>>,
 }
@@ -359,6 +361,12 @@ define_class!(
             if let Some(event) = event {
                 self.send(event);
             }
+        }
+
+        /// Only comes while the panel has the keyboard.
+        #[unsafe(method(flagsChanged:))]
+        fn flags_changed(&self, event: &NSEvent) {
+            self.hold(event);
         }
 
         /// The shortcut for what the second button offers was pressed, which people can
@@ -539,8 +547,17 @@ impl View {
             .is_some_and(|window| NSPointInRect(NSEvent::mouseLocation(), window.frame()))
     }
 
+    /// Tells which keys are held, if those are others than before.
+    fn hold(&self, event: &NSEvent) {
+        let held = events::modifiers(event);
+        if self.ivars().held.replace(held) != held {
+            self.send(oriel_ui::Event::Held(held));
+        }
+    }
+
     /// Tells where the pointer is now.
     fn pointer(&self, event: &NSEvent) {
+        self.hold(event);
         let at = self.location(event);
         with(move |runtime| {
             let Some((_, window)) = runtime.host.placed else {

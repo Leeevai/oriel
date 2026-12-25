@@ -14,7 +14,7 @@ pub(crate) fn pressed(event: &NSEvent, button: Button) -> Event {
     }
 }
 
-fn modifiers(event: &NSEvent) -> Modifiers {
+pub(crate) fn modifiers(event: &NSEvent) -> Modifiers {
     let flags = event.modifierFlags();
     Modifiers {
         shift: flags.contains(NSEventModifierFlags::Shift),

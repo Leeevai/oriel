@@ -35,12 +35,12 @@ use windows::{
                 WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLIPBOARDUPDATE, WM_CLOSE, WM_CONTEXTMENU,
                 WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_GETOBJECT,
                 WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
-                WM_IME_STARTCOMPOSITION, WM_INPUT, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
-                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-                WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFOCUS,
-                WM_SETTINGCHANGE, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMECHANGE, WM_TIMER,
-                WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                WM_IME_STARTCOMPOSITION, WM_INPUT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
+                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
+                WM_MOUSEWHEEL, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
+                WM_SETFOCUS, WM_SETTINGCHANGE, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
+                WM_TIMECHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_LAYERED,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -330,8 +330,8 @@ unsafe extern "system" fn answer(
         WM_SETTINGCHANGE | WM_TIMECHANGE => with(Runtime::set_up),
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
-            let at = place(window, lparam);
-            with(move |runtime| runtime.pointed(at));
+            let (at, held) = (place(window, lparam), events::held());
+            with(move |runtime| runtime.pointed(at, held));
         }
         WM_MOUSELEAVE => with(Runtime::left),
         WM_LBUTTONDOWN => press(Button::Primary, window, lparam),
@@ -358,7 +358,15 @@ unsafe extern "system" fn answer(
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let (code, held) = (wparam.0 as u16, events::held());
-            with(move |runtime| runtime.key(code, held));
+            with(move |runtime| {
+                runtime.holds(held);
+                runtime.key(code, held);
+            });
+        }
+        WM_KEYUP => {
+            let held = events::held();
+            with(move |runtime| runtime.holds(held));
+            return unsafe { DefWindowProcW(window, message, wparam, lparam) };
         }
         WM_CHAR => {
             let (unit, held) = (wparam.0 as u16, events::held());

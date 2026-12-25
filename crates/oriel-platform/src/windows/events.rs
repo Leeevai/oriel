@@ -185,6 +185,8 @@ pub(crate) struct Mouse {
     pub inside: bool,
     /// The buttons that were pressed in the window and are still held.
     pub held: Vec<Button>,
+    /// The keys that were held when that was told last.
+    pub keys: Modifiers,
     /// The last press: the button, the place, and the time in milliseconds.
     last: Option<(Button, POINT, u32)>,
     clicks: u8,

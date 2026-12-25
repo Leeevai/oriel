@@ -59,6 +59,8 @@ Versioning](https://semver.org/).
   plain text. Quotes go on by themselves when you press <kbd>Enter</kbd>, as lists do, and
   the numbers below a new item go up. *Lists and headings* in the settings is called
   *Show Markdown* now.
+- Links in notes open with <kbd>⌘</kbd> or <kbd>Ctrl</kbd> and a click, or from the menu of
+  the second button, which can copy them, too.
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
   goes.
 - A notice when the battery is low: at 20% and once more at 10%, with the time that is left.

@@ -73,6 +73,14 @@ impl Shell {
             }
             return;
         }
+        match event {
+            Some(Event::Held(held)) if held.shortcut() == self.memory.follows => return,
+            // Links have to know before they are clicked.
+            Some(Event::Pressed { held, .. }) if held.shortcut() != self.memory.follows => {
+                self.handle(state, Some(Event::Held(held)), now);
+            }
+            _ => {}
+        }
         let event = self.files(state, event, now);
         let event = self.lead(state, event);
         let (pointer, pressed) = match &event {
@@ -798,6 +806,24 @@ mod tests {
                 most = most.max(pixels.filter(|pair| far(*pair)).count());
             }
             most
+        }
+    }
+
+    #[test]
+    fn links_know_which_keys_are_held_before_a_click() {
+        let mut desk = Desk::new(Settings::default());
+        let keys = Modifiers {
+            command: true,
+            control: true,
+            ..Modifiers::default()
+        };
+        for held in [keys, Modifiers::default()] {
+            desk.send(Event::Pressed {
+                button: Button::Secondary,
+                clicks: 1,
+                held,
+            });
+            assert_eq!(desk.shell.memory.follows, held.shortcut());
         }
     }
 

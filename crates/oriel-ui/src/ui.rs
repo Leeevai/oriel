@@ -71,6 +71,8 @@ pub struct Memory {
     /// happened, whatever else is painted or takes place before.
     pub(crate) wakes: Vec<(f64, Rect)>,
     pub(crate) pointer: Option<Point>,
+    /// Whether the key is held with which a click opens a link.
+    pub(crate) follows: bool,
     /// The shape the pointer should have.
     pub(crate) shape: Pointer,
     /// The widget under the pointer, and where it can be seen.
@@ -225,6 +227,7 @@ impl<'a> Ui<'a> {
         match event {
             Some(Event::Moved(at)) => memory.pointer = Some(at),
             Some(Event::Left) => memory.pointer = None,
+            Some(Event::Held(held)) => memory.follows = held.shortcut(),
             _ => {}
         }
         memory.shape = Pointer::Arrow;

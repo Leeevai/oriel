@@ -63,6 +63,8 @@ pub struct Edited {
     pub text: Option<String>,
     /// Whether the Enter key was pressed in a field with one line.
     pub entered: bool,
+    /// The link that is to be opened.
+    pub link: Option<String>,
 }
 
 /// The text field that has the cursor.
@@ -259,7 +261,8 @@ impl Ui<'_> {
 
         let Some(mut editing) = editing else {
             if field.lines {
-                return self.show_lines(id.part("lines"), inside, text, field.marks, &style);
+                let style = Style::new(self, &style, field.marks, Some(inside.w));
+                return self.show_lines(id.part("lines"), inside, text, style, &response);
             }
             self.text(inside, text, &style);
             return Edited::default();
@@ -273,7 +276,7 @@ impl Ui<'_> {
             editing.editor.select(0..text.len());
             self.event = Some(Event::Pasted(new));
         }
-        let (edited, on_box) = if field.lines {
+        let (edited, on_part) = if field.lines {
             self.edit_lines(
                 &mut editing,
                 id.part("lines"),
@@ -295,7 +298,7 @@ impl Ui<'_> {
             })
         );
         let click = matches!(self.event, Some(Event::Pressed { .. }));
-        if escape || click && response.pressed.is_none() && !on_box {
+        if escape || click && response.pressed.is_none() && !on_part {
             if escape {
                 self.event = None;
                 self.memory.focus = None;
@@ -344,28 +347,30 @@ impl Ui<'_> {
     }
 
     /// Shows text with several lines while it does not have the cursor. Its boxes
-    /// can be ticked all the same.
+    /// can be ticked and its links opened all the same.
     fn show_lines(
         &mut self,
         id: Id,
         area: Rect,
         text: &str,
-        marks: bool,
-        style: &TextStyle,
+        style: Style,
+        response: &Response,
     ) -> Edited {
-        let style = Style::new(self, style, marks, Some(area.w));
-        let boxes = self.lines(id, area, (text, None), style, |ui, marked, origin| {
+        let shown = (text, None);
+        let (boxes, links) = self.lines(id, area, shown, style, |ui, marked, origin| {
             marked.ground(ui, origin);
             marked.draw(ui, origin);
-            marked.signs(ui, id, origin)
+            let boxes = marked.signs(ui, id, origin);
+            (boxes, marked.links(ui, id, origin, response))
         });
         Edited {
             text: change_box(&mut Editor::default(), text, boxes),
-            entered: false,
+            link: links.address,
+            ..Edited::default()
         }
     }
 
-    /// Returns also whether the button went down on a box.
+    /// Returns also whether the button went down on a box or a link.
     fn edit_lines(
         &mut self,
         editing: &mut Editing,
@@ -381,23 +386,25 @@ impl Ui<'_> {
         // As it is before anything changes it.
         let shown = editing.shown(text);
         let shown = (&*shown, Some(editing.cursor()));
-        let (mut edited, boxes) = self.lines(id, wide, shown, style, |ui, marked, at| {
+        let (mut edited, boxes, links) = self.lines(id, wide, shown, style, |ui, marked, at| {
             let origin = Point::new(at.x + BESIDE, at.y);
             ui.point_at_text(editing, marked, text, origin, response);
             let edited = ui.change_text(editing, marked, text, field, area);
             ui.draw_text(editing, marked, origin, !field.fixed);
-            (edited, marked.signs(ui, id, origin))
+            let boxes = marked.signs(ui, id, origin);
+            (edited, boxes, marked.links(ui, id, origin, response))
         });
         if edited.text.is_some() || editing.editor.cursor() != before {
             let shown = editing.shown(edited.text.as_deref().unwrap_or(text));
             self.show_cursor(id, wide, (&shown, editing.cursor()), style);
         }
-        let on_box = boxes.pressed;
+        edited.link = links.address;
+        let on_part = boxes.pressed || links.used;
         if editing.composing.is_empty() {
             let changed = change_box(&mut editing.editor, text, boxes);
             edited.text = edited.text.or(changed);
         }
-        (edited, on_box)
+        (edited, on_part)
     }
 
     /// Places the cursor and selects text with the pointer.

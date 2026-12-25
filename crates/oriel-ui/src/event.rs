@@ -118,6 +118,8 @@ pub enum Event {
         key: Key,
         held: Modifiers,
     },
+    /// These keys are held from now on, whatever else happens.
+    Held(Modifiers),
     /// Text was typed.
     Typed(String),
     /// Text was pasted.

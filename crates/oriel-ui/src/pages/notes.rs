@@ -330,6 +330,7 @@ fn write(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     };
     let draft = &mut panel.local.note;
     let edited = ui.field(FIELD, area, &draft.text, field);
+    panel.actions.extend(edited.link.map(Action::OpenLink));
     if let Some(text) = edited.text {
         draft.text.clone_from(&text);
         let file = draft.file.clone();
@@ -482,6 +483,21 @@ mod tests {
                 .map(|note| note.text.as_str())
                 .collect()
         }
+    }
+
+    #[test]
+    fn a_link_in_a_note_opens() {
+        let mut desk = Desk::narrow(&["https://example.org/a"]);
+        desk.click(40.0, TOP + UNDER + 16.0);
+        assert!(desk.asked.is_empty());
+        desk.send(Event::Held(Modifiers {
+            command: true,
+            control: true,
+            ..Modifiers::default()
+        }));
+        desk.click(40.0, TOP + UNDER + 16.0);
+        let link = Action::OpenLink("https://example.org/a".into());
+        assert_eq!(desk.asked, [link]);
     }
 
     #[test]
