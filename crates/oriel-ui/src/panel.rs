@@ -80,6 +80,8 @@ pub(crate) struct Panel {
     pub told: Option<(News, f64)>,
     /// The small things that people put on it.
     pub glances: Glances,
+    /// The middle of its upper edge.
+    anchor: [Spring; 2],
     /// The size of the closed shape, or of the notice below it.
     small: Extent,
     /// The size of the open panel.
@@ -93,6 +95,12 @@ pub(crate) struct Panel {
     /// How everything moves by now, and what is shown of that.
     ways: Option<(Motion, Opening, Closing, Turning)>,
     rehearsal: Option<Rehearsal>,
+}
+
+/// The middle of the upper edge, without a movement.
+fn resting(place: &Place) -> [Spring; 2] {
+    let Point { x, y } = place.anchor();
+    [x, y].map(Spring::resting)
 }
 
 impl Panel {
@@ -118,6 +126,7 @@ impl Panel {
             news: None,
             told: None,
             glances: Glances::default(),
+            anchor: resting(&place),
             small: Extent::resting(place.idle.size(), 0.0),
             large: Extent::resting(place.idle.size(), 0.0),
             top: Spring::resting(0.0),
@@ -126,6 +135,14 @@ impl Panel {
             ways: None,
             rehearsal: None,
         }
+    }
+
+    /// Has it go to another place, or be there at once if there is no way.
+    pub fn move_to(&mut self, place: Place) {
+        if !place.follows(&self.place) {
+            self.anchor = resting(&place);
+        }
+        self.place = place;
     }
 
     /// The size of the closed shape, with a notice if there is one, and how far its middle
@@ -159,9 +176,23 @@ impl Panel {
         header::height(row, self.place.notch, state)
     }
 
+    /// The closed shape and the open panel, where both are now.
+    fn ends(&self, now: f64) -> [Rect; 2] {
+        let [x, y] = self.anchor.map(|spring| spring.at(now));
+        let place = |end: &Extent| self.place.body_at(Point::new(x, y), end.at(now));
+        [&self.small, &self.large].map(place)
+    }
+
+    /// The closed shape and the open panel, where both are going.
+    fn last_ends(&self) -> [Rect; 2] {
+        let [x, y] = self.anchor.map(|spring| spring.target());
+        let place = |end: &Extent| self.place.body_at(Point::new(x, y), end.target());
+        [&self.small, &self.large].map(place)
+    }
+
     /// What can be seen now.
     fn pose(&self, now: f64) -> Pose {
-        let [closed, open] = [&self.small, &self.large].map(|end| self.place.beside(end.at(now)));
+        let [closed, open] = self.ends(now);
         let hangs = self.place.hangs;
         let ends = Ends {
             closed,
@@ -181,7 +212,7 @@ impl Panel {
 
     /// What can be seen once nothing moves any more.
     fn end_pose(&self) -> Pose {
-        let [closed, open] = [&self.small, &self.large].map(|end| self.place.beside(end.target()));
+        let [closed, open] = self.last_ends();
         if self.presence.is_open() {
             Pose::open(open)
         } else {
@@ -194,7 +225,7 @@ impl Panel {
         let covers = self.pose(now).covers();
         if self.rehearsal.is_some() {
             // It is still open for everybody who points at it.
-            covers.union(self.place.beside(self.large.target()))
+            covers.union(self.last_ends()[1])
         } else {
             covers
         }
@@ -211,7 +242,8 @@ impl Panel {
 
     /// Where the shape is going.
     fn goal(&self) -> Rect {
-        self.place.beside(self.end().target())
+        let [closed, open] = self.last_ends();
+        if self.passage.opens() { open } else { closed }
     }
 
     /// Everything the shape covers, where it is and where it is going.
@@ -311,6 +343,13 @@ impl Panel {
             };
             self.passage.go(open, way, springs, now);
         }
+        let anchor = self.place.anchor();
+        for (spring, target) in self.anchor.iter_mut().zip([anchor.x, anchor.y]) {
+            if spring.target() != target {
+                Springs::pull(springs, spring, target, now);
+                moves |= springs.is_some();
+            }
+        }
         if moves {
             self.trail = Some(self.trail.map_or(covered, |trail| trail.union(covered)));
         }
@@ -325,7 +364,9 @@ impl Panel {
 
     /// Whether the shape stopped moving.
     pub fn is_still(&self, now: f64) -> bool {
-        self.passage.is_done(now) && self.end().is_done(now) && self.top.is_done(now)
+        let mut springs = self.anchor.iter().chain([&self.top]);
+        let still = springs.all(|spring| spring.is_done(now));
+        still && self.passage.is_done(now) && self.end().is_done(now)
     }
 
     /// Shows somebody who chooses how the panel moves what that looks like: it closes and

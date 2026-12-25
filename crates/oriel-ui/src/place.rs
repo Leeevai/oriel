@@ -1,7 +1,7 @@
 //! Where the panel is on the screen.
 
 use oriel_core::settings::{self, Settings};
-use oriel_draw::{Rect, Size};
+use oriel_draw::{Point, Rect, Size};
 
 /// A screen, in logical units.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +72,11 @@ impl Place {
         place
     }
 
+    /// Where the middle of its upper edge is.
+    pub fn anchor(&self) -> Point {
+        Point::new(self.idle.center().x, self.idle.y)
+    }
+
     /// Where a panel of some size is, without the curves at its top. It is centred
     /// around a notch or like the closed shape, but always inside the screen.
     pub fn body(&self, size: Size) -> Rect {
@@ -79,13 +84,24 @@ impl Place {
     }
 
     /// The same with its middle that far to the right, or to the left if it is less than 0.
-    pub fn beside(&self, (size, aside): (Size, f32)) -> Rect {
+    pub fn beside(&self, extent: (Size, f32)) -> Rect {
+        self.body_at(self.anchor(), extent)
+    }
+
+    /// The same while it is on its way there from somewhere else.
+    pub fn body_at(&self, anchor: Point, (size, aside): (Size, f32)) -> Rect {
         let w = size.w.min(self.screen.w - 2.0 * self.flare);
-        let h = size.h.min(self.screen.h - self.idle.y);
+        let h = size.h.min(self.screen.h - anchor.y);
         let (least, most) = (self.flare, self.screen.w - w - self.flare);
-        let x = self.idle.center().x + aside - w / 2.0;
-        let x = x.max(least).min(most);
-        Rect::new(x, self.idle.y, w, h)
+        let x = (anchor.x + aside - w / 2.0).max(least).min(most);
+        Rect::new(x, anchor.y, w, h)
+    }
+
+    /// Whether there is a way from `before` to here that somebody can follow. There is
+    /// none to another screen, and none from an island to the edge.
+    pub fn follows(&self, before: &Self) -> bool {
+        let kind = |place: &Self| (place.screen, place.notch, place.hangs);
+        kind(self) == kind(before)
     }
 
     /// The outline of a body that is open to some extent, from 0 to 1.

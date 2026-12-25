@@ -552,7 +552,7 @@ impl Shell {
         let font = &state.settings.appearance.font;
         self.cache.fonts.set_family(Some(font));
         if place != self.panel.place || look != self.look {
-            self.panel.place = place;
+            self.panel.move_to(place);
             self.closed = closed_look(&look, state);
             self.look = look;
             self.memory.dirty_all();
@@ -1895,6 +1895,24 @@ mod tests {
             assert!(desk.target == still.target, "{turning:?}");
             assert_eq!(desk.wait(9.0), 0, "{turning:?}: it is over");
         }
+    }
+
+    #[test]
+    fn it_glides_to_another_place_on_the_same_screen() {
+        let mut desk = Desk::new(Settings::default());
+        let middle = |desk: &Desk| desk.shell.body(desk.now).center().x;
+        desk.paint();
+        desk.state.settings.panel.position = 80.0;
+        desk.shell.handle(&desk.state, None, desk.now);
+        assert_eq!(middle(&desk), 500.0, "nothing jumps");
+        desk.wait(0.1);
+        assert!((520.0..780.0).contains(&middle(&desk)));
+        desk.wait(1.0);
+        assert_eq!((middle(&desk), desk.shell.next_wake()), (800.0, None));
+        // Between two screens, there is no way.
+        desk.state.screen.size.w = 2000.0;
+        desk.shell.handle(&desk.state, None, desk.now);
+        assert_eq!(middle(&desk), 1600.0);
     }
 
     #[test]

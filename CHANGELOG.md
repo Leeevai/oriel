@@ -34,6 +34,8 @@ Versioning](https://semver.org/).
 - In the launcher, letters from the middle of a word count for less. `ip` does not find the
   clipboard any more, and `word` finds Microsoft Word long before 1Password.
 - The launcher comes in more evenly: its icons are no longer all prepared at the same moment.
+- With another *Position* or *Island distance*, the panel glides to its new place. Before, it
+  jumped.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never
