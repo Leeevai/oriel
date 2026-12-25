@@ -29,6 +29,12 @@ pub enum Action {
     Shelve(Vec<String>),
     /// Open a file with whatever opens it.
     Open(String),
+    /// Open a web page or start an email.
+    OpenLink(String),
+    /// Show a file in the file manager.
+    Reveal(String),
+    /// Put files on the clipboard.
+    CopyFiles(Vec<String>),
     /// Take a file off the shelf.
     Unshelve(u64),
     /// Take every file off the shelf.

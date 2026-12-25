@@ -15,6 +15,19 @@ pub(crate) fn open(path: &str) {
     NSWorkspace::sharedWorkspace().openURL(&url(path));
 }
 
+/// Opens a link with the application for it.
+pub(crate) fn open_link(link: &str) {
+    if let Some(link) = NSURL::URLWithString(&NSString::from_str(link)) {
+        NSWorkspace::sharedWorkspace().openURL(&link);
+    }
+}
+
+/// Shows a file in the Finder.
+pub(crate) fn reveal(path: &str) {
+    let files = NSArray::from_retained_slice(&[url(path)]);
+    NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&files);
+}
+
 /// Offers files to people nearby, with AirDrop.
 pub(crate) fn airdrop(mtm: MainThreadMarker, paths: &[String]) {
     let urls: Vec<Retained<NSURL>> = paths.iter().map(|path| url(path)).collect();

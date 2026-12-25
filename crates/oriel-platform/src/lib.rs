@@ -233,6 +233,10 @@ pub trait Host {
     fn paste(&mut self) -> Option<String>;
     /// Opens a file with the application for it.
     fn open(&mut self, path: &str);
+    /// Opens a link with the application for it.
+    fn open_link(&mut self, link: &str);
+    /// Shows a file in the file manager.
+    fn reveal(&mut self, path: &str);
     /// Asks what a file looks like in a file manager. The answer is a
     /// [`Message::FilePicture`], at most `side` pixels wide and high.
     fn picture_of(&mut self, path: &str, side: usize);

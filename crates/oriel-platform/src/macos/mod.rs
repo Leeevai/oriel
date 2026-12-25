@@ -430,6 +430,14 @@ impl Host for MacHost {
         share::open(path);
     }
 
+    fn open_link(&mut self, link: &str) {
+        share::open_link(link);
+    }
+
+    fn reveal(&mut self, path: &str) {
+        share::reveal(path);
+    }
+
     fn picture_of(&mut self, path: &str, side: usize) {
         pictures::ask(path, side, self.proxy());
     }

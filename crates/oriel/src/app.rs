@@ -265,6 +265,12 @@ impl App {
             }
             Action::Shelve(paths) => self.shelve(host, &paths),
             Action::Open(path) => host.open(&path),
+            Action::OpenLink(link) => host.open_link(&link),
+            Action::Reveal(path) => host.reveal(&path),
+            Action::CopyFiles(paths) => {
+                host.copy(&Clip::Files(paths.clone()));
+                self.copied(host, Clip::Files(paths), None, false);
+            }
             Action::Unshelve(id) => {
                 self.state.shelf.remove(id);
                 self.shelf_changed();
@@ -824,6 +830,14 @@ mod tests {
 
         fn open(&mut self, path: &str) {
             self.asked.push(format!("open {path}"));
+        }
+
+        fn open_link(&mut self, link: &str) {
+            self.asked.push(format!("open link {link}"));
+        }
+
+        fn reveal(&mut self, path: &str) {
+            self.asked.push(format!("reveal {path}"));
         }
 
         fn picture_of(&mut self, path: &str, side: usize) {

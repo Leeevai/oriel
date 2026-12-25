@@ -302,6 +302,8 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
     if response.clicked {
         panel.actions.push(Action::UseClip(entry.id));
     }
+    let done = ui.actions(id, &response, || things_to_do(entry));
+    panel.actions.extend(done);
     let mut inside = row.inset_xy(8.0, 0.0);
     mark(ui, inside.cut_left(THUMB), entry, panel);
     inside.cut_left(10.0);
@@ -328,6 +330,53 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
         meta(ui, &mut inside, entry, state);
     }
     content(ui, inside, entry);
+}
+
+/// What the second button offers for an entry.
+fn things_to_do(entry: &ClipEntry) -> Vec<(Icon, &'static str, Action)> {
+    let mut list = vec![(Icon::Copy, "Copy", Action::UseClip(entry.id))];
+    match (&entry.content, entry.kind) {
+        (ClipContent::Text { text }, Kind::Link) => {
+            let link = Action::OpenLink(with_scheme(text.trim()));
+            list.push((Icon::ArrowSquareOut, "Open the link", link));
+        }
+        (ClipContent::Text { text }, Kind::Email) => {
+            let link = Action::OpenLink(format!("mailto:{}", text.trim()));
+            list.push((Icon::EnvelopeSimple, "Write an email", link));
+        }
+        (ClipContent::Image { path, .. }, _) => {
+            let open = Action::Open(path.clone());
+            list.push((Icon::ArrowSquareOut, "Open", open));
+        }
+        (ClipContent::Files { paths }, _) => {
+            if let [path] = paths.as_slice() {
+                let open = Action::Open(path.clone());
+                list.push((Icon::ArrowSquareOut, "Open", open));
+                let reveal = Action::Reveal(path.clone());
+                list.push((Icon::FolderOpen, files::REVEAL, reveal));
+            }
+            let shelve = Action::Shelve(paths.clone());
+            list.push((Icon::Tray, "Put on the shelf", shelve));
+        }
+        _ => {}
+    }
+    let pin = Action::PinClip(entry.id, !entry.pinned);
+    list.push(if entry.pinned {
+        (Icon::PushPinSlash, "Unpin", pin)
+    } else {
+        (Icon::PushPin, "Pin", pin)
+    });
+    list.push((Icon::Trash, "Forget", Action::ForgetClip(entry.id)));
+    list
+}
+
+/// A link that a browser takes. People also copy links like `www.example.org`.
+fn with_scheme(link: &str) -> String {
+    if link.contains("://") {
+        link.into()
+    } else {
+        format!("https://{link}")
+    }
 }
 
 /// What the entry is, as a picture, a colour or an icon.
@@ -545,6 +594,32 @@ mod tests {
             ..state.clips.entries(true)[0].clone()
         };
         assert_eq!(preview(&files), "one.txt and 2 more");
+    }
+
+    #[test]
+    fn what_can_be_done_depends_on_what_was_copied() {
+        let labels = |entry: &ClipEntry| -> Vec<_> {
+            let list = things_to_do(entry).into_iter();
+            list.map(|(_, label, _)| label).collect()
+        };
+        assert_eq!(with_scheme("ftp://a.org"), "ftp://a.org");
+        assert_eq!(with_scheme("a.org:80/b"), "https://a.org:80/b");
+        let (state, _) = with_clips(&["www.example.org/a", "some words"]);
+        let entries = state.clips.entries(true);
+        assert_eq!(labels(entries[1]), ["Copy", "Pin", "Forget"]);
+        assert_eq!(
+            things_to_do(entries[0])[1].2,
+            Action::OpenLink("https://www.example.org/a".into())
+        );
+        let files = ClipEntry {
+            content: ClipContent::Files {
+                paths: vec!["/a/one.txt".into(), "/b/two.txt".into()],
+            },
+            pinned: true,
+            ..entries[1].clone()
+        };
+        let expected = ["Copy", "Put on the shelf", "Unpin", "Forget"];
+        assert_eq!(labels(&files), expected);
     }
 
     #[test]

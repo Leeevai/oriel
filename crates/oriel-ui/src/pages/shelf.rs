@@ -150,6 +150,22 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
         panel.local.press = None;
         panel.local.dragging = false;
     }
+    let done = ui.actions(id, &response, || {
+        let path = item.path.clone();
+        let paths = vec![path.clone()];
+        vec![
+            (Icon::ArrowSquareOut, "Open", Action::Open(path.clone())),
+            (Icon::FolderOpen, files::REVEAL, Action::Reveal(path)),
+            (Icon::Copy, "Copy", Action::CopyFiles(paths.clone())),
+            (Icon::Broadcast, share_name(), Action::Share(paths)),
+            (
+                Icon::XCircle,
+                "Take off the shelf",
+                Action::Unshelve(item.id),
+            ),
+        ]
+    });
+    panel.actions.extend(done);
     let mut inside = tile.inset_xy(5.0, 0.0).centered(tile.w - 10.0, 90.0);
     let size = PICTURE * (1.0 - 0.06 * ui.pressed(id, &response, tile));
     let mark = inside.cut_top(56.0).centered(size, size);
@@ -285,6 +301,29 @@ mod tests {
         panel.actions.clear();
         bench.click(500.0 - 17.0, 55.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.actions, [Action::ClearShelf]);
+    }
+
+    #[test]
+    fn the_second_button_offers_what_can_be_done_with_a_file() {
+        let (state, mut panel) = with_files(&["a.txt"]);
+        let mut bench = Bench::new(500, 300);
+        let mut page = |ui: &mut Ui| {
+            draw(ui, AREA, &state, &mut panel);
+            ui.overlays(Rect::new(0.0, 0.0, 500.0, 300.0));
+        };
+        let at = |y: f32| crate::Event::Moved(Point::new(LEFT + 36.0, y));
+        let press = |button| crate::Event::Pressed {
+            button,
+            clicks: 1,
+            held: crate::Modifiers::default(),
+        };
+        bench.send(at(55.0), &mut page);
+        bench.send(press(crate::Button::Secondary), &mut page);
+        bench.paint(&mut page);
+        // The second of the rows that are 25 high, below the pointer.
+        bench.click(LEFT + 60.0, 55.0 + 9.0 + 37.0, &mut page);
+        bench.send(crate::Event::Left, &mut page);
+        assert_eq!(panel.actions, [Action::Reveal("/tmp/a.txt".into())]);
     }
 
     #[test]

@@ -2,6 +2,15 @@
 
 use oriel_draw::Icon;
 
+/// What showing a file in the file manager is called here.
+pub(crate) const REVEAL: &str = if cfg!(target_os = "macos") {
+    "Show in Finder"
+} else if cfg!(windows) {
+    "Show in Explorer"
+} else {
+    "Show in its folder"
+};
+
 /// The icon for a file with this name.
 pub(crate) fn icon(name: &str) -> Icon {
     let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
