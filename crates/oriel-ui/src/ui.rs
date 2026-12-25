@@ -364,6 +364,8 @@ impl<'a> Ui<'a> {
         area: Rect,
         length: f32,
     ) -> f32 {
+        // Something that is no number could never be reached.
+        let [start, target] = [start, target].map(|to| if to.is_finite() { to } else { 0.0 });
         let (now, frame) = (self.now, self.memory.frame);
         let known = self.memory.tweens.get(&id).map(|(tween, _)| *tween);
         let mut tween = known.unwrap_or(Tween::resting(start));
@@ -660,6 +662,16 @@ mod tests {
         bench.now += 1.0;
         assert_eq!(bench.paint(|ui| ui.ease(id, 3.0, LEFT)), 3.0);
         assert!(bench.memory.wakes.is_empty(), "nothing is left to do");
+    }
+
+    #[test]
+    fn what_is_no_number_keeps_nobody_busy() {
+        let mut bench = Bench::new(40, 40);
+        let id = Id::new("value");
+        for _ in 0..3 {
+            assert_eq!(bench.paint(|ui| ui.ease(id, f32::NAN, LEFT)), 0.0);
+            assert!(bench.memory.wakes.is_empty());
+        }
     }
 
     #[test]
