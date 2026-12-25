@@ -12,6 +12,7 @@ use oriel_core::{
     clipboard::{ClipContent, ClipEntry},
     format,
     kind::{Group, Kind, link_parts},
+    paths::file_name,
     settings::Page,
 };
 use oriel_draw::{Align, Color, Icon, Point, Rect, Shape};
@@ -675,22 +676,15 @@ fn preview(entry: &ClipEntry) -> String {
         ClipContent::Text { .. } => entry.content.preview(PREVIEW),
         ClipContent::Image { width, height, .. } => format!("Picture, {width} × {height}"),
         ClipContent::Files { paths } => {
-            let names: Vec<&str> = paths.iter().map(|path| file_name(path)).collect();
-            match names.len() {
+            let name = |at: usize| file_name(&paths[at]);
+            match paths.len() {
                 0 => String::from("No files"),
-                1 => names[0].to_string(),
-                2 => format!("{} and {}", names[0], names[1]),
-                n => format!("{} and {} more", names[0], n - 1),
+                1 => name(0),
+                2 => format!("{} and {}", name(0), name(1)),
+                n => format!("{} and {} more", name(0), n - 1),
             }
         }
     }
-}
-
-fn file_name(path: &str) -> &str {
-    path.trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
 }
 
 fn icon(entry: &ClipEntry) -> Icon {
@@ -878,6 +872,13 @@ mod tests {
             ..state.clips.entries(true)[0].clone()
         };
         assert_eq!(preview(&files), "one.txt and 2 more");
+        let files = ClipEntry {
+            content: ClipContent::Files {
+                paths: vec![r"C:\Pictures\one.jpg".into(), "/b/lake/".into()],
+            },
+            ..files
+        };
+        assert_eq!(preview(&files), "one.jpg and lake");
     }
 
     #[test]
