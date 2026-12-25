@@ -14,7 +14,7 @@ that was measured, and what keeps it low.
 | Memory after the start | 8 to 13 MB | 9 to 13 MB | 7 to 8 MB |
 | Memory after much use | 16 to 20 MB | 9 to 14 MB | 29 MB |
 
-The mirror needs more, since every picture of the camera is a new one: between 1 and 35%
+The mirror needs more, since every picture of the camera is a new one: between 1 and 17%
 while it is on, and nothing once it is off. Cameras that send JPEG pictures need the most.
 
 The shares are of one processor core, over five to ten seconds. A computer with ten cores
