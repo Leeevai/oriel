@@ -27,6 +27,32 @@ Intel and ARM processors, and on Linux with Sway, GNOME, KDE Plasma and Openbox.
 something moves, the system also has a little work to bring it to the display, which is not
 in these numbers.
 
+### On a MacBook with a notch
+
+A display with twice the usual sharpness has four times the pixels, and so has every picture
+that Oriel keeps for it. Somebody measured version 0.2.2 on a MacBook Pro with a notch, whose
+display has 1512 × 982 points at twice the sharpness. This is what `footprint` said in one
+short session:
+
+| | Memory |
+| --- | --- |
+| Just started, closed | 14 MB |
+| The first start, with the welcome page | 24 MB |
+| The home page, after a little use | 34 MB |
+| Closed again after some pages | 28 MB |
+
+While it was closed, it used no processor time that could be measured in ten seconds.
+
+Version 0.3.0 keeps less once the panel has closed. After the same pages, copied pictures
+and icons of apps, that was 14 MB instead of 16 in a virtual machine with macOS 26 and a
+display of the usual sharpness. Nobody has measured it on a MacBook yet.
+
+### The helper called `perl`
+
+On a Mac, the *Activity Monitor* also lists `perl`. That is the helper that reads what
+plays, inside [a program of macOS that may](architecture.md#now-playing-on-macos). It takes
+about 4 MB more, which are not in the numbers above, and ends when Oriel does.
+
 ## How long a frame takes
 
 The time to paint one frame, on an Apple M4 at twice the usual sharpness, 660 points wide:

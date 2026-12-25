@@ -80,7 +80,8 @@ at.
 | Open, music plays | 0.2 to 1.0% |
 | Open, with all measurements | 0.9 to 2.7% |
 
-It needs about 10 MB of memory when it starts, and 10 to 30 MB after much use.
+It needs 8 to 14 MB of memory when it starts, and 10 to 35 MB after much use. On a Mac, the
+helper that reads what plays takes 4 MB more. The *Activity Monitor* calls it `perl`.
 
 [How that is measured, and what makes it so](docs/performance.md)
 
