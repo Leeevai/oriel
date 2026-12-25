@@ -271,11 +271,11 @@ fn target(text: &str, from: usize, motion: Motion) -> usize {
 mod tests {
     use super::*;
 
-    /// Runs `edit` on a text in which `|` marks the cursor and `[` the other
+    /// Runs `edit` on a text in which `|` marks the cursor and `^` the other
     /// end of the selection, and returns the result in the same form.
     fn after(marked: &str, edit: impl FnOnce(&mut Editor, &mut String)) -> String {
         let mut text = marked.to_owned();
-        let anchor = text.find('[').inspect(|at| _ = text.remove(*at));
+        let anchor = text.find('^').inspect(|at| _ = text.remove(*at));
         let cursor = text.find('|').inspect(|at| _ = text.remove(*at)).unwrap();
         let mut editor = Editor::selecting(anchor.unwrap_or(cursor), cursor);
         edit(&mut editor, &mut text);
@@ -288,7 +288,7 @@ mod tests {
         if editor.anchor != editor.cursor {
             shown.insert(
                 editor.anchor + usize::from(editor.anchor > editor.cursor),
-                '[',
+                '^',
             );
         }
         shown
@@ -301,7 +301,7 @@ mod tests {
             "abé|c"
         );
         assert_eq!(
-            after("[abc| d", |editor, text| editor.insert(text, "x")),
+            after("^abc| d", |editor, text| editor.insert(text, "x")),
             "x| d"
         );
     }
@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(after("family 👨‍👩‍👧|!", back), "family |!");
         assert_eq!(after("cafe\u{301}|", back), "caf|");
         assert_eq!(after("|abc", back), "|abc");
-        assert_eq!(after("a[bc|d", back), "a|d");
+        assert_eq!(after("a^bc|d", back), "a|d");
         let forward = |editor: &mut Editor, text: &mut String| editor.delete(text, Motion::Right);
         assert_eq!(after("a|bc", forward), "a|c");
     }
@@ -324,10 +324,10 @@ mod tests {
                 editor.go(text, motion, select);
             }
         };
-        assert_eq!(after("a[bc|d", go(Motion::Left, false)), "a|bcd");
-        assert_eq!(after("a[bc|d", go(Motion::Right, false)), "abc|d");
-        assert_eq!(after("a[bc|d", go(Motion::Right, true)), "a[bcd|");
-        assert_eq!(after("ab|cd", go(Motion::Start, true)), "|ab[cd");
+        assert_eq!(after("a^bc|d", go(Motion::Left, false)), "a|bcd");
+        assert_eq!(after("a^bc|d", go(Motion::Right, false)), "abc|d");
+        assert_eq!(after("a^bc|d", go(Motion::Right, true)), "a^bcd|");
+        assert_eq!(after("ab|cd", go(Motion::Start, true)), "|ab^cd");
         assert_eq!(after("ab|cd", go(Motion::End, false)), "abcd|");
     }
 
@@ -367,11 +367,11 @@ mod tests {
     #[test]
     fn a_double_click_selects_a_word() {
         let word = |at| move |editor: &mut Editor, text: &mut String| editor.select_word(text, at);
-        assert_eq!(after("|say hello there", word(6)), "say [hello| there");
-        assert_eq!(after("|say hello", word(9)), "say [hello|");
+        assert_eq!(after("|say hello there", word(6)), "say ^hello| there");
+        assert_eq!(after("|say hello", word(9)), "say ^hello|");
         assert_eq!(after("|", word(0)), "|");
         let line = |at| move |editor: &mut Editor, text: &mut String| editor.select_line(text, at);
-        assert_eq!(after("|one\ntwo\nthree", line(5)), "one\n[two|\nthree");
+        assert_eq!(after("|one\ntwo\nthree", line(5)), "one\n^two|\nthree");
     }
 
     #[test]
@@ -421,7 +421,7 @@ mod tests {
             editor.change(text, 3, "x");
             editor.undo(text);
         };
-        assert_eq!(after("- [ ] milk|", back), "- [[ |] milk");
+        assert_eq!(after("- [ ] milk|", back), "- [^ |] milk");
     }
 
     #[test]
@@ -449,7 +449,7 @@ mod tests {
         editor.insert(&mut text, "i");
         assert_eq!(text, "hi");
         editor.undo(&mut text);
-        assert_eq!(show(&editor, &text), "h[ello|");
+        assert_eq!(show(&editor, &text), "h^ello|");
         editor.insert(&mut text, "!");
         assert!(
             !editor.redo(&mut text),
