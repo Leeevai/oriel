@@ -1,7 +1,7 @@
 //! The icon in the menu bar, and its menu.
 
 use super::with;
-use crate::{Message, Request};
+use crate::{Message, menu};
 use objc2::{
     AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
     runtime::AnyObject, sel,
@@ -15,23 +15,7 @@ use objc2_core_graphics::{
     CGImageByteOrderInfo, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
-use oriel_core::settings::Page;
-use oriel_draw::{Cache, Canvas, Color, Pixmap, Rect};
-use oriel_ui::View;
-
-/// What the menu offers, in order. A dash is a line between items.
-const ITEMS: &[&str] = &["Open Oriel", "Clipboard", "Settings", "-", "Quit Oriel"];
-
-/// What an item asks for, by its place in the menu.
-fn request(tag: isize) -> Option<Request> {
-    Some(match tag {
-        0 => Request::Toggle,
-        1 => Request::Show(View::Page(Page::Clipboard)),
-        2 => Request::Show(View::Settings),
-        4 => Request::Quit,
-        _ => return None,
-    })
-}
+use oriel_draw::{Color, Pixmap};
 
 pub(crate) struct Tray {
     item: Retained<NSStatusItem>,
@@ -47,26 +31,26 @@ impl Tray {
             button.setToolTip(Some(&NSString::from_str("Oriel")));
         }
         let target = Target::new(mtm);
-        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Oriel"));
-        for (index, title) in ITEMS.iter().enumerate() {
-            if *title == "-" {
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let shown = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Oriel"));
+        for (place, name) in menu::ITEMS.iter().enumerate() {
+            let Some(name) = name else {
+                shown.addItem(&NSMenuItem::separatorItem(mtm));
                 continue;
-            }
+            };
             let entry = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),
-                    &NSString::from_str(title),
+                    &NSString::from_str(name),
                     Some(sel!(act:)),
                     &NSString::from_str(""),
                 )
             };
-            entry.setTag(index as isize);
+            entry.setTag(place as isize);
             let any: &AnyObject = &target;
             unsafe { entry.setTarget(Some(any)) };
-            menu.addItem(&entry);
+            shown.addItem(&entry);
         }
-        item.setMenu(Some(&menu));
+        item.setMenu(Some(&shown));
         Self {
             item,
             _target: target,
@@ -80,17 +64,9 @@ impl Drop for Tray {
     }
 }
 
-/// Draws a small notch, which the menu bar colours as it likes.
+/// A small notch, which the menu bar colours as it likes.
 fn icon() -> Option<Retained<NSImage>> {
-    let mut pixels = Pixmap::new(36, 36);
-    let mut cache = Cache::new();
-    let area = pixels.bounds();
-    {
-        let mut canvas = Canvas::new(&mut pixels, &mut cache, 2.0, area);
-        canvas.rounded(Rect::new(1.0, 4.0, 16.0, 3.0), 1.5, Color::BLACK);
-        canvas.rounded(Rect::new(5.0, 6.0, 8.0, 5.0), 2.5, Color::BLACK);
-    }
-    let image = image(&pixels)?;
+    let image = image(&menu::icon(2.0, Color::BLACK))?;
     let image = NSImage::initWithCGImage_size(NSImage::alloc(), &image, NSSize::new(18.0, 18.0));
     image.setTemplate(true);
     Some(image)
@@ -139,12 +115,8 @@ define_class!(
     impl Target {
         #[unsafe(method(act:))]
         fn act(&self, sender: &NSMenuItem) {
-            if let Some(request) = request(sender.tag()) {
-                with(move |runtime| {
-                    runtime
-                        .handler
-                        .message(&mut runtime.host, Message::Asked(request));
-                });
+            if let Some(request) = menu::request(sender.tag() as usize) {
+                with(move |runtime| runtime.message(Message::Asked(request)));
             }
         }
     }
