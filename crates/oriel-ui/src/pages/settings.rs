@@ -161,6 +161,7 @@ fn draw_entry(ui: &mut Ui, row: Rect, entry: &Entry, state: &State, panel: &mut 
             ui.menu(id, place, &labels, chosen)
                 .map(|index| Value::String(options[index].0.to_string()))
         }
+        Kind::Order(options) => order(ui, id, inside, options, &value),
         Kind::Color => color(ui, id, inside, &value),
         Kind::Text | Kind::List | Kind::Font | Kind::Screen | Kind::Shortcut => {
             let text = match &value {
@@ -194,15 +195,6 @@ fn draw_entry(ui: &mut Ui, row: Rect, entry: &Entry, state: &State, panel: &mut 
                 _ => Value::String(text.trim().to_string()),
             })
         }
-        _ => {
-            let shown = match &value {
-                Value::String(text) => text.clone(),
-                Value::Array(items) => format!("{} chosen", items.len()),
-                other => other.to_string(),
-            };
-            ui.text(inside, &shown, &look.dim(12.0).align(Align::Right));
-            None
-        }
     };
     if let Some(value) = changed {
         panel.actions.push(Action::Set(entry.key, value));
@@ -227,6 +219,58 @@ fn color(ui: &mut Ui, id: Id, mut area: Rect, value: &Value) -> Option<Value> {
     let text = edited.text?;
     let text = text.trim();
     Color::from_hex(text).map(|_| Value::String(text.to_lowercase()))
+}
+
+/// Options that can be turned on and put in an order: a row of chips.
+/// Clicking one turns it off, or on again at the end.
+fn order(
+    ui: &mut Ui,
+    id: Id,
+    area: Rect,
+    options: &[(&str, &str)],
+    value: &Value,
+) -> Option<Value> {
+    let look = ui.look;
+    let chosen: Vec<&str> = value
+        .as_array()
+        .map(|items| items.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut x = area.x;
+    let mut result = None;
+    for (stored, label) in options {
+        let on = chosen.contains(stored);
+        let width = ui.canvas.measure(label, &look.text(11.5), 200.0).w + 20.0;
+        let chip = Rect::new(x, area.y, width, area.h.min(24.0));
+        x += width + 6.0;
+        if x > area.right() + 1.0 {
+            break;
+        }
+        let response = ui.tile(id.part(stored), chip, 12.0);
+        ui.point_with(&response, Pointer::Hand);
+        let (fill, text) = if on {
+            (look.accent.faded(0.25), look.text)
+        } else {
+            (look.fill, look.dim)
+        };
+        ui.canvas.rounded(chip, 12.0, fill);
+        let style = oriel_draw::TextStyle {
+            color: text,
+            ..look.text(11.5).align(Align::Center)
+        };
+        ui.text(chip, label, &style);
+        if response.clicked {
+            let mut next: Vec<&str> = chosen
+                .iter()
+                .copied()
+                .filter(|name| name != stored)
+                .collect();
+            if !on {
+                next.push(stored);
+            }
+            result = Some(json!(next));
+        }
+    }
+    result
 }
 
 #[cfg(test)]
@@ -280,5 +324,20 @@ mod tests {
         let key = SECTIONS[0].entries[0].key;
         let was = state.settings.get(key).unwrap().as_bool().unwrap();
         assert_eq!(panel.actions, [Action::Set(key, Value::Bool(!was))]);
+    }
+
+    #[test]
+    fn chips_take_an_option_out_and_put_it_back_at_the_end() {
+        let options = [("a", "A"), ("b", "B"), ("c", "C")];
+        let value = json!(["a", "b", "c"]);
+        let mut bench = Bench::new(500, 40);
+        let area = Rect::new(0.0, 0.0, 500.0, 24.0);
+        let id = Id::new("order");
+        let first = bench.click(14.0, 12.0, |ui| order(ui, id, area, &options, &value));
+        assert_eq!(first, Some(json!(["b", "c"])));
+        let back = bench.click(14.0, 12.0, |ui| {
+            order(ui, id, area, &options, &json!(["b", "c"]))
+        });
+        assert_eq!(back, Some(json!(["b", "c", "a"])));
     }
 }
