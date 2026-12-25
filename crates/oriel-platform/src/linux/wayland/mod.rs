@@ -1,17 +1,20 @@
 //! Wayland, in sessions that have a place for panels, piece by piece.
 
 mod buffers;
+mod screens;
 
 use super::desktop::News;
+use screens::Screens;
 use std::io::ErrorKind;
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
     backend::WaylandError,
     delegate_noop,
     globals::{GlobalList, GlobalListContents},
     protocol::{
         wl_compositor::WlCompositor,
         wl_data_device_manager::WlDataDeviceManager,
+        wl_output::WlOutput,
         wl_region::WlRegion,
         wl_registry::{self, WlRegistry},
         wl_seat::WlSeat,
@@ -40,6 +43,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLay
 struct State {
     news: Vec<News>,
     globals: Globals,
+    screens: Screens,
 }
 
 /// What the compositor can do.
@@ -107,13 +111,27 @@ fn hear<S: 'static>(
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
     fn event(
-        _: &mut Self,
-        _: &WlRegistry,
-        _: wl_registry::Event,
+        state: &mut Self,
+        registry: &WlRegistry,
+        event: wl_registry::Event,
         _: &GlobalListContents,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        queue: &QueueHandle<Self>,
     ) {
+        match event {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == WlOutput::interface().name => {
+                let globals = &state.globals;
+                state.screens.add(registry, queue, globals, name, version);
+            }
+            wl_registry::Event::GlobalRemove { name } if state.screens.remove(name) => {
+                state.news.push(News::Displays);
+            }
+            _ => {}
+        }
     }
 }
 
