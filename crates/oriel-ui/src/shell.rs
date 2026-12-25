@@ -459,6 +459,9 @@ impl Shell {
             self.memory.dirty_all();
         }
         self.panel.aim(state, self.look.pace, now);
+        if self.panel.presence.stage() != Stage::Peek && self.panel.is_still(now) {
+            self.panel.news = None;
+        }
     }
 
     /// Opens or closes the panel, if it is time to.
@@ -1350,6 +1353,27 @@ mod tests {
         desk.click(500.0, 10.0);
         assert!(desk.shell.is_open());
         assert_eq!(desk.shell.view(), View::Page(Page::Home));
+    }
+
+    #[test]
+    fn what_was_told_before_is_not_there_any_more_when_the_panel_closes() {
+        let mut desk = Desk::new(Settings::default());
+        let closes = |desk: &mut Desk| {
+            desk.shell.open(&desk.state, None, desk.now);
+            desk.wait(1.0);
+            desk.shell.close(&desk.state, desk.now);
+            desk.now += 0.1;
+            desk.paint();
+            (0..200)
+                .map(|x| desk.pixel(400.0 + x as f32, 46.0))
+                .collect::<Vec<_>>()
+        };
+        let before = closes(&mut desk);
+        desk.wait(1.0);
+        desk.shell
+            .tell(&desk.state, News::Copied("text".into()), 5.0, desk.now);
+        desk.wait(1.0);
+        assert_eq!(closes(&mut desk), before);
     }
 
     #[test]

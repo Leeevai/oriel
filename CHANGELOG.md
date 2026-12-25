@@ -64,6 +64,7 @@ Versioning](https://semver.org/).
 - On Sway, the panel stays away from windows that start in full screen, and from those you
   come back to.
 - On Linux, the panel stays away from a film while you work on another screen.
+- The last notice does not shine through any more while the panel closes.
 - What you typed on one page does not hold the panel open any more once the keyboard has
   taken you to another page.
 - The space bar and <kbd>Enter</kbd> go to the field that you type in. After <kbd>Tab</kbd>,
