@@ -265,7 +265,9 @@ impl Meter {
             })
             .collect();
         let temperatures = match &mut self.components {
-            Some(components) if wanted.temperature => {
+            // Where there were none at first, asking again takes long each time. On
+            // Windows, only administrators may read them.
+            Some(components) if wanted.temperature && !components.is_empty() => {
                 components.refresh(true);
                 components
                     .iter()
