@@ -1,6 +1,6 @@
 //! The interface as a whole, for whatever window it is in.
 
-use crate::{Action, Event, Look, Memory, Pass, Place, Pointer, State, Ui, panel::Panel};
+use crate::{Action, Event, Key, Look, Memory, Pass, Place, Pointer, State, Ui, panel::Panel};
 use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
@@ -55,10 +55,21 @@ impl Shell {
         } else {
             event
         };
+        let escape = matches!(
+            event,
+            Some(Event::Key {
+                key: Key::Escape,
+                ..
+            })
+        );
         self.panel.aim(state, self.look.pace, now);
-        self.update(state, event, now);
+        let used = self.update(state, event, now);
         while std::mem::take(&mut self.memory.again) {
             self.update(state, None, now);
+        }
+        // Escape closes what is on top first, and the panel last.
+        if escape && !used && self.is_open() {
+            self.close(state, now);
         }
         // A page may have changed how high it is.
         self.panel.aim(state, self.look.pace, now);
@@ -209,7 +220,8 @@ impl Shell {
         self.panel.aim(state, self.look.pace, now);
     }
 
-    fn update(&mut self, state: &State, event: Option<Event>, now: f64) {
+    /// Returns whether something used the event.
+    fn update(&mut self, state: &State, event: Option<Event>, now: f64) -> bool {
         let window = self.panel.window(now);
         let scale = state.screen.scale;
         let nothing = PxRect::default();
@@ -218,7 +230,9 @@ impl Shell {
         let (look, memory) = (&self.look, &mut self.memory);
         let mut ui = Ui::new(canvas, look, memory, window, Pass::Update(event), now);
         self.panel.draw(&mut ui, state);
+        let used = ui.event.is_none();
         ui.finish();
+        used
     }
 }
 

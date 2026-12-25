@@ -1,7 +1,7 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Event, Place, Presence, State, Ui, View, backdrop, header,
+    Action, Event, Key, Place, Presence, State, Ui, View, backdrop, header,
     motion::{FRAME, Spring, Tween},
     pages,
 };
@@ -166,6 +166,7 @@ impl Panel {
         if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
             self.turn_to(ui, state, view);
         }
+        self.press_keys(ui, state);
         area.cut_bottom(padding);
         let turn = self.turn.at(ui.now());
         if !self.turn.is_done(ui.now()) {
@@ -224,6 +225,28 @@ impl Panel {
             if let Some(view) = self.view.neighbour(state, step, false) {
                 self.turn_to(ui, state, view);
             }
+        }
+    }
+
+    /// Goes to another page with the keyboard.
+    fn press_keys(&mut self, ui: &mut Ui, state: &State) {
+        let Some(Event::Key { key, held }) = ui.event else {
+            return;
+        };
+        let view = match key {
+            Key::Tab if held.control => {
+                self.view
+                    .neighbour(state, if held.shift { -1 } else { 1 }, true)
+            }
+            Key::Character(digit @ '1'..='9') if held.shortcut() => {
+                let at = digit as usize - '1' as usize;
+                View::all(state).get(at).copied()
+            }
+            _ => return,
+        };
+        ui.event = None;
+        if let Some(view) = view {
+            self.turn_to(ui, state, view);
         }
     }
 }
