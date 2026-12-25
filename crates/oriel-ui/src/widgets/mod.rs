@@ -11,6 +11,7 @@ mod segments;
 mod slider;
 mod switch;
 mod tip;
+mod visualizer;
 
 pub use buttons::Tone;
 pub(crate) use field::Editing;

@@ -1,6 +1,7 @@
 //! What can be seen while the panel is closed.
 
 use crate::{Place, State, Ui, cover, panel::Panel};
+use oriel_core::settings::Visualizer;
 use oriel_draw::{Rect, Size};
 
 /// How long the player stays after the music stopped, in milliseconds.
@@ -12,6 +13,7 @@ const END: f32 = 9.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Content {
     artwork: bool,
+    visualizer: bool,
 }
 
 impl Content {
@@ -20,6 +22,7 @@ impl Content {
         let shown = player.enabled && lingers(state) > 0;
         Self {
             artwork: shown && player.closed_artwork,
+            visualizer: shown && player.visualizer != Visualizer::Off,
         }
     }
 
@@ -31,14 +34,19 @@ impl Content {
     /// The width of what is at the left and at the right, in a shape of some height.
     fn sides(&self, height: f32) -> (f32, f32) {
         let mut left = 0.0;
-        let right = 0.0;
+        let mut right = 0.0;
         if self.artwork {
             left += artwork_side(height) + 8.0;
+        }
+        if self.visualizer {
+            right += VISUALIZER + 8.0;
         }
         let end = |side: f32| if side > 0.0 { side + END } else { 0.0 };
         (end(left), end(right))
     }
 }
+
+const VISUALIZER: f32 = 21.0;
 
 /// How much longer the player is shown, in milliseconds.
 fn lingers(state: &State) -> u64 {
@@ -83,6 +91,16 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         let place = row.cut_left(side).centered(side, side);
         cover::draw(ui, place, state, &mut panel.covers);
         row.cut_left(8.0);
+    }
+    if content.visualizer {
+        let player = &state.settings.player;
+        let place = row
+            .cut_right(VISUALIZER)
+            .centered(VISUALIZER, height * 0.45);
+        let colors = ui.look.tint(player.visualizer_tint);
+        let (style, rate) = (player.visualizer, player.visualizer_rate);
+        ui.visualizer("closed", place, style, &colors, state.media.playing, rate);
+        row.cut_right(8.0);
     }
     let left = lingers(state);
     if left > 0 && left < u64::MAX {
