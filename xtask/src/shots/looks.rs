@@ -758,18 +758,18 @@ pub(super) const LOOKS: &[Shot] = &[
             translated(state, "ja", "en", "The lanterns are already lit.");
         })
         .then(|shell, state, now| write(shell, state, "提灯はもう灯っています。", now)),
-    Shot::new("welcome", 260.0, WELCOME).with(nothing_plays),
-    Shot::new("welcome-light", 260.0, WELCOME).with(|state| {
+    Shot::new("welcome", 360.0, WELCOME).with(nothing_plays),
+    Shot::new("welcome-light", 360.0, WELCOME).with(|state| {
         light(state);
         nothing_plays(state);
         state.settings.panel.open_on = OpenOn::Click;
         state.settings.shortcuts.toggle.clear();
     }),
-    Shot::new("welcome-notch", 260.0, WELCOME).with(|state| {
+    Shot::new("welcome-notch", 360.0, WELCOME).with(|state| {
         nothing_plays(state);
         notch(state);
     }),
-    Shot::new("welcome-narrow", 260.0, WELCOME).with(|state| {
+    Shot::new("welcome-narrow", 360.0, WELCOME).with(|state| {
         nothing_plays(state);
         state.settings.panel.width = 400.0;
     }),

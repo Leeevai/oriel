@@ -125,6 +125,7 @@ pub(crate) fn width(state: &State) -> f32 {
 
 /// Height of a page.
 pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
+    let room = look::room(&state.settings.appearance);
     let height = match view {
         View::Page(Page::Home) => home::HEIGHT,
         View::Page(Page::Shelf) => 130.0,
@@ -138,9 +139,8 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Translate) => translate::height(state),
         View::Page(Page::Mirror) => mirror::HEIGHT,
         View::Settings => 290.0,
-        View::Welcome => welcome::height(state),
+        View::Welcome => return welcome::height(room),
     };
-    let room = look::room(&state.settings.appearance);
     (height * room * state.settings.panel.height / 100.0).round()
 }
 

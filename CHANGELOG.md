@@ -15,6 +15,8 @@ Versioning](https://semver.org/).
   and <kbd>Win</kbd><kbd>Alt</kbd><kbd>V</kbd> on Windows and Linux. The old ones took
   *Paste without formatting* from browsers, *Paste* from terminals and *Quick Access* from
   1Password. If you chose keys yourself, they stay.
+- The welcome page names the keys for the panel and for the clipboard history, and changes
+  them after a click. What it only explains no longer looks like a button.
 - Oriel runs hidden. There is no icon in the menu bar or the system tray any more, and there
   never was one in the Dock or the taskbar. *Menu bar icon* in the settings, or *Tray icon*
   on Windows and Linux, brings it back.
@@ -179,6 +181,8 @@ Versioning](https://semver.org/).
 - `10 % 3` in the launcher is 1, the rest of that division. Before, it was 0.3.
 - On a narrow panel, the clipboard page has room for the search and for what was copied. The
   icons that filter are in a menu there, and only the time is said, not the app.
+- The words on the welcome page fit where the panel is low, narrow or has large text. They
+  ran over the buttons before.
 
 ## [0.2.2] - 2026-12-25
 

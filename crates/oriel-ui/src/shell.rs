@@ -932,7 +932,7 @@ mod tests {
         desk.wait(2.0);
         assert_eq!(desk.shell.view(), View::Welcome, "nobody has answered yet");
         // The button for the first page is in the corner.
-        desk.click(735.0, 204.0);
+        desk.click(735.0, 304.0);
         assert_eq!(desk.shell.view(), View::Page(Page::Home));
         desk.point(20.0, 500.0);
         desk.wait(2.0);
