@@ -14,8 +14,10 @@ mod color;
 mod geom;
 mod paint;
 mod path;
+mod picture;
 pub mod pixel;
 mod pixmap;
+mod resample;
 mod shape;
 
 pub use cache::Cache;
@@ -24,5 +26,6 @@ pub use color::Color;
 pub use geom::{Point, PxRect, Rect, Size};
 pub use paint::{Paint, Ramp};
 pub use path::Path;
+pub use picture::Picture;
 pub use pixmap::Pixmap;
 pub use shape::{Radii, Shape};
