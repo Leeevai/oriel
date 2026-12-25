@@ -18,7 +18,6 @@ mod macos;
 mod menu;
 mod paths;
 #[cfg(any(target_os = "macos", windows))]
-#[cfg_attr(windows, allow(dead_code))]
 mod runtime;
 mod sampler;
 #[cfg(windows)]

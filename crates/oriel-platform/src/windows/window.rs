@@ -1,20 +1,31 @@
 //! The one window. It is above all others, and a click does not give it the
 //! keyboard.
 
-use super::surface::Surface;
+use super::{events, surface::Surface};
 use crate::runtime::{Runtime, with};
 use oriel_draw::{Pixmap, PxRect};
+use oriel_ui::{Button, Pointer};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Graphics::Gdi::ClientToScreen,
         System::LibraryLoader::GetModuleHandleW,
-        UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, KillTimer, MA_NOACTIVATE,
-            PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetCoalescableTimer, SetWindowPos, ShowWindow,
-            WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
-            WM_MOUSEACTIVATE, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        UI::{
+            Controls::WM_MOUSELEAVE,
+            Input::KeyboardAndMouse::{
+                ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+            },
+            WindowsAndMessaging::{
+                CreateWindowExW, DefWindowProcW, DestroyWindow, GetMessageTime, HTCLIENT,
+                HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, KillTimer, LoadCursorW,
+                MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetCoalescableTimer,
+                SetCursor, SetWindowPos, ShowWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE,
+                WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONDOWN,
+                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+                WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            },
         },
     },
     core::{Error, Result, w},
@@ -119,10 +130,58 @@ impl Window {
         unsafe { KillTimer(Some(self.handle), LATER) }.ok();
     }
 
+    /// Asks to be told when the pointer leaves the window. If it is not there, that
+    /// is at once.
+    pub fn await_leaving(&self) {
+        let mut wish = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.handle,
+            dwHoverTime: 0,
+        };
+        unsafe { TrackMouseEvent(&mut wish) }.ok();
+    }
+
+    /// Follows the pointer outside of the window too, or stops doing so.
+    pub fn capture(&self, on: bool) {
+        if on {
+            unsafe { SetCapture(self.handle) };
+        } else {
+            unsafe { ReleaseCapture() }.ok();
+        }
+    }
+
     /// Asks the window to go away, and the program to end with it.
     pub fn close(&self) {
         unsafe { PostMessageW(Some(self.handle), WM_CLOSE, WPARAM(0), LPARAM(0)) }.ok();
     }
+}
+
+/// Gives the pointer a shape, until it moves over something else.
+pub(crate) fn show_pointer(pointer: Pointer) {
+    let shape = match pointer {
+        Pointer::Arrow => IDC_ARROW,
+        Pointer::Hand => IDC_HAND,
+        Pointer::Text => IDC_IBEAM,
+    };
+    unsafe { SetCursor(LoadCursorW(None, shape).ok()) };
+}
+
+/// The place that comes with a message of the mouse, among the pixels of all
+/// screens.
+fn place(window: HWND, lparam: LPARAM) -> POINT {
+    let mut at = POINT {
+        x: i32::from(lparam.0 as i16),
+        y: i32::from((lparam.0 >> 16) as i16),
+    };
+    unsafe { ClientToScreen(window, &mut at) }.ok().ok();
+    at
+}
+
+fn press(button: Button, window: HWND, lparam: LPARAM) {
+    let (at, time) = (place(window, lparam), unsafe { GetMessageTime() } as u32);
+    let held = events::held();
+    with(move |runtime| runtime.pressed(button, at, time, held));
 }
 
 /// Answers what the system says to the window.
@@ -142,6 +201,25 @@ unsafe extern "system" fn answer(
         }),
         WM_DISPLAYCHANGE | WM_DPICHANGED => with(Runtime::find_screens),
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_MOUSEMOVE => {
+            let at = place(window, lparam);
+            with(move |runtime| runtime.pointed(at));
+        }
+        WM_MOUSELEAVE => with(Runtime::left),
+        WM_LBUTTONDOWN => press(Button::Primary, window, lparam),
+        WM_RBUTTONDOWN => press(Button::Secondary, window, lparam),
+        WM_LBUTTONUP => with(|runtime| runtime.released(Button::Primary)),
+        WM_RBUTTONUP => with(|runtime| runtime.released(Button::Secondary)),
+        WM_CAPTURECHANGED => with(Runtime::interrupted),
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            let turned = (wparam.0 >> 16) as i16;
+            let event = events::scrolled(turned, message == WM_MOUSEHWHEEL);
+            with(move |runtime| runtime.event(event));
+        }
+        WM_SETCURSOR if lparam.0 as u16 == HTCLIENT as u16 => {
+            with(|runtime| show_pointer(runtime.host.pointer));
+            return LRESULT(1);
+        }
         WM_CLOSE => {
             with(|runtime| runtime.handler.stop(&mut runtime.host));
             unsafe { DestroyWindow(window) }.ok();

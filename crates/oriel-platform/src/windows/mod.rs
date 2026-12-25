@@ -1,5 +1,6 @@
 //! Windows: a program that is only in its one window.
 
+mod events;
 mod frames;
 mod screens;
 mod surface;
@@ -13,8 +14,8 @@ use crate::{
 };
 use chrono::NaiveDate;
 use oriel_core::media::MediaCommand;
-use oriel_draw::Rect;
-use oriel_ui::{Keyboard, Pointer};
+use oriel_draw::{Point, Rect};
+use oriel_ui::{Button, Event, Keyboard, Modifiers, Pointer};
 use std::{
     ops::Range,
     sync::mpsc::{Receiver, channel},
@@ -60,8 +61,12 @@ pub(crate) struct WinHost {
     frames: frames::Frames,
     /// Where the window is: the display, and the area on it.
     placed: Option<(usize, Rect)>,
+    /// Where the panel is without its shadow, from the top left of the display.
+    body: Rect,
     proxy: Proxy,
     pub(crate) inbox: Receiver<Message>,
+    pointer: Pointer,
+    mouse: events::Mouse,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
 }
@@ -86,8 +91,11 @@ impl WinHost {
             frames: frames::Frames::new(window.handle()),
             window,
             placed: None,
+            body: Rect::default(),
             proxy,
             inbox,
+            pointer: Pointer::Arrow,
+            mouse: events::Mouse::default(),
             sampler: None,
         })
     }
@@ -95,6 +103,18 @@ impl WinHost {
     fn sampler(&mut self) -> &Sampler {
         let proxy = self.proxy.clone();
         self.sampler.get_or_insert_with(|| Sampler::start(proxy))
+    }
+
+    /// A place among the pixels of all screens, in logical units from the top left
+    /// of the display that the window is on.
+    fn locate(&self, at: POINT) -> Option<Point> {
+        let (display, _) = self.placed?;
+        let scale = self.displays.get(display)?.screen.scale;
+        let place = self.places.get(display)?;
+        Some(Point::new(
+            (at.x - place.left) as f32 / scale,
+            (at.y - place.top) as f32 / scale,
+        ))
     }
 }
 
@@ -118,6 +138,63 @@ impl Runtime {
         self.host.placed = None;
         self.handler.displays_changed(&mut self.host);
     }
+
+    /// The pointer is over the window.
+    fn pointed(&mut self, at: POINT) {
+        if !std::mem::replace(&mut self.host.mouse.inside, true) {
+            self.host.window.await_leaving();
+        }
+        if let Some(at) = self.host.locate(at) {
+            self.event(Event::Moved(at));
+        }
+    }
+
+    /// The pointer left the window.
+    fn left(&mut self) {
+        self.host.mouse.inside = false;
+        self.event(Event::Left);
+    }
+
+    fn pressed(&mut self, button: Button, at: POINT, time: u32, held: Modifiers) {
+        let on_panel = |at: &Point| self.host.body.contains(*at);
+        // The shadow is not a part of the panel.
+        let Some(place) = self.host.locate(at).filter(on_panel) else {
+            return;
+        };
+        self.event(Event::Moved(place));
+        let clicks = self.host.mouse.press(button, at, time);
+        self.host.window.capture(true);
+        self.event(Event::Pressed {
+            button,
+            clicks,
+            held,
+        });
+    }
+
+    fn released(&mut self, button: Button) {
+        if !self.host.mouse.release(button) {
+            return;
+        }
+        if self.host.mouse.held.is_empty() {
+            self.host.window.capture(false);
+            // The pointer may be outside by now.
+            self.host.window.await_leaving();
+        }
+        self.event(Event::Released(button));
+    }
+
+    /// Something else gets what the mouse does, such as another window that came to
+    /// the front. What was pressed is not clicked then.
+    fn interrupted(&mut self) {
+        let held = std::mem::take(&mut self.host.mouse.held);
+        if held.is_empty() {
+            return;
+        }
+        self.left();
+        for button in held {
+            self.event(Event::Released(button));
+        }
+    }
 }
 
 impl Host for WinHost {
@@ -135,6 +212,7 @@ impl Host for WinHost {
 
     fn present(&mut self, frame: &Frame) {
         let &Frame { display, area, .. } = frame;
+        self.body = frame.body;
         let moved = self.placed != Some((display, area));
         if !moved && frame.changed.is_empty() {
             return;
@@ -169,7 +247,15 @@ impl Host for WinHost {
         }
     }
 
-    fn show_pointer(&mut self, _pointer: Pointer) {}
+    fn show_pointer(&mut self, pointer: Pointer) {
+        if pointer != self.pointer {
+            self.pointer = pointer;
+            // Elsewhere, others choose its shape.
+            if self.mouse.inside {
+                window::show_pointer(pointer);
+            }
+        }
+    }
 
     fn take_keys(&mut self, _needed: Keyboard) {}
 
