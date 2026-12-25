@@ -2,13 +2,18 @@
 
 use super::{link::Link, scout::Scout, screens::Place, window::Panel};
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, PropertyNotifyEvent, Window,
+    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, MapState,
+    PropertyNotifyEvent, Window,
 };
 
 /// Looks after the window in front.
 #[derive(Default)]
 pub(crate) struct Others {
     front: Window,
+    /// Whether that is on another screen than the panel, or there is none.
+    away: bool,
+    /// The one on top of the panel's screen then.
+    behind: Window,
     /// Who knows about windows that cannot be seen from here, if there are any.
     scout: Option<Scout>,
     /// The screen that the panel was on when this last looked.
@@ -25,73 +30,68 @@ impl Others {
             scout: link.guest.then(|| Scout::new(link)).flatten(),
             ..Self::default()
         };
-        others.find_front(link);
+        let front = others.find_front(link);
+        others.follow(link, front, x11rb::NONE);
         others
     }
 
     /// Whether something changed that is told here.
     pub fn concerns(&self, link: &Link, event: &PropertyNotifyEvent) -> bool {
-        let atoms = &link.atoms;
+        let (atoms, atom) = (&link.atoms, event.atom);
         if event.window == link.root {
-            let order = event.atom == atoms._NET_CLIENT_LIST_STACKING;
-            return event.atom == atoms._NET_ACTIVE_WINDOW || (order && self.scout.is_some());
+            let order = atom == atoms._NET_CLIENT_LIST_STACKING;
+            return atom == atoms._NET_ACTIVE_WINDOW
+                || (order && (self.away || self.scout.is_some()))
+                || (self.away && atom == atoms._NET_CURRENT_DESKTOP);
         }
-        event.window == self.front && event.atom == atoms._NET_WM_STATE
+        [self.front, self.behind].contains(&event.window) && atom == atoms._NET_WM_STATE
     }
 
     /// Looks again. The answer is whether something has the whole screen now, if
     /// that changed.
     pub fn look(&mut self, link: &Link, panel: &Panel, screen: Place) -> Option<bool> {
-        if self.find_front(link) {
+        let front = self.find_front(link);
+        if front != self.front {
             // Some window managers put the front window above everything.
             panel.raise(link);
         }
+        // While windows change, there may be none.
+        self.away = !is_on(link, front, screen);
+        let behind = self.away.then(|| top(link, screen)).flatten();
+        self.follow(link, front, behind.unwrap_or(x11rb::NONE));
         self.screen = Some(screen);
         let scouted = self.scout.as_mut();
         let scouted = scouted.is_some_and(|scout| scout.sees_full(link, screen));
-        let full = scouted || self.is_full(link, screen).unwrap_or(false);
+        let full = scouted || is_full(link, if self.away { self.behind } else { front });
         (full != self.full).then(|| {
             self.full = full;
             full
         })
     }
 
-    /// Says whether another window is in front.
-    fn find_front(&mut self, link: &Link) -> bool {
+    fn find_front(&self, link: &Link) -> Window {
         let front = link.numbers(link.root, link.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW);
         let front = front.first().copied().unwrap_or_default();
         // Something of this program is only in front while the panel is typed in.
         // To listen to it here as well would end the news about its keys.
-        if front == self.front || link.made(front) {
-            return false;
-        }
-        if self.front != x11rb::NONE {
-            listen(link, self.front, EventMask::NO_EVENT);
-        }
-        if front != x11rb::NONE {
-            listen(link, front, EventMask::PROPERTY_CHANGE);
-        }
-        self.front = front;
-        true
+        if link.made(front) { self.front } else { front }
     }
 
-    fn is_full(&self, link: &Link, screen: Place) -> Option<bool> {
-        let atoms = &link.atoms;
-        if self.front == x11rb::NONE {
-            return None;
+    /// Asks the server to tell about these windows, and no longer about others.
+    fn follow(&mut self, link: &Link, front: Window, behind: Window) {
+        let (before, now) = ([self.front, self.behind], [front, behind]);
+        let some = |window: &Window| *window != x11rb::NONE;
+        for window in before.into_iter().filter(some) {
+            if !now.contains(&window) {
+                listen(link, window, EventMask::NO_EVENT);
+            }
         }
-        let state = link.numbers(self.front, atoms._NET_WM_STATE, AtomEnum::ATOM);
-        if !state.contains(&atoms._NET_WM_STATE_FULLSCREEN) {
-            return Some(false);
+        for window in now.into_iter().filter(some) {
+            if !before.contains(&window) {
+                listen(link, window, EventMask::PROPERTY_CHANGE);
+            }
         }
-        let conn = &link.conn;
-        let size = conn.get_geometry(self.front).ok()?.reply().ok()?;
-        let at = conn.translate_coordinates(self.front, link.root, 0, 0);
-        let at = at.ok()?.reply().ok()?;
-        let (x, y) = (i32::from(at.dst_x), i32::from(at.dst_y));
-        let (width, height) = (i32::from(size.width), i32::from(size.height));
-        let middle = (x + width / 2 - screen.x, y + height / 2 - screen.y);
-        Some((0..screen.width).contains(&middle.0) && (0..screen.height).contains(&middle.1))
+        [self.front, self.behind] = now;
     }
 }
 
@@ -99,4 +99,93 @@ impl Others {
 fn listen(link: &Link, window: Window, events: EventMask) {
     let aux = ChangeWindowAttributesAux::new().event_mask(events);
     link.conn.change_window_attributes(window, &aux).ok();
+}
+
+/// Whether a window is in full screen.
+fn is_full(link: &Link, window: Window) -> bool {
+    let atoms = &link.atoms;
+    window != x11rb::NONE
+        && link
+            .numbers(window, atoms._NET_WM_STATE, AtomEnum::ATOM)
+            .contains(&atoms._NET_WM_STATE_FULLSCREEN)
+}
+
+/// Whether there is such a window, and its middle is on a screen.
+fn is_on(link: &Link, window: Window, screen: Place) -> bool {
+    let middle = || {
+        let size = link.conn.get_geometry(window).ok()?.reply().ok()?;
+        let at = link.conn.translate_coordinates(window, link.root, 0, 0);
+        let at = at.ok()?.reply().ok()?;
+        let (width, height) = (i32::from(size.width), i32::from(size.height));
+        Some((
+            i32::from(at.dst_x) + width / 2 - screen.x,
+            i32::from(at.dst_y) + height / 2 - screen.y,
+        ))
+    };
+    window != x11rb::NONE
+        && middle()
+            .is_some_and(|(x, y)| (0..screen.width).contains(&x) && (0..screen.height).contains(&y))
+}
+
+/// The window on top of a screen, apart from those that always are.
+fn top(link: &Link, screen: Place) -> Option<Window> {
+    let atoms = &link.atoms;
+    let root = |property, kind| link.numbers(link.root, property, kind);
+    let current = root(atoms._NET_CURRENT_DESKTOP, AtomEnum::CARDINAL);
+    let corners = root(atoms._NET_DESKTOP_VIEWPORT, AtomEnum::CARDINAL);
+    let order = root(atoms._NET_CLIENT_LIST_STACKING, AtomEnum::WINDOW);
+    let is_top = |window: &Window| {
+        let numbers = |property, kind| link.numbers(*window, property, kind);
+        let state = numbers(atoms._NET_WM_STATE, AtomEnum::ATOM);
+        let kind = numbers(atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM);
+        let desktop = numbers(atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL);
+        let attributes = link.conn.get_window_attributes(*window).ok();
+        let attributes = attributes.and_then(|asked| asked.reply().ok());
+        !link.made(*window)
+            && !state.contains(&atoms._NET_WM_STATE_ABOVE)
+            && !state.contains(&atoms._NET_WM_STATE_HIDDEN)
+            && !kind.contains(&atoms._NET_WM_WINDOW_TYPE_DOCK)
+            && !kind.contains(&atoms._NET_WM_WINDOW_TYPE_DESKTOP)
+            && is_shown(desktop.first(), current.first(), &corners)
+            && attributes.is_some_and(|known| known.map_state == MapState::VIEWABLE)
+            && is_on(link, *window, screen)
+    };
+    order.into_iter().rev().find(is_top)
+}
+
+/// Whether one can see the desktop of a window. Most window managers show a single
+/// one on all screens. Others have one for every screen, and say where they begin.
+fn is_shown(desktop: Option<&u32>, current: Option<&u32>, corners: &[u32]) -> bool {
+    let (Some(&desktop), Some(&current)) = (desktop, current) else {
+        return true;
+    };
+    let corner = |desktop: u32| corners.as_chunks::<2>().0.get(desktop as usize);
+    let apart = corner(desktop).is_some_and(|at| corner(current).is_some_and(|other| at != other));
+    // The highest number stands for all of them.
+    desktop == current || desktop == u32::MAX || apart
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_desktop_is_shown_on_every_screen_or_on_its_own() {
+        let one_place = [0; 6];
+        let side_by_side = [0, 0, 1920, 0, 0, 0];
+        for (desktop, corners, shown) in [
+            (Some(0), &one_place[..], true),
+            (Some(1), &one_place, false),
+            (Some(1), &[], false),
+            (Some(u32::MAX), &one_place, true),
+            (None, &one_place, true),
+            (Some(1), &side_by_side, true),
+            (Some(2), &side_by_side, false),
+            (Some(3), &side_by_side, false),
+        ] {
+            let answer = is_shown(desktop.as_ref(), Some(&0), corners);
+            assert_eq!(answer, shown, "{desktop:?} of {corners:?}");
+        }
+        assert!(is_shown(Some(&1), None, &[]));
+    }
 }

@@ -38,6 +38,7 @@ Versioning](https://semver.org/).
   until its next track.
 - On Sway, the panel stays away from windows that start in full screen, and from those you
   come back to.
+- On Linux, the panel stays away from a film while you work on another screen.
 
 ## [0.2.2] - 2026-12-25
 

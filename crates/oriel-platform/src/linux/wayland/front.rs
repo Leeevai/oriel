@@ -15,6 +15,7 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::{
 /// Numbers for what a window is.
 const ACTIVE: u32 = zwlr_foreign_toplevel_handle_v1::State::Activated as u32;
 const FULL: u32 = zwlr_foreign_toplevel_handle_v1::State::Fullscreen as u32;
+const MINIMIZED: u32 = zwlr_foreign_toplevel_handle_v1::State::Minimized as u32;
 
 /// The id of the program whose window is in front, for other threads.
 pub(crate) type Front = Arc<Mutex<String>>;
@@ -26,8 +27,10 @@ pub(super) struct Fronts {
     pub front: Front,
     /// The screen that the panel was on when this last looked.
     screen: Option<WlOutput>,
-    /// Whether the window in front has the whole of it.
+    /// Whether a window has the whole of it.
     full: bool,
+    /// How often a window came to the front.
+    turns: u32,
 }
 
 struct Window {
@@ -42,9 +45,13 @@ struct Known<S> {
     /// The screens it is on, and the one that it left last.
     screens: Vec<S>,
     left: Option<S>,
-    /// Whether it is in front, and whether it has the whole screen.
+    /// Whether it is in front, whether it has the whole screen, and whether it is
+    /// minimized.
     active: bool,
     full: bool,
+    away: bool,
+    /// Whatever came to the front later has a higher number.
+    turn: u32,
 }
 
 impl<S: PartialEq> Known<S> {
@@ -54,6 +61,8 @@ impl<S: PartialEq> Known<S> {
             left: None,
             active: false,
             full: false,
+            away: false,
+            turn: 0,
         }
     }
 
@@ -75,14 +84,22 @@ impl<S: PartialEq> Known<S> {
     }
 }
 
-/// Whether the window in front has the whole of a screen.
+/// Whether a window has the whole of a screen. That is still so while somebody works
+/// on another one. If nothing is in front, they went to an empty workspace.
 fn is_taken<'a, S: PartialEq + 'a>(
-    mut windows: impl Iterator<Item = &'a Known<S>>,
+    windows: impl Iterator<Item = &'a Known<S>> + Clone,
     screen: Option<&S>,
     exists: impl Fn(&S) -> bool,
 ) -> bool {
-    let here = |window: &Known<S>| screen.is_none_or(|screen| window.is_on(screen, &exists));
-    windows.any(|window| window.active && window.full && here(window))
+    let here = |window: &&Known<S>| {
+        !window.away && screen.is_none_or(|screen| window.is_on(screen, &exists))
+    };
+    let last = windows
+        .clone()
+        .filter(here)
+        .max_by_key(|window| window.turn);
+    let any = windows.clone().any(|window| window.active);
+    any && last.is_some_and(|window| window.full && window.turn > 0)
 }
 
 impl Fronts {
@@ -105,7 +122,7 @@ impl Fronts {
 }
 
 impl State {
-    /// Finds out which window is in front, and whether it has the whole screen of
+    /// Finds out which window is in front, and whether one has the whole screen of
     /// the panel.
     fn look_front(&mut self) {
         let windows = self.fronts.windows.iter();
@@ -172,6 +189,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         use zwlr_foreign_toplevel_handle_v1::Event;
+        let turn = state.fronts.turns + 1;
         let Some(window) = state.fronts.find(handle) else {
             return;
         };
@@ -182,7 +200,13 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
             Event::State { state: bytes } => {
                 let (numbers, _) = bytes.as_chunks();
                 let has = |wanted: u32| numbers.iter().any(|n| u32::from_ne_bytes(*n) == wanted);
-                (window.state.active, window.state.full) = (has(ACTIVE), has(FULL));
+                let known = &mut window.state;
+                let before = std::mem::replace(&mut known.active, has(ACTIVE));
+                (known.full, known.away) = (has(FULL), has(MINIMIZED));
+                if known.active && !before {
+                    known.turn = turn;
+                    state.fronts.turns = turn;
+                }
             }
             Event::Done => state.look_front(),
             Event::Closed => {
@@ -205,12 +229,15 @@ mod tests {
     const LEFT: char = 'L';
     const RIGHT: char = 'R';
 
-    /// A window in front on each of these screens.
+    /// Windows on these screens that came to the front in this order.
     fn windows<const N: usize>(screens: [char; N]) -> [Known<char>; N] {
+        let mut turn = 0;
         screens.map(|screen| {
+            turn += 1;
             let mut window = Known::new();
             window.screens.push(screen);
-            window.active = true;
+            window.active = turn == N as u32;
+            window.turn = turn;
             window
         })
     }
@@ -244,5 +271,26 @@ mod tests {
             assert!(taken(std::slice::from_ref(&film), RIGHT), "{left:?}");
             assert!(taken(std::slice::from_ref(&film), LEFT), "{left:?}");
         }
+    }
+
+    #[test]
+    fn it_keeps_the_screen_while_somebody_works_on_another() {
+        let mut all = windows([RIGHT, LEFT]);
+        all[0].full = true;
+        assert!(taken(&all, RIGHT));
+        assert!(!taken(&all, LEFT));
+        // Another window came to the front there.
+        let mut all = windows([RIGHT, RIGHT, LEFT]);
+        all[0].full = true;
+        assert!(!taken(&all, RIGHT));
+        // That one is minimized now, and then the other one, too.
+        all[1].away = true;
+        assert!(taken(&all, RIGHT));
+        all[0].away = true;
+        assert!(!taken(&all, RIGHT));
+        // Nothing is in front on an empty workspace.
+        let mut all = windows([RIGHT]);
+        (all[0].full, all[0].active) = (true, false);
+        assert!(!taken(&all, RIGHT));
     }
 }
