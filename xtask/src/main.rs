@@ -18,7 +18,7 @@ const USAGE: &str = "\
 cargo xtask NAME
 
   docs           write docs/settings.md
-  shots [DIR]    draw the pictures of the documentation, or put them somewhere else
+  shots [DIR]    draw the pictures of the documentation
   looks [DIR] [NAME]
                  draw the panel in many situations, to look for mistakes,
                  or only in those with a name that starts like this
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
         Some("docs") => docs(),
         Some("shots") => {
             let folder = env::args().nth(2).map(PathBuf::from);
-            shots::all(&folder.unwrap_or_else(|| root().join("docs/images")))
+            shots::all(&folder.unwrap_or_else(|| root().join("target/shots")))
         }
         Some(task @ ("looks" | "limits")) => {
             let folder = env::args().nth(2).map(PathBuf::from);

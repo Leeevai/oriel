@@ -1,6 +1,7 @@
 //! Pictures of the panel for the documentation, drawn without a window.
 
 mod looks;
+mod sheets;
 
 use crate::sample;
 use oriel_core::settings::{Page, Settings};
@@ -11,6 +12,7 @@ use std::{fs, io, path::Path};
 const SCALE: f32 = 2.0;
 
 /// One picture of the panel.
+#[derive(Clone, Copy)]
 struct Shot {
     name: &'static str,
     /// Height of the part of the screen that is shown.
@@ -81,7 +83,10 @@ const SHOTS: &[Shot] = &[
 
 /// Draws the pictures of the documentation into a folder.
 pub fn all(folder: &Path) -> io::Result<()> {
-    draw(SHOTS.iter(), folder)
+    draw(SHOTS.iter(), folder)?;
+    fs::write(folder.join("themes.png"), sheets::themes().to_png())?;
+    let closed = sheets::closed(SHOTS);
+    fs::write(folder.join("closed-shapes.png"), closed.to_png())
 }
 
 /// Draws the panel in many other situations, to look for mistakes. With a `name`,
