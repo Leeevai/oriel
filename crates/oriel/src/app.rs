@@ -118,6 +118,9 @@ impl App {
                 host.media(command);
             }
             Action::ShowPlayer => host.show_app(&self.state.media.app_id.clone()),
+            Action::UseClip(id) => {
+                self.state.clips.touch(id, self.state.unix);
+            }
             _ => {}
         }
     }

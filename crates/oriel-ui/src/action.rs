@@ -17,4 +17,6 @@ pub enum Action {
     Paste,
     /// Tap the trackpad lightly.
     Tap,
+    /// Put a clipboard entry back on the clipboard.
+    UseClip(u64),
 }
