@@ -14,3 +14,4 @@ oriel-draw = { workspace = true }
 oriel-platform = { workspace = true }
 oriel-ui = { workspace = true }
 serde_json = { workspace = true }
+sys-locale = { workspace = true }

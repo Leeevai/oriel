@@ -5,6 +5,7 @@ mod clips;
 mod feeds;
 mod files;
 mod notes;
+mod translator;
 mod web;
 
 use std::process::ExitCode;

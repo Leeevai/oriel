@@ -5,6 +5,7 @@ use crate::{
     feeds::{Feeds, Times},
     files::Kept,
     notes,
+    translator::{self, Means, Translator},
 };
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
 use oriel_core::{
@@ -52,6 +53,9 @@ const SYSTEM_CALENDAR: &str = "system";
 /// How much of a copy its announcement shows.
 const PREVIEW_CHARS: usize = 40;
 
+/// How long somebody has to stop typing before their text is translated.
+const TYPING: f64 = 0.4;
+
 /// What the system is asked to watch. It is only told when that changes.
 #[derive(Default, PartialEq)]
 struct Watching {
@@ -65,6 +69,8 @@ struct Watching {
     notes: bool,
     /// Whether the page is open that says what can be done about the calendar.
     calendar_page: bool,
+    /// Whoever translates gets ready when the page for that opens.
+    translate: bool,
     /// The days for which the calendar of the system is read.
     calendar: Option<Range<NaiveDate>>,
 }
@@ -116,6 +122,11 @@ pub struct App {
     counted: f64,
     /// Seconds that clocks here were ahead of UTC when calendars were read.
     offset: Option<i32>,
+    translator: Translator,
+    /// Who translated last.
+    translated_by: Option<Means>,
+    /// When to have the text translated that is on the page.
+    translate_at: Option<f64>,
 }
 
 impl App {
@@ -163,6 +174,9 @@ impl App {
             reminded: None,
             counted: 0.0,
             offset: None,
+            translator: Translator::default(),
+            translated_by: None,
+            translate_at: None,
         }
     }
 
@@ -269,6 +283,7 @@ impl App {
             apps: self.shell.is_open() && view == View::Page(Page::Launcher),
             notes: self.shell.is_open() && view == View::Page(Page::Notes),
             calendar_page: self.shell.is_open() && view == View::Page(Page::Calendar),
+            translate: self.shell.is_open() && view == View::Page(Page::Translate),
             calendar: (settings.calendar.enabled && settings.calendar.system)
                 .then(|| calendar::known_range(self.state.time.date())),
         };
@@ -294,6 +309,9 @@ impl App {
             host.check_calendar();
             self.feeds.refresh(self.state.unix);
         }
+        if wanted.translate && !self.watching.translate {
+            self.open_translator(host);
+        }
         if wanted.calendar != self.watching.calendar {
             if wanted.calendar.is_none() {
                 self.state.agenda.remove(SYSTEM_CALENDAR);
@@ -303,6 +321,42 @@ impl App {
         }
         self.watching = wanted;
         self.sync_feeds(host);
+    }
+
+    /// Who translates, as the settings say.
+    fn translates(&self) -> Means {
+        let settings = &self.state.settings.translate;
+        Means::find(&settings.server, &settings.key)
+    }
+
+    /// Gets ready to translate, when the page for that opens.
+    fn open_translator(&mut self, host: &dyn Host) {
+        let means = self.translates();
+        let translation = &mut self.state.translation;
+        translation.nobody = means == Means::Nobody;
+        if translation.nobody {
+            return;
+        }
+        if self.translated_by.as_ref() != Some(&means) {
+            // Another one knows other languages, and may know the text better. What
+            // was typed only goes to a server once its whole address is there, so
+            // this waits until somebody comes back from the settings.
+            translation.languages.clear();
+            self.translate_at = translation.asked.is_some().then_some(host.now());
+        }
+        self.translated_by = Some(means.clone());
+        self.translator.prepare(means, host.proxy());
+    }
+
+    /// Has the text on the page translated, if nobody types any more.
+    fn translate(&mut self, host: &dyn Host) {
+        if self.translate_at.take_if(|at| *at <= host.now()).is_none() {
+            return;
+        }
+        if let Some(question) = self.state.translation.asked.clone() {
+            self.translator
+                .ask(question, self.translates(), host.proxy());
+        }
     }
 
     /// Reads the calendars that links lead to, whenever it is time to.
@@ -447,6 +501,16 @@ impl App {
                 self.counted = host.now();
                 self.counters_file.changed(self.counted + SAVE_DELAY);
             }
+            Action::Translate(Some(question)) => {
+                let last = self.state.translation.asked.as_ref();
+                let wait = if question.goes_on(last) { TYPING } else { 0.0 };
+                self.translate_at = Some(host.now() + wait);
+                self.state.translation.asked = Some(question);
+            }
+            Action::Translate(None) => {
+                self.translate_at = None;
+                self.state.translation.clear();
+            }
             Action::Launch(path) => {
                 self.state.uses.count(&path, self.state.unix);
                 self.uses_file.changed(host.now() + SAVE_DELAY);
@@ -528,6 +592,9 @@ impl App {
             }
             // They are asked for again in the new size.
             "launcher.icons" => self.state.icons.clear(),
+            "translate.server" => {
+                self.state.translation.nobody = self.translates() == Means::Nobody
+            }
             "general.tray_icon" => host.show_tray(self.state.settings.general.tray_icon),
             key if key.starts_with("shortcuts.") => self.register_shortcuts(host),
             "general.launch_at_login" => {
@@ -867,6 +934,7 @@ impl App {
             self.playing.due().map(at),
             self.state.timers.next_end(&plan).map(at),
             self.next_nudge(),
+            self.translate_at,
             self.feeds.due().filter(|_| !self.resting).map(at),
             self.reminder().map(|due| {
                 let left = (due - self.state.time).num_milliseconds().max(0);
@@ -966,6 +1034,8 @@ impl App {
 impl Handler for App {
     fn start(&mut self, host: &mut dyn Host) {
         self.keep_time(host);
+        self.state.languages = translator::own_languages();
+        self.state.translation.nobody = self.translates() == Means::Nobody;
         self.choose_display(host.displays());
         if self.trace {
             let displays = host.displays();
@@ -1063,6 +1133,10 @@ impl Handler for App {
             }
             Message::Battery(battery) => self.power(host, battery),
             Message::Feed { link, events, kept } => self.feed(&link, events, kept),
+            Message::Translated { question, answer } => {
+                self.state.translation.hear(question, answer);
+            }
+            Message::Languages(languages) => self.state.translation.languages = languages,
             Message::Clipboard {
                 clip,
                 app,
@@ -1082,6 +1156,7 @@ impl Handler for App {
         self.end_timers(host);
         self.remind(host);
         self.nudge(host);
+        self.translate(host);
         if self.playing.settle(self.state.unix) {
             self.show_playing(host);
             self.shell.handle(&self.state, None, now);
@@ -1120,7 +1195,7 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oriel_core::counters;
+    use oriel_core::{counters, translate::Question};
     use oriel_draw::{Picture, Point, PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
@@ -1401,6 +1476,55 @@ mod tests {
         assert!(again.state.counters.begin(tomorrow));
         assert_eq!(count(&again), 0);
         fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn text_is_translated_once_nobody_types_any_more() {
+        let (mut app, mut host, folder) = start("translate");
+        let ask = |text: &str| {
+            Action::Translate(Some(Question {
+                text: text.into(),
+                from: None,
+                to: "en".into(),
+                second: "es".into(),
+            }))
+        };
+        host.time = 5.0;
+        app.perform(&mut host, ask("G"));
+        host.time = 5.2;
+        app.perform(&mut host, ask("Gu"));
+        assert_eq!(app.translate_at, Some(5.2 + TYPING), "there may be more");
+        app.perform(&mut host, ask("Guten Morgen"));
+        assert_eq!(app.translate_at, Some(5.2), "that was pasted");
+        assert!(app.state.translation.is_waiting());
+        app.perform(&mut host, Action::Translate(None));
+        assert!(app.translate_at.is_none() && !app.state.translation.is_waiting());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_text_goes_to_a_server_only_with_its_whole_address() {
+        let (mut app, mut host, folder) = start("server");
+        let page = Request::Show(View::Page(Page::Translate));
+        app.message(&mut host, Message::Asked(page.clone()));
+        let question = Question {
+            text: "Guten Morgen".into(),
+            from: None,
+            to: "en".into(),
+            second: "es".into(),
+        };
+        app.perform(&mut host, Action::Translate(Some(question)));
+        app.translate_at = None;
+        app.message(&mut host, Message::Asked(Request::Show(View::Settings)));
+        for address in ["127.0.0.1:", "127.0.0.1:9"] {
+            let set = Action::Set("translate.server", address.into());
+            app.perform(&mut host, set);
+            assert_eq!(app.translate_at, None, "it is still being typed");
+        }
+        assert!(!app.state.translation.nobody);
+        app.message(&mut host, Message::Asked(page));
+        assert!(app.translate_at.is_some(), "now it is");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

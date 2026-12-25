@@ -26,6 +26,8 @@ pub(crate) struct Menu {
     chosen: Option<usize>,
     /// After how many options there is a line.
     line: Option<usize>,
+    /// Whether it begins where the anchor does, and not ends there.
+    leads: bool,
     /// The option that the pointer or the keyboard is at.
     at: Option<usize>,
     /// Whether the pointer was used last. One that only lies there is no reason to
@@ -38,6 +40,23 @@ pub(crate) struct Menu {
 }
 
 impl Menu {
+    /// Draws a line after the first options.
+    pub fn line_after(&mut self, count: usize) -> &mut Self {
+        self.line = Some(count);
+        self
+    }
+
+    /// Has it begin where the widget does that it belongs to.
+    pub fn align_left(&mut self) {
+        self.leads = true;
+    }
+
+    /// The option that is chosen at the moment.
+    #[cfg(test)]
+    pub fn chosen(&self) -> Option<usize> {
+        self.chosen
+    }
+
     /// Goes to the first option that begins with what was typed.
     fn look_for(&mut self, text: &str, now: f64) {
         let (typed, last) = &mut self.typed;
@@ -85,30 +104,30 @@ impl Ui<'_> {
         response
     }
 
-    /// Draws a line after the first options of the menu that has just opened.
-    pub fn part_menu(&mut self, after: usize) {
-        if let Some(menu) = &mut self.memory.menu {
-            menu.line = Some(after);
-        }
-    }
-
     /// Opens a menu for a widget, below or above `anchor`.
-    pub fn open_menu(&mut self, id: Id, anchor: Rect, labels: &[&str], chosen: Option<usize>) {
+    pub(crate) fn open_menu(
+        &mut self,
+        id: Id,
+        anchor: Rect,
+        labels: &[&str],
+        chosen: Option<usize>,
+    ) -> &mut Menu {
+        self.memory.again = true;
+        self.redraw_everything();
         let labels = labels.iter().map(|&label| label.to_owned()).collect();
-        self.memory.menu = Some(Menu {
+        self.memory.menu.insert(Menu {
             id,
             anchor,
             labels,
             icons: Vec::new(),
             chosen,
             line: None,
+            leads: false,
             at: None,
             by_pointer: true,
             fresh: true,
             typed: Default::default(),
-        });
-        self.memory.again = true;
-        self.redraw_everything();
+        })
     }
 
     /// Opens a list of things to do at the pointer when the second button goes
@@ -130,6 +149,7 @@ impl Ui<'_> {
                 icons: list.iter().map(|(icon, _, _)| *icon).collect(),
                 chosen: None,
                 line: None,
+                leads: true,
                 at: None,
                 by_pointer: true,
                 fresh: true,
@@ -179,10 +199,10 @@ impl Ui<'_> {
         let width = widest.max(menu.anchor.w).min(bounds.w);
         let rows = menu.labels.len() as f32 * ROW;
         let (y, height) = place(menu.anchor, rows + 2.0 * MARGIN, bounds);
-        let x = if menu.icons.is_empty() {
-            menu.anchor.right() - width
-        } else {
+        let x = if menu.leads {
             menu.anchor.x
+        } else {
+            menu.anchor.right() - width
         };
         let x = x.clamp(bounds.x, bounds.right() - width);
         let area = Rect::new(x, y, width, height);

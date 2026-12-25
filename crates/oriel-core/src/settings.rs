@@ -5,7 +5,7 @@
 //! The settings page, the command line and the reference in `docs/settings.md`
 //! are made from it, so a new setting cannot be missing from one of them.
 
-use crate::keys::Chord;
+use crate::{keys::Chord, translate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -507,6 +507,7 @@ choices! {
         Stats = "stats" "Stats",
         Timers = "timers" "Timers",
         Counters = "counters" "Counters",
+        Translate = "translate" "Translate",
     }
 
     /// The page the panel opens with.
@@ -938,6 +939,22 @@ settings! {
         new_day: u32 = 0, "A new day begins at", Kind::Number { min: 0.0, max: 6.0, step: 1.0, unit: "am", zero: "Midnight" };
         /// Say how much is left of a goal when nothing was counted for so long.
         remind: u32 = 0, "Remind me after", Kind::Number { min: 0.0, max: 6.0, step: 1.0, unit: "h", zero: "Never" };
+    }
+
+    /// Text in other languages. On macOS, nothing has to leave the computer for it.
+    translate: Translate, "Translate", "translate" {
+        /// Translate text on a page.
+        enabled: bool = true, "Translate", Kind::Toggle;
+        /// The language that text is translated into.
+        to: String = translate::AUTO.into(), "Translate into", Kind::Choice(translate::OR_OWN);
+        /// What text is translated into if it is in the first language already.
+        second: String = translate::AUTO.into(), "Otherwise into", Kind::Choice(translate::OR_OTHER);
+        /// The address of a server with LibreTranslate that translates instead of macOS. Everything on the page is sent to it.
+        server: String = String::new(), "Server", Kind::Text("translate.example.org");
+        /// The key for the server, if it wants one.
+        key: String = String::new(), "Key for the server", Kind::Text("None");
+        /// How large the text is. Long texts are a bit smaller.
+        size: f32 = 15.0, "Size of the text", number(10.0, 24.0, 1.0, "pt");
     }
 
     /// Keys that work in every app.

@@ -12,6 +12,7 @@ mod settings;
 pub(crate) mod shelf;
 mod stats;
 pub(crate) mod timers;
+mod translate;
 
 use crate::{State, Ui, View, panel::Panel};
 use oriel_core::settings::Page;
@@ -64,6 +65,8 @@ pub(crate) struct Local {
     pub calendar: calendar::Shown,
     /// The note that is shown, as it is typed.
     pub note: notes::Draft,
+    /// The text that is translated.
+    pub translate: translate::Draft,
 }
 
 /// What a page says when there is nothing to show.
@@ -90,6 +93,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Stats) => 210.0,
         View::Page(Page::Timers) => timers::HEIGHT,
         View::Page(Page::Counters) => counters::HEIGHT,
+        View::Page(Page::Translate) => translate::HEIGHT,
         View::Settings => 290.0,
     };
     (height * state.settings.panel.height / 100.0).round()
@@ -106,6 +110,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
         View::Page(Page::Stats) => stats::draw(ui, area, state),
         View::Page(Page::Timers) => timers::draw(ui, area, state, panel),
         View::Page(Page::Counters) => counters::draw(ui, area, state, panel),
+        View::Page(Page::Translate) => translate::draw(ui, area, state, panel),
         View::Settings => settings::draw(ui, area, state, panel),
     }
 }

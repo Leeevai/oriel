@@ -65,7 +65,7 @@ Where the panel is, how large it is and when it opens.
 | **Closing delay**<br>How long the panel stays open after the pointer left it. | `panel.close_delay` | 350 ms | 0 to 3000 ms |
 | **Hide when idle**<br>Hide the closed shape while there is nothing to show in it. | `panel.hide_idle` | Off | `on`, `off` |
 | **Hide in full screen**<br>Stay out of the way of apps that fill the screen. | `panel.hide_fullscreen` | On | `on`, `off` |
-| **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Calendar, Notes, Stats, Timers, Counters | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters) |
+| **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Calendar, Notes, Stats, Timers, Counters, Translate | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters), `translate` (Translate) |
 | **Opens with**<br>The page the panel opens with. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
 | **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
 | **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |
@@ -214,6 +214,19 @@ Counting things such as glasses of water, and the days until something.
 | **Counters**<br>Keep counters and dates on a page. | `counters.enabled` | On | `on`, `off` |
 | **A new day begins at**<br>When counters begin with 0 again. Until then, the night belongs to the day before. | `counters.new_day` | Midnight | 0 (midnight) to 6 am |
 | **Remind me after**<br>Say how much is left of a goal when nothing was counted for so long. | `counters.remind` | Never | 0 (never) to 6 h |
+
+## Translate
+
+Text in other languages. On macOS, nothing has to leave the computer for it.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Translate**<br>Translate text on a page. | `translate.enabled` | On | `on`, `off` |
+| **Translate into**<br>The language that text is translated into. | `translate.to` | Your language | `auto` (Your language), `ar` (Arabic), `az` (Azerbaijani), `eu` (Basque), `bn` (Bengali), `bg` (Bulgarian), `ca` (Catalan), `zh` (Chinese, simplified), `zh-TW` (Chinese, traditional), `cs` (Czech), `da` (Danish), `nl` (Dutch), `en` (English), `eo` (Esperanto), `et` (Estonian), `fi` (Finnish), `fr` (French), `gl` (Galician), `de` (German), `el` (Greek), `he` (Hebrew), `hi` (Hindi), `hu` (Hungarian), `id` (Indonesian), `ga` (Irish), `it` (Italian), `ja` (Japanese), `ko` (Korean), `lv` (Latvian), `lt` (Lithuanian), `ms` (Malay), `nb` (Norwegian), `fa` (Persian), `pl` (Polish), `pt` (Portuguese), `ro` (Romanian), `ru` (Russian), `sk` (Slovak), `sl` (Slovenian), `es` (Spanish), `sv` (Swedish), `tl` (Tagalog), `th` (Thai), `tr` (Turkish), `uk` (Ukrainian), `ur` (Urdu), `vi` (Vietnamese) |
+| **Otherwise into**<br>What text is translated into if it is in the first language already. | `translate.second` | Automatic | `auto` (Automatic), `ar` (Arabic), `az` (Azerbaijani), `eu` (Basque), `bn` (Bengali), `bg` (Bulgarian), `ca` (Catalan), `zh` (Chinese, simplified), `zh-TW` (Chinese, traditional), `cs` (Czech), `da` (Danish), `nl` (Dutch), `en` (English), `eo` (Esperanto), `et` (Estonian), `fi` (Finnish), `fr` (French), `gl` (Galician), `de` (German), `el` (Greek), `he` (Hebrew), `hi` (Hindi), `hu` (Hungarian), `id` (Indonesian), `ga` (Irish), `it` (Italian), `ja` (Japanese), `ko` (Korean), `lv` (Latvian), `lt` (Lithuanian), `ms` (Malay), `nb` (Norwegian), `fa` (Persian), `pl` (Polish), `pt` (Portuguese), `ro` (Romanian), `ru` (Russian), `sk` (Slovak), `sl` (Slovenian), `es` (Spanish), `sv` (Swedish), `tl` (Tagalog), `th` (Thai), `tr` (Turkish), `uk` (Ukrainian), `ur` (Urdu), `vi` (Vietnamese) |
+| **Server**<br>The address of a server with LibreTranslate that translates instead of macOS. Everything on the page is sent to it. | `translate.server` | None | text |
+| **Key for the server**<br>The key for the server, if it wants one. | `translate.key` | None | text |
+| **Size of the text**<br>How large the text is. Long texts are a bit smaller. | `translate.size` | 15 pt | 10 to 24 pt |
 
 ## Shortcuts
 

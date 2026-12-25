@@ -1,6 +1,6 @@
 //! What the interface asks for.
 
-use oriel_core::{counters, media::MediaCommand, timers};
+use oriel_core::{counters, media::MediaCommand, timers, translate};
 
 /// Something to do that the interface cannot do itself.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +47,8 @@ pub enum Action {
     Timer(timers::Command),
     /// Count something, or change what is counted.
     Counter(counters::Command),
+    /// Have something translated, or forget what was.
+    Translate(Option<translate::Question>),
     /// Open an application, by its path.
     Launch(String),
     /// Find out what the icon of an application looks like.

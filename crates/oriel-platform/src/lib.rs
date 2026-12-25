@@ -28,6 +28,7 @@ use oriel_core::{
     launcher::App,
     media::{MediaCommand, MediaState},
     stats::{BatteryInfo, StatsSnapshot},
+    translate,
 };
 use oriel_draw::{Picture, Pixmap, PxRect, Rect};
 use oriel_ui::Cover;
@@ -160,6 +161,15 @@ pub enum Message {
         /// When it said so, in milliseconds since 1970, if that was some time ago.
         kept: Option<u64>,
     },
+    /// What became of something that was to be translated.
+    Translated {
+        /// What was asked.
+        question: translate::Question,
+        /// The answer.
+        answer: translate::Answer,
+    },
+    /// The languages that can be translated.
+    Languages(Vec<&'static str>),
     /// The notes that were found in their folder.
     Notes(Vec<oriel_core::notes::Note>),
     /// Something the program sends itself.

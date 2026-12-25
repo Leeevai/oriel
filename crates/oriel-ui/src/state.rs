@@ -14,6 +14,7 @@ use oriel_core::{
     shelf::Shelf,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
     timers::Timers,
+    translate::Translation,
 };
 use oriel_draw::{Color, Picture};
 use std::{collections::HashMap, sync::Arc};
@@ -63,6 +64,9 @@ pub struct State {
     pub lost_calendars: Vec<(String, String)>,
     /// The day on which weeks begin in the settings of the system.
     pub first_day: Weekday,
+    /// The languages of the person, the most important one first.
+    pub languages: Vec<&'static str>,
+    pub translation: Translation,
 }
 
 impl State {
@@ -94,6 +98,8 @@ impl State {
             access: Access::default(),
             lost_calendars: Vec::new(),
             first_day: Weekday::Mon,
+            languages: vec!["en"],
+            translation: Translation::default(),
         }
     }
 
