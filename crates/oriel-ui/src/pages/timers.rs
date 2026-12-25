@@ -186,7 +186,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, p
     let style = look.bold(if wide { 15.0 } else { 13.5 });
     ui.running_text(id.part("name"), line, name, &style, true);
     let note = if countdown.over {
-        format!("{length} are over")
+        format!("after {length}")
     } else if running {
         format!("until {}", state.clock_in(left))
     } else {

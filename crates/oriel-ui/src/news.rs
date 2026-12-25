@@ -111,7 +111,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
             let (icon, title, more) = match over {
                 Over::Countdown { name, length } => {
                     let title = if name.is_empty() { "Time is up" } else { name };
-                    let more = format!("{} are over", format::length(*length));
+                    let more = format!("after {}", format::length(*length));
                     ((Icon::BellRinging, look.warning), title, more)
                 }
                 Over::Phase { next, .. } => {
