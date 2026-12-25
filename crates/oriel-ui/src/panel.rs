@@ -1,7 +1,9 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Event, Key, Place, Presence, State, Ui, View, backdrop, header,
+    Action, Event, Key, Place, Presence, State, Ui, View, backdrop,
+    cover::Covers,
+    header,
     motion::{FRAME, Spring, Tween},
     pages,
 };
@@ -24,6 +26,7 @@ pub(crate) struct Panel {
     /// How far a swipe went, and when it last moved.
     swiped: (f32, f64),
     pub local: pages::Local,
+    pub covers: Covers,
     width: Spring,
     height: Spring,
     /// 1 while the panel is open, 0 while it is closed.
@@ -43,6 +46,7 @@ impl Panel {
             turn: Tween::default(),
             swiped: (0.0, 0.0),
             local: pages::Local::default(),
+            covers: Covers::default(),
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
             shown: Tween::default(),
@@ -147,6 +151,7 @@ impl Panel {
             ui.redraw_at(now + FRAME, window);
         }
         let shape = self.place.shape(body, shown);
+        self.covers.follow(state, now);
         backdrop::draw(ui, shape, body, shown, state);
         // While it opens or closes, both can be seen, but only one can be used.
         let open = self.presence.is_open();

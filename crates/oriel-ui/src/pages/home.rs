@@ -20,7 +20,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         // It gives way a little under the finger.
         let pressed = ui.ease_bool(id, response.held && response.hovered, place);
         let shown = place.inset(pressed * 2.0);
-        cover::draw(ui, shown, state);
+        cover::draw(ui, shown, state, &mut panel.covers);
         if state.media.has_content() {
             ui.point_with(&response, Pointer::Hand);
             ui.tip(&response, place, &format!("Show {}", player_name(state)));

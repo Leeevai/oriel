@@ -1,11 +1,52 @@
 //! Drawing the artwork of what is playing.
 
-use crate::{State, Ui};
+use crate::{Cover, State, Ui, motion::FRAME};
 use oriel_core::settings::ArtworkShape;
 use oriel_draw::{Color, Icon, Rect, Shape};
+use std::sync::Arc;
+
+/// How long one cover turns into the next, in seconds.
+const CHANGE: f64 = 0.35;
+
+/// The covers between which the drawing changes.
+#[derive(Default)]
+pub(crate) struct Covers {
+    current: Option<Arc<Cover>>,
+    last: Option<Arc<Cover>>,
+    since: f64,
+}
+
+impl Covers {
+    /// Notices a new cover.
+    pub fn follow(&mut self, state: &State, now: f64) {
+        let same = match (&self.current, &state.cover) {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.last = std::mem::replace(&mut self.current, state.cover.clone());
+            self.since = now;
+        }
+    }
+
+    /// How far the change went, from 0 to 1. The last cover is let go at the end.
+    fn progress(&mut self, now: f64, pace: f32) -> f32 {
+        let seconds = CHANGE * f64::from(pace);
+        let share = if seconds > 0.0 {
+            (now - self.since) / seconds
+        } else {
+            1.0
+        };
+        if share >= 1.0 {
+            self.last = None;
+        }
+        share.clamp(0.0, 1.0) as f32
+    }
+}
 
 /// Draws the artwork, or a sign that there is none.
-pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State) {
+pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, covers: &mut Covers) {
     let radius = match state.settings.player.artwork_shape {
         ArtworkShape::Rounded => area.w * 0.14,
         ArtworkShape::Square => 0.0,
@@ -18,9 +59,21 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State) {
         ui.canvas
             .shadow(Shape::Rounded(area, radius.into()), 14.0, color);
     }
-    match &state.cover {
+    let (now, pace) = (ui.now(), ui.look.pace);
+    let progress = covers.progress(now, pace);
+    let mut show = |cover: &Option<Arc<Cover>>| match cover {
         Some(cover) => ui.canvas.picture(area, radius, &cover.picture),
         None => placeholder(ui, area, radius),
+    };
+    if progress < 1.0 {
+        show(&covers.last);
+        ui.faded(progress, |ui| match &covers.current {
+            Some(cover) => ui.canvas.picture(area, radius, &cover.picture),
+            None => placeholder(ui, area, radius),
+        });
+        ui.redraw_at(now + FRAME, area);
+    } else {
+        show(&covers.current);
     }
 }
 
@@ -35,4 +88,51 @@ fn placeholder(ui: &mut Ui, area: Rect, radius: f32) {
         look.icons,
         look.dim,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Screen, bench::Bench};
+    use oriel_core::settings::Settings;
+    use oriel_draw::{Picture, Pixmap, Size};
+
+    fn cover(color: u32) -> Option<Arc<Cover>> {
+        let picture = Picture::new(Pixmap::from_pixels(2, 2, vec![color; 4]));
+        Some(Arc::new(Cover {
+            ambient: picture.ambient(),
+            picture,
+            accent: None,
+        }))
+    }
+
+    #[test]
+    fn a_new_cover_comes_in_gently() {
+        let screen = Screen {
+            size: Size { w: 90.0, h: 90.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        let (mut covers, mut bench) = (Covers::default(), Bench::new(40, 40));
+        let area = Rect::new(0.0, 0.0, 40.0, 40.0);
+        let mut red = |state: &State, seconds: f64| {
+            bench.now += seconds;
+            covers.follow(state, bench.now);
+            bench.target.clear(bench.target.bounds());
+            bench.paint(|ui| draw(ui, area, state, &mut covers));
+            (
+                bench.target.row(20)[20] >> 16 & 0xFF,
+                bench.memory.wakes.is_empty(),
+            )
+        };
+        state.cover = cover(0xFFFF_0000);
+        red(&state, 0.0);
+        assert_eq!(red(&state, 9.0), (255, true));
+        state.cover = cover(0xFF00_0000);
+        red(&state, 9.0);
+        let (halfway, rests) = red(&state, CHANGE / 2.0);
+        assert!((100..160).contains(&halfway) && !rests, "{halfway}");
+        assert_eq!(red(&state, CHANGE), (0, true));
+    }
 }
