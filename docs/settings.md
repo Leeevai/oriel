@@ -48,6 +48,8 @@ Themes set several of these at once: Midnight, Artwork, Graphite, Snow, Paper, O
 | **Padding**<br>Space between the edge of the panel and what is on it. | `appearance.padding` | 18 pt | 8 to 32 pt |
 | **Motion**<br>How things move. Off also saves a little energy. | `appearance.motion` | Smooth | `smooth` (Smooth), `snappy` (Snappy), `bouncy` (Bouncy), `off` (Off) |
 | **Motion speed**<br>How fast things move. | `appearance.motion_speed` | 100% | 40 to 250% |
+| **Opening**<br>How the panel opens. | `appearance.opening` | Grow | `grow` (Grow), `drop` (Slide down), `zoom` (Zoom), `unfold` (Unfold), `fade` (Fade), `none` (None) |
+| **Closing**<br>How the panel closes. | `appearance.closing` | Shrink | `shrink` (Shrink), `lift` (Slide up), `zoom` (Zoom), `fold` (Fold), `fade` (Fade), `none` (None) |
 
 ## Panel
 

@@ -671,6 +671,28 @@ choices! {
         Off = "off" "Off",
     }
 
+    /// How the panel opens.
+    Opening {
+        #[default]
+        Grow = "grow" "Grow",
+        Drop = "drop" "Slide down",
+        Zoom = "zoom" "Zoom",
+        Unfold = "unfold" "Unfold",
+        Fade = "fade" "Fade",
+        Off = "none" "None",
+    }
+
+    /// How the panel closes.
+    Closing {
+        #[default]
+        Shrink = "shrink" "Shrink",
+        Lift = "lift" "Slide up",
+        Zoom = "zoom" "Zoom",
+        Fold = "fold" "Fold",
+        Fade = "fade" "Fade",
+        Off = "none" "None",
+    }
+
     /// The shape at the top of the screen.
     Shape {
         #[default]
@@ -952,6 +974,10 @@ settings! {
         motion: Motion = Motion::default(), "Motion", Kind::Choice(Motion::OPTIONS);
         /// How fast things move.
         motion_speed: f32 = 100.0, "Motion speed", percent(40.0, 250.0);
+        /// How the panel opens.
+        opening: Opening = Opening::default(), "Opening", Kind::Choice(Opening::OPTIONS);
+        /// How the panel closes.
+        closing: Closing = Closing::default(), "Closing", Kind::Choice(Closing::OPTIONS);
     }
 
     /// Where the panel is, how large it is and when it opens.

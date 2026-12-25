@@ -7,7 +7,7 @@ use crate::sample;
 use oriel_core::{
     clipboard::ClipContent,
     counters::Command,
-    settings::{Page, Settings, Visualizer},
+    settings::{Closing, Opening, Page, Settings, Visualizer},
     timers::{self, Plan, Timers},
     translate::Question,
 };
@@ -139,6 +139,17 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("rest with waves", 5.0, |_| {}),
     movement("the music ends", 0.9, Desk::end_music),
     movement("rest without music", 5.0, |_| {}),
+    movement("the music comes back", 0.7, |desk| {
+        desk.change(sample::play_first);
+    }),
+    movement("slide up", 0.7, |desk| desk.close_by(Closing::Lift)),
+    movement("slide down", 0.7, |desk| desk.open_by(Opening::Drop)),
+    movement("zoom out", 0.7, |desk| desk.close_by(Closing::Zoom)),
+    movement("zoom in", 0.7, |desk| desk.open_by(Opening::Zoom)),
+    movement("fold", 0.7, |desk| desk.close_by(Closing::Fold)),
+    movement("unfold", 0.7, |desk| desk.open_by(Opening::Unfold)),
+    movement("fade out", 0.7, |desk| desk.close_by(Closing::Fade)),
+    movement("fade in", 0.7, |desk| desk.open_by(Opening::Fade)),
 ];
 
 /// Paints every movement and prints what its frames took.
@@ -209,12 +220,22 @@ impl Desk {
         self.shell.open(&self.state, Some(view), self.now);
     }
 
-    fn show(&mut self, page: Page) {
+    pub fn show(&mut self, page: Page) {
         self.open(View::Page(page));
     }
 
-    fn close(&mut self) {
+    pub fn close(&mut self) {
         self.shell.close(&self.state, self.now);
+    }
+
+    fn open_by(&mut self, way: Opening) {
+        self.state.settings.appearance.opening = way;
+        self.show(Page::Home);
+    }
+
+    fn close_by(&mut self, way: Closing) {
+        self.state.settings.appearance.closing = way;
+        self.close();
     }
 
     /// Changes something as if the computer had said so.
@@ -341,11 +362,7 @@ impl Desk {
             self.send(Event::Released(Button::Primary));
         }
         self.meanwhile = Meanwhile::Nothing;
-        // Let everything come to rest before the next one.
-        for _ in 0..200 {
-            self.now += 1.0 / RATE;
-            self.shell.paint(&self.state, &mut self.target, self.now);
-        }
+        self.wait(1.7);
         took.sort_by(f64::total_cmp);
         let mean = took.iter().fold(0.0, |sum, one| sum + one) / took.len().max(1) as f64;
         let at = |share: f64| took.get((took.len() as f64 * share) as usize).copied();
@@ -356,6 +373,22 @@ impl Desk {
             took.last().copied().unwrap_or(0.0),
             100.0 * all / seconds,
         );
+    }
+
+    /// Paints for some seconds.
+    pub fn wait(&mut self, seconds: f64) {
+        for _ in 0..(seconds * RATE) as usize {
+            self.now += 1.0 / RATE;
+            self.paint();
+        }
+    }
+
+    /// Goes on when everything has come to rest.
+    pub fn rest(&mut self) {
+        for _ in 0..3 {
+            self.now += 2.0;
+            self.paint();
+        }
     }
 
     /// Paints what is due.

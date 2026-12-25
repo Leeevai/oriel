@@ -251,6 +251,10 @@ panel follows at once. You can also type a colour: `#ff9f0a`, `fa0`, `rgb(255, 1
 
 ![The twelve themes](images/themes.webp)
 
+How the panel moves is up to you, too. It can grow out of its closed shape, slide down from
+the edge of the screen, zoom, unfold or fade, and it can go back in each of these ways. Look
+for *Opening* and *Closing* in the section *Appearance*.
+
 Oriel follows the wishes you have told your system: with less motion, things do not fly
 around, and with more contrast, text and borders stand out more. It also writes times,
 dates and numbers as your system does. *Clock*, *Dates* and *Numbers* in the general

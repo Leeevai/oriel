@@ -638,7 +638,7 @@ mod tests {
     use oriel_core::{
         clipboard::ClipContent,
         media::MediaState,
-        settings::{FirstPage, Settings},
+        settings::{Closing, FirstPage, Motion, Opening, Settings, Shape},
     };
     use oriel_draw::{Picture, Point, Size};
     use std::sync::Arc;
@@ -724,6 +724,14 @@ mod tests {
             }
             self.now = end;
             frames
+        }
+
+        /// Lets time pass and paints 30 times in a second, which is enough to get there.
+        fn run(&mut self, seconds: f64) {
+            for _ in 0..(seconds * 30.0) as usize {
+                self.now += 1.0 / 30.0;
+                self.paint();
+            }
         }
 
         /// The pixel at a place of the screen, if there is a window.
@@ -1471,6 +1479,68 @@ mod tests {
         desk.shell.handle(&desk.state, None, desk.now);
         desk.wait(2.0);
         assert_eq!(desk.alpha(500.0, 40.0), 255);
+    }
+
+    #[test]
+    fn every_way_to_open_and_to_close_ends_in_the_same_place() {
+        for (shape, width) in [(Shape::Notch, 540.0), (Shape::Island, 280.0)] {
+            let desk = |change: &dyn Fn(&mut Settings)| {
+                let mut settings = Settings::default();
+                settings.panel.shape = shape;
+                settings.panel.width = width;
+                change(&mut settings);
+                let mut desk = Desk::new(settings);
+                desk.shell.handle(&desk.state, None, desk.now);
+                desk.paint();
+                desk
+            };
+            let mut still = desk(&|settings| settings.appearance.motion = Motion::Off);
+            let closed = still.target.clone();
+            still.show(Page::Home);
+            still.paint();
+            for (opening, closing) in Opening::ALL.iter().zip(Closing::ALL) {
+                let mut desk = desk(&|settings| {
+                    settings.appearance.opening = *opening;
+                    settings.appearance.closing = *closing;
+                });
+                desk.show(Page::Home);
+                desk.paint();
+                let there = desk.target == still.target;
+                assert_eq!(there, *opening == Opening::Off, "{opening:?}");
+                desk.run(1.5);
+                assert!(
+                    desk.target == still.target,
+                    "{opening:?}, {shape:?}, {width}"
+                );
+                assert_eq!(desk.wait(9.0), 0, "{opening:?}: it is over");
+                desk.shell.close(&desk.state, desk.now);
+                desk.run(1.5);
+                assert!(desk.target == closed, "{closing:?}, {shape:?}, {width}");
+                assert_eq!(desk.wait(9.0), 0, "{closing:?}: it is over");
+            }
+        }
+    }
+
+    #[test]
+    fn a_panel_at_the_edge_leaves_no_gap_there_whatever_it_does() {
+        for (opening, closing) in Opening::ALL.iter().zip(Closing::ALL) {
+            let mut settings = Settings::default();
+            settings.panel.shape = Shape::Notch;
+            settings.appearance.motion = Motion::Bouncy;
+            settings.appearance.opening = *opening;
+            settings.appearance.closing = *closing;
+            let mut desk = Desk::new(settings);
+            for step in 0..120 {
+                match step {
+                    1 | 14 | 30 => desk.show(Page::Home),
+                    10 | 18 | 80 => desk.shell.close(&desk.state, desk.now),
+                    _ => {}
+                }
+                desk.now += 1.0 / 60.0;
+                desk.paint();
+                assert_eq!(desk.alpha(500.0, 0.0), 255, "{opening:?}, {step}");
+            }
+        }
     }
 
     #[test]

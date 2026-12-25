@@ -52,6 +52,10 @@ Nothing may touch, overlap or leave the panel. `cargo xtask limits` draws all of
 - **It can be interrupted.** A movement starts from where things are now, with the speed
   they have. The panel hangs on springs. *Smooth* and *Snappy* do not pass their target,
   *Bouncy* does.
+- **There are several ways, and they all follow the same rules.** How the panel opens and
+  closes only depends on one number, the part of the way that is over
+  (`crates/oriel-ui/src/transition.rs`). So each of them can turn back at any time. Nothing
+  is cut off where there is no room for it yet: it fades out at the edge.
 - **It is short.** Small things take 0.16 seconds, a page 0.3.
 - **It keeps pace with the display**, up to 240 frames in a second. A frame takes one to two
   milliseconds to draw on an M4, and less than four at worst.

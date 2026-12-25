@@ -1167,7 +1167,7 @@ fn theme(state: &mut State, name: &str) {
 }
 
 /// Puts it on the screen of a laptop, which has a notch.
-fn notch(state: &mut State) {
+pub(crate) fn notch(state: &mut State) {
     let width = state.screen.size.w;
     state.screen.notch = Some(Rect::new((width - 186.0) / 2.0, 0.0, 186.0, 32.0));
 }

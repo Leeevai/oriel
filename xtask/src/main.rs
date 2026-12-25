@@ -25,7 +25,9 @@ cargo xtask NAME
   limits [DIR] [NAME]
                  draw every page with settings at their limits
   heard [NAME]   write what a screen reader finds in the same situations
-  film [DIR]     draw every movement as a strip of frames
+  film [DIR] [NAME]
+                 draw every movement as a strip of frames, and every way to
+                 open and to close
   demo [DIR]     draw every frame of a short film for the README
   frames         time every frame of every movement; run it with --release
   icon           draw the icon of the program for every system
@@ -59,7 +61,8 @@ fn main() -> ExitCode {
         }
         Some("film") => {
             let folder = env::args().nth(2).map(PathBuf::from);
-            film::all(&folder.unwrap_or_else(|| root().join("target/film")))
+            let folder = folder.unwrap_or_else(|| root().join("target/film"));
+            film::all(&folder, &env::args().nth(3).unwrap_or_default())
         }
         Some("demo") => {
             let folder = env::args().nth(2).map(PathBuf::from);

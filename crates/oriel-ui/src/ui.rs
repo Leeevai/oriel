@@ -319,6 +319,46 @@ impl<'a> Ui<'a> {
         result
     }
 
+    /// Runs `content` as if it was somewhere else. Only what is seen of it moves: the
+    /// pointer finds it where it belongs.
+    pub fn moved<R>(&mut self, dx: f32, dy: f32, content: impl FnOnce(&mut Self) -> R) -> R {
+        let (saved, clip, bounds) = (self.canvas.save(), self.clip, self.bounds);
+        if self.painting {
+            self.canvas.shift(dx, dy);
+            (self.clip, self.bounds) = (clip.shifted(-dx, -dy), bounds.shifted(-dx, -dy));
+        }
+        let result = content(self);
+        self.canvas.restore(saved);
+        (self.clip, self.bounds) = (clip, bounds);
+        result
+    }
+
+    /// Runs `content`, which belongs into `area`, and shows all of it at once with its
+    /// corner at `to`, `size` times as large and more transparent. Again, the pointer finds
+    /// it where it belongs.
+    pub fn apart(
+        &mut self,
+        area: Rect,
+        to: Point,
+        size: f32,
+        opacity: f32,
+        content: impl FnOnce(&mut Self),
+    ) {
+        if !self.painting {
+            return content(self);
+        }
+        if opacity * 255.0 < 0.5 {
+            return;
+        }
+        let (clip, bounds) = (self.clip, self.bounds);
+        (self.clip, self.bounds) = (area, area);
+        let apart = self.canvas.set_apart(area);
+        content(self);
+        let from = Point::new(area.x, area.y);
+        self.canvas.put_back(apart, from, to, size, opacity);
+        (self.clip, self.bounds) = (clip, bounds);
+    }
+
     /// Runs `content` with shapes exactly where they are, also between pixels. That
     /// is for things that move.
     pub fn exactly<R>(&mut self, content: impl FnOnce(&mut Self) -> R) -> R {

@@ -1,25 +1,44 @@
 //! How the panel comes and goes.
 
 use crate::motion::{Spring, Tween};
-use oriel_core::settings::Motion;
-use oriel_draw::{Rect, Size};
+use oriel_core::settings::{Closing, Motion, Opening};
+use oriel_draw::{Point, Rect, Size};
 
 /// How far a spring moves from the closed shape to the open panel. It is about as many
 /// units as the edges do, so that it is over when nobody can see them move any more.
 const WAY: f32 = 400.0;
 
-/// The seconds that one swing of a spring takes, and how soon it settles.
-type Springs = (f32, f32);
+/// What pulls the edges of the panel.
+#[derive(Clone, Copy)]
+pub(crate) struct Springs {
+    /// The seconds that one swing takes.
+    period: f32,
+    /// How soon they settle.
+    damping: f32,
+    /// How much longer everything takes than usual.
+    pub pace: f32,
+}
 
-/// What pulls the edges of the panel, unless nothing should move.
-pub(crate) fn springs(motion: Motion, pace: f32) -> Option<Springs> {
-    let (period, damping) = match motion {
-        Motion::Smooth => (0.34, 1.0),
-        Motion::Snappy => (0.22, 1.0),
-        Motion::Bouncy => (0.42, 0.7),
-        Motion::Off => return None,
-    };
-    (pace > 0.0).then_some((period * pace, damping))
+impl Springs {
+    /// The ones that somebody chose, unless nothing should move.
+    pub fn new(motion: Motion, pace: f32) -> Option<Self> {
+        let (period, damping) = match motion {
+            Motion::Smooth => (0.34, 1.0),
+            Motion::Snappy => (0.22, 1.0),
+            Motion::Bouncy => (0.42, 0.7),
+            Motion::Off => return None,
+        };
+        (pace > 0.0).then_some(Self {
+            period: period * pace,
+            damping,
+            pace,
+        })
+    }
+
+    fn pull(springs: Option<Self>, spring: &mut Spring, to: f32, now: f64) {
+        let (period, damping) = springs.map_or((0.0, 1.0), |all| (all.period, all.damping));
+        spring.pull(to, period, damping, now);
+    }
 }
 
 /// A size that is pulled to another one by springs, and how far its middle is beside the
@@ -61,10 +80,9 @@ impl Extent {
             return false;
         }
         let (size, aside) = to;
-        let (period, damping) = springs.unwrap_or((0.0, 1.0));
-        self.width.pull(size.w, period, damping, now);
-        self.height.pull(size.h, period, damping, now);
-        self.aside.pull(aside, period, damping, now);
+        Springs::pull(springs, &mut self.width, size.w, now);
+        Springs::pull(springs, &mut self.height, size.h, now);
+        Springs::pull(springs, &mut self.aside, aside, now);
         springs.is_some()
     }
 
@@ -74,19 +92,271 @@ impl Extent {
     }
 }
 
+/// Slow at both ends, from 0 to 1.
+pub(crate) fn smooth(share: f32) -> f32 {
+    let share = share.clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
+/// How much of the part between two shares is over, slow at both of its ends.
+fn part(share: f32, from: f32, to: f32) -> f32 {
+    smooth((share - from) / (to - from))
+}
+
+/// A way between the closed shape and the open panel. All of them go in both directions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// The shape gets larger, and what is on it goes along with its edges.
+    #[default]
+    Grow,
+    /// The panel comes out of the edge of the screen, in front of the closed shape.
+    Slide,
+    /// The shape gets larger, and so does everything on it.
+    Zoom,
+    /// The shape gets as wide as it will be, and then as high.
+    Unfold,
+    /// The panel appears where it will be.
+    Fade,
+}
+
+impl Way {
+    /// How the panel opens, if that takes any time.
+    pub fn opening(chosen: Opening) -> Option<Self> {
+        Some(match chosen {
+            Opening::Grow => Self::Grow,
+            Opening::Drop => Self::Slide,
+            Opening::Zoom => Self::Zoom,
+            Opening::Unfold => Self::Unfold,
+            Opening::Fade => Self::Fade,
+            Opening::Off => return None,
+        })
+    }
+
+    /// How it closes, if that takes any time.
+    pub fn closing(chosen: Closing) -> Option<Self> {
+        Some(match chosen {
+            Closing::Shrink => Self::Grow,
+            Closing::Lift => Self::Slide,
+            Closing::Zoom => Self::Zoom,
+            Closing::Fold => Self::Unfold,
+            Closing::Fade => Self::Fade,
+            Closing::Off => return None,
+        })
+    }
+
+    /// How much longer it takes than growing.
+    fn time(self) -> f32 {
+        match self {
+            Self::Grow | Self::Fade => 1.0,
+            Self::Slide | Self::Zoom => 1.15,
+            // It has two parts.
+            Self::Unfold => 1.35,
+        }
+    }
+
+    /// Whether anything can be seen of it beyond the closed shape.
+    fn swings_back(self) -> bool {
+        matches!(self, Self::Grow | Self::Zoom)
+    }
+}
+
+/// The shapes between which the panel moves.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ends {
+    pub closed: Rect,
+    pub open: Rect,
+    /// Whether they hang from the edge of the screen.
+    pub hangs: bool,
+}
+
+/// What can be seen somewhere on the way. All shares are from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pose {
+    /// The shape.
+    pub body: Rect,
+    /// How much of the corners, the colours and the shadow of the open panel it has.
+    pub open: f32,
+    /// How solid it is.
+    pub solid: f32,
+    /// The closed shape, where that stays as it is, behind the panel.
+    pub behind: Option<Rect>,
+    /// How much there is of what the closed shape shows.
+    pub closed: f32,
+    /// How much there is of what the open panel shows.
+    pub page: f32,
+    /// The area that the light behind everything is for.
+    pub light: Rect,
+    /// The panel that this is laid out for.
+    pub sheet: Rect,
+    /// Where the corner of that is, and how large it is.
+    pub corner: Point,
+    pub size: f32,
+    /// How far the artwork is from the closed shape to the page, if it goes there.
+    pub carried: Option<f32>,
+}
+
+impl Pose {
+    /// The closed shape at rest.
+    pub fn closed(closed: Rect, open: Rect) -> Self {
+        Self {
+            body: closed,
+            open: 0.0,
+            solid: 1.0,
+            behind: None,
+            closed: 1.0,
+            page: 0.0,
+            light: closed,
+            sheet: open,
+            corner: Point::new(open.x, open.y),
+            size: 1.0,
+            carried: None,
+        }
+    }
+
+    /// The open panel at rest.
+    pub fn open(open: Rect) -> Self {
+        Self {
+            body: open,
+            open: 1.0,
+            closed: 0.0,
+            page: 1.0,
+            light: open,
+            ..Self::closed(open, open)
+        }
+    }
+
+    /// Everything that can be seen of the panel.
+    pub fn covers(&self) -> Rect {
+        self.behind
+            .map_or(self.body, |shape| shape.union(self.body))
+    }
+}
+
+/// What can be seen on a `way` between two ends. `share` is how much of it is over, and
+/// a loose spring goes a little further. `shown` is quicker, and quicker still on the way
+/// back.
+fn pose(way: Way, ends: Ends, share: f32, shown: f32) -> Pose {
+    let Ends {
+        closed,
+        open,
+        hangs,
+    } = ends;
+    let rest = Pose::open(open);
+    let mix = |from: f32, to: f32, share: f32| from + (to - from) * share;
+    match way {
+        Way::Grow => {
+            let body = larger(closed.mix(open, share));
+            Pose {
+                body,
+                open: shown,
+                closed: 1.0 - shown,
+                // It comes once there is enough room for it.
+                page: shown * part(share, 0.3, 0.9),
+                light: body,
+                sheet: Rect { h: open.h, ..body },
+                corner: Point::new(body.x, body.y),
+                carried: Some(smooth(share)),
+                ..rest
+            }
+        }
+        Way::Slide => {
+            let left = open.bottom() * (1.0 - share);
+            if open.bottom() - left < 1.0 {
+                return Pose::closed(closed, open);
+            }
+            let body = if hangs {
+                // The part above the edge of the screen is not there at all.
+                Rect {
+                    h: open.h - left,
+                    ..open
+                }
+            } else {
+                open.shifted(0.0, -left)
+            };
+            // A strip that is no higher than the closed shape is not worth looking at.
+            let seen = part(open.bottom() - left, 0.0, closed.bottom() * 1.6);
+            Pose {
+                body,
+                open: part(share, 0.0, 0.4),
+                solid: seen,
+                behind: Some(closed),
+                closed: 1.0 - part(seen, 0.0, 0.6),
+                light: open.shifted(0.0, -left),
+                corner: Point::new(open.x, open.y - left),
+                ..rest
+            }
+        }
+        Way::Zoom => {
+            let body = larger(closed.mix(open, share));
+            Pose {
+                body,
+                open: part(share, 0.0, 0.7),
+                closed: 1.0 - part(share, 0.0, 0.4),
+                page: part(share, 0.05, 0.6),
+                light: body,
+                corner: Point::new(body.x, body.y),
+                size: body.w / open.w,
+                // It hurries, so that it does not cover what is above it.
+                carried: Some(part(share, 0.0, 0.75)),
+                ..rest
+            }
+        }
+        Way::Unfold => {
+            let across = part(share, 0.0, 0.5);
+            let down = ((share - 0.3) / 0.7).max(0.0);
+            // Slow at first, and as quick as the spring at the end.
+            let down = down * down * (2.0 - down);
+            Pose {
+                body: Rect {
+                    x: mix(closed.x, open.x, across),
+                    w: mix(closed.w, open.w, across),
+                    y: open.y,
+                    h: mix(closed.h, open.h, down),
+                },
+                open: part(share, 0.0, 0.7),
+                closed: 1.0 - part(share, 0.0, 0.3),
+                // Its first row comes when there is room for all of it.
+                page: part(share, 0.3, 0.6),
+                ..rest
+            }
+        }
+        Way::Fade => {
+            let solid = smooth(share);
+            Pose {
+                solid,
+                behind: Some(closed),
+                // Two texts in one place would be hard to look at.
+                closed: 1.0 - part(solid, 0.0, 0.4),
+                ..rest
+            }
+        }
+    }
+}
+
+/// Something that has a size in any case.
+fn larger(body: Rect) -> Rect {
+    Rect {
+        w: body.w.max(1.0),
+        h: body.h.max(1.0),
+        ..body
+    }
+}
+
 /// How far the panel is on its way between closed and open. It can turn at any time, and
 /// then it goes back from where it is, with the speed that it has.
 pub(crate) struct Passage {
+    way: Way,
     /// 0 while it is closed, and `WAY` while it is open.
-    way: Spring,
-    /// How much there is of what the open panel shows, from 0 to 1.
+    share: Spring,
+    /// How much there is of the open panel if it grows, from 0 to 1.
     shown: Tween,
 }
 
 impl Default for Passage {
     fn default() -> Self {
         Self {
-            way: Spring::resting(0.0),
+            way: Way::default(),
+            share: Spring::resting(0.0),
             shown: Tween::default(),
         }
     }
@@ -95,46 +365,48 @@ impl Default for Passage {
 impl Passage {
     /// Whether it leads to the open panel.
     pub fn opens(&self) -> bool {
-        self.way.target() > 0.0
+        self.share.target() > 0.0
     }
 
     pub fn is_done(&self, now: f64) -> bool {
-        self.way.is_done(now) && self.shown.is_done(now)
+        self.share.is_done(now) && self.shown.is_done(now)
     }
 
-    /// Goes to the open panel, or back to the closed shape.
-    pub fn go(&mut self, open: bool, springs: Option<Springs>, pace: f32, now: f64) {
-        let (period, damping) = springs.unwrap_or((0.0, 1.0));
-        let (way, shown, seconds) = if open {
+    /// Opens or closes the panel in some way, or at once if there is none. If it is on its
+    /// way already, it goes back on that.
+    pub fn go(&mut self, open: bool, way: Option<Way>, springs: Option<Springs>, now: f64) {
+        let (share, shown, seconds) = if open {
             (WAY, 1.0, 0.26)
         } else {
             (0.0, 0.0, 0.14)
         };
-        self.way.pull(way, period, damping, now);
+        let springs = way.and(springs);
+        if let Some(way) = way.filter(|_| self.is_done(now)) {
+            self.way = way;
+        }
+        let springs = springs.map(|springs| Springs {
+            period: springs.period * self.way.time(),
+            damping: if open || self.way.swings_back() {
+                springs.damping
+            } else {
+                1.0
+            },
+            ..springs
+        });
+        Springs::pull(springs, &mut self.share, share, now);
+        let pace = springs.map_or(0.0, |springs| springs.pace);
         self.shown.go(shown, seconds * pace, now);
     }
 
-    /// How far it is, from 0 to 1. A loose spring also goes a little further.
-    pub fn share(&self, now: f64) -> f32 {
-        self.way.at(now) / WAY
-    }
-
-    /// How much there is of what the open panel shows, from 0 to 1.
-    pub fn shown(&self, now: f64) -> f32 {
-        self.shown.at(now)
-    }
-
-    /// The shape between the closed one and the open panel.
-    pub fn body(&self, closed: Rect, open: Rect, now: f64) -> Rect {
-        let share = self.share(now);
-        if share == 1.0 {
-            return open;
-        }
-        let body = closed.mix(open, share);
-        Rect {
-            w: body.w.max(1.0),
-            h: body.h.max(1.0),
-            ..body
+    /// What can be seen of it.
+    pub fn pose(&self, ends: Ends, now: f64) -> Pose {
+        match (self.is_done(now), self.opens()) {
+            (true, true) => Pose::open(ends.open),
+            (true, false) => Pose::closed(ends.closed, ends.open),
+            _ => {
+                let share = self.share.at(now) / WAY;
+                pose(self.way, ends, share, self.shown.at(now))
+            }
         }
     }
 }
@@ -143,45 +415,128 @@ impl Passage {
 mod tests {
     use super::*;
 
-    const SPRINGS: Option<Springs> = Some((0.34, 1.0));
-    const CLOSED: Rect = Rect::new(400.0, 0.0, 200.0, 30.0);
-    const OPEN: Rect = Rect::new(230.0, 0.0, 540.0, 210.0);
+    const ENDS: Ends = Ends {
+        closed: Rect::new(400.0, 0.0, 200.0, 30.0),
+        open: Rect::new(230.0, 0.0, 540.0, 210.0),
+        hangs: true,
+    };
+    const WAYS: [Way; 5] = [Way::Grow, Way::Slide, Way::Zoom, Way::Unfold, Way::Fade];
 
-    #[test]
-    fn it_goes_from_one_shape_to_the_other() {
+    fn springs(motion: Motion) -> Option<Springs> {
+        Springs::new(motion, 1.0)
+    }
+
+    /// One that has just begun to open.
+    fn opening(way: Way, motion: Motion) -> Passage {
         let mut passage = Passage::default();
-        assert_eq!(passage.body(CLOSED, OPEN, 5.0), CLOSED);
-        passage.go(true, SPRINGS, 1.0, 5.0);
-        let mut last = CLOSED;
-        for frame in 0..60 {
-            let now = 5.0 + f64::from(frame) / 60.0;
-            let body = passage.body(CLOSED, OPEN, now);
-            assert!(body.encloses(last), "it only grows");
-            last = body;
-        }
-        assert!(passage.is_done(6.0) && passage.opens());
-        assert_eq!(passage.body(CLOSED, OPEN, 6.0), OPEN);
+        passage.go(true, Some(way), springs(motion), 0.0);
+        passage
     }
 
     #[test]
-    fn it_turns_without_a_jump() {
-        let mut passage = Passage::default();
-        passage.go(true, SPRINGS, 1.0, 0.0);
-        let at = |passage: &Passage, now: f64| (passage.share(now), passage.shown(now));
-        let before = at(&passage, 0.1);
-        let speed = passage.share(0.1) - passage.share(0.099);
-        passage.go(false, SPRINGS, 1.0, 0.1);
-        assert_eq!(at(&passage, 0.1), before);
-        let after = passage.share(0.101) - passage.share(0.1);
-        assert!((speed - after).abs() < 0.001, "{speed}, {after}");
-        assert_eq!(at(&passage, 2.0), (0.0, 0.0));
+    fn every_way_leads_from_the_closed_shape_to_the_open_panel() {
+        for way in WAYS {
+            let passage = opening(way, Motion::Smooth);
+            let mut last = passage.pose(ENDS, 0.0);
+            assert!(last.covers().encloses(ENDS.closed), "{way:?}");
+            for frame in 1..240 {
+                let now = f64::from(frame) / 240.0;
+                let pose = passage.pose(ENDS, now);
+                let (body, before) = (pose.covers(), last.covers());
+                assert!(body.inset(-0.01).encloses(before), "{way:?}: it only grows");
+                assert_eq!(body.y, 0.0, "{way:?}: there is no gap above it");
+                last = pose;
+            }
+            assert!(passage.is_done(1.0) && passage.opens());
+            assert_eq!(last, Pose::open(ENDS.open), "{way:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_jumps() {
+        let motions = [Motion::Smooth, Motion::Snappy, Motion::Bouncy];
+        for (way, motion) in WAYS
+            .iter()
+            .flat_map(|way| motions.map(|motion| (*way, motion)))
+        {
+            let mut passage = opening(way, motion);
+            let mut last = passage.pose(ENDS, 0.0);
+            // Steps are so small that whatever goes on, however fast, is nearly the same.
+            for step in 1..15_000 {
+                let now = f64::from(step) / 10_000.0;
+                // It turns twice on the way.
+                if step == 900 || step == 1300 {
+                    passage.go(step == 1300, Some(Way::Grow), springs(motion), now);
+                }
+                let pose = passage.pose(ENDS, now);
+                let far = |one: &[f32], other: &[f32]| {
+                    let pairs = one.iter().zip(other);
+                    pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+                };
+                // How much can be seen of the open panel, its page and the closed shape.
+                let seen = |pose: &Pose| {
+                    let panel = pose.solid;
+                    [panel * pose.open, panel * pose.page, pose.closed]
+                };
+                let body = |pose: &Pose| [pose.body.x, pose.body.w, pose.body.h];
+                let page = |pose: &Pose| [pose.corner.x, pose.corner.y, pose.size * ENDS.open.w];
+                let mut moved = 0.0_f32;
+                if pose.solid.min(last.solid) > 0.02 {
+                    moved = far(&body(&pose), &body(&last));
+                }
+                if seen(&pose)[1].min(seen(&last)[1]) > 0.02 {
+                    moved = moved.max(far(&page(&pose), &page(&last)));
+                }
+                let changed = far(&seen(&pose), &seen(&last));
+                let case = || format!("{way:?}, {motion:?}, {step}: {last:?}, {pose:?}");
+                assert!(moved < 2.0 && changed < 0.03, "{}", case());
+                last = pose;
+            }
+            assert_eq!(last, Pose::open(ENDS.open), "{way:?}");
+        }
+    }
+
+    #[test]
+    fn it_turns_with_the_speed_it_has() {
+        for way in WAYS {
+            let mut passage = opening(way, Motion::Smooth);
+            let at = |passage: &Passage, now: f64| (passage.share.at(now), passage.shown.at(now));
+            let before = at(&passage, 0.1);
+            let speed = before.0 - at(&passage, 0.099).0;
+            passage.go(false, Some(Way::Fade), springs(Motion::Smooth), 0.1);
+            assert_eq!(passage.way, way, "it goes back on the same way");
+            assert_eq!(at(&passage, 0.1), before);
+            let after = at(&passage, 0.101).0 - before.0;
+            assert!((speed - after).abs() < 0.4, "{speed}, {after}");
+            assert_eq!(
+                passage.pose(ENDS, 2.0),
+                Pose::closed(ENDS.closed, ENDS.open)
+            );
+        }
     }
 
     #[test]
     fn without_time_it_is_there_at_once() {
-        let mut passage = Passage::default();
-        passage.go(true, springs(Motion::Off, 0.0), 0.0, 3.0);
-        assert!(passage.is_done(3.0));
-        assert_eq!(passage.body(CLOSED, OPEN, 3.0), OPEN);
+        let nothing = Springs::new(Motion::Off, 0.0);
+        for (way, springs) in [(Some(Way::Zoom), nothing), (None, springs(Motion::Smooth))] {
+            let mut passage = Passage::default();
+            passage.go(true, way, springs, 3.0);
+            assert!(passage.is_done(3.0));
+            assert_eq!(passage.pose(ENDS, 3.0), Pose::open(ENDS.open));
+        }
+    }
+
+    #[test]
+    fn a_panel_that_slides_leaves_no_line_behind() {
+        let gone = pose(Way::Slide, ENDS, 0.004, 0.0);
+        assert_eq!(gone, Pose::closed(ENDS.closed, ENDS.open));
+        let island = Ends {
+            closed: ENDS.closed.shifted(0.0, 6.0),
+            open: ENDS.open.shifted(0.0, 6.0),
+            hangs: false,
+        };
+        let half = pose(Way::Slide, island, 0.5, 0.5);
+        assert_eq!(half.body.size(), island.open.size(), "all of it moves");
+        assert!(half.body.bottom() > 0.0 && half.body.y < 0.0);
     }
 }

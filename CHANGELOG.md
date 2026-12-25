@@ -63,6 +63,9 @@ Versioning](https://semver.org/).
   the second button, which can copy them, too.
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
   goes.
+- *Opening* and *Closing*, two settings for the way the panel comes and goes. It grows out of
+  its closed shape as before, or it slides down from the edge of the screen, zooms, unfolds
+  or fades, and it goes back in any of these ways.
 - A notice when the battery is low: at 20% and once more at 10%, with the time that is left.
   It also comes through while an app is in full screen. *Low battery* and *Very low battery*
   in the settings of the panel change the levels or switch them off.
@@ -132,6 +135,8 @@ Versioning](https://semver.org/).
   file managers do. Before, a file of 1 GB was only 0.93 GB of traffic.
 - Very long notes open, scroll and take what you type almost as quickly as short ones, and
   need a fraction of the memory. Before, every letter had all of the text laid out again.
+- What has no room yet while the panel opens, and none any more while it closes, fades out
+  at the lower edge. Before, it was cut off there.
 - On a narrow panel, there is one of the two at a time: the note, or the list of all notes.
   *Notes*, above the note, leads to the list. Before, they were beside each other, and the
   note had room for a word or two.
