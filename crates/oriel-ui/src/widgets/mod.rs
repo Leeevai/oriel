@@ -1,6 +1,7 @@
 //! The parts that pages are made of.
 
 mod buttons;
+mod changing;
 mod field;
 mod graph;
 mod menu;
@@ -14,6 +15,7 @@ mod tip;
 mod visualizer;
 
 pub use buttons::Tone;
+pub(crate) use changing::Changing;
 pub(crate) use field::Editing;
 pub use field::Field;
 pub(crate) use menu::Menu;

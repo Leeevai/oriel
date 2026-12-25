@@ -9,7 +9,7 @@
 use crate::{
     Button, Event, Key, Look, Pointer,
     motion::{FRAME, Tween},
-    widgets::{Editing, Menu, Scroll, Tip},
+    widgets::{Changing, Editing, Menu, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Point, Rect, Shape, TextStyle};
 use std::{
@@ -60,8 +60,9 @@ pub struct Memory {
     tweens: HashMap<Id, (Tween, u32)>,
     /// When widgets appeared.
     appeared: HashMap<Id, (f64, u32)>,
+    pub(crate) changing: HashMap<Id, Changing>,
     /// Counts paint passes.
-    frame: u32,
+    pub(crate) frame: u32,
     pub(crate) scrolls: HashMap<Id, Scroll>,
     /// The text field that is being edited.
     pub(crate) editing: Option<Editing>,
@@ -434,6 +435,7 @@ impl<'a> Ui<'a> {
             let frame = self.memory.frame;
             self.memory.tweens.retain(|_, (_, used)| *used == frame);
             self.memory.appeared.retain(|_, (_, used)| *used == frame);
+            self.memory.changing.retain(|_, text| text.frame == frame);
             self.memory.frame = frame.wrapping_add(1);
         }
     }

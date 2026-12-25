@@ -1,6 +1,6 @@
 //! Titles that are too long.
 
-use crate::{Id, Ui};
+use crate::{Id, Ui, motion::FRAME};
 use oriel_draw::{Align, Edges, Rect, TextStyle};
 use std::hash::Hash;
 
@@ -55,7 +55,7 @@ impl Ui<'_> {
             self.text(area, text, style);
             return;
         };
-        self.redraw_at(self.now() + rests.max(1.0 / 40.0), area);
+        self.redraw_at(self.now() + rests.max(FRAME), area);
         let (offset, far) = (offset as f32, far as f32);
         self.clipped(area, |ui| {
             let edges = Edges {
