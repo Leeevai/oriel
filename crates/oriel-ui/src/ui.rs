@@ -143,6 +143,8 @@ pub struct Ui<'a> {
     now: f64,
     /// The area in which widgets can be seen.
     clip: Rect,
+    /// The area that cuts off what is outside of it, whatever of it is painted now.
+    bounds: Rect,
     /// The widget that turned out to be under the pointer in this pass.
     under: Option<(Id, Rect)>,
     /// Whether something on top of the widgets gets the pointer.
@@ -193,6 +195,7 @@ impl<'a> Ui<'a> {
             painting,
             now,
             clip: area,
+            bounds: EVERYWHERE,
             under: None,
             covered,
             kept,
@@ -232,12 +235,13 @@ impl<'a> Ui<'a> {
 
     /// Runs `content` so that nothing of it shows outside `area`.
     pub fn clipped<R>(&mut self, area: Rect, content: impl FnOnce(&mut Self) -> R) -> R {
-        let (saved, clip) = (self.canvas.save(), self.clip);
+        let (saved, clip, bounds) = (self.canvas.save(), self.clip, self.bounds);
         self.canvas.clip(area);
         self.clip = clip.intersect(area);
+        self.bounds = bounds.intersect(area);
         let result = content(self);
         self.canvas.restore(saved);
-        self.clip = clip;
+        (self.clip, self.bounds) = (clip, bounds);
         result
     }
 
@@ -402,7 +406,9 @@ impl<'a> Ui<'a> {
     pub fn focus_ring(&mut self, response: &Response, area: Rect, radius: f32) {
         if response.focused {
             let color = self.look.accent;
-            let shape = Shape::Rounded(area.inset(-2.0), (radius + 2.0).into());
+            // In a list, all of the frame stays inside of it.
+            let frame = area.inset(-3.0).intersect(self.bounds.inset(0.75));
+            let shape = Shape::Rounded(frame, (radius + 3.0).into());
             self.canvas.outline(shape, 1.5, color);
         }
     }
