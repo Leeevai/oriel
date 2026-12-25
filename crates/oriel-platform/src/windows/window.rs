@@ -13,6 +13,7 @@ use windows::{
         UI::{
             Controls::WM_MOUSELEAVE,
             Input::{
+                HRAWINPUT,
                 Ime::{
                     CANDIDATEFORM, CFS_CANDIDATEPOS, HIMC, IACE_DEFAULT,
                     ISC_SHOWUICOMPOSITIONWINDOW, ImmAssociateContextEx, ImmGetContext,
@@ -22,16 +23,17 @@ use windows::{
                     INPUT, ReleaseCapture, SendInput, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
                     TrackMouseEvent,
                 },
+                RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetMessagePos,
                 GetMessageTime, HTCLIENT, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, KillTimer,
                 LoadCursorW, MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW,
                 SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SetCoalescableTimer, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow,
                 WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
                 WM_DPICHANGED, WM_ENDSESSION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-                WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KILLFOCUS,
+                WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_INPUT, WM_KEYDOWN, WM_KILLFOCUS,
                 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
                 WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SYSCHAR,
                 WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
@@ -48,6 +50,8 @@ pub(crate) const DELIVER: u32 = WM_APP;
 pub(crate) const FRAME: u32 = WM_APP + 1;
 /// The timer for what happens later.
 const LATER: usize = 1;
+/// What mice are called among all devices that people use: a page and a number.
+const MICE: (u16, u16) = (1, 2);
 
 pub(crate) struct Window {
     handle: HWND,
@@ -165,6 +169,18 @@ impl Window {
         }
     }
 
+    /// Has the system tell of everything that mice do, also over other windows, or
+    /// stop doing so.
+    pub fn watch_mice(&self, on: bool) {
+        let mice = RAWINPUTDEVICE {
+            usUsagePage: MICE.0,
+            usUsage: MICE.1,
+            dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+            hwndTarget: if on { self.handle } else { HWND::default() },
+        };
+        unsafe { RegisterRawInputDevices(&[mice], size_of::<RAWINPUTDEVICE>() as u32) }.ok();
+    }
+
     /// Takes the keyboard, or gives it back to whoever had it.
     pub fn take_keys(&mut self, needed: Keyboard) {
         let front = unsafe { GetForegroundWindow() };
@@ -236,13 +252,18 @@ pub(crate) fn show_pointer(pointer: Pointer) {
     unsafe { SetCursor(LoadCursorW(None, shape).ok()) };
 }
 
+/// Two halves of a number that are a place.
+fn halves(both: u32) -> POINT {
+    POINT {
+        x: i32::from(both as i16),
+        y: i32::from((both >> 16) as i16),
+    }
+}
+
 /// The place that comes with a message of the mouse, among the pixels of all
 /// screens.
 fn place(window: HWND, lparam: LPARAM) -> POINT {
-    let mut at = POINT {
-        x: i32::from(lparam.0 as i16),
-        y: i32::from((lparam.0 >> 16) as i16),
-    };
+    let mut at = halves(lparam.0 as u32);
     unsafe { ClientToScreen(window, &mut at) }.ok().ok();
     at
 }
@@ -284,6 +305,14 @@ unsafe extern "system" fn answer(
             let turned = (wparam.0 >> 16) as i16;
             let event = events::scrolled(turned, message == WM_MOUSEHWHEEL);
             with(move |runtime| runtime.event(event));
+        }
+        WM_INPUT => {
+            if events::is_press(HRAWINPUT(lparam.0 as *mut _)) {
+                let at = halves(unsafe { GetMessagePos() });
+                with(move |runtime| runtime.pressed_anywhere(at));
+            }
+            // The system has something to clean up.
+            return unsafe { DefWindowProcW(window, message, wparam, lparam) };
         }
         WM_SETCURSOR if lparam.0 as u16 == HTCLIENT as u16 => {
             with(|runtime| show_pointer(runtime.host.pointer));

@@ -5,6 +5,7 @@ use windows::Win32::{
     Foundation::{HWND, POINT},
     UI::{
         Input::{
+            GetRawInputData, HRAWINPUT,
             Ime::{
                 GCS_COMPSTR, GCS_RESULTSTR, IME_COMPOSITION_STRING, ImmGetCompositionStringW,
                 ImmGetContext, ImmReleaseContext,
@@ -15,9 +16,11 @@ use windows::Win32::{
                 VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_PRIOR, VK_RETURN,
                 VK_RIGHT, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP,
             },
+            RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEMOUSE,
         },
         WindowsAndMessaging::{
-            GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK, SPI_GETWHEELSCROLLCHARS,
+            GetSystemMetrics, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_DOWN,
+            RI_MOUSE_RIGHT_BUTTON_DOWN, SM_CXDOUBLECLK, SM_CYDOUBLECLK, SPI_GETWHEELSCROLLCHARS,
             SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
         },
     },
@@ -39,6 +42,22 @@ pub(crate) fn held() -> Modifiers {
         alt: down(VK_MENU),
         command: down(VK_LWIN) || down(VK_RWIN),
     }
+}
+
+/// Whether a button of a mouse was pressed, in what the system says about all input.
+pub(crate) fn is_press(input: HRAWINPUT) -> bool {
+    let mut said = RAWINPUT::default();
+    let (to, mut size) = (Some((&raw mut said).cast()), size_of::<RAWINPUT>() as u32);
+    let header = size_of::<RAWINPUTHEADER>() as u32;
+    let read = unsafe { GetRawInputData(input, RID_INPUT, to, &mut size, header) };
+    // It is as much as it can be if it failed.
+    if read == u32::MAX || said.header.dwType != RIM_TYPEMOUSE.0 {
+        return false;
+    }
+    let buttons = unsafe { said.data.mouse.Anonymous.Anonymous.usButtonFlags };
+    let presses =
+        RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN;
+    u32::from(buttons) & presses != 0
 }
 
 /// A wheel turned, or fingers moved on a trackpad: up and down, or `across`.

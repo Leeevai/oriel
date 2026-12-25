@@ -213,6 +213,14 @@ impl Runtime {
         }
     }
 
+    /// A button is pressed somewhere on the screens.
+    fn pressed_anywhere(&mut self, at: POINT) {
+        let at = self.host.locate(at);
+        if !at.is_some_and(|at| self.host.body.contains(at)) {
+            self.event(Event::PressedOutside);
+        }
+    }
+
     fn key(&mut self, code: u16, held: Modifiers) {
         let recording = match self.host.keyboard {
             Keyboard::Nothing => return,
@@ -401,5 +409,11 @@ impl Host for WinHost {
         false
     }
 
-    fn watch_clicks(&mut self, _on: bool) {}
+    fn watch_clicks(&mut self, on: bool) {
+        self.window.watch_mice(on);
+        if on {
+            // It opens. Others may have come above it since.
+            self.window.raise();
+        }
+    }
 }
