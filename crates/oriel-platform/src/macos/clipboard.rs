@@ -5,14 +5,14 @@ use crate::{Clip, Message, Proxy, Text};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::{
-    ClassType,
+    ClassType, available,
     rc::{Retained, autoreleasepool},
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeHTML,
-    NSPasteboardTypePNG, NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF,
-    NSPasteboardURLReadingFileURLsOnlyKey, NSPasteboardWriting, NSWorkspace,
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardAccessBehavior,
+    NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeRTF, NSPasteboardTypeString,
+    NSPasteboardTypeTIFF, NSPasteboardURLReadingFileURLsOnlyKey, NSPasteboardWriting, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSTimer, NSURL};
 use std::{cell::Cell, ptr::NonNull, rc::Rc};
@@ -42,6 +42,16 @@ const TRANSIENT: [&str; 5] = [
 ];
 /// What every PNG file begins with.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// What a look at the pasteboard brings.
+enum Look {
+    /// Something to keep, and whether it is a secret.
+    Found(Found, bool),
+    /// Nothing yet. It may be cleared already for something large that is still on its way.
+    Nothing,
+    /// Nothing to keep, and nothing to wait for.
+    Unwanted,
+}
 
 /// What was found on the pasteboard.
 enum Found {
@@ -101,6 +111,9 @@ struct Board {
     seen: Cell<isize>,
     /// How often it was read in vain, and the count it had then.
     tried: Cell<(isize, u8)>,
+    /// Whether it is being read. Should macOS ask somebody whether that is fine, the
+    /// program goes on meanwhile, but whatever it does with the pasteboard would end it.
+    reading: Cell<bool>,
     /// Large pictures take a while, and what is copied after them comes after them.
     queue: DispatchRetained<DispatchQueue>,
     proxy: Proxy,
@@ -113,6 +126,7 @@ impl Board {
             pasteboard,
             seen: Cell::new(count),
             tried: Cell::new((count, 0)),
+            reading: Cell::new(false),
             queue: DispatchQueue::new("oriel.clipboard", None),
             proxy,
         }
@@ -124,7 +138,7 @@ impl Board {
 
     /// Has the pasteboard read in a moment, if it changed.
     fn look(self: &Rc<Self>) {
-        if self.has_news() {
+        if !self.reading.get() && self.has_news() {
             let (board, count) = (self.clone(), self.pasteboard.changeCount());
             after(SETTLES, false, move || board.read(count));
         }
@@ -135,23 +149,26 @@ impl Board {
         if !self.has_news() {
             return;
         }
+        self.reading.set(true);
         let found = look(&self.pasteboard);
+        self.reading.set(false);
         if self.pasteboard.changeCount() != count {
             // Something else has come in the meantime. It needs its moment, too.
             self.look();
             return;
         }
-        let Some((found, concealed)) = found else {
-            // It may be cleared already for something large that is still on its way.
+        if let Look::Nothing = found {
             let (before, tries) = self.tried.get();
             let tries = if before == count { tries + 1 } else { 1 };
             self.tried.set((count, tries));
-            if tries == TRIES {
-                self.seen.set(count);
+            if tries < TRIES {
+                return;
             }
+        }
+        self.seen.set(count);
+        let Look::Found(found, concealed) = found else {
             return;
         };
-        self.seen.set(count);
         let (app, proxy) = (in_front(), self.proxy.clone());
         self.queue.exec_async(move || {
             if let Some(clip) = found.clip() {
@@ -165,25 +182,35 @@ impl Board {
     }
 }
 
-/// What is on a pasteboard, if it is anything to keep, and whether it is a secret.
-fn look(pasteboard: &NSPasteboard) -> Option<(Found, bool)> {
-    let types = pasteboard.types()?;
+/// What is on a pasteboard now.
+fn look(pasteboard: &NSPasteboard) -> Look {
+    let Some(types) = pasteboard.types().filter(|types| !types.is_empty()) else {
+        return Look::Nothing;
+    };
     let has = |marks: &[&str]| {
         let mut kinds = types.iter().map(|kind| kind.to_string());
         kinds.any(|kind| marks.contains(&kind.as_str()))
     };
     if has(&TRANSIENT) {
-        return None;
+        return Look::Unwanted;
     }
-    let concealed = has(&CONCEALED);
-    let clip = files(pasteboard)
+    let found = files(pasteboard)
         .map(Clip::Files)
-        .or_else(|| styled(pasteboard).map(Clip::Text));
-    let found = match clip {
-        Some(clip) => Found::Clip(clip),
-        None => Found::Picture(picture(pasteboard, &types)?),
-    };
-    Some((found, concealed))
+        .or_else(|| styled(pasteboard).map(Clip::Text))
+        .map(Found::Clip)
+        .or_else(|| picture(pasteboard, &types).map(Found::Picture));
+    match found {
+        Some(found) => Look::Found(found, has(&CONCEALED)),
+        None if asks(pasteboard) => Look::Unwanted,
+        None => Look::Nothing,
+    }
+}
+
+/// Whether macOS asks before Oriel may read what others copied, or does not let it. It
+/// would ask every time that something is read.
+fn asks(pasteboard: &NSPasteboard) -> bool {
+    available!(macos = 15.4)
+        && pasteboard.accessBehavior() != NSPasteboardAccessBehavior::AlwaysAllow
 }
 
 /// The name of the application in front.
@@ -297,9 +324,12 @@ pub(crate) fn write(clip: &Clip) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_foundation::ns_string;
+    use objc2_foundation::{NSDate, NSRunLoop, ns_string};
     use oriel_draw::{Picture, Pixmap};
-    use std::{sync::mpsc::channel, time::Duration};
+    use std::{
+        sync::mpsc::channel,
+        time::{Duration, Instant},
+    };
 
     const SOON: Duration = Duration::from_secs(20);
 
@@ -328,8 +358,9 @@ mod tests {
         for (kind, file) in unsafe { [(NSPasteboardTypePNG, data), (NSPasteboardTypeTIFF, tiff)] } {
             with_pasteboard(|own| {
                 own.setData_forType(Some(&file), kind);
-                let (found, concealed) = look(own).unwrap();
-                assert!(!concealed);
+                let Look::Found(found, false) = look(own) else {
+                    panic!("it is there, and no secret");
+                };
                 let Some(Clip::Image { png, width, height }) = found.clip() else {
                     panic!("it is a picture");
                 };
@@ -384,24 +415,54 @@ mod tests {
     }
 
     #[test]
+    fn it_is_left_alone_while_somebody_is_asked() {
+        with_pasteboard(|own| {
+            let (sender, receiver) = channel();
+            let proxy = Proxy::new(move |message| sender.send(message).unwrap());
+            let board = Rc::new(Board::new(own.clone(), proxy));
+            own.clearContents();
+            own.setString_forType(ns_string!("new"), unsafe { NSPasteboardTypeString });
+            let hears_something = |most: Duration| {
+                let start = Instant::now();
+                while start.elapsed() < most {
+                    let soon = NSDate::dateWithTimeIntervalSinceNow(SETTLES);
+                    NSRunLoop::currentRunLoop().runUntilDate(&soon);
+                    board.queue.exec_sync(|| {});
+                    if receiver.try_recv().is_ok() {
+                        return true;
+                    }
+                }
+                false
+            };
+            board.reading.set(true);
+            board.look();
+            assert!(!hears_something(Duration::from_millis(300)));
+            board.reading.set(false);
+            board.look();
+            assert!(hears_something(SOON), "it is still there after the answer");
+        });
+    }
+
+    #[test]
     fn what_password_managers_copy_is_a_secret() {
         let copied = |marks: &[&str]| {
-            let mut found = None;
+            let mut found = Look::Nothing;
             with_pasteboard(|own| {
                 own.setString_forType(ns_string!("hunter2"), unsafe { NSPasteboardTypeString });
                 for mark in marks {
                     own.setString_forType(ns_string!(""), &NSString::from_str(mark));
                 }
-                found = look(own).map(|(_, concealed)| concealed);
+                found = look(own);
             });
             found
         };
-        assert_eq!(copied(&[]), Some(false));
+        assert!(matches!(copied(&[]), Look::Found(_, false)));
         for mark in CONCEALED {
-            assert_eq!(copied(&[mark]), Some(true), "{mark}");
+            assert!(matches!(copied(&[mark]), Look::Found(_, true)), "{mark}");
         }
         for mark in TRANSIENT {
-            assert_eq!(copied(&[mark, CONCEALED[0]]), None, "{mark}");
+            let both = copied(&[mark, CONCEALED[0]]);
+            assert!(matches!(both, Look::Unwanted), "{mark}");
         }
     }
 }
