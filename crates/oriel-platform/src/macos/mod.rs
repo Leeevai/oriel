@@ -5,6 +5,7 @@ mod events;
 mod media;
 mod present;
 mod screens;
+mod share;
 mod window;
 
 use crate::{Clip, Display, Handler, Host, Message, Preferences, Proxy, Wanted, sampler::Sampler};
@@ -379,6 +380,10 @@ impl Host for MacHost {
 
     fn paste(&mut self) -> Option<String> {
         clipboard::text(&NSPasteboard::generalPasteboard())
+    }
+
+    fn open(&mut self, path: &str) {
+        share::open(path);
     }
 }
 

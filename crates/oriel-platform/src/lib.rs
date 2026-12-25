@@ -213,6 +213,8 @@ pub trait Host {
     fn copy(&mut self, clip: &Clip);
     /// The text on the clipboard, if there is any.
     fn paste(&mut self) -> Option<String>;
+    /// Opens a file with the application for it.
+    fn open(&mut self, path: &str);
 }
 
 /// Runs a program until it quits.

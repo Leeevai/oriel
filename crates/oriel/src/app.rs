@@ -231,6 +231,7 @@ impl App {
                 }
             }
             Action::Shelve(paths) => self.shelve(&paths),
+            Action::Open(path) => host.open(&path),
             Action::Unshelve(id) => {
                 self.state.shelf.remove(id);
             }
@@ -659,6 +660,10 @@ mod tests {
                 Some(Clip::Text(text)) => Some(text.clone()),
                 _ => None,
             }
+        }
+
+        fn open(&mut self, path: &str) {
+            self.asked.push(format!("open {path}"));
         }
     }
 
