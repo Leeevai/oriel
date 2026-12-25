@@ -3,6 +3,7 @@
 use objc2_foundation::{NSFileManager, NSString};
 use oriel_core::launcher::App;
 use std::{
+    collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -28,6 +29,10 @@ pub(crate) fn installed() -> Vec<App> {
     }
     let others = OTHERS.iter().map(PathBuf::from);
     paths.extend(others.filter(|path| path.exists()));
+    // Some are there twice, because of a link to them.
+    paths.sort_by_key(|path| path.as_os_str().len());
+    let mut known = HashSet::new();
+    paths.retain(|path| fs::canonicalize(path).is_ok_and(|real| known.insert(real)));
     let manager = NSFileManager::defaultManager();
     let app = |path: PathBuf| {
         let path = path.into_os_string().into_string().ok()?;
@@ -49,9 +54,10 @@ fn look_in(folder: &Path, depth: u32, found: &mut Vec<PathBuf>) {
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
-        if path.extension().is_some_and(|extension| extension == "app") {
+        let extension = path.extension().unwrap_or_default();
+        if extension == "app" {
             found.push(path);
-        } else if depth > 1 && path.is_dir() {
+        } else if depth > 1 && extension != "bundle" && path.is_dir() {
             look_in(&path, depth - 1, found);
         }
     }
@@ -72,6 +78,20 @@ mod tests {
         // Those in folders are found too.
         let terminal = "/System/Applications/Utilities/Terminal.app";
         assert!(apps.iter().any(|app| app.path == terminal));
+    }
+
+    #[test]
+    fn applications_inside_of_others_and_links_are_left_out() {
+        let folder = env::temp_dir().join(format!("oriel-apps-{}", std::process::id()));
+        for path in ["One.app/Helper.app", "Suite/Two.app", "Thing.bundle/No.app"] {
+            fs::create_dir_all(folder.join(path)).unwrap();
+        }
+        let mut found = Vec::new();
+        look_in(&folder, DEPTH, &mut found);
+        fs::remove_dir_all(&folder).unwrap();
+        found.sort();
+        let expected = ["One.app", "Suite/Two.app"].map(|path| folder.join(path));
+        assert_eq!(found, expected);
     }
 
     #[test]
