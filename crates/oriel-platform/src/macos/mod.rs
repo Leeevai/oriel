@@ -2,6 +2,7 @@
 
 mod apps;
 mod calendar;
+mod camera;
 mod clipboard;
 mod events;
 mod keys;
@@ -19,7 +20,7 @@ mod tray;
 mod window;
 
 use crate::{
-    Clip, Display, Frame, Handler, Host, Message, Preferences, Proxy, Request, Wanted,
+    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock,
     runtime::{self, Runtime, with},
     sampler::Sampler,
@@ -143,6 +144,7 @@ pub(crate) struct MacHost {
     sampler: Option<Sampler>,
     clipboard: Option<clipboard::Watcher>,
     calendar: Option<calendar::Watcher>,
+    camera: Option<camera::Camera>,
     tray: Option<tray::Tray>,
     shortcuts: Option<keys::Shortcuts>,
     /// What the system is asked to tell about itself.
@@ -181,6 +183,7 @@ impl MacHost {
             sampler: None,
             clipboard: None,
             calendar: None,
+            camera: None,
             tray: None,
             shortcuts: None,
             _power: power::Observers::start(),
@@ -403,6 +406,16 @@ impl Host for MacHost {
             .calendar
             .get_or_insert_with(|| calendar::Watcher::start(proxy));
         watcher.read(days);
+    }
+
+    fn watch_camera(&mut self, lens: Option<&Lens>) {
+        let same = |lens| self.camera.as_ref().is_some_and(|on| on.change(lens));
+        if lens.is_some_and(same) {
+            return;
+        }
+        // One has to be off before another one goes on.
+        self.camera = None;
+        self.camera = lens.map(|lens| camera::Camera::start(lens, self.proxy()));
     }
 
     fn boot_id(&self) -> String {

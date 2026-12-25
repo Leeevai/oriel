@@ -1280,7 +1280,7 @@ impl Handler for App {
                     self.look_ahead();
                 }
             }
-            Message::Note(_) => {}
+            Message::Camera(_) | Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
                 self.state.stats = Some(*snapshot);

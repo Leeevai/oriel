@@ -28,6 +28,10 @@
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>Oriel shows what the camera sees while its mirror is open. It never keeps a picture.</string>
+    <key>NSCameraUseContinuityCameraDeviceType</key>
+    <true/>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Oriel shows your next events in its panel. It never changes them.</string>
     <key>NSHighResolutionCapable</key>

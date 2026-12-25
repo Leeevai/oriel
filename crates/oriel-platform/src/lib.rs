@@ -8,6 +8,8 @@
 
 #![warn(missing_docs)]
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod camera;
 mod clock;
 mod drives;
 mod gpu;
@@ -29,6 +31,7 @@ mod socket;
 mod windows;
 mod zone;
 
+pub use camera::{Film, Lens, Sight};
 pub use line::{Answer, Line, Said, ask};
 pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
@@ -227,6 +230,8 @@ pub enum Message {
         /// The answer.
         answer: translate::Answer,
     },
+    /// What the camera does, while it is watched.
+    Camera(Sight),
     /// The languages that can be translated.
     Languages(Vec<&'static str>),
     /// The notes that were found in their folder.
@@ -365,6 +370,9 @@ pub trait Host {
     /// Reports what the calendar of the system has on these days as
     /// [`Message::Calendar`], now and after every change, or stops doing so.
     fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>);
+    /// Turns a camera on and reports what it sees as [`Message::Camera`], changes what
+    /// is needed from it, or turns it off.
+    fn watch_camera(&mut self, _lens: Option<&Lens>) {}
     /// A name for this start of the computer, the same until it restarts.
     fn boot_id(&self) -> String;
     /// Puts something on the clipboard.
