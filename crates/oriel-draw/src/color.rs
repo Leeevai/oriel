@@ -45,16 +45,6 @@ impl Color {
         }
     }
 
-    /// Writes `#rrggbb`, or `#rrggbbaa` when the colour is not opaque.
-    pub fn to_hex(self) -> String {
-        let Self { r, g, b, a } = self;
-        if a == 255 {
-            format!("#{r:02x}{g:02x}{b:02x}")
-        } else {
-            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-        }
-    }
-
     /// The same colour with its alpha multiplied by `factor`.
     pub fn faded(self, factor: f32) -> Self {
         let a = f32::from(self.a) * factor.clamp(0.0, 1.0);
@@ -196,14 +186,6 @@ mod tests {
         for text in ["", "#", "#12", "#12345", "#gggggg", "ééé", "##fff"] {
             assert_eq!(Color::from_hex(text), None, "{text}");
         }
-    }
-
-    #[test]
-    fn hex_round_trips() {
-        for color in [Color::rgb(0, 9, 255), Color::rgba(17, 34, 51, 68)] {
-            assert_eq!(Color::from_hex(&color.to_hex()), Some(color));
-        }
-        assert_eq!(Color::WHITE.to_hex(), "#ffffff");
     }
 
     #[test]

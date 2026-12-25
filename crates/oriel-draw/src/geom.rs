@@ -164,17 +164,6 @@ impl Rect {
         )
     }
 
-    /// The rectangle part of the way from this one to `other`.
-    pub fn lerp(self, other: Self, t: f32) -> Self {
-        let mix = |from: f32, to: f32| from + (to - from) * t;
-        Self::new(
-            mix(self.x, other.x),
-            mix(self.y, other.y),
-            mix(self.w, other.w),
-            mix(self.h, other.h),
-        )
-    }
-
     /// Takes a strip of width `w` off the left side and returns it.
     pub fn cut_left(&mut self, w: f32) -> Self {
         let w = w.clamp(0.0, self.w.max(0.0));
@@ -366,9 +355,8 @@ mod tests {
     }
 
     #[test]
-    fn centers_and_interpolates() {
+    fn centers() {
         assert_eq!(BOX.centered(10.0, 10.0), Rect::new(20.0, 35.0, 10.0, 10.0));
-        assert_eq!(BOX.lerp(BOX.shifted(10.0, 0.0), 0.5), BOX.shifted(5.0, 0.0));
     }
 
     #[test]

@@ -71,13 +71,6 @@ impl MediaState {
         })
     }
 
-    /// Progress through the track at `now_ms` in `0.0..=1.0`, when the length is known.
-    pub fn progress_at(&self, now_ms: u64) -> Option<f64> {
-        let duration = self.duration.filter(|d| *d > 0.0)?;
-        let elapsed = self.elapsed_at(now_ms)?;
-        Some((elapsed / duration).clamp(0.0, 1.0))
-    }
-
     /// Whether both are about the same track. Players may fill in the artist and
     /// the album a moment after the title.
     pub fn same_track(&self, other: &MediaState) -> bool {
@@ -253,18 +246,6 @@ mod tests {
             ..playing()
         };
         assert_eq!(state.elapsed_at(1_001_000), Some(51.0));
-    }
-
-    #[test]
-    fn progress_is_a_fraction() {
-        let state = playing();
-        assert_eq!(state.progress_at(1_000_000), Some(0.25));
-        assert_eq!(state.progress_at(1_000_000 + 10_000_000), Some(1.0));
-        let state = MediaState {
-            duration: Some(0.0),
-            ..playing()
-        };
-        assert_eq!(state.progress_at(1_000_000), None);
     }
 
     #[test]

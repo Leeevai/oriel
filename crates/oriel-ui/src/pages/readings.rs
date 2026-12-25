@@ -615,10 +615,8 @@ mod tests {
             ..StatsSnapshot::default()
         };
         state.stats = Some(cpu(30.0));
-        assert_eq!(
-            read(Metric::Cpu, &state, &look).unwrap().color.to_hex(),
-            "#ff9f0a"
-        );
+        let orange = Color::rgb(0xff, 0x9f, 0x0a);
+        assert_eq!(read(Metric::Cpu, &state, &look).unwrap().color, orange);
         state.stats = Some(cpu(97.0));
         assert_eq!(read(Metric::Cpu, &state, &look).unwrap().color, look.bad);
         let battery = |percent, state| BatteryInfo {

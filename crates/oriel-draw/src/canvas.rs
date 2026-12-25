@@ -127,15 +127,6 @@ impl<'a> Canvas<'a> {
         self.smooth = smooth.clamp(0.0, 1.0);
     }
 
-    /// Runs `draw`, then undoes its [`clip`](Self::clip),
-    /// [`shift`](Self::shift) and [`fade`](Self::fade).
-    pub fn scoped<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
-        let state = self.save();
-        let result = draw(self);
-        self.restore(state);
-        result
-    }
-
     /// The current [`clip`](Self::clip), [`shift`](Self::shift) and
     /// [`fade`](Self::fade), to go back to with [`restore`](Self::restore).
     pub fn save(&self) -> State {
@@ -876,16 +867,16 @@ mod tests {
     }
 
     #[test]
-    fn a_scope_ends() {
+    fn what_was_saved_comes_back() {
         let map = draw(1.0, |canvas| {
-            canvas.scoped(|canvas| {
-                canvas.shift(10.0, 0.0);
-                canvas.clip(Rect::new(0.0, 0.0, 2.0, 2.0));
-                canvas.fade(0.5);
-                assert!(canvas.shows(Rect::new(1.0, 1.0, 9.0, 9.0)));
-                assert!(!canvas.shows(Rect::new(2.0, 2.0, 9.0, 9.0)));
-                canvas.rect(Rect::new(0.0, 0.0, 9.0, 9.0), RED);
-            });
+            let state = canvas.save();
+            canvas.shift(10.0, 0.0);
+            canvas.clip(Rect::new(0.0, 0.0, 2.0, 2.0));
+            canvas.fade(0.5);
+            assert!(canvas.shows(Rect::new(1.0, 1.0, 9.0, 9.0)));
+            assert!(!canvas.shows(Rect::new(2.0, 2.0, 9.0, 9.0)));
+            canvas.rect(Rect::new(0.0, 0.0, 9.0, 9.0), RED);
+            canvas.restore(state);
             canvas.rect(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
         });
         assert_eq!((map.row(0)[0], map.row(1)[1]), (0xFFFF_0000, 0));

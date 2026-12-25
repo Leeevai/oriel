@@ -87,20 +87,11 @@ impl Shelf {
         self.items.is_empty()
     }
 
-    pub fn max_items(&self) -> usize {
-        self.max_items
-    }
-
     pub fn set_max_items(&mut self, max_items: usize) {
         self.max_items = max_items.max(1);
         while self.items.len() > self.max_items {
             self.items.remove(0);
         }
-    }
-
-    /// Total size of everything on the shelf in bytes.
-    pub fn total_size(&self) -> u64 {
-        self.items.iter().map(|i| i.size).sum()
     }
 }
 
@@ -115,8 +106,7 @@ mod tests {
         assert_eq!(shelf.add("/tmp/report.pdf", 10, false, 2), None);
         assert_eq!(shelf.add("", 0, false, 2), None);
         assert_eq!(shelf.items()[0].name, "report.pdf");
-        assert_eq!(shelf.len(), 1);
-        assert_eq!(shelf.total_size(), 10);
+        assert_eq!((shelf.len(), shelf.items()[0].size), (1, 10));
     }
 
     #[test]
@@ -128,7 +118,8 @@ mod tests {
         assert_eq!(shelf.paths(), vec!["/b", "/c"]);
         shelf.set_max_items(1);
         assert_eq!(shelf.paths(), vec!["/c"]);
-        assert_eq!(Shelf::new(0).max_items(), 1);
+        shelf.set_max_items(0);
+        assert_eq!(shelf.len(), 1, "there is always room for one");
     }
 
     #[test]
