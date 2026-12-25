@@ -9,5 +9,7 @@
 #![warn(missing_docs)]
 
 mod color;
+mod geom;
 
 pub use color::Color;
+pub use geom::{Point, Rect, Size};
