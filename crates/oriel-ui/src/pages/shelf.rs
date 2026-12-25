@@ -6,6 +6,8 @@ use oriel_draw::{Align, Icon, Rect};
 
 const TILE: f32 = 72.0;
 const GAP: f32 = 6.0;
+/// How far the pointer goes with the button held before a file is dragged.
+const DRAG_START: f32 = 8.0;
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     if panel.local.dropping {
@@ -53,6 +55,16 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
     ui.tip(&response, tile, &item.path);
     if response.pressed == Some(2) {
         panel.actions.push(Action::Open(item.path.clone()));
+    }
+    if let Some(at) = response.drag {
+        let started = *panel.local.press.get_or_insert(at);
+        if started.distance(at) > DRAG_START && !panel.local.dragging {
+            panel.local.dragging = true;
+            panel.actions.push(Action::Drag(vec![item.path.clone()]));
+        }
+    } else if response.hovered || !response.held {
+        panel.local.press = None;
+        panel.local.dragging = false;
     }
     if response.hovered {
         let corner = Rect::new(tile.right() - 22.0, tile.y + 2.0, 20.0, 20.0);
@@ -201,5 +213,27 @@ mod tests {
             draw(ui, AREA, &state, &mut panel)
         });
         assert_eq!(panel.actions, [Action::ClearShelf]);
+    }
+
+    #[test]
+    fn pulling_a_file_away_drags_it_once() {
+        let (state, mut panel) = with_files(&["a.txt"]);
+        let mut bench = Bench::new(500, 110);
+        let mut send =
+            |event, panel: &mut Panel| bench.send(event, |ui| draw(ui, AREA, &state, panel));
+        send(crate::Event::Moved(Point::new(36.0, 55.0)), &mut panel);
+        send(
+            crate::Event::Pressed {
+                button: crate::Button::Primary,
+                clicks: 1,
+                held: crate::Modifiers::default(),
+            },
+            &mut panel,
+        );
+        send(crate::Event::Moved(Point::new(40.0, 55.0)), &mut panel);
+        assert!(panel.actions.is_empty(), "a small move is not a drag");
+        send(crate::Event::Moved(Point::new(60.0, 55.0)), &mut panel);
+        send(crate::Event::Moved(Point::new(80.0, 55.0)), &mut panel);
+        assert_eq!(panel.actions, [Action::Drag(vec!["/tmp/a.txt".into()])]);
     }
 }

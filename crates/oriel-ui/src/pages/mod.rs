@@ -18,6 +18,10 @@ pub(crate) struct Local {
     pub clip_search: String,
     /// Whether files are held over the panel.
     pub dropping: bool,
+    /// Where the button went down on a shelf item.
+    pub press: Option<oriel_draw::Point>,
+    /// Whether a drag to another application has started.
+    pub dragging: bool,
 }
 
 /// Height of a page.

@@ -33,4 +33,6 @@ pub enum Action {
     Unshelve(u64),
     /// Take every file off the shelf.
     ClearShelf,
+    /// Start dragging files to another application.
+    Drag(Vec<String>),
 }
