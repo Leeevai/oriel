@@ -4,5 +4,6 @@
 #![allow(dead_code)]
 
 mod entries;
+mod login;
 mod mail;
 mod memory;
