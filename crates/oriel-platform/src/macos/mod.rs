@@ -382,7 +382,7 @@ impl Host for MacHost {
 
     fn watch_clipboard(&mut self, on: bool) {
         if on && self.clipboard.is_none() {
-            self.clipboard = Some(clipboard::Watcher::start());
+            self.clipboard = Some(clipboard::Watcher::start(self.proxy()));
         } else if !on {
             self.clipboard = None;
         }

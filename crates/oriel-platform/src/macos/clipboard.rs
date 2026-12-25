@@ -1,11 +1,11 @@
 //! The pasteboard: what was copied, and what Oriel puts there.
 
-use super::with;
-use crate::{Clip, Message, Text};
+use crate::{Clip, Message, Proxy, Text};
 use block2::RcBlock;
+use dispatch2::DispatchQueue;
 use objc2::{
     ClassType,
-    rc::Retained,
+    rc::{Retained, autoreleasepool},
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
@@ -22,6 +22,15 @@ const EVERY: f64 = 0.75;
 const CONCEALED: &str = "org.nspasteboard.ConcealedType";
 /// What marks a copy that is not meant to be kept.
 const TRANSIENT: &str = "org.nspasteboard.TransientType";
+/// What every PNG file begins with.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// What was found on the pasteboard.
+enum Found {
+    Clip(Clip),
+    /// A picture, as a file of any kind.
+    Picture(Vec<u8>),
+}
 
 /// Watches the pasteboard, and tells the program what comes on it.
 pub(crate) struct Watcher {
@@ -31,9 +40,11 @@ pub(crate) struct Watcher {
 }
 
 impl Watcher {
-    pub fn start() -> Self {
+    pub fn start(proxy: Proxy) -> Self {
         let seen = Rc::new(Cell::new(NSPasteboard::generalPasteboard().changeCount()));
         let watched = seen.clone();
+        // Large pictures take a while, and what is copied after them comes after them.
+        let queue = DispatchQueue::new("oriel.clipboard", None);
         let block = RcBlock::new(move |_: NonNull<NSTimer>| {
             let pasteboard = NSPasteboard::generalPasteboard();
             let count = pasteboard.changeCount();
@@ -41,9 +52,19 @@ impl Watcher {
                 return;
             }
             watched.set(count);
-            if let Some(message) = read(&pasteboard) {
-                with(move |runtime| runtime.message(message));
-            }
+            let Some((found, concealed)) = look(&pasteboard) else {
+                return;
+            };
+            let (app, proxy) = (in_front(), proxy.clone());
+            queue.exec_async(move || {
+                if let Some(clip) = found.clip() {
+                    proxy.send(Message::Clipboard {
+                        clip,
+                        app,
+                        concealed,
+                    });
+                }
+            });
         });
         let timer =
             unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(EVERY, true, &block) };
@@ -65,8 +86,8 @@ impl Drop for Watcher {
     }
 }
 
-/// What is on the pasteboard, as a message, if it is anything to keep.
-fn read(pasteboard: &NSPasteboard) -> Option<Message> {
+/// What is on a pasteboard, if it is anything to keep, and whether it is a secret.
+fn look(pasteboard: &NSPasteboard) -> Option<(Found, bool)> {
     let types = pasteboard.types()?;
     let has = |name: &str| types.iter().any(|kind| kind.to_string() == name);
     if has(TRANSIENT) {
@@ -75,17 +96,18 @@ fn read(pasteboard: &NSPasteboard) -> Option<Message> {
     let concealed = has(CONCEALED);
     let clip = files(pasteboard)
         .map(Clip::Files)
-        .or_else(|| styled(pasteboard).map(Clip::Text))
-        .or_else(|| image(pasteboard))?;
-    let app = NSWorkspace::sharedWorkspace()
-        .frontmostApplication()
-        .and_then(|app| app.localizedName())
-        .map(|name| name.to_string());
-    Some(Message::Clipboard {
-        clip,
-        app,
-        concealed,
-    })
+        .or_else(|| styled(pasteboard).map(Clip::Text));
+    let found = match clip {
+        Some(clip) => Found::Clip(clip),
+        None => Found::Picture(picture(pasteboard)?),
+    };
+    Some((found, concealed))
+}
+
+/// The name of the application in front.
+fn in_front() -> Option<String> {
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    app.localizedName().map(|name| name.to_string())
 }
 
 /// The paths of the files on a pasteboard, if there are any.
@@ -124,28 +146,35 @@ fn styled(pasteboard: &NSPasteboard) -> Option<Text> {
     Some(text)
 }
 
-/// The picture on the pasteboard, as PNG, if there is one.
-fn image(pasteboard: &NSPasteboard) -> Option<Clip> {
-    let png = pasteboard.dataForType(unsafe { NSPasteboardTypePNG });
-    let data = png
-        .clone()
-        .or_else(|| pasteboard.dataForType(unsafe { NSPasteboardTypeTIFF }))?;
-    let picture = NSBitmapImageRep::imageRepWithData(&data)?;
+/// The picture on the pasteboard, as a file, if there is one.
+fn picture(pasteboard: &NSPasteboard) -> Option<Vec<u8>> {
+    let kinds = unsafe { [NSPasteboardTypePNG, NSPasteboardTypeTIFF] };
+    let data = kinds.iter().find_map(|kind| pasteboard.dataForType(kind))?;
+    Some(data.to_vec())
+}
+
+impl Found {
+    /// The same in the way that the program knows. This can take a while.
+    fn clip(self) -> Option<Clip> {
+        match self {
+            Self::Clip(clip) => Some(clip),
+            Self::Picture(file) => autoreleasepool(|_| image(file)),
+        }
+    }
+}
+
+/// Makes a PNG file of a picture, unless it is one.
+fn image(file: Vec<u8>) -> Option<Clip> {
+    let picture = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(&file))?;
     let (width, height) = (picture.pixelsWide() as u32, picture.pixelsHigh() as u32);
-    let png = match png {
-        Some(png) => png,
-        None => unsafe {
-            picture.representationUsingType_properties(
-                NSBitmapImageFileType::PNG,
-                &NSDictionary::new(),
-            )
-        }?,
+    let png = if file.starts_with(PNG) {
+        file
+    } else {
+        let kind = NSBitmapImageFileType::PNG;
+        let nothing = NSDictionary::new();
+        unsafe { picture.representationUsingType_properties(kind, &nothing) }?.to_vec()
     };
-    Some(Clip::Image {
-        png: png.to_vec(),
-        width,
-        height,
-    })
+    Some(Clip::Image { png, width, height })
 }
 
 /// Puts something on the pasteboard, in place of what was there.
@@ -177,5 +206,62 @@ pub(crate) fn write(clip: &Clip) {
                 .collect();
             pasteboard.writeObjects(&NSArray::from_slice(&writers));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_foundation::ns_string;
+    use oriel_draw::{Picture, Pixmap};
+
+    fn dots() -> Pixmap {
+        let red = 0xFFFF_0000;
+        let mut pixels = vec![0xFF00_00FF; 6];
+        pixels[1] = red;
+        Pixmap::from_pixels(3, 2, pixels)
+    }
+
+    /// A pasteboard that only the test has.
+    fn with_pasteboard(test: impl FnOnce(&NSPasteboard)) {
+        let own = NSPasteboard::pasteboardWithUniqueName();
+        own.clearContents();
+        test(&own);
+        own.clearContents();
+    }
+
+    #[test]
+    fn pictures_become_png_files() {
+        let png = dots().to_png();
+        let data = NSData::with_bytes(&png);
+        let tiff = NSBitmapImageRep::imageRepWithData(&data)
+            .and_then(|picture| picture.TIFFRepresentation())
+            .unwrap();
+        for (kind, file) in unsafe { [(NSPasteboardTypePNG, data), (NSPasteboardTypeTIFF, tiff)] } {
+            with_pasteboard(|own| {
+                own.setData_forType(Some(&file), kind);
+                let (found, concealed) = look(own).unwrap();
+                assert!(!concealed);
+                let Some(Clip::Image { png, width, height }) = found.clip() else {
+                    panic!("it is a picture");
+                };
+                assert_eq!((width, height), (3, 2));
+                let read = Picture::decode(&png, 10).unwrap();
+                assert_eq!(read.pixels().pixels(), dots().pixels());
+            });
+        }
+        assert!(Found::Picture(b"nothing".to_vec()).clip().is_none());
+    }
+
+    #[test]
+    fn what_password_managers_copy_is_a_secret() {
+        with_pasteboard(|own| {
+            own.setString_forType(ns_string!("hunter2"), unsafe { NSPasteboardTypeString });
+            assert!(!look(own).unwrap().1);
+            own.setString_forType(ns_string!(""), &NSString::from_str(CONCEALED));
+            assert!(look(own).unwrap().1);
+            own.setString_forType(ns_string!(""), &NSString::from_str(TRANSIENT));
+            assert!(look(own).is_none(), "nobody wants that to be kept");
+        });
     }
 }
