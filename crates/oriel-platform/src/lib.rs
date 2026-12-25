@@ -8,6 +8,7 @@
 
 #![warn(missing_docs)]
 
+mod battery;
 mod camera;
 mod clock;
 mod covers;
