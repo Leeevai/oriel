@@ -1,7 +1,12 @@
 //! Shortcuts that work in every application.
 
+use super::layout;
 use crate::{Message, Proxy, Request};
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
+use global_hotkey::{
+    GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
+    hotkey::{HotKey, HotKeyParseError},
+};
+use oriel_core::keys::Chord;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -47,8 +52,7 @@ impl Shortcuts {
             if keys.trim().is_empty() {
                 continue;
             }
-            let registered = keys
-                .parse::<HotKey>()
+            let registered = hotkey(keys)
                 .map_err(|error| error.to_string())
                 .and_then(|hotkey| {
                     self.manager
@@ -69,6 +73,21 @@ impl Shortcuts {
         }
         failed
     }
+}
+
+/// The keys as the system registers them: by their place on an American keyboard.
+fn hotkey(keys: &str) -> Result<HotKey, HotKeyParseError> {
+    let mut chord = match Chord::parse(keys) {
+        Some(chord) => chord,
+        None => return keys.parse(),
+    };
+    let mut letters = chord.key.chars();
+    if let (Some(letter), None) = (letters.next(), letters.next())
+        && let Some(place) = layout::place_of(letter)
+    {
+        chord.key = place.into();
+    }
+    chord.to_string().parse()
 }
 
 impl Drop for Shortcuts {

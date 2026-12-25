@@ -3,6 +3,7 @@
 mod clipboard;
 mod events;
 mod keys;
+mod layout;
 mod login;
 mod media;
 mod pictures;
