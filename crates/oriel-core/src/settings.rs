@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 
 /// The values a setting can have.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -246,17 +247,51 @@ impl Entry {
     }
 }
 
+/// The values of all settings, as they are stored.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Values(Value);
+
+impl Values {
+    /// The value of one setting.
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        let (section, name) = key.split_once('.')?;
+        self.0.get(section)?.get(name)
+    }
+}
+
+/// Finds settings by what they are called and what they do, with the sections
+/// they are in. Every word has to be somewhere.
+pub fn search(query: &str) -> Vec<(&'static Section, Vec<&'static Entry>)> {
+    let query = query.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let found = SECTIONS.iter().map(|section| {
+        let matches = |entry: &&Entry| {
+            let text = format!("{} {} {}", section.title, entry.label, entry.help);
+            let text = text.to_lowercase();
+            words.iter().all(|word| text.contains(word))
+        };
+        (section, section.entries.iter().filter(matches).collect())
+    });
+    found
+        .filter(|(_, entries): &(_, Vec<_>)| !entries.is_empty())
+        .collect()
+}
+
 impl Settings {
+    /// All values at once. That is faster than asking for one after the other.
+    pub fn values(&self) -> Values {
+        Values(serde_json::to_value(self).unwrap_or_default())
+    }
+
+    /// What the values are until somebody changes them.
+    pub fn defaults() -> &'static Values {
+        static DEFAULTS: LazyLock<Values> = LazyLock::new(|| Settings::default().values());
+        &DEFAULTS
+    }
+
     /// The value of a setting, as it is stored.
     pub fn get(&self, key: &str) -> Option<Value> {
-        let (section, name) = key.split_once('.')?;
-        Some(
-            serde_json::to_value(self)
-                .ok()?
-                .get(section)?
-                .get(name)?
-                .clone(),
-        )
+        self.values().get(key).cloned()
     }
 
     /// Changes a setting, and says whether `value` was one it can have.
@@ -363,11 +398,11 @@ macro_rules! settings {
             id: stringify!($section),
             title: $title,
             icon: $icon,
-            about: concat!($($about),+),
+            about: concat!($($about),+).trim_ascii(),
             entries: &[$(Entry {
                 key: concat!(stringify!($section), ".", stringify!($name)),
                 label: $label,
-                help: concat!($($help),+),
+                help: concat!($($help),+).trim_ascii(),
                 kind: $kind,
             }),+],
         }),+];
@@ -782,7 +817,7 @@ pub fn reference() -> String {
          A value that is missing or wrong in the file gets its default.\n",
     );
     for section in SECTIONS {
-        text += &format!("\n## {}\n\n{}\n\n", section.title, section.about.trim());
+        text += &format!("\n## {}\n\n{}\n\n", section.title, section.about);
         text += "| Setting | Key | Default | Values |\n| --- | --- | --- | --- |\n";
         for entry in section.entries {
             let names = |options: &[(&str, &str)]| {
@@ -805,7 +840,7 @@ pub fn reference() -> String {
                 Kind::Screen => "the name of a screen".into(),
                 Kind::Shortcut => "keys such as `Ctrl+Shift+V`".into(),
             };
-            let (label, help) = (entry.label, entry.help.trim());
+            let (label, help) = (entry.label, entry.help);
             let default = entry.show(&entry.default());
             text += &format!(
                 "| **{label}**<br>{help} | `{}` | {default} | {values} |\n",
@@ -845,12 +880,44 @@ mod tests {
     }
 
     #[test]
+    fn all_values_can_be_read_at_once() {
+        let mut settings = Settings::default();
+        settings.set("shelf.limit", &json!(7));
+        let values = settings.values();
+        assert_eq!(values.get("shelf.limit"), Some(&json!(7)));
+        assert_eq!(values.get("shelf.nothing"), None);
+        assert_eq!(values.get("shelf"), None);
+        let default = Settings::defaults().get("shelf.limit");
+        assert_eq!(default, settings_entry("shelf.limit").as_ref());
+    }
+
+    fn settings_entry(key: &str) -> Option<Value> {
+        entry(key).map(|entry| entry.default())
+    }
+
+    #[test]
+    fn settings_are_found_by_what_they_do() {
+        let keys = |query| -> Vec<_> {
+            let found = search(query).into_iter();
+            found
+                .flat_map(|(_, entries)| entries)
+                .map(|entry| entry.key)
+                .collect()
+        };
+        assert_eq!(keys("cpu colour"), ["stats.cpu_color"]);
+        assert!(keys("Shelf").iter().all(|key| !key.is_empty()));
+        assert!(keys("shelf").contains(&"shelf.limit"), "the section counts");
+        assert!(keys("no such thing").is_empty());
+        assert_eq!(keys("").len(), entries().count());
+    }
+
+    #[test]
     fn every_setting_is_described() {
         for section in SECTIONS {
-            assert!(section.about.trim().ends_with('.'), "{}", section.id);
+            assert!(section.about.ends_with('.'), "{}", section.id);
             for entry in section.entries {
                 assert!(entry.key.starts_with(section.id), "{}", entry.key);
-                assert!(entry.help.trim().ends_with('.'), "{}", entry.key);
+                assert!(entry.help.ends_with('.'), "{}", entry.key);
                 assert!(entry.label.len() <= 24, "{} is too long", entry.label);
             }
         }
