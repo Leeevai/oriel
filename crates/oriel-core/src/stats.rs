@@ -147,7 +147,9 @@ impl StatsSnapshot {
             Metric::DiskSpeed => self.drives.map(flow),
             Metric::Temperature => Some((self.temperature?, None)),
             Metric::Load => Some((self.busy()? * 100.0, None)),
-            Metric::Disk | Metric::Battery | Metric::Swap | Metric::Traffic => None,
+            Metric::Disk | Metric::Battery | Metric::Swap | Metric::Traffic | Metric::Uptime => {
+                None
+            }
         }
     }
 }

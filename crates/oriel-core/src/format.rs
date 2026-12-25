@@ -30,6 +30,16 @@ pub fn span(seconds: u64) -> String {
     }
 }
 
+/// A long time in words, such as `12 d 4 h`.
+pub fn days(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    match (hours / 24, hours % 24) {
+        (0, _) => span(seconds),
+        (days, 0) => format!("{days} d"),
+        (days, hours) => format!("{days} d {hours} h"),
+    }
+}
+
 /// An exact length of time, such as `1 min 30 s`. It is given in milliseconds.
 pub fn length(milliseconds: u64) -> String {
     let seconds = milliseconds.div_ceil(1000);
@@ -157,6 +167,13 @@ mod tests {
         assert_eq!(span(60), "1 min");
         assert_eq!(span(3600), "1 h");
         assert_eq!(span(4 * 3600 + 25 * 60 + 9), "4 h 25 min");
+    }
+
+    #[test]
+    fn long_times_are_in_days() {
+        assert_eq!(days(5 * 3600 + 720), "5 h 12 min");
+        assert_eq!(days(24 * 3600 + 59 * 60), "1 d");
+        assert_eq!(days(12 * 24 * 3600 + 4 * 3600), "12 d 4 h");
     }
 
     #[test]

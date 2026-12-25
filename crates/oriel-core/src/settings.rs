@@ -632,6 +632,7 @@ choices! {
         Load = "load" "Load",
         Swap = "swap" "Swap",
         Traffic = "traffic" "Total traffic",
+        Uptime = "uptime" "Uptime",
     }
 
     /// How measurements are drawn on the home page.

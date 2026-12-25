@@ -1,7 +1,9 @@
 //! Measurements in the form people read them.
 
 use crate::{Id, Look, State, Ui, widgets::Series};
+use chrono::{Datelike, TimeDelta};
 use oriel_core::{
+    calendar::month_name,
     format,
     settings::{Gauge, Graph, Metric, Temperature},
     stats::{BatteryState, DiskInfo},
@@ -87,6 +89,10 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             }
             None => (waiting().0, None),
         },
+        Metric::Uptime => match stats {
+            Some(stats) => (format::days(stats.uptime), None),
+            None => (waiting().0, None),
+        },
         Metric::DiskSpeed => match stats {
             Some(stats) => (format!("R {}", format::rate(stats.drives?.incoming)), None),
             None => (waiting().0, None),
@@ -124,6 +130,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
         Metric::Gpu => color(&settings.gpu_color),
         Metric::Temperature => look.warning,
         Metric::Battery => look.good,
+        Metric::Uptime => look.accent,
     };
     let share = share.map(|share: f32| share.clamp(0.0, 1.0));
     let alarming = match (metric, share) {
@@ -179,6 +186,7 @@ fn icon(metric: Metric) -> Icon {
         Metric::Load => Icon::Gauge,
         Metric::Swap => Icon::Swap,
         Metric::Traffic => Icon::Globe,
+        Metric::Uptime => Icon::Clock,
     }
 }
 
@@ -217,6 +225,15 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing)),
         Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing)),
         Metric::Traffic => format!("↑ {}", format::bytes(stats.traffic.outgoing as u64)),
+        Metric::Uptime => {
+            let start = state.time - TimeDelta::seconds(stats.uptime as i64);
+            let day = start.date();
+            if day == state.time.date() {
+                format!("Since {}", state.clock_at(start))
+            } else {
+                format!("Since {} {}", day.day(), &month_name(day.month())[..3])
+            }
+        }
         Metric::Gpu => {
             let gpu = stats.gpus.first()?;
             match gpu.memory_used {
@@ -493,6 +510,25 @@ mod tests {
             (&*traffic.value, &*traffic.detail),
             ("↓ 21.5 GB", "↑ 12 MB")
         );
+    }
+
+    #[test]
+    fn the_start_is_a_time_today_or_a_day() {
+        let (mut state, look) = (state(), look());
+        // 22 December 2026, 14:30.
+        state.set_time(1_797_949_800_000, 0);
+        for (uptime, value, detail) in [
+            (3 * 3600, "3 h", "Since 11:30"),
+            (15 * 3600, "15 h", "Since 21 Dec"),
+            (24 * 24 * 3600 + 7200, "24 d 2 h", "Since 28 Nov"),
+        ] {
+            state.stats = Some(StatsSnapshot {
+                uptime,
+                ..StatsSnapshot::default()
+            });
+            let reading = read(Metric::Uptime, &state, &look).unwrap();
+            assert_eq!((&*reading.value, &*reading.detail), (value, detail));
+        }
     }
 
     #[test]
