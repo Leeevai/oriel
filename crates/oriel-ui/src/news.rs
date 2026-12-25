@@ -1,6 +1,7 @@
 //! Short notices below the closed shape.
 
 use crate::{Place, State, Ui, closed, panel::Panel};
+use oriel_core::stats::BatteryState;
 use oriel_draw::{Align, Icon, Rect, Size};
 
 /// Something worth a short look.
@@ -8,6 +9,8 @@ use oriel_draw::{Align, Icon, Rect, Size};
 pub enum News {
     /// Another track is playing.
     Track,
+    /// The computer was plugged in or unplugged.
+    Power,
 }
 
 const HEIGHT: f32 = 32.0;
@@ -37,6 +40,19 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         News::Track => {
             let media = &state.media;
             line(ui, row, Icon::MusicNotes, &media.title, &media.artist);
+        }
+        News::Power => {
+            let Some(battery) = &state.battery else {
+                return;
+            };
+            let percent = format!("{:.0}%", battery.percent);
+            match battery.state {
+                BatteryState::Charging => {
+                    line(ui, row, Icon::BatteryCharging, "Charging", &percent);
+                }
+                BatteryState::Full => line(ui, row, Icon::BatteryFull, "Charged", &percent),
+                _ => line(ui, row, Icon::BatteryMedium, "On battery", &percent),
+            }
         }
     }
 }
