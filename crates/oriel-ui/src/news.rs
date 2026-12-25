@@ -11,6 +11,8 @@ pub enum News {
     Track,
     /// The computer was plugged in or unplugged.
     Power,
+    /// This was copied.
+    Copied(String),
 }
 
 const HEIGHT: f32 = 32.0;
@@ -54,6 +56,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
                 _ => line(ui, row, Icon::BatteryMedium, "On battery", &percent),
             }
         }
+        News::Copied(text) => line(ui, row, Icon::CopySimple, "Copied", text),
     }
 }
 
