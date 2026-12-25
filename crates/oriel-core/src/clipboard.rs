@@ -2,7 +2,7 @@
 //!
 //! The history keeps entries in memory, newest first. Images are stored by
 //! the platform layer as files; the history only keeps their metadata and a
-//! small thumbnail so that an unbounded history stays cheap.
+//! small copy so that an unbounded history stays cheap.
 
 use std::{
     collections::VecDeque,
@@ -27,7 +27,7 @@ pub enum ClipContent {
         size: u64,
         /// Path of the stored image file.
         path: String,
-        /// Small preview as a `data:` URL.
+        /// Path of a small copy, at most a hundred pixels on its longest side.
         thumbnail: String,
         /// Hash of the raw image bytes, computed by whoever stored the file.
         digest: u64,
@@ -320,7 +320,7 @@ mod tests {
             height: 20,
             size: 100,
             path: format!("/tmp/{digest}.png"),
-            thumbnail: "data:image/png;base64,AA==".into(),
+            thumbnail: "/tmp/thumbs/1.png".into(),
             digest,
         }
     }
