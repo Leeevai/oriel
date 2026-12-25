@@ -207,6 +207,13 @@ impl Drag {
 
     /// Hands over the list of files.
     pub fn answer(&self, link: &Link, request: &SelectionRequestEvent) {
+        let atoms = &link.atoms;
+        if request.target == atoms.TARGETS {
+            // GNOME asks for this first when it takes them to a Wayland program.
+            let string = AtomEnum::STRING.into();
+            let kinds = [atoms.TARGETS, atoms.URIS, atoms.UTF8_STRING, string];
+            return offer(link, request, &kinds);
+        }
         let kind = match request.target {
             target if target == link.atoms.URIS => Some(formats::FILES),
             target if target == link.atoms.UTF8_STRING => Some("UTF8_STRING"),
@@ -236,6 +243,13 @@ impl Over {
                 .ok();
         }
     }
+}
+
+/// Answers a program that wants to know which kinds of data there are.
+pub(crate) fn offer(link: &Link, request: &SelectionRequestEvent, kinds: &[Atom]) {
+    // Unlike everything else, this is a list of numbers.
+    link.describe(request.requestor, request.property, AtomEnum::ATOM, kinds);
+    notify(link, request, request.property);
 }
 
 /// Answers a program that wants to have something. Without bytes, it hears that

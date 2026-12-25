@@ -7,7 +7,7 @@ use super::{
         entries, formats,
         mail::{Inbox, doze},
     },
-    drag::{notify, respond},
+    drag::{notify, offer, respond},
     link::Link,
 };
 use crate::{Clip, Message, Proxy};
@@ -312,21 +312,7 @@ impl<'a> Keeper<'a> {
         if request.target == atoms.TARGETS {
             let mut kinds = vec![atoms.TARGETS];
             kinds.extend(self.kinds(clip));
-            let bytes: Vec<u8> = kinds.iter().flat_map(|kind| kind.to_ne_bytes()).collect();
-            // This kind is numbers of four bytes, unlike everything else.
-            let property = request.property;
-            let conn = &link.conn;
-            conn.change_property(
-                PropMode::REPLACE,
-                request.requestor,
-                property,
-                AtomEnum::ATOM,
-                32,
-                kinds.len() as u32,
-                &bytes,
-            )
-            .ok();
-            return notify(link, request, property);
+            return offer(link, request, &kinds);
         }
         let name = link.conn.get_atom_name(request.target).ok();
         let name = name.and_then(|cookie| cookie.reply().ok());
