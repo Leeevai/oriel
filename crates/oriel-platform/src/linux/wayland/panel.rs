@@ -426,6 +426,9 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
         _: &Connection,
         queue: &QueueHandle<Self>,
     ) {
+        if state.outside.heard(&state.globals, queue, layer, &event) {
+            return;
+        }
         let window = state.panel.window.as_mut();
         let Some(window) = window.filter(|window| window.layer == *layer) else {
             return;

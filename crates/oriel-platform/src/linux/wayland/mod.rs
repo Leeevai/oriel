@@ -1,10 +1,12 @@
 //! Wayland, in sessions that have a place for panels, piece by piece.
 
 mod buffers;
+mod outside;
 mod panel;
 mod screens;
 
 use super::desktop::News;
+use outside::Outside;
 use panel::Panel;
 use screens::Screens;
 use std::io::ErrorKind;
@@ -47,6 +49,7 @@ struct State {
     globals: Globals,
     screens: Screens,
     panel: Panel,
+    outside: Outside,
 }
 
 /// What the compositor can do.

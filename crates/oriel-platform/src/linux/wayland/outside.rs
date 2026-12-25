@@ -1,0 +1,107 @@
+//! Clicks that are not on the panel. Where the panel only has the keyboard as long
+//! as nobody else can, something has to notice them: a window that covers the
+//! screen, and that nobody can see.
+
+use super::{Globals, State, buffers::Buffer, screens::Output};
+use wayland_client::{QueueHandle, protocol::wl_surface::WlSurface};
+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::Layer,
+    zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
+};
+
+#[derive(Default)]
+pub(super) struct Outside {
+    /// Whether the program wants to hear of such clicks.
+    pub wanted: bool,
+    window: Option<Window>,
+}
+
+struct Window {
+    surface: WlSurface,
+    layer: ZwlrLayerSurfaceV1,
+    viewport: WpViewport,
+    screen: u32,
+    /// One pixel, which is as large as the screen.
+    pixel: Option<Buffer>,
+}
+
+impl Outside {
+    /// Watches a screen, or none.
+    pub fn show(&mut self, globals: &Globals, queue: &QueueHandle<State>, on: Option<&Output>) {
+        let screen = on.map(|output| output.number);
+        if screen == self.window.as_ref().map(|window| window.screen) {
+            return;
+        }
+        self.window = None;
+        let (Some(output), Some(viewporter)) = (on, &globals.viewporter) else {
+            return;
+        };
+        let surface = globals.compositor.create_surface(queue, ());
+        // The panel is above this.
+        let (screen, place) = (Some(&output.output), Layer::Top);
+        let name = "oriel-outside".into();
+        let layer = globals
+            .layers
+            .get_layer_surface(&surface, screen, place, name, queue, ());
+        layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+        layer.set_exclusive_zone(-1);
+        surface.commit();
+        self.window = Some(Window {
+            viewport: viewporter.get_viewport(&surface, queue, ()),
+            surface,
+            layer,
+            screen: output.number,
+            pixel: None,
+        });
+    }
+
+    pub fn is(&self, surface: &WlSurface) -> bool {
+        let window = self.window.as_ref();
+        window.is_some_and(|window| window.surface == *surface)
+    }
+
+    /// Takes in what the compositor says about a window. Says whether it was about
+    /// this one.
+    pub fn heard(
+        &mut self,
+        globals: &Globals,
+        queue: &QueueHandle<State>,
+        layer: &ZwlrLayerSurfaceV1,
+        event: &zwlr_layer_surface_v1::Event,
+    ) -> bool {
+        let Some(window) = self.window.as_mut().filter(|other| other.layer == *layer) else {
+            return false;
+        };
+        match event {
+            zwlr_layer_surface_v1::Event::Configure {
+                serial,
+                width,
+                height,
+            } => {
+                layer.ack_configure(*serial);
+                if window.pixel.is_none() {
+                    window.pixel = Buffer::new(globals, queue, 1, 1);
+                }
+                if let Some(pixel) = &window.pixel {
+                    let size = |length: u32| (length as i32).max(1);
+                    window.viewport.set_destination(size(*width), size(*height));
+                    window.surface.attach(Some(&pixel.buffer), 0, 0);
+                    window.surface.damage_buffer(0, 0, 1, 1);
+                    window.surface.commit();
+                }
+            }
+            zwlr_layer_surface_v1::Event::Closed => self.window = None,
+            _ => {}
+        }
+        true
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        self.viewport.destroy();
+        self.layer.destroy();
+        self.surface.destroy();
+    }
+}
