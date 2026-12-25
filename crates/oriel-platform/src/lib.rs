@@ -221,6 +221,8 @@ pub trait Host {
     fn drag(&mut self, paths: &[String]);
     /// Gives a light tap, where the hardware can.
     fn tap(&mut self);
+    /// Shows an icon in the menu bar or tray, or takes it away.
+    fn show_tray(&mut self, on: bool);
 }
 
 /// Runs a program until it quits.

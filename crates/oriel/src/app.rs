@@ -8,7 +8,7 @@ use oriel_core::{
     stats::{BatteryInfo, BatteryState},
 };
 use oriel_draw::{Pixmap, Size};
-use oriel_platform::{Clip, Display, Event, Folders, Handler, Host, Message, Wanted};
+use oriel_platform::{Clip, Display, Event, Folders, Handler, Host, Message, Request, Wanted};
 use oriel_ui::{Action, Cover, News, Screen, Shell, State, View};
 use std::{
     fs, io,
@@ -267,7 +267,26 @@ impl App {
                 self.state.clips.set_max_entries(limit);
                 self.clips_changed(host);
             }
+            "general.tray_icon" => host.show_tray(self.state.settings.general.tray_icon),
             _ => {}
+        }
+    }
+
+    /// Does what the menu bar asks.
+    fn asked(&mut self, host: &mut dyn Host, request: Request) {
+        let now = host.now();
+        match request {
+            Request::Toggle => {
+                if self.shell.is_open() {
+                    self.shell.close(&self.state, now);
+                } else {
+                    self.shell.open(&self.state, None, true, now);
+                }
+            }
+            Request::Show(view) => self.shell.open(&self.state, Some(view), true, now),
+            Request::Hide => self.shell.close(&self.state, now),
+            Request::Media(command) => host.media(command),
+            Request::Quit => host.quit(),
         }
     }
 
@@ -484,6 +503,7 @@ impl Handler for App {
         let limit = self.state.settings.clipboard.limit as usize;
         self.state.clips.set_max_entries(limit);
         self.store.tidy(&self.state.clips);
+        host.show_tray(self.state.settings.general.tray_icon);
         host.watch_media(self.state.settings.player.enabled, self.trace);
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -519,6 +539,7 @@ impl Handler for App {
                 app,
                 concealed,
             } => self.copied(host, clip, app, concealed),
+            Message::Asked(request) => self.asked(host, request),
             // The rest is taken in as the parts that need it are written.
             _ => {}
         }
@@ -683,6 +704,10 @@ mod tests {
         fn tap(&mut self) {
             self.asked.push("tap".into());
         }
+
+        fn show_tray(&mut self, on: bool) {
+            self.asked.push(format!("tray {on}"));
+        }
     }
 
     /// Something was copied in an application.
@@ -777,6 +802,22 @@ mod tests {
         app.perform(&mut host, Action::UseClip(id));
         assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
         assert!(!app.shell.is_open());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn a_request_from_outside_opens_the_panel() {
+        let (mut app, mut host, folder) = start("asked");
+        let asks = |host: &Recorder, what: &str| host.asked.iter().any(|asked| asked == what);
+        assert!(asks(&host, "tray true"));
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        assert!(app.shell.is_open());
+        app.message(&mut host, Message::Asked(Request::Show(View::Settings)));
+        assert_eq!(app.shell.view(), View::Settings);
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        assert!(!app.shell.is_open());
+        app.message(&mut host, Message::Asked(Request::Quit));
+        assert!(asks(&host, "quit"));
         fs::remove_dir_all(&folder).ok();
     }
 

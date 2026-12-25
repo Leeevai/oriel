@@ -6,6 +6,7 @@ mod media;
 mod present;
 mod screens;
 mod share;
+mod tray;
 mod window;
 
 use crate::{Clip, Display, Handler, Host, Message, Preferences, Proxy, Wanted, sampler::Sampler};
@@ -174,6 +175,7 @@ struct MacHost {
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
     clipboard: Option<clipboard::Watcher>,
+    tray: Option<tray::Tray>,
 }
 
 impl MacHost {
@@ -200,6 +202,7 @@ impl MacHost {
             media: None,
             sampler: None,
             clipboard: None,
+            tray: None,
         }
     }
 
@@ -400,6 +403,14 @@ impl Host for MacHost {
             NSHapticFeedbackPattern::Generic,
             NSHapticFeedbackPerformanceTime::Now,
         );
+    }
+
+    fn show_tray(&mut self, on: bool) {
+        if on && self.tray.is_none() {
+            self.tray = Some(tray::Tray::new(self.mtm));
+        } else if !on {
+            self.tray = None;
+        }
     }
 }
 
