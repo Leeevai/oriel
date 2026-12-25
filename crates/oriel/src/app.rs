@@ -112,6 +112,8 @@ pub struct App {
     upcoming: Option<NaiveDateTime>,
     /// Everything that begins up to this time was said already.
     reminded: Option<NaiveDateTime>,
+    /// When something was counted last, or the person was told to.
+    counted: f64,
     /// Seconds that clocks here were ahead of UTC when calendars were read.
     offset: Option<i32>,
 }
@@ -159,6 +161,7 @@ impl App {
             asks_calendar: false,
             upcoming: None,
             reminded: None,
+            counted: 0.0,
             offset: None,
         }
     }
@@ -441,7 +444,8 @@ impl App {
             }
             Action::Counter(command) => {
                 self.state.counters.obey(command, self.state.counting_day());
-                self.counters_file.changed(host.now() + SAVE_DELAY);
+                self.counted = host.now();
+                self.counters_file.changed(self.counted + SAVE_DELAY);
             }
             Action::Launch(path) => {
                 self.state.uses.count(&path, self.state.unix);
@@ -585,13 +589,17 @@ impl App {
     }
 
     /// Takes in what the computer does by itself.
-    fn system(&mut self, event: SystemEvent) {
+    fn system(&mut self, host: &dyn Host, event: SystemEvent) {
         if self.trace {
             eprintln!("oriel: the system says {event:?}");
         }
         match event {
             SystemEvent::Resting => self.resting = true,
-            SystemEvent::Active => self.resting = false,
+            SystemEvent::Active => {
+                self.resting = false;
+                // Nobody has to count in their sleep.
+                self.counted = host.now();
+            }
             SystemEvent::FullScreen(full) => self.fullscreen = full,
         }
     }
@@ -820,6 +828,30 @@ impl App {
             .tell(&self.state, news, EVENT_SECONDS, host.now());
     }
 
+    /// When to say that there is still a goal.
+    fn next_nudge(&self) -> Option<f64> {
+        let settings = &self.state.settings.counters;
+        let wanted = settings.enabled && settings.remind > 0 && !self.resting;
+        let behind = wanted && self.state.counters.behind().is_some();
+        behind.then(|| self.counted + f64::from(settings.remind) * 3600.0)
+    }
+
+    /// Says how much is left of a goal, if nothing was counted for a while.
+    fn nudge(&mut self, host: &mut dyn Host) {
+        let now = host.now();
+        if self.next_nudge().is_none_or(|due| due > now) {
+            return;
+        }
+        if let Some((counter, tally)) = self.state.counters.behind() {
+            let news = News::Goal {
+                name: counter.name.clone(),
+                progress: tally.progress(),
+            };
+            self.counted = now;
+            self.shell.tell(&self.state, news, EVENT_SECONDS, now);
+        }
+    }
+
     /// When something has to happen next.
     fn next_wake(&self, now: f64) -> Option<f64> {
         let at = |unix: u64| now + unix.saturating_sub(self.state.unix) as f64 / 1000.0;
@@ -834,6 +866,7 @@ impl App {
             self.notes_save_at,
             self.playing.due().map(at),
             self.state.timers.next_end(&plan).map(at),
+            self.next_nudge(),
             self.feeds.due().filter(|_| !self.resting).map(at),
             self.reminder().map(|due| {
                 let left = (due - self.state.time).num_milliseconds().max(0);
@@ -959,6 +992,7 @@ impl Handler for App {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         self.state.counters.begin(self.state.counting_day());
+        self.counted = host.now();
         let uses = self.uses_file.read();
         self.state.uses = uses
             .and_then(|text| serde_json::from_str(&text).ok())
@@ -1035,7 +1069,7 @@ impl Handler for App {
                 concealed,
             } => self.copied(host, clip, app, concealed),
             Message::Asked(request) => self.asked(host, request),
-            Message::System(event) => self.system(event),
+            Message::System(event) => self.system(host, event),
         }
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -1047,6 +1081,7 @@ impl Handler for App {
         self.save_if_due(now);
         self.end_timers(host);
         self.remind(host);
+        self.nudge(host);
         if self.playing.settle(self.state.unix) {
             self.show_playing(host);
             self.shell.handle(&self.state, None, now);
@@ -1328,7 +1363,7 @@ mod tests {
     }
 
     #[test]
-    fn counters_are_kept() {
+    fn counters_are_kept_and_their_goals_are_not_forgotten() {
         let (mut app, mut host, folder) = start("counters");
         let day = app.state.counting_day();
         let (name, what) = counters::read("Water 2 glasses", day).unwrap();
@@ -1340,11 +1375,23 @@ mod tests {
             &mut host,
             Action::Counter(counters::Command::Add { name, what }),
         );
+        assert_eq!(app.next_nudge(), None, "only if the person wants it");
+        app.perform(&mut host, Action::Set("counters.remind", 2.into()));
+        assert_eq!(app.next_nudge(), Some(7200.0));
+        host.time = 7200.0;
+        app.wake(&mut host);
+        assert_eq!(app.next_nudge(), Some(14_400.0), "and not all the time");
+        host.time = 9000.0;
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert_eq!(app.next_nudge(), None);
+        app.message(&mut host, Message::System(SystemEvent::Active));
+        assert_eq!(app.next_nudge(), Some(9000.0 + 7200.0));
         let id = app.state.counters.list[0].id;
         for _ in 0..2 {
             let command = counters::Command::Step { id, back: false };
             app.perform(&mut host, Action::Counter(command));
         }
+        assert_eq!(app.next_nudge(), None, "it is enough");
         app.stop(&mut host);
         let mut again = App::new(Folders::under(&folder));
         again.start(&mut host);

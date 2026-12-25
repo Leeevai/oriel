@@ -29,6 +29,13 @@ pub enum News {
         /// Whether it is a call.
         call: bool,
     },
+    /// Nothing was counted for a while, but there is a goal.
+    Goal {
+        /// What is counted.
+        name: String,
+        /// How much was counted, and what the goal is.
+        progress: String,
+    },
 }
 
 impl News {
@@ -40,6 +47,7 @@ impl News {
             Self::Copied(_) => Some(Page::Clipboard),
             Self::Timer(_) => Some(Page::Timers),
             Self::Event { .. } => Some(Page::Calendar),
+            Self::Goal { .. } => Some(Page::Counters),
         }
     }
 }
@@ -139,6 +147,10 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
             };
             let accent = ui.look.accent;
             line(ui, row, (icon, accent), title, &more);
+        }
+        News::Goal { name, progress } => {
+            let accent = ui.look.accent;
+            line(ui, row, (Icon::Target, accent), name, progress);
         }
     }
 }

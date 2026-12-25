@@ -71,6 +71,16 @@ impl Tally {
         (self.count as f32 / self.goal as f32).min(1.0)
     }
 
+    /// How much was counted, such as `3 of 8 glasses`.
+    pub fn progress(&self) -> String {
+        let of = match self.goal {
+            0 => String::new(),
+            goal => format!(" of {goal}"),
+        };
+        let text = format!("{}{of} {}", self.count, self.unit);
+        text.trim_end().into()
+    }
+
     /// On how many days in a row there was enough.
     pub fn days_in_a_row(&self) -> u32 {
         if self.daily && self.goal > 0 {
@@ -492,6 +502,7 @@ mod tests {
         let (name, water) = tally("Water 8 glasses");
         assert_eq!((name.as_str(), water.goal, water.step), ("Water", 8, 1));
         assert!(water.unit == "glasses" && water.daily);
+        assert_eq!(water.progress(), "0 of 8 glasses");
         let (name, water) = tally("8 glasses of water");
         assert_eq!((name.as_str(), water.goal), ("glasses of water", 8));
         let (name, books) = tally("Books 12 in total");

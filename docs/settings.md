@@ -213,6 +213,7 @@ Counting things such as glasses of water, and the days until something.
 | --- | --- | --- | --- |
 | **Counters**<br>Keep counters and dates on a page. | `counters.enabled` | On | `on`, `off` |
 | **A new day begins at**<br>When counters begin with 0 again. Until then, the night belongs to the day before. | `counters.new_day` | Midnight | 0 (midnight) to 6 am |
+| **Remind me after**<br>Say how much is left of a goal when nothing was counted for so long. | `counters.remind` | Never | 0 (never) to 6 h |
 
 ## Shortcuts
 

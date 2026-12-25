@@ -936,6 +936,8 @@ settings! {
         enabled: bool = true, "Counters", Kind::Toggle;
         /// When counters begin with 0 again. Until then, the night belongs to the day before.
         new_day: u32 = 0, "A new day begins at", Kind::Number { min: 0.0, max: 6.0, step: 1.0, unit: "am", zero: "Midnight" };
+        /// Say how much is left of a goal when nothing was counted for so long.
+        remind: u32 = 0, "Remind me after", Kind::Number { min: 0.0, max: 6.0, step: 1.0, unit: "h", zero: "Never" };
     }
 
     /// Keys that work in every app.
