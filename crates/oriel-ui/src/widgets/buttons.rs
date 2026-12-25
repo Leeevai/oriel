@@ -91,7 +91,7 @@ impl Ui<'_> {
         let response = self.tile(id, area, side * 0.36);
         let look = self.look;
         let lit = self.ease_bool(id.part("icon"), on || response.hovered, area);
-        let color = look.text.faded(0.5).mix(look.text, lit);
+        let color = look.symbol.mix(look.text, lit);
         let size = size * (1.0 - 0.1 * self.pressed(id, &response, area));
         self.canvas
             .icon(area.centered(size, size), icon, look.icons, color);

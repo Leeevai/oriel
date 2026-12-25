@@ -19,6 +19,8 @@ pub struct Look {
     pub fill: Color,
     /// The same under the pointer.
     pub fill_strong: Color,
+    /// For symbols that can be pressed.
+    pub symbol: Color,
     /// For thin lines.
     pub line: Color,
     pub accent: Color,
@@ -76,6 +78,7 @@ impl Look {
             card,
             fill: text.faded(fill),
             fill_strong: text.faded(fill_strong),
+            symbol: less(0.5),
             line: text.faded(0.12),
             accent,
             on_accent: accent.readable(),
@@ -195,9 +198,12 @@ mod tests {
             appearance.contrast = contrast;
             let look = Look::new(&appearance, None, false);
             assert!(look.faint.a < look.dim.a && look.dim.a < look.text.a);
-            look.faint.a
+            [look.faint.a, look.symbol.a]
         };
-        assert!(quiet(70.0) < quiet(100.0) && quiet(100.0) < quiet(250.0));
+        let [little, usual, much] = [70.0, 100.0, 250.0].map(&mut quiet);
+        for (at, usual) in usual.into_iter().enumerate() {
+            assert!(little[at] < usual && usual < much[at]);
+        }
     }
 
     #[test]
