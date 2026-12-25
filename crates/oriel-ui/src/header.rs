@@ -25,7 +25,7 @@ pub(crate) fn draw(
     let (settings, pages) = views.split_last()?;
     let mut picked = None;
     // The settings are apart, at the other end.
-    let corner = right.cut_right(TAB - 7.0);
+    let corner = right.cut_right(PILL.0);
     let lit = ui.ease_bool(Id::new("settings lit"), current == *settings, corner);
     if lit > 0.0 {
         let color = ui.look.text.faded(0.14 * lit);
@@ -60,7 +60,7 @@ pub(crate) fn draw(
     }
     // What does not fit is in a menu.
     let mut left = Rect {
-        x: left.x - 7.0,
+        x: left.x - (TAB - PILL.0) / 2.0,
         ..left
     };
     let fitting = (left.w / TAB) as usize;

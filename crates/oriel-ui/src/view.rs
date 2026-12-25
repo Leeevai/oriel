@@ -35,7 +35,7 @@ impl View {
         match self {
             Self::Page(Page::Home) => Icon::House,
             Self::Page(Page::Shelf) => Icon::Tray,
-            Self::Page(Page::Clipboard) => Icon::CopySimple,
+            Self::Page(Page::Clipboard) => Icon::Clipboard,
             Self::Page(Page::Stats) => Icon::ChartBar,
             Self::Settings => Icon::GearSix,
         }
