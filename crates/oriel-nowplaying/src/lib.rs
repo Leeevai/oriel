@@ -19,7 +19,7 @@ use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
 use std::{
     cell::RefCell,
     ffi::{CStr, c_char, c_void},
-    io::{self, Write},
+    io::{self, BufRead, Write},
     ptr::NonNull,
     sync::{Mutex, OnceLock},
 };
@@ -45,6 +45,8 @@ struct MediaRemote {
     is_playing: unsafe extern "C" fn(Queue, *const FlagBlock),
     get_client: Option<unsafe extern "C" fn(Queue, *const ClientBlock)>,
     client_bundle: Option<unsafe extern "C" fn(*mut c_void) -> *const CFString>,
+    send_command: Option<unsafe extern "C" fn(u32, *const c_void) -> u8>,
+    set_elapsed: Option<unsafe extern "C" fn(f64)>,
     /// The names of the notifications about changes.
     changes: Vec<String>,
 }
@@ -80,6 +82,8 @@ impl MediaRemote {
             },
             get_client: optional(symbol(c"MRMediaRemoteGetNowPlayingClient")),
             client_bundle: optional(symbol(c"MRNowPlayingClientGetBundleIdentifier")),
+            send_command: optional(symbol(c"MRMediaRemoteSendCommand")),
+            set_elapsed: optional(symbol(c"MRMediaRemoteSetElapsedTime")),
             changes: [
                 c"kMRMediaRemoteNowPlayingInfoDidChangeNotification",
                 c"kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification",
@@ -140,6 +144,7 @@ pub extern "C" fn oriel_nowplaying_main(_interpreter: *mut c_void, _subroutine: 
         std::mem::forget(observer);
     }
     emit(&serde_json::json!({ "ready": true }));
+    std::thread::spawn(read_commands);
     refresh();
     dispatch2::dispatch_main();
 }
@@ -290,4 +295,46 @@ fn emit(report: &serde_json::Value) {
     let mut out = io::stdout().lock();
     let _ = writeln!(out, "{report}");
     let _ = out.flush();
+}
+
+/// Reads commands until the input ends, which means that the program is gone.
+fn read_commands() {
+    let input = io::stdin().lock();
+    for line in input.lines() {
+        let Ok(line) = line else {
+            break;
+        };
+        DispatchQueue::main().exec_async(move || command(line.trim()));
+    }
+    std::process::exit(0);
+}
+
+fn command(line: &str) {
+    let Some(functions) = FUNCTIONS.get() else {
+        return;
+    };
+    let send = |code: u32| {
+        if let Some(send_command) = functions.send_command {
+            let accepted = unsafe { send_command(code, std::ptr::null()) };
+            let _ = accepted;
+        }
+    };
+    match line {
+        "play" => send(0),
+        "pause" => send(1),
+        "toggle" => send(2),
+        "next" => send(4),
+        "previous" => send(5),
+        "refresh" => refresh(),
+        "quit" => std::process::exit(0),
+        _ => {
+            if let Some(seconds) = line
+                .strip_prefix("seek ")
+                .and_then(|s| s.parse::<f64>().ok())
+                && let Some(set_elapsed) = functions.set_elapsed
+            {
+                unsafe { set_elapsed(seconds) };
+            }
+        }
+    }
 }
