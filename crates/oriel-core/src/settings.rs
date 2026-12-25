@@ -789,6 +789,9 @@ settings! {
         /// The moving picture beside the closed shape. It follows the music only in time, not in sound.
         visualizer: Visualizer = Visualizer::default(),
             "Visualizer", Kind::Choice(Visualizer::OPTIONS);
+        /// The same behind the player on the home page.
+        home_visualizer: Visualizer = Visualizer::Off,
+            "On the home page", Kind::Choice(Visualizer::OPTIONS);
         /// Colour of the visualizer.
         visualizer_tint: Tint = Tint::default(), "Visualizer colour", Kind::Choice(Tint::OPTIONS);
         /// How often the visualizer moves. Lower saves energy.

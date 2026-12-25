@@ -5,7 +5,7 @@ use crate::{Action, Id, Pointer, State, Ui, cover, panel::Panel};
 use oriel_core::{
     format,
     media::MediaCommand,
-    settings::{EndTime, Idle, Progress},
+    settings::{EndTime, Idle, Progress, Visualizer},
 };
 use oriel_draw::{Align, Icon, IconStyle, Paint, Path, Point, Rect};
 
@@ -84,6 +84,25 @@ fn player(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         }
     }
     rest.cut_left(18.0);
+    let player = &state.settings.player;
+    if state.media.has_content() {
+        // Behind the buttons, it has to be quiet. Rings are around the one to play.
+        let bottom = area.center().y + HEIGHT / 2.0;
+        let mut place = Rect {
+            y: bottom - 46.0,
+            h: 46.0,
+            ..rest
+        };
+        if player.home_visualizer == Visualizer::Rings {
+            place = place.shifted(0.0, 6.0).centered(72.0, 72.0);
+        }
+        let colors = ui.look.tint(player.visualizer_tint);
+        let (style, rate) = (player.home_visualizer, player.visualizer_rate);
+        let playing = state.media.playing;
+        ui.faded(0.3, |ui| {
+            ui.visualizer("home", place, style, &colors, playing, rate);
+        });
+    }
     controls(ui, rest.centered(rest.w, HEIGHT), state, panel);
 }
 

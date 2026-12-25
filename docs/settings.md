@@ -86,6 +86,7 @@ What is playing, whichever app it comes from.
 | **Artwork when closed**<br>Show the artwork beside the closed shape. | `player.closed_artwork` | On | `on`, `off` |
 | **Title when closed**<br>Show the title beside the closed shape. | `player.closed_title` | Off | `on`, `off` |
 | **Visualizer**<br>The moving picture beside the closed shape. It follows the music only in time, not in sound. | `player.visualizer` | Bars | `bars` (Bars), `mirror` (Mirrored bars), `wave` (Wave), `dots` (Dots), `rings` (Rings), `off` (None) |
+| **On the home page**<br>The same behind the player on the home page. | `player.home_visualizer` | None | `bars` (Bars), `mirror` (Mirrored bars), `wave` (Wave), `dots` (Dots), `rings` (Rings), `off` (None) |
 | **Visualizer colour**<br>Colour of the visualizer. | `player.visualizer_tint` | Accent colour | `accent` (Accent colour), `text` (Text colour), `rainbow` (Rainbow) |
 | **Visualizer speed**<br>How often the visualizer moves. Lower saves energy. | `player.visualizer_rate` | 12 fps | 4 to 30 fps |
 | **Announce tracks**<br>Show the title for a moment when the track changes. | `player.announce` | On | `on`, `off` |
