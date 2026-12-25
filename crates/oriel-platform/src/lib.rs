@@ -12,10 +12,13 @@
 mod macos;
 mod paths;
 
-pub use oriel_ui::{Event, Pointer, Screen};
+pub use oriel_ui::{Event, Pointer, Screen, View};
 pub use paths::Folders;
 
-use oriel_core::media::{MediaCommand, MediaState};
+use oriel_core::{
+    media::{MediaCommand, MediaState},
+    stats::{BatteryInfo, StatsSnapshot},
+};
 use oriel_draw::{Pixmap, PxRect, Rect};
 use oriel_ui::Cover;
 use std::sync::Arc;
@@ -42,6 +45,61 @@ pub struct Preferences {
     pub reduce_motion: bool,
 }
 
+/// Something that can be on the clipboard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Clip {
+    /// Plain text.
+    Text(String),
+    /// A picture.
+    Image {
+        /// The picture as a PNG file.
+        png: Vec<u8>,
+        /// Its width in pixels.
+        width: u32,
+        /// Its height in pixels.
+        height: u32,
+    },
+    /// Paths of files.
+    Files(Vec<String>),
+}
+
+/// What the person asks for from outside the window: the menu bar, a shortcut.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    /// Open the panel, or close it.
+    Toggle,
+    /// Open the panel on a view.
+    Show(View),
+    /// Hide Oriel until asked again, or show it again.
+    Hide,
+    /// Tell the player something.
+    Media(MediaCommand),
+    /// End the program.
+    Quit,
+}
+
+/// What the computer does by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemEvent {
+    /// The computer sleeps, its screens are dark, or it is locked.
+    Resting,
+    /// It is in use again.
+    Active,
+    /// Whether an application has the whole screen the panel is on.
+    FullScreen(bool),
+}
+
+/// What to measure, and how often.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wanted {
+    /// Seconds between two measurements.
+    pub interval: f64,
+    /// Whether to count the processes and find the busiest.
+    pub processes: bool,
+    /// Whether to read temperatures.
+    pub temperature: bool,
+}
+
 /// Something that happened on another thread, told on the main thread.
 #[derive(Debug)]
 pub enum Message {
@@ -56,6 +114,23 @@ pub enum Message {
     Cover(Option<Arc<Cover>>),
     /// Something the program sends itself.
     Note(String),
+    /// Something was copied.
+    Clipboard {
+        /// What was copied.
+        clip: Clip,
+        /// The application in front at the time, if known.
+        app: Option<String>,
+        /// Whether the application marked it as secret.
+        concealed: bool,
+    },
+    /// A measurement of the computer.
+    Stats(Box<StatsSnapshot>),
+    /// The state of the battery, or none without a battery.
+    Battery(Option<BatteryInfo>),
+    /// The person asked for something from outside the window.
+    Asked(Request),
+    /// The computer did something by itself.
+    System(SystemEvent),
 }
 
 /// Sends messages to the main thread from anywhere.

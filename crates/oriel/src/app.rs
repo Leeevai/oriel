@@ -267,6 +267,8 @@ impl Handler for App {
                 self.state.cover = cover;
             }
             Message::Note(_) => {}
+            // The rest is taken in as the parts that need it are written.
+            _ => {}
         }
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
