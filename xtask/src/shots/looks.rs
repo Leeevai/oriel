@@ -989,7 +989,7 @@ pub(super) const LOOKS: &[Shot] = &[
         .with(notch)
         .then(|shell, state, now| {
             section(shell, state, "panel", now);
-            move_to(shell, state, (300.0, 138.0), now);
+            move_to(shell, state, (300.0, 230.0), now);
         }),
     Shot::new("settings-player", 360.0, SETTINGS)
         .then(|shell, state, now| section(shell, state, "player", now)),

@@ -54,8 +54,8 @@ mod tests {
             "panel.position",
             "panel.idle_width",
             "panel.idle_height",
-            "panel.gap",
             "panel.hide_idle",
+            "panel.gap",
         ];
         assert_eq!(idle(Shape::Auto, true), without_notch);
         assert_eq!(

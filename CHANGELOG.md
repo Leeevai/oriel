@@ -39,6 +39,8 @@ Versioning](https://semver.org/).
 - Settings that do nothing right now are dimmed, and say why instead of what they do. On the
   screen of a MacBook, those are *Position*, *Closed width* and others for screens without a
   notch. They can still be changed, as another screen makes them useful again.
+- The settings of the panel are in groups. What is for screens without a notch is apart from
+  what is for the notch of a MacBook.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never

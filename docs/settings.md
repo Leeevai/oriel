@@ -61,26 +61,56 @@ Where the panel is, how large it is and when it opens.
 | --- | --- | --- | --- |
 | **Shape**<br>The shape at the top of the screen. Automatic draws a notch, which hides behind a real one. | `panel.shape` | Automatic | `auto` (Automatic), `notch` (Notch), `island` (Island) |
 | **Screen**<br>The screen to be on. It can also go along to the one with the window you use. | `panel.screen` | Main screen | the name of a screen, or `active` (Where I work) |
-| **Position**<br>Place along the top of screens without a notch. 50% is the middle. | `panel.position` | 50% | 0 to 100% |
 | **Width**<br>Width of the open panel. | `panel.width` | 540 pt | 400 to 900 pt |
 | **Height**<br>Height of the pages. Pages with lists show more rows. | `panel.height` | 100% | 80 to 180% |
+
+### Without a notch
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Position**<br>Place along the top of screens without a notch. 50% is the middle. | `panel.position` | 50% | 0 to 100% |
 | **Closed width**<br>Width of the closed shape on screens without a notch. | `panel.idle_width` | 190 pt | 80 to 400 pt |
 | **Closed height**<br>Height of the closed shape on screens without a notch. | `panel.idle_height` | 30 pt | 16 to 60 pt |
+| **Hide when idle**<br>Hide the closed shape while there is nothing but the time to show in it. | `panel.hide_idle` | Off | `on`, `off` |
 | **Island distance**<br>Distance between an island and the top of the screen. | `panel.gap` | 6 pt | 0 to 60 pt |
+
+### Around the notch
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
 | **Extra width**<br>Make the closed shape wider than the real notch. Only on macOS. | `panel.extra_width` | 0 pt | 0 to 60 pt |
 | **Extra height**<br>Make the closed shape taller than the real notch. Only on macOS. | `panel.extra_height` | 0 pt | 0 to 30 pt |
+
+### On the closed shape
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
 | **Left when closed**<br>What the closed shape shows at the left, besides music and timers. | `panel.closed_left` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `load` (Load), `network` (Network), `disk` (Disk), `disk_speed` (Disk speed), `power` (Power) |
 | **Right when closed**<br>What the closed shape shows at the right. | `panel.closed_right` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `load` (Load), `network` (Network), `disk` (Disk), `disk_speed` (Disk speed), `power` (Power) |
+
+### Opening and closing
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
 | **Open with**<br>What opens the panel. | `panel.open_on` | Pointing at it | `hover` (Pointing at it), `click` (A click) |
 | **Opening delay**<br>How long to point at the closed shape until it opens. A pointer that only passes does not open it. | `panel.open_delay` | 90 ms | 0 to 1500 ms |
 | **Closing delay**<br>How long the panel stays open after the pointer left it. | `panel.close_delay` | 350 ms | 0 to 3000 ms |
-| **Hide when idle**<br>Hide the closed shape while there is nothing but the time to show in it. | `panel.hide_idle` | Off | `on`, `off` |
 | **Hide in full screen**<br>Stay out of the way of apps that fill the screen. | `panel.hide_fullscreen` | On | `on`, `off` |
+
+### Pages
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
 | **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Calendar, Notes, Stats, Timers, Counters, Translate, Mirror | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters), `translate` (Translate), `mirror` (Mirror) |
 | **Opens with**<br>The page the panel opens with. What a shortcut shows does not stay. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
 | **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
 | **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |
 | **Show the battery**<br>Show the charge of the battery at the top of the panel. | `panel.show_battery` | On | `on`, `off` |
+
+### Notices
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
 | **Announce the charger**<br>Show the charge for a moment when the charger comes or goes. | `panel.announce_power` | On | `on`, `off` |
 | **Announce the volume**<br>Show the volume when it changes, and the name of the device when the sound moves to another one. | `panel.announce_volume` | Off | `on`, `off` |
 | **Low battery**<br>Say so when only this much is left in the battery, in full screen as well. | `panel.low_battery` | 20% | 0 (off) to 50% |

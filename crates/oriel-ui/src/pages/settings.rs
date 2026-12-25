@@ -54,6 +54,7 @@ const LIT: f64 = 1.0;
 const FADES: f64 = 0.7;
 
 /// Settings that are shown together, with a title if they need one.
+#[derive(Default)]
 struct Group {
     title: Option<&'static str>,
     /// Whether the themes come first.
@@ -122,19 +123,31 @@ impl List {
             let entries = section.entries.iter().filter(|entry| entry.works_here());
             vec![(section, entries.collect())]
         };
-        let groups = found.into_iter().map(|(section, entries)| Group {
-            title: (looks || !frame.named).then_some(section.title),
-            themes: section.id == "appearance" && !looks,
-            about: is_general(local) && frame.about.is_none(),
-            entries,
-        });
-        let mut groups: Vec<Group> = groups.collect();
+        let mut groups = Vec::new();
+        for (section, entries) in found {
+            let mut group = Group {
+                title: (looks || !frame.named).then_some(section.title),
+                themes: section.id == "appearance" && !looks,
+                about: is_general(local) && frame.about.is_none(),
+                ..Group::default()
+            };
+            for entry in entries {
+                if let Some(heading) = entry.heading().filter(|_| !looks) {
+                    let next = Group {
+                        title: Some(heading),
+                        ..Group::default()
+                    };
+                    groups.push(std::mem::replace(&mut group, next));
+                }
+                group.entries.push(entry);
+            }
+            groups.push(group);
+        }
         if looks && about::is_meant(&local.settings_search) {
             groups.push(Group {
                 title: Some("Oriel"),
-                themes: false,
                 about: true,
-                entries: Vec::new(),
+                ..Group::default()
             });
         }
         Self {

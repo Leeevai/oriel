@@ -194,6 +194,20 @@ impl Entry {
         }
     }
 
+    /// The title of the settings that begin with this one, if they have one. They go on
+    /// up to the next title.
+    pub fn heading(&self) -> Option<&'static str> {
+        Some(match self.key {
+            "panel.position" => "Without a notch",
+            "panel.extra_width" => "Around the notch",
+            "panel.closed_left" => "On the closed shape",
+            "panel.open_on" => "Opening and closing",
+            "panel.pages" => "Pages",
+            "panel.announce_power" => "Notices",
+            _ => return None,
+        })
+    }
+
     /// Its default.
     pub fn default(&self) -> Value {
         Settings::default().get(self.key).unwrap_or_default()
@@ -1010,16 +1024,18 @@ settings! {
         shape: Shape = Shape::default(), "Shape", Kind::Choice(Shape::OPTIONS);
         /// The screen to be on. It can also go along to the one with the window you use.
         screen: String = String::new(), "Screen", Kind::Screen;
-        /// Place along the top of screens without a notch. 50% is the middle.
-        position: f32 = 50.0, "Position", percent(0.0, 100.0);
         /// Width of the open panel.
         width: f32 = 540.0, "Width", number(400.0, 900.0, 10.0, "pt");
         /// Height of the pages. Pages with lists show more rows.
         height: f32 = 100.0, "Height", percent(80.0, 180.0);
+        /// Place along the top of screens without a notch. 50% is the middle.
+        position: f32 = 50.0, "Position", percent(0.0, 100.0);
         /// Width of the closed shape on screens without a notch.
         idle_width: f32 = 190.0, "Closed width", number(80.0, 400.0, 5.0, "pt");
         /// Height of the closed shape on screens without a notch.
         idle_height: f32 = 30.0, "Closed height", number(16.0, 60.0, 1.0, "pt");
+        /// Hide the closed shape while there is nothing but the time to show in it.
+        hide_idle: bool = false, "Hide when idle", Kind::Toggle;
         /// Distance between an island and the top of the screen.
         gap: f32 = 6.0, "Island distance", number(0.0, 60.0, 1.0, "pt");
         /// Make the closed shape wider than the real notch.
@@ -1037,8 +1053,6 @@ settings! {
         open_delay: u32 = 90, "Opening delay", number(0.0, 1500.0, 10.0, "ms");
         /// How long the panel stays open after the pointer left it.
         close_delay: u32 = 350, "Closing delay", number(0.0, 3000.0, 50.0, "ms");
-        /// Hide the closed shape while there is nothing but the time to show in it.
-        hide_idle: bool = false, "Hide when idle", Kind::Toggle;
         /// Stay out of the way of apps that fill the screen.
         hide_fullscreen: bool = true, "Hide in full screen", Kind::Toggle;
         /// The pages of the panel, in the order of their icons.
@@ -1362,8 +1376,12 @@ pub fn reference() -> String {
             let names = names.join(", ");
             text += &format!("Themes set several of these at once: {names}.\n\n");
         }
-        text += "| Setting | Key | Default | Values |\n| --- | --- | --- | --- |\n";
+        const COLUMNS: &str = "| Setting | Key | Default | Values |\n| --- | --- | --- | --- |\n";
+        text += COLUMNS;
         for entry in section.entries {
+            if let Some(heading) = entry.heading() {
+                text += &format!("\n### {heading}\n\n{COLUMNS}");
+            }
             let names = |options: &[(&str, &str)]| {
                 let values = options
                     .iter()
@@ -1785,6 +1803,30 @@ mod tests {
         assert_eq!(show("player.ignore_apps", json!([])), "None");
         assert_eq!(show("appearance.font", json!("")), "Inter");
         assert_eq!(show("panel.screen", json!(WORKED_ON)), "Where I work");
+    }
+
+    #[test]
+    fn settings_for_a_notch_are_apart_from_those_for_other_screens() {
+        let panel = SECTIONS.iter().find(|section| section.id == "panel");
+        let entries = panel.expect("there is one").entries;
+        let group = |heading: &str| -> Vec<&str> {
+            let from = |entry: &&Entry| entry.heading() != Some(heading);
+            let mut group = entries.iter().skip_while(from);
+            let first = group.next().into_iter();
+            let others = group.take_while(|entry| entry.heading().is_none());
+            first.chain(others).map(|entry| entry.label).collect()
+        };
+        assert_eq!(
+            group("Without a notch"),
+            [
+                "Position",
+                "Closed width",
+                "Closed height",
+                "Hide when idle",
+                "Island distance"
+            ]
+        );
+        assert_eq!(group("Around the notch"), ["Extra width", "Extra height"]);
     }
 
     #[test]

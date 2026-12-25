@@ -58,10 +58,10 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     }),
     movement("another section", 0.7, Desk::choose_section),
     movement("change the width", 3.0, |desk| {
-        desk.change_size("panel.width", 158.5);
+        desk.change_size("panel.width", 124.0);
     }),
     movement("change the closed width", 3.0, |desk| {
-        desk.change_size("panel.idle_width", 228.5);
+        desk.change_size("panel.idle_width", 264.0);
     }),
     movement("open a colour picker", 0.7, Desk::pick_color),
     movement("pull a colour", 3.0, |desk| desk.pull(340.0, 150.0)),
