@@ -1,5 +1,6 @@
 //! macOS: an application without a Dock icon, and its one window.
 
+mod events;
 mod present;
 mod screens;
 mod window;
@@ -55,6 +56,12 @@ fn drain() {
             }
         }
     });
+}
+
+impl Runtime {
+    fn event(&mut self, event: crate::Event) {
+        self.handler.event(&mut self.host, event);
+    }
 }
 
 /// Runs the program as an application that only lives in its window.

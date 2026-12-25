@@ -1,19 +1,22 @@
 //! The one window: a panel above the menu bar, on every space.
 
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
+use super::{events, with};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSPanel, NSView, NSWindowAnimationBehavior,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
 use objc2_quartz_core::CALayer;
-use oriel_draw::{Pixmap, Rect};
+use oriel_draw::{Pixmap, Point, Rect};
+use std::cell::RefCell;
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
 const LEVEL: isize = 26;
 
 pub(crate) struct Window {
     panel: Retained<Panel>,
+    view: Retained<View>,
     layer: Retained<CALayer>,
 }
 
@@ -54,7 +57,7 @@ impl Window {
         view.setWantsLayer(true);
         panel.setContentView(Some(&view));
         panel.orderFrontRegardless();
-        Self { panel, layer }
+        Self { panel, view, layer }
     }
 
     /// Puts the window at `area`, in logical units from the top left of a
@@ -69,6 +72,7 @@ impl Window {
             .setFrame_display(NSRect::new(origin, size), false);
         self.layer
             .setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
+        self.view.watch_pointer();
     }
 
     /// Shows pixels, which are `scale` to one logical unit.
@@ -96,10 +100,16 @@ define_class!(
     }
 );
 
+#[derive(Default)]
+struct ViewIvars {
+    tracking: RefCell<Option<Retained<NSTrackingArea>>>,
+}
+
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "OrielView"]
+    #[ivars = ViewIvars]
     struct View;
 
     unsafe impl NSObjectProtocol for View {}
@@ -110,12 +120,110 @@ define_class!(
         fn is_flipped(&self) -> bool {
             true
         }
+
+        /// A click counts even while another application is in front.
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            self.pointer(event);
+            self.send(events::pressed(event, oriel_ui::Button::Primary));
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _event: &NSEvent) {
+            self.send(oriel_ui::Event::Released(oriel_ui::Button::Primary));
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            self.pointer(event);
+            self.send(events::pressed(event, oriel_ui::Button::Secondary));
+        }
+
+        #[unsafe(method(rightMouseUp:))]
+        fn right_mouse_up(&self, _event: &NSEvent) {
+            self.send(oriel_ui::Event::Released(oriel_ui::Button::Secondary));
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.pointer(event);
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.pointer(event);
+        }
+
+        #[unsafe(method(rightMouseDragged:))]
+        fn right_mouse_dragged(&self, event: &NSEvent) {
+            self.pointer(event);
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, event: &NSEvent) {
+            self.pointer(event);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.send(oriel_ui::Event::Left);
+        }
     }
 );
 
 impl View {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(());
+        let this = Self::alloc(mtm).set_ivars(ViewIvars::default());
         unsafe { msg_send![super(this), initWithFrame: frame] }
+    }
+
+    /// Follows the pointer over the whole view, whichever application is in front.
+    fn watch_pointer(&self) {
+        let mut slot = self.ivars().tracking.borrow_mut();
+        if let Some(old) = slot.take() {
+            self.removeTrackingArea(&old);
+        }
+        let options = NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::ActiveAlways
+            | NSTrackingAreaOptions::InVisibleRect;
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                self.mtm().alloc(),
+                self.bounds(),
+                options,
+                Some(self),
+                None,
+            )
+        };
+        self.addTrackingArea(&area);
+        *slot = Some(area);
+    }
+
+    /// Where the pointer is, from the top left of the view.
+    fn location(&self, event: &NSEvent) -> Point {
+        let at = self.convertPoint_fromView(event.locationInWindow(), None);
+        Point::new(at.x as f32, at.y as f32)
+    }
+
+    /// Tells where the pointer is now.
+    fn pointer(&self, event: &NSEvent) {
+        let at = self.location(event);
+        with(move |runtime| {
+            let Some((_, window)) = runtime.host.placed else {
+                return;
+            };
+            let on_screen = Point::new(window.x + at.x, window.y + at.y);
+            runtime.event(oriel_ui::Event::Moved(on_screen));
+        });
+    }
+
+    fn send(&self, event: oriel_ui::Event) {
+        with(move |runtime| runtime.event(event));
     }
 }
