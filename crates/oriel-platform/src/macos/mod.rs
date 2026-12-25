@@ -5,6 +5,7 @@ mod events;
 mod keys;
 mod login;
 mod media;
+mod power;
 mod present;
 mod screens;
 mod share;
@@ -181,6 +182,8 @@ struct MacHost {
     clipboard: Option<clipboard::Watcher>,
     tray: Option<tray::Tray>,
     shortcuts: Option<keys::Shortcuts>,
+    /// What the system is asked to tell about itself.
+    _power: power::Observers,
 }
 
 impl MacHost {
@@ -209,6 +212,7 @@ impl MacHost {
             clipboard: None,
             tray: None,
             shortcuts: None,
+            _power: power::Observers::start(),
         }
     }
 

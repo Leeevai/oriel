@@ -8,7 +8,9 @@ use oriel_core::{
     stats::{BatteryInfo, BatteryState},
 };
 use oriel_draw::{Pixmap, Size};
-use oriel_platform::{Clip, Display, Event, Folders, Handler, Host, Message, Request, Wanted};
+use oriel_platform::{
+    Clip, Display, Event, Folders, Handler, Host, Message, Request, SystemEvent, Wanted,
+};
 use oriel_ui::{Action, Cover, News, Screen, Shell, State, View};
 use std::{
     fs, io,
@@ -59,6 +61,8 @@ pub struct App {
     store: Store,
     /// When the clipboard history is to be written, if it changed.
     clips_save_at: Option<f64>,
+    /// Whether the computer sleeps, its screens are dark, or it is locked.
+    resting: bool,
 }
 
 impl App {
@@ -88,6 +92,7 @@ impl App {
             charging: None,
             store: Store::nowhere(),
             clips_save_at: None,
+            resting: false,
         }
     }
 
@@ -141,7 +146,7 @@ impl App {
     fn sync_watching(&mut self, host: &mut dyn Host) {
         let settings = &self.state.settings;
         let view = self.shell.view();
-        let shown = self.shell.is_open() && settings.stats.enabled;
+        let shown = self.shell.is_open() && settings.stats.enabled && !self.resting;
         let metrics = match view {
             View::Page(Page::Stats) => Some(&settings.stats.page),
             View::Page(Page::Home) => Some(&settings.stats.home),
@@ -154,10 +159,11 @@ impl App {
                 processes: view == View::Page(Page::Stats) && settings.stats.processes,
                 temperature: metrics.contains(&Metric::Temperature),
             });
+        let awake = !self.resting;
         let wanted = Watching {
             stats,
-            battery: settings.panel.show_battery || settings.stats.enabled,
-            clipboard: settings.clipboard.enabled,
+            battery: awake && (settings.panel.show_battery || settings.stats.enabled),
+            clipboard: awake && settings.clipboard.enabled,
         };
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
@@ -301,6 +307,18 @@ impl App {
             ),
         ];
         host.shortcuts(&wanted);
+    }
+
+    /// Takes in what the computer does by itself.
+    fn system(&mut self, event: SystemEvent) {
+        if self.trace {
+            eprintln!("oriel: the system says {event:?}");
+        }
+        match event {
+            SystemEvent::Resting => self.resting = true,
+            SystemEvent::Active => self.resting = false,
+            SystemEvent::FullScreen(_) => {}
+        }
     }
 
     /// Does what the menu bar or a shortcut asks.
@@ -578,8 +596,7 @@ impl Handler for App {
                 concealed,
             } => self.copied(host, clip, app, concealed),
             Message::Asked(request) => self.asked(host, request),
-            // The rest is taken in as the parts that need it are written.
-            _ => {}
+            Message::System(event) => self.system(event),
         }
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -903,6 +920,28 @@ mod tests {
             Action::Set("general.launch_at_login", serde_json::json!(true)),
         );
         assert!(host.asked.contains(&"login true".to_string()));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn nothing_is_measured_while_the_computer_rests() {
+        let (mut app, mut host, folder) = start("rests");
+        let now = host.now();
+        app.shell
+            .open(&app.state, Some(View::Page(Page::Stats)), true, now);
+        app.wake(&mut host);
+        host.asked.clear();
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert_eq!(
+            host.asked,
+            ["stats off", "battery false", "clipboard false"]
+        );
+        host.asked.clear();
+        app.message(&mut host, Message::System(SystemEvent::Active));
+        assert_eq!(
+            host.asked,
+            ["stats every 2s", "battery true", "clipboard true"]
+        );
         fs::remove_dir_all(&folder).ok();
     }
 
