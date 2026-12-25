@@ -10,6 +10,7 @@ pub enum Icon {
     ArrowClockwise,
     ArrowCounterClockwise,
     ArrowDown,
+    ArrowElbowDownLeft,
     ArrowRight,
     ArrowSquareOut,
     ArrowUp,
@@ -192,13 +193,14 @@ pub enum Icon {
 
 impl Icon {
     /// All icons, sorted by name.
-    pub const ALL: [Self; 184] = [
+    pub const ALL: [Self; 185] = [
         Self::AirplaneTilt,
         Self::AppWindow,
         Self::ApplePodcastsLogo,
         Self::ArrowClockwise,
         Self::ArrowCounterClockwise,
         Self::ArrowDown,
+        Self::ArrowElbowDownLeft,
         Self::ArrowRight,
         Self::ArrowSquareOut,
         Self::ArrowUp,
@@ -381,7 +383,7 @@ impl Icon {
 }
 
 /// The name of every icon, its filled outline and its line drawing.
-pub(crate) static DATA: [[&str; 3]; 184] = [
+pub(crate) static DATA: [[&str; 3]; 185] = [
     [
         "airplane-tilt",
         "M215.52,197.26a8,8,0,0,1,-1.86,8.39l-24,24A8,8,0,0,1,184,232a7.09,7.09,0,0,1,-.79,0a8,8,0,0,1,-5.87,-3.52l-44.07,-66.12L112,183.59V208a8,8,0,0,1,-2.34,5.65c0,0,-14,14.06,-15.88,15.88A7.91,7.91,0,0,1,91,231.41a8,8,0,0,1,-10.41,-4.35l-.06,-.15l-14.7,-36.76L29,175.42a8,8,0,0,1,-2.69,-13.08l16,-16A8,8,0,0,1,48,144H72.4l21.27,-21.27L27.56,78.65a8,8,0,0,1,-1.22,-12.32l24,-24a8,8,0,0,1,8.39,-1.86l85.94,31.25L176.2,40.19a28,28,0,0,1,39.6,39.6l-31.53,31.53Z",
@@ -411,6 +413,11 @@ pub(crate) static DATA: [[&str; 3]; 184] = [
         "arrow-down",
         "M208.49,152.49l-72,72a12,12,0,0,1,-17,0l-72,-72a12,12,0,0,1,17,-17L116,187V40a12,12,0,0,1,24,0V187l51.51,-51.52a12,12,0,0,1,17,17Z",
         "M208.49,152.49l-72,72a12,12,0,0,1,-17,0l-72,-72a12,12,0,0,1,17,-17L116,187V40a12,12,0,0,1,24,0V187l51.51,-51.52a12,12,0,0,1,17,17Z",
+    ],
+    [
+        "arrow-elbow-down-left",
+        "M204,32V176a12,12,0,0,1,-12,12H77l27.52,27.51a12,12,0,0,1,-17,17l-48,-48a12,12,0,0,1,0,-17l48,-48a12,12,0,1,1,17,17L77,164H180V32a12,12,0,0,1,24,0Z",
+        "M204,32V176a12,12,0,0,1,-12,12H77l27.52,27.51a12,12,0,0,1,-17,17l-48,-48a12,12,0,0,1,0,-17l48,-48a12,12,0,1,1,17,17L77,164H180V32a12,12,0,0,1,24,0Z",
     ],
     [
         "arrow-right",

@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 
 ICONS = """
-airplane-tilt app-window arrow-clockwise arrow-counter-clockwise arrow-down arrow-right
-arrow-square-out arrow-up arrows-down-up arrows-left-right arrows-out at backspace barbell
+airplane-tilt app-window arrow-clockwise arrow-counter-clockwise arrow-down
+arrow-elbow-down-left arrow-right arrow-square-out arrow-up arrows-down-up arrows-left-right arrows-out at backspace barbell
 battery-charging battery-empty battery-full battery-high battery-low battery-medium bell
 bell-ringing bluetooth book-open bookmark-simple brain briefcase broadcast broom calculator
 calendar-blank camera caret-down caret-left caret-right caret-up chart-bar chart-donut chart-line
@@ -38,8 +38,8 @@ wave-sine waveform wifi-high wind wrench x x-circle youtube-logo spotify-logo ap
 # These consist of lines. Phosphor puts them into a box when they are filled, or
 # leaves them thin, so they are drawn with thick lines in both styles.
 LINES = """
-arrow-clockwise arrow-counter-clockwise arrow-down arrow-right arrow-square-out arrow-up
-arrows-down-up arrows-left-right arrows-out at bluetooth broadcast check code crop
+arrow-clockwise arrow-counter-clockwise arrow-down arrow-elbow-down-left arrow-right
+arrow-square-out arrow-up arrows-down-up arrows-left-right arrows-out at bluetooth broadcast check code crop
 dots-six-vertical dots-three download-simple graph hash link-simple list-checks list-dashes
 magnifying-glass minus paperclip plus power pulse repeat repeat-once resize scissors
 selection-background shuffle sliders-horizontal snowflake swap text-align-left text-t translate
