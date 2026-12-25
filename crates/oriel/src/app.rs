@@ -25,6 +25,8 @@ pub struct App {
     folders: Folders,
     /// When the settings are to be written, if they changed.
     save_at: Option<f64>,
+    /// Whether to say on the error output what happens.
+    pub trace: bool,
     playing: NowPlaying,
     /// The artwork that the cover was made from.
     decoded: Option<Arc<[u8]>>,
@@ -50,6 +52,7 @@ impl App {
             display: 0,
             folders,
             save_at: None,
+            trace: false,
             playing: NowPlaying::default(),
             decoded: None,
         }
@@ -158,6 +161,20 @@ impl App {
         if ignored {
             state = oriel_core::media::MediaState::unavailable();
         }
+        if self.trace {
+            let bytes = artwork.as_ref().map_or(0, |bytes| bytes.len());
+            eprintln!(
+                "oriel: {} \"{}\" by \"{}\" from {}, {bytes} bytes of artwork",
+                if state.playing {
+                    "playing"
+                } else {
+                    "not playing"
+                },
+                state.title,
+                state.artist,
+                state.app_id
+            );
+        }
         let changes = self.playing.report(state, artwork, self.state.unix);
         let now = host.now();
         if changes.track
@@ -188,7 +205,15 @@ impl App {
 impl Handler for App {
     fn start(&mut self, host: &mut dyn Host) {
         self.choose_display(host.displays());
-        host.watch_media(self.state.settings.player.enabled);
+        if self.trace {
+            let displays = host.displays();
+            eprintln!(
+                "oriel: {} displays, the panel goes on {:?}",
+                displays.len(),
+                displays.get(self.display).map(|d| &d.name)
+            );
+        }
+        host.watch_media(self.state.settings.player.enabled, self.trace);
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
     }
@@ -201,7 +226,17 @@ impl Handler for App {
     fn message(&mut self, host: &mut dyn Host, message: Message) {
         match message {
             Message::Media { state, artwork } => self.hear(host, state, artwork),
-            Message::Cover(cover) => self.state.cover = cover,
+            Message::Cover(cover) => {
+                if self.trace {
+                    eprintln!(
+                        "oriel: {}",
+                        cover
+                            .as_ref()
+                            .map_or("artwork could not be decoded", |_| "artwork decoded")
+                    );
+                }
+                self.state.cover = cover;
+            }
             Message::Note(_) => {}
         }
         self.shell.handle(&self.state, None, host.now());

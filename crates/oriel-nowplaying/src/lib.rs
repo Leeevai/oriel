@@ -111,6 +111,13 @@ fn notification_name(pointer: *mut c_void, symbol: &CStr) -> String {
     string.unwrap_or_else(|| symbol.to_string_lossy().into_owned())
 }
 
+/// Says on the error output what happens, when `ORIEL_TRACE` is set.
+fn trace(what: impl FnOnce() -> String) {
+    if std::env::var_os("ORIEL_TRACE").is_some() {
+        eprintln!("oriel-nowplaying: {}", what());
+    }
+}
+
 static FUNCTIONS: OnceLock<MediaRemote> = OnceLock::new();
 /// The artwork that was sent last, so that it is not sent again.
 static SENT_ARTWORK: Mutex<Option<String>> = Mutex::new(None);
@@ -129,9 +136,21 @@ pub extern "C" fn oriel_nowplaying_main(_interpreter: *mut c_void, _subroutine: 
     let functions = FUNCTIONS.get_or_init(|| loaded);
     let queue = DispatchQueue::main() as Queue;
     unsafe { (functions.register)(queue) };
+    trace(|| {
+        format!(
+            "loaded; client {}, commands {}, seeking {}; listening for {:?}",
+            functions.get_client.is_some() && functions.client_bundle.is_some(),
+            functions.send_command.is_some(),
+            functions.set_elapsed.is_some(),
+            functions.changes
+        )
+    });
     let center = NSNotificationCenter::defaultCenter();
     for name in &functions.changes {
-        let block = RcBlock::new(|_: NonNull<NSNotification>| refresh());
+        let block = RcBlock::new(|notification: NonNull<NSNotification>| {
+            trace(|| format!("heard {}", unsafe { notification.as_ref() }.name()));
+            refresh();
+        });
         // The observer lives as long as the process.
         let observer = unsafe {
             center.addObserverForName_object_queue_usingBlock(
@@ -316,7 +335,12 @@ fn command(line: &str) {
     let send = |code: u32| {
         if let Some(send_command) = functions.send_command {
             let accepted = unsafe { send_command(code, std::ptr::null()) };
-            let _ = accepted;
+            trace(|| {
+                format!(
+                    "command {code} {}",
+                    if accepted != 0 { "accepted" } else { "refused" }
+                )
+            });
         }
     };
     match line {
@@ -334,6 +358,7 @@ fn command(line: &str) {
                 && let Some(set_elapsed) = functions.set_elapsed
             {
                 unsafe { set_elapsed(seconds) };
+                trace(|| format!("sought {seconds}"));
             }
         }
     }

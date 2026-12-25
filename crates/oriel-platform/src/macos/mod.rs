@@ -291,9 +291,9 @@ impl Host for MacHost {
         self.proxy.clone()
     }
 
-    fn watch_media(&mut self, on: bool) {
+    fn watch_media(&mut self, on: bool, trace: bool) {
         if on && self.media.is_none() {
-            match media::Helper::start(self.proxy.clone()) {
+            match media::Helper::start(self.proxy.clone(), trace) {
                 Ok(helper) => self.media = Some(helper),
                 Err(error) => eprintln!("oriel: cannot read what plays: {error}"),
             }

@@ -114,8 +114,8 @@ pub trait Host {
     fn take_keys(&mut self, wanted: bool);
     /// A way for other threads to reach the main thread.
     fn proxy(&self) -> Proxy;
-    /// Starts or stops reading what plays.
-    fn watch_media(&mut self, on: bool);
+    /// Starts or stops reading what plays. With `trace`, the reader says what it hears.
+    fn watch_media(&mut self, on: bool, trace: bool);
     /// Tells the player something.
     fn media(&mut self, command: MediaCommand);
     /// The name of an application, from its identifier.

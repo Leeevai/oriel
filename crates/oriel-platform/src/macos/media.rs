@@ -34,12 +34,13 @@ pub(crate) struct Helper {
 
 impl Helper {
     /// Starts the helper. Its reports come as [`Message::Media`].
-    pub fn start(proxy: Proxy) -> io::Result<Self> {
+    pub fn start(proxy: Proxy, trace: bool) -> io::Result<Self> {
         let library = find_library()?;
         let mut child = Command::new("/usr/bin/perl")
             .arg("-e")
             .arg(LOADER)
             .arg(library)
+            .envs(trace.then_some(("ORIEL_TRACE", "1")))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
