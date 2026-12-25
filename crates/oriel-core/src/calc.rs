@@ -20,6 +20,9 @@ pub struct Answer {
 ///
 /// Percentages work as on a pocket calculator: `80 + 10%` is 88.
 pub fn answers(text: &str, region: Region) -> Vec<Answer> {
+    if let Some(digits) = rebased(text, region) {
+        return vec![Answer { digits, note: "" }];
+    }
     let tokens = tokens(text, region).unwrap_or_default();
     let has_angles = tokens
         .iter()
@@ -39,6 +42,49 @@ pub fn answers(text: &str, region: Region) -> Vec<Answer> {
         Some(Answer { digits, note })
     };
     ways.iter().filter_map(answer).collect()
+}
+
+/// Writes a number with another base, as in `255 in hex`. One like `0x1f` does not have to
+/// say with which.
+fn rebased(text: &str, region: Region) -> Option<String> {
+    const BASES: [(&str, u32); 8] = [
+        ("hex", 16),
+        ("hexadecimal", 16),
+        ("dec", 10),
+        ("decimal", 10),
+        ("oct", 8),
+        ("octal", 8),
+        ("bin", 2),
+        ("binary", 2),
+    ];
+    let text = text.trim().to_lowercase();
+    let mut joints = [" in ", " to ", " as "].iter();
+    let (amount, base) = match joints.find_map(|joint| text.rsplit_once(joint)) {
+        Some((amount, wanted)) => {
+            let known = BASES.iter().find(|(name, _)| *name == wanted.trim())?;
+            (amount, known.1)
+        }
+        None => (&*text, 10),
+    };
+    let tokens = tokens(amount, region)?;
+    let number = match tokens[..] {
+        [Token::Number(number)] if amount.len() < text.len() || in_base(&text).is_some() => number,
+        _ if amount.len() < text.len() => evaluate(&tokens, false)?,
+        _ => return None,
+    };
+    if base == 10 {
+        return Some(show(number));
+    }
+    // Larger numbers have digits that are not right any more.
+    let is_exact = number.fract() == 0.0 && number.abs() < 9e15;
+    let size = number.abs() as u64;
+    let digits = match base {
+        16 => format!("{size:#x}"),
+        8 => format!("{size:#o}"),
+        _ => format!("{size:#b}"),
+    };
+    let sign = if number < 0.0 { "-" } else { "" };
+    is_exact.then(|| format!("{sign}{digits}"))
 }
 
 /// A number alone is no calculation.
@@ -518,6 +564,37 @@ mod tests {
         }
         assert!(found("tan(90°)").is_empty(), "there is none");
         assert!(found("90°").is_empty());
+    }
+
+    #[test]
+    fn numbers_can_have_other_bases() {
+        let found = |text| {
+            let answers = answers(text, Region::USUAL).into_iter();
+            answers.map(|answer| answer.digits).next()
+        };
+        for (text, digits) in [
+            ("0x1f", "31"),
+            ("0b101", "5"),
+            ("0o17 in decimal", "15"),
+            ("255 in hex", "0xff"),
+            ("1,000 to Binary", "0b1111101000"),
+            ("-8 as octal", "-0o10"),
+            ("2^8 - 1 in hex", "0xff"),
+            ("0x10 in hex", "0x10"),
+        ] {
+            assert_eq!(found(text).as_deref(), Some(digits), "{text}");
+        }
+        for text in [
+            "31",
+            "0x",
+            "0xyz",
+            "2.5 in hex",
+            "1e30 in hex",
+            "in hex",
+            "5 in cm",
+        ] {
+            assert_eq!(found(text), None, "{text}");
+        }
     }
 
     #[test]

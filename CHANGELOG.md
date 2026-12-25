@@ -57,6 +57,8 @@ Versioning](https://semver.org/).
 - Very large and very small results are short, such as `1e20`, and the launcher can read them
   as well.
 - `20% off 80` in the launcher is 64.
+- The launcher knows numbers such as `0x1f`, and writes others like that: `255 in hex`,
+  `binary` or `octal`.
 
 ### Fixed
 
