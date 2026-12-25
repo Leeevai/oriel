@@ -543,6 +543,10 @@ mod tests {
         assert_eq!(desk.shell.view(), home);
         desk.send(Event::Typed("s".into()));
         assert_eq!(desk.shell.view(), launcher);
+        desk.point(500.0, 10.0);
+        desk.point(20.0, 500.0);
+        desk.wait(2.0);
+        assert!(desk.shell.is_open(), "one letter is enough to stay");
         desk.send(Event::Typed("af".into()));
         assert_eq!(desk.shell.panel.local.launcher_text, "saf");
         // On the clipboard page, the search there takes it.

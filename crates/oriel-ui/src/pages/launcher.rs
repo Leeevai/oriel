@@ -81,6 +81,10 @@ fn start(ui: &mut Ui, panel: &mut Panel) {
     let local = &mut panel.local;
     if std::mem::take(&mut local.starts_search) {
         ui.edit(FIELD, &local.launcher_text);
+        if let Some(editing) = &mut ui.memory.editing {
+            // With a letter in it, someone has begun to type.
+            editing.quiet = local.launcher_text.is_empty();
+        }
     }
     let escape = matches!(
         ui.event,
