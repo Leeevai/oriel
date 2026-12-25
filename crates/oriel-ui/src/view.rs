@@ -66,6 +66,11 @@ impl View {
         };
         usize::try_from(to).ok().and_then(|to| all.get(to).copied())
     }
+
+    /// The page that comes first.
+    pub fn first(state: &State) -> Self {
+        Self::all(state)[0]
+    }
 }
 
 #[cfg(test)]

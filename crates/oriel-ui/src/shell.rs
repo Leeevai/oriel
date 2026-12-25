@@ -1,6 +1,9 @@
 //! The interface as a whole, for whatever window it is in.
 
-use crate::{Action, Event, Key, Look, Memory, Pass, Place, Pointer, State, Ui, panel::Panel};
+use crate::{
+    Action, Event, Key, Look, Memory, Pass, Place, Pointer, State, Ui, View, panel::Panel,
+};
+use oriel_core::settings::FirstPage;
 use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
@@ -76,9 +79,13 @@ impl Shell {
     }
 
     /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.
-    pub fn open(&mut self, state: &State, stays: bool, now: f64) {
+    pub fn open(&mut self, state: &State, view: Option<View>, stays: bool, now: f64) {
+        if let Some(view) = view {
+            self.panel.view = view;
+        } else if !self.is_open() && state.settings.panel.first_page == FirstPage::First {
+            self.panel.view = View::first(state);
+        }
         self.panel.presence.open(stays);
-        self.memory.dirty_all();
         self.handle(state, None, now);
     }
 
