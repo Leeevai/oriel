@@ -30,6 +30,7 @@ Versioning](https://semver.org/).
   means what it does where you live.
 - Long pages, such as the settings and the history of the clipboard, take up to a third less
   time to draw.
+- Everything that moves takes about an eighth less work to draw, and the settings a fifth.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never

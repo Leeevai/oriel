@@ -714,10 +714,9 @@ fn blend_solid(target: &mut [u32], pixel: u32, cover: Cover) {
             .iter_mut()
             .for_each(|below| *below = pixel::over(*below, pixel)),
         Cover::Mask(mask) => {
+            // Without looking for pixels that stay the same, many are done at once.
             for (below, &cover) in target.iter_mut().zip(mask) {
-                if cover != 0 {
-                    *below = pixel::over(*below, pixel::scale(pixel, u32::from(cover)));
-                }
+                *below = pixel::over(*below, pixel::scale(pixel, u32::from(cover)));
             }
         }
     }
@@ -732,10 +731,8 @@ fn blend_row(target: &mut [u32], row: &[u32], opacity: u32, cover: Cover) {
         }
         Cover::Mask(mask) => {
             for ((below, &pixel), &cover) in target.iter_mut().zip(row).zip(mask) {
-                if cover != 0 {
-                    let pixel = pixel::scale(pixel::scale(pixel, opacity), u32::from(cover));
-                    *below = pixel::over(*below, pixel);
-                }
+                let pixel = pixel::scale(pixel::scale(pixel, opacity), u32::from(cover));
+                *below = pixel::over(*below, pixel);
             }
         }
     }
