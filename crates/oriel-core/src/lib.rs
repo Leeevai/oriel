@@ -11,6 +11,7 @@ pub mod fuzzy;
 pub mod keys;
 pub mod kind;
 pub mod launcher;
+pub mod marks;
 pub mod media;
 pub mod notes;
 pub mod paths;
