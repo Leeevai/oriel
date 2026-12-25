@@ -818,6 +818,29 @@ settings! {
         badge: bool = true, "Show the number", Kind::Toggle;
     }
 
+    /// Counting down, counting up, and working in rounds.
+    timers: Timers, "Timers", "timer" {
+        /// Keep countdowns, a stopwatch and rounds of work on a page.
+        enabled: bool = true, "Timers", Kind::Toggle;
+        /// The countdowns that start with one click, such as 5 min or Tea 4 min.
+        quick: Vec<String> = ["1 min", "3 min", "5 min", "10 min", "15 min", "20 min", "30 min", "1 h"]
+            .map(String::from).to_vec(), "Quick countdowns", Kind::List;
+        /// Show what is left of the next one beside the closed shape.
+        closed: bool = true, "Show the time left", Kind::Toggle;
+        /// Play a sound when a countdown, a round or a break is over.
+        sound: bool = true, "Sound", Kind::Toggle;
+        /// How long a round of work is.
+        work: u32 = 25, "Work", number(1.0, 120.0, 1.0, "min");
+        /// How long the break after a round is.
+        pause: u32 = 5, "Short break", number(1.0, 60.0, 1.0, "min");
+        /// How long the break after several rounds is.
+        long_pause: u32 = 15, "Long break", number(1.0, 90.0, 1.0, "min");
+        /// How many rounds there are until a long break.
+        rounds: u32 = 4, "Rounds", number(1.0, 8.0, 1.0, "");
+        /// Start the next round or break right away. Otherwise it waits for a click.
+        goes_on: bool = true, "Go on by itself", Kind::Toggle;
+    }
+
     /// Keys that work in every app.
     shortcuts: Shortcuts, "Shortcuts", "keyboard" {
         /// Open or close the panel.

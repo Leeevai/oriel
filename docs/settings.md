@@ -147,6 +147,22 @@ Files you put aside for a while.
 | **Clear after use**<br>Take files off the shelf once they were shared or dragged out. | `shelf.clear_after_use` | Off | `on`, `off` |
 | **Show the number**<br>Show the number of files beside the closed shape. | `shelf.badge` | On | `on`, `off` |
 
+## Timers
+
+Counting down, counting up, and working in rounds.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Timers**<br>Keep countdowns, a stopwatch and rounds of work on a page. | `timers.enabled` | On | `on`, `off` |
+| **Quick countdowns**<br>The countdowns that start with one click, such as 5 min or Tea 4 min. | `timers.quick` | 1 min, 3 min, 5 min, 10 min, 15 min, 20 min, 30 min, 1 h | names separated by commas |
+| **Show the time left**<br>Show what is left of the next one beside the closed shape. | `timers.closed` | On | `on`, `off` |
+| **Sound**<br>Play a sound when a countdown, a round or a break is over. | `timers.sound` | On | `on`, `off` |
+| **Work**<br>How long a round of work is. | `timers.work` | 25 min | 1 to 120 min |
+| **Short break**<br>How long the break after a round is. | `timers.pause` | 5 min | 1 to 60 min |
+| **Long break**<br>How long the break after several rounds is. | `timers.long_pause` | 15 min | 1 to 90 min |
+| **Rounds**<br>How many rounds there are until a long break. | `timers.rounds` | 4 | 1 to 8 |
+| **Go on by itself**<br>Start the next round or break right away. Otherwise it waits for a click. | `timers.goes_on` | On | `on`, `off` |
+
 ## Shortcuts
 
 Keys that work in every app.

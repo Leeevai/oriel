@@ -4,6 +4,7 @@
 //! has passed follows from the time it is now. Times are in milliseconds since 1970,
 //! and lengths are in milliseconds.
 
+use crate::settings;
 use serde::{Deserialize, Serialize};
 
 /// Time that passes while it runs.
@@ -117,6 +118,17 @@ pub struct Plan {
 }
 
 impl Plan {
+    pub fn new(settings: &settings::Timers) -> Self {
+        let minutes = |count: u32| u64::from(count) * 60_000;
+        Self {
+            work: minutes(settings.work),
+            pause: minutes(settings.pause),
+            long_pause: minutes(settings.long_pause),
+            rounds: settings.rounds,
+            goes_on: settings.goes_on,
+        }
+    }
+
     pub fn length(&self, phase: Phase) -> u64 {
         match phase {
             Phase::Work => self.work,
@@ -587,6 +599,13 @@ mod tests {
         ] {
             assert_eq!(read(text), Some((name.into(), seconds * 1000)), "{text}");
         }
+    }
+
+    #[test]
+    fn quick_countdowns_can_be_read() {
+        let settings = settings::Timers::default();
+        assert!(settings.quick.iter().all(|text| read(text).is_some()));
+        assert_eq!(Plan::new(&settings).work, 25 * MINUTE);
     }
 
     #[test]
