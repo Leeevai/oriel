@@ -145,6 +145,7 @@ fn find(state: &State, panel: &mut Panel) -> Rc<[Hit]> {
         hits.retain(|hit| match hit {
             Hit::Countdown { .. } => state.settings.timers.enabled,
             Hit::Page(page) => *page != Page::Launcher && views.contains(&View::Page(*page)),
+            Hit::Translate(_) => views.contains(&View::Page(Page::Translate)),
             _ => true,
         });
         found.hits = hits.into();
@@ -214,6 +215,7 @@ fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
             panel.actions.push(Action::Close);
             panel.actions.push(Action::OpenLink(link.clone()));
         }
+        Hit::Translate(text) => panel.actions.push(Action::ShowTranslation(text.clone())),
     }
     panel.local.launcher_text.clear();
     panel.local.launcher_at = None;
@@ -260,6 +262,12 @@ fn words(hit: &Hit, state: &State) -> (Icon, String, String, &'static str) {
             words.clone(),
             format!("Search {site}"),
             "Open",
+        ),
+        Hit::Translate(words) => (
+            Icon::Translate,
+            words.clone(),
+            "Translate".into(),
+            "Translate",
         ),
     }
 }

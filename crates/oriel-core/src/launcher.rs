@@ -40,6 +40,8 @@ pub enum Hit {
         words: String,
         link: String,
     },
+    /// Text to translate.
+    Translate(String),
 }
 
 /// The most things that are offered for one text.
@@ -73,14 +75,26 @@ impl Choice<'_> {
             let mark = marks.iter().find(|mark| mark.is_called(keyword));
             hits.extend(mark.and_then(|mark| mark.search(words.trim())));
         }
+        let mut translate = None;
+        if self.pages.contains(&Page::Translate) {
+            translate = words_to_translate(text);
+            if translate.is_none() && hits.is_empty() && text.contains(char::is_whitespace) {
+                // Nobody said so, but it could be meant.
+                translate = Some(text);
+            } else {
+                hits.extend(translate.take().map(|words| Hit::Translate(words.into())));
+            }
+        }
         let link = is_link(text).then(|| Hit::Link(with_scheme(text)));
         hits.extend(link);
         hits.extend(self.names(text, &marks));
         if let Some((name, length)) = timers::read_exact(text) {
             hits.push(Hit::Countdown { name, length });
+            translate = None;
         }
-        hits.truncate(MOST - 1);
+        hits.truncate(MOST - 2);
         hits.extend(search(self.settings.engine, text));
+        hits.extend(translate.map(|words| Hit::Translate(words.into())));
         hits
     }
 
@@ -188,6 +202,13 @@ impl<'a> Bookmark<'a> {
             link: with_scheme(self.link).replace("%s", &encoded(words)),
         })
     }
+}
+
+/// What comes after "translate", if somebody writes that.
+fn words_to_translate(text: &str) -> Option<&str> {
+    let (verb, words) = text.split_once(char::is_whitespace)?;
+    verb.eq_ignore_ascii_case("translate")
+        .then_some(words.trim())
 }
 
 fn result(text: &str) -> Option<Hit> {
@@ -321,7 +342,7 @@ mod tests {
             apps: &apps,
             uses: &uses,
             settings: &settings,
-            pages: &[Page::Home, Page::Timers],
+            pages: &[Page::Home, Page::Timers, Page::Translate],
             now: 100 * DAY,
         };
         let words = |hit: Hit| match hit {
@@ -332,6 +353,7 @@ mod tests {
             Hit::Countdown { name, length } => format!("{length} ms {name}"),
             Hit::Bookmark { link, .. } | Hit::Link(link) => link,
             Hit::Search { site, link, .. } => format!("{site}: {link}"),
+            Hit::Translate(text) => format!("translate {text}"),
         };
         choice.find(text).into_iter().map(words).collect()
     }
@@ -377,12 +399,21 @@ mod tests {
     #[test]
     fn everything_else_can_be_searched() {
         let link = "Google: https://www.google.com/search?q=caf%C3%A9%20%26%20bar";
-        assert_eq!(found("café & bar", |_, _| ()), [link]);
+        let translate = "translate café & bar";
+        assert_eq!(found("café & bar", |_, _| ()), [link, translate]);
         let last = found("saf", |_, _| ()).pop().unwrap();
         assert!(last.starts_with("Google"));
         assert_eq!(plain("example.org/a"), ["https://example.org/a"]);
         assert_eq!(plain("example.org"), ["https://example.org"]);
         assert_eq!(plain("localhost:3000"), ["http://localhost:3000"]);
+    }
+
+    #[test]
+    fn words_can_be_translated() {
+        assert_eq!(plain("guten Morgen"), ["translate guten Morgen"]);
+        assert_eq!(plain("Translate  Hallo")[0], "translate Hallo");
+        assert_eq!(plain("translate"), ["page Translate"]);
+        assert_eq!(plain("tea 4 min"), ["240000 ms tea"], "nobody means that");
     }
 
     #[test]
