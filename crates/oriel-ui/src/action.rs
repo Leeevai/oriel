@@ -27,4 +27,6 @@ pub enum Action {
     ClearClips,
     /// Put files on the shelf.
     Shelve(Vec<String>),
+    /// Open a file with whatever opens it.
+    Open(String),
 }

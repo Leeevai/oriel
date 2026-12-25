@@ -3,6 +3,7 @@
 mod clipboard;
 mod home;
 mod readings;
+mod shelf;
 
 use crate::{State, Ui, View, panel::Panel};
 use oriel_core::settings::Page;
@@ -33,6 +34,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
     match view {
         View::Page(Page::Home) => home::draw(ui, area, state, panel),
         View::Page(Page::Clipboard) => clipboard::draw(ui, area, state, panel),
-        View::Page(Page::Shelf | Page::Stats) | View::Settings => {}
+        View::Page(Page::Shelf) => shelf::draw(ui, area, state, panel),
+        View::Page(Page::Stats) | View::Settings => {}
     }
 }

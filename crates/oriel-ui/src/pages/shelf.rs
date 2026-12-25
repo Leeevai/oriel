@@ -1,0 +1,159 @@
+//! Files put aside for a moment, to be dragged, shared or opened.
+
+use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
+use oriel_core::{format, shelf::ShelfItem};
+use oriel_draw::{Align, Icon, Rect};
+
+const TILE: f32 = 72.0;
+const GAP: f32 = 6.0;
+
+pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let items = state.shelf.items();
+    if items.is_empty() {
+        empty(ui, area, panel);
+        return;
+    }
+    let fit = ((area.w + GAP) / (TILE + GAP)).floor().max(1.0) as usize;
+    let shown = if items.len() > fit {
+        fit - 1
+    } else {
+        items.len()
+    };
+    let mut place = area;
+    for item in &items[..shown] {
+        let tile = place.cut_left(TILE);
+        place.cut_left(GAP);
+        draw_tile(ui, tile, item, panel);
+    }
+    if shown < items.len() {
+        let rest = place.cut_left(TILE);
+        let look = ui.look;
+        ui.canvas.rounded(rest, 10.0, look.fill);
+        let text = format!("+{}", items.len() - shown);
+        ui.text(rest, &text, &look.bold(16.0).align(Align::Center));
+    }
+}
+
+fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
+    let look = ui.look;
+    let id = Id::new(("shelf", item.id));
+    let response = ui.tile(id, tile, 10.0);
+    ui.point_with(&response, Pointer::Hand);
+    ui.tip(&response, tile, &item.path);
+    if response.pressed == Some(2) {
+        panel.actions.push(Action::Open(item.path.clone()));
+    }
+    let mut inside = tile.inset_xy(4.0, 6.0);
+    let mark = inside.cut_top(34.0);
+    ui.canvas
+        .icon(mark.centered(30.0, 30.0), icon(item), look.icons, look.text);
+    inside.cut_top(4.0);
+    let name = inside.cut_top(28.0);
+    ui.text(
+        name,
+        &item.name,
+        &look.text(11.0).align(Align::Center).lines(2),
+    );
+    let size = if item.is_dir {
+        String::from("Folder")
+    } else {
+        format::bytes(item.size)
+    };
+    ui.text(inside, &size, &look.dim(10.0).align(Align::Center));
+}
+
+fn icon(item: &ShelfItem) -> Icon {
+    if item.is_dir {
+        return Icon::Folder;
+    }
+    let extension = item
+        .name
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    match extension.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "svg" | "bmp" | "tiff" => Icon::Image,
+        "mp4" | "mov" | "mkv" | "avi" | "webm" => Icon::FilmStrip,
+        "mp3" | "m4a" | "flac" | "wav" | "aac" | "ogg" => Icon::MusicNote,
+        "txt" | "md" | "rtf" | "doc" | "docx" | "pdf" | "pages" => Icon::FileText,
+        "rs" | "py" | "js" | "ts" | "c" | "h" | "cpp" | "go" | "java" | "swift" | "sh" => {
+            Icon::Code
+        }
+        "zip" | "tar" | "gz" | "7z" | "dmg" | "rar" => Icon::Stack,
+        _ => Icon::File,
+    }
+}
+
+fn empty(ui: &mut Ui, area: Rect, panel: &Panel) {
+    let look = ui.look;
+    let place = area.centered(area.w, 70.0);
+    let mut rows = place.rows(3, 2.0);
+    let (mark, title, hint) = (
+        rows.next().unwrap(),
+        rows.next().unwrap(),
+        rows.next().unwrap(),
+    );
+    ui.canvas
+        .icon(mark.centered(22.0, 22.0), Icon::Tray, look.icons, look.dim);
+    let title_text = "Drop files here";
+    let _ = panel;
+    ui.text(title, title_text, &look.bold(13.5).align(Align::Center));
+    ui.text(
+        hint,
+        "They stay until you drag them out or share them.",
+        &look.dim(11.5).align(Align::Center),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Screen, bench::Bench};
+    use oriel_core::settings::Settings;
+    use oriel_draw::{Point, Size};
+
+    const AREA: Rect = Rect::new(0.0, 0.0, 500.0, 110.0);
+
+    fn with_files(names: &[&str]) -> (State, Panel) {
+        let screen = Screen {
+            size: Size { w: 500.0, h: 300.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        for name in names {
+            state.shelf.add(&format!("/tmp/{name}"), 1234, false, 0);
+        }
+        let panel = Panel::new(&state);
+        (state, panel)
+    }
+
+    #[test]
+    fn icons_follow_the_kind_of_file() {
+        let (state, _) = with_files(&["photo.JPG", "notes.txt", "song.mp3", "thing"]);
+        let icons: Vec<Icon> = state.shelf.items().iter().map(icon).collect();
+        assert_eq!(
+            icons,
+            [Icon::Image, Icon::FileText, Icon::MusicNote, Icon::File]
+        );
+    }
+
+    #[test]
+    fn a_double_click_opens_the_file() {
+        let (state, mut panel) = with_files(&["a.txt"]);
+        let mut bench = Bench::new(500, 110);
+        bench.send(crate::Event::Moved(Point::new(36.0, 55.0)), |ui| {
+            draw(ui, AREA, &state, &mut panel)
+        });
+        bench.send(
+            crate::Event::Pressed {
+                button: crate::Button::Primary,
+                clicks: 2,
+                held: crate::Modifiers::default(),
+            },
+            |ui| draw(ui, AREA, &state, &mut panel),
+        );
+        assert_eq!(panel.actions, [Action::Open("/tmp/a.txt".into())]);
+    }
+}
