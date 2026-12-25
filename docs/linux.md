@@ -69,7 +69,8 @@ Chromium, mpv with its plugin, and many others do. Oriel is told when something 
 asks for the position only then. Of several players, it follows the one that began to play
 last.
 
-Artwork is a file or a link. Links are loaded once for each track.
+Artwork is a file or a link. It is loaded once for each track, while everything else goes
+on. If it is not there yet, Oriel looks again after one second, and after five more.
 
 ## The clipboard
 

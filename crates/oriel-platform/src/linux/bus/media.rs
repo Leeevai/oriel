@@ -10,11 +10,12 @@ use std::{
     fs,
     process::{Command, Stdio},
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zbus::{
     Connection, MatchRule, MessageStream, ObjectPath, OwnedVariant, Variant, message::Type::Signal,
 };
+use zruntime::{Shared, SharedRuntime, Task, mpmc};
 
 /// What the names of all players begin with.
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -26,6 +27,9 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const DOUBLE: &str = "org.mpris.MediaPlayer2.playerctld";
 /// The largest picture that is read, in bytes.
 const MOST: u64 = 16 << 20;
+/// When to look for a picture again that is not there, in seconds. Some players are still
+/// writing it, and a network can be away for a moment.
+const AGAIN: [u64; 2] = [1, 5];
 
 type Properties = HashMap<String, OwnedVariant>;
 
@@ -79,7 +83,9 @@ impl Players {
         let changed = MessageStream::for_match_rule(changed.build()?, conn, None).await?;
         let sought = MessageStream::for_match_rule(sought.build()?, conn, None).await?;
         let named = MessageStream::for_match_rule(named.build()?, conn, None).await?;
-        let mut news = select(named, select(changed, sought));
+        let news = select(named, select(changed, sought)).map(News::Said);
+        let (found, covers) = mpmc::unbounded();
+        let mut news = select(news, covers.map(News::Found));
 
         lock(&self.known).clear();
         let (bus, path) = ("org.freedesktop.DBus", "/org/freedesktop/DBus");
@@ -93,12 +99,21 @@ impl Players {
         let mut shown = Shown {
             proxy,
             trace,
-            last: None,
-            picture: None,
+            any: false,
+            artwork: None,
+            found,
         };
-        shown.show(self.current()).await;
-        while let Some(message) = news.next().await {
-            let message = message?;
+        shown.show(self.current());
+        while let Some(news) = news.next().await {
+            let message = match news {
+                News::Said(message) => message?,
+                News::Found(found) => {
+                    if shown.take(found) {
+                        shown.show(self.current());
+                    }
+                    continue;
+                }
+            };
             let header = message.header();
             let member = header.member().map(|member| member.as_str());
             if member == Some("NameOwnerChanged") {
@@ -111,7 +126,7 @@ impl Players {
                 let owner = header.sender().map(|sender| sender.to_string());
                 self.changed(&owner.unwrap_or_default()).await;
             }
-            shown.show(self.current()).await;
+            shown.show(self.current());
         }
         Ok(())
     }
@@ -297,59 +312,117 @@ impl Player {
         self.artwork = word("mpris:artUrl").unwrap_or_default();
         self.track = word("mpris:trackid").unwrap_or_default();
     }
+
+    fn origin(&self) -> Origin {
+        let state = &self.state;
+        [&self.artwork, &state.title, &state.album].map(String::clone)
+    }
 }
 
 /// Where a picture comes from: its link, and what it belongs to, since files can
 /// have the same name for every track.
 type Origin = [String; 3];
+/// The artwork that was found somewhere, if there is some.
+type Found = (Origin, Option<Arc<Cover>>);
+
+/// What can happen.
+enum News {
+    /// A player said something, or came or went.
+    Said(zbus::Result<zbus::Message>),
+    Found(Found),
+}
+
+/// The artwork of what plays.
+enum Artwork {
+    /// Somebody looks for it, until this is dropped.
+    Sought {
+        _search: Task<(), Shared>,
+    },
+    Known(Option<Arc<Cover>>),
+}
 
 /// What the program knows already.
 struct Shown {
     proxy: Proxy,
     trace: bool,
-    last: Option<Player>,
-    /// The artwork that was read last.
-    picture: Option<(Origin, Option<Arc<Cover>>)>,
+    /// Whether it knows of a player.
+    any: bool,
+    /// The artwork that was looked for last.
+    artwork: Option<(Origin, Artwork)>,
+    /// Where artwork goes that was found.
+    found: mpmc::Sender<Found>,
 }
 
 impl Shown {
-    async fn show(&mut self, player: Option<Player>) {
+    /// Tells the program what plays, with the artwork if that is there already.
+    fn show(&mut self, player: Option<Player>) {
         let Some(player) = player else {
-            if self.last.take().is_some() {
+            self.artwork = None;
+            if std::mem::take(&mut self.any) {
                 let (state, cover) = (MediaState::unavailable(), None);
                 self.proxy.send(Message::Media { state, cover });
             }
             return;
         };
-        let origin = [
-            player.artwork.clone(),
-            player.state.title.clone(),
-            player.state.album.clone(),
-        ];
-        let known = self
-            .picture
+        self.any = true;
+        let origin = player.origin();
+        if self
+            .artwork
             .as_ref()
-            .filter(|(other, _)| *other == origin)
-            .map(|(_, cover)| cover.clone());
-        let tell = |cover| {
-            let state = player.state.clone();
-            self.proxy.send(Message::Media { state, cover });
-        };
-        if let Some(cover) = known {
-            tell(cover);
-        } else {
-            // The words do not wait for the picture.
-            tell(None);
-            let link = player.artwork.clone();
-            let trace = self.trace;
-            let read = move || covers::read(&read_picture(&link, trace)?, trace);
-            let cover = zruntime::unblock(read).await;
-            if cover.is_some() {
-                tell(cover.clone());
-            }
-            self.picture = Some((origin, cover));
+            .is_none_or(|(known, _)| *known != origin)
+        {
+            self.artwork = Some((origin.clone(), self.seek(origin)));
         }
-        self.last = Some(player);
+        let cover = match &self.artwork {
+            Some((_, Artwork::Known(cover))) => cover.clone(),
+            _ => None,
+        };
+        let state = player.state;
+        self.proxy.send(Message::Media { state, cover });
+    }
+
+    /// Looks for artwork, while everything else goes on.
+    fn seek(&self, origin: Origin) -> Artwork {
+        let link = origin[0].clone();
+        if link.is_empty() {
+            return Artwork::Known(None);
+        }
+        let (found, trace) = (self.found.clone(), self.trace);
+        let _search = zruntime::spawn(async move {
+            let cover = find_cover(link, trace).await;
+            found.try_send((origin, cover)).ok();
+        });
+        Artwork::Sought { _search }
+    }
+
+    /// Takes in what was found. Returns whether that is something to show.
+    fn take(&mut self, (origin, cover): Found) -> bool {
+        let sought = self
+            .artwork
+            .as_mut()
+            .filter(|(sought, _)| *sought == origin);
+        let Some((_, artwork)) = sought else {
+            // Something else plays by now.
+            return false;
+        };
+        let is_there = cover.is_some();
+        *artwork = Artwork::Known(cover);
+        is_there
+    }
+}
+
+/// Reads a picture, and tries again if that does not work.
+async fn find_cover(link: String, trace: bool) -> Option<Arc<Cover>> {
+    let mut again = AGAIN.iter();
+    loop {
+        let link = link.clone();
+        let read = move || covers::read(&read_picture(&link, trace)?, trace);
+        let cover = zruntime::unblock(read).await;
+        if cover.is_some() {
+            return cover;
+        }
+        let wait = Duration::from_secs(*again.next()?);
+        SharedRuntime::running()?.sleep(wait).await;
     }
 }
 
@@ -387,6 +460,8 @@ fn download(link: &str) -> Option<Vec<u8>> {
         "--globoff",
         "--proto",
         "=http,https",
+        "--connect-timeout",
+        "5",
         "--max-time",
         "20",
         "--max-filesize",
@@ -394,7 +469,14 @@ fn download(link: &str) -> Option<Vec<u8>> {
         "--url",
         link,
     ];
-    let wget = ["--quiet", "--timeout=20", "--output-document=-", "--", link];
+    let wget = [
+        "--quiet",
+        "--tries=1",
+        "--timeout=20",
+        "--output-document=-",
+        "--",
+        link,
+    ];
     let run = |program: &str, options: &[&str]| {
         let output = Command::new(program)
             .args(options)
@@ -470,6 +552,8 @@ fn unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oriel_draw::Pixmap;
+    use std::{sync::mpsc::channel, thread};
 
     fn owned(value: impl Into<Variant<'static>>) -> OwnedVariant {
         OwnedVariant::try_from(value.into()).unwrap()
@@ -517,6 +601,81 @@ mod tests {
         let mut player = Player::default();
         player.read(&Properties::from([("Metadata".into(), owned(metadata))]));
         assert_eq!(player.state.title, "01 Intro.ogg");
+    }
+
+    fn png(color: u32) -> Vec<u8> {
+        Pixmap::from_pixels(2, 2, vec![color; 4]).to_png()
+    }
+
+    #[test]
+    fn artwork_belongs_to_the_track_it_was_looked_for() {
+        let (post, inbox) = channel();
+        let proxy = Proxy::new(move |message| {
+            post.send(message).ok();
+        });
+        let mut shown = Shown {
+            proxy,
+            trace: false,
+            any: false,
+            artwork: None,
+            found: mpmc::unbounded().0,
+        };
+        let player = |title: &str| Player {
+            state: MediaState {
+                available: true,
+                title: title.into(),
+                ..MediaState::default()
+            },
+            artwork: "file:///not/there.png".into(),
+            ..Player::default()
+        };
+        let (one, two) = (player("One"), player("Two"));
+        let cover = covers::read(&png(0xFFFF_0000), false);
+        assert!(cover.is_some());
+        shown.show(Some(one.clone()));
+        shown.show(Some(two.clone()));
+        assert!(!shown.take((one.origin(), cover.clone())), "it is too late");
+        shown.show(Some(two.clone()));
+        assert!(shown.take((two.origin(), cover.clone())));
+        shown.show(Some(two.clone()));
+        shown.show(None);
+        shown.show(None);
+        assert!(!shown.take((two.origin(), cover.clone())));
+        drop(shown);
+        let said = inbox.iter().map(|message| match message {
+            Message::Media { state, cover } => (state.title, cover),
+            other => panic!("{other:?}"),
+        });
+        let expected = [
+            ("One", None),
+            ("Two", None),
+            ("Two", None),
+            ("Two", cover),
+            // There is no player any more, which is said once.
+            ("", None),
+        ];
+        let expected = expected.map(|(title, cover)| (title.to_owned(), cover));
+        assert_eq!(said.collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn a_picture_that_is_written_late_is_found() {
+        let path = std::env::temp_dir().join(format!("oriel-late-{}.png", std::process::id()));
+        let png = png(0xFF00_00FF);
+        fs::write(&path, &png[..png.len() / 2]).unwrap();
+        let link = formats::uri(path.to_str().unwrap());
+        let late = path.clone();
+        let cover = zruntime::block_on(async move {
+            let find = zruntime::spawn(find_cover(link, false));
+            let write = move || {
+                thread::sleep(Duration::from_millis(300));
+                fs::write(late, png)
+            };
+            zruntime::unblock(write).await.unwrap();
+            find.await.unwrap()
+        });
+        assert!(cover.is_some());
+        fs::remove_file(path).ok();
     }
 
     #[test]
