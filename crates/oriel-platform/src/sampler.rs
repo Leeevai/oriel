@@ -149,7 +149,7 @@ impl Loop<'_> {
             self.stats_due = Some(now + Duration::from_secs_f64(wanted.interval.max(0.25)));
         }
         if self.battery_due.is_some_and(|due| due <= now) {
-            let info = self.cells.as_mut().and_then(Cells::read);
+            let info = self.cells.as_ref().and_then(Cells::read);
             let every = if info.is_some() {
                 BATTERY_EVERY
             } else {

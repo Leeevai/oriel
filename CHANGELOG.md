@@ -12,6 +12,7 @@ Versioning](https://semver.org/).
   it was 1092 hours for some minutes after the charger came or went.
 - A battery that is plugged in and stops at 80% to last for more years is not called full or
   charged any more, but plugged in.
+- Laptops with two batteries show both as one. Before, only the first one counted.
 
 ## [0.2.2] - 2026-12-25
 
