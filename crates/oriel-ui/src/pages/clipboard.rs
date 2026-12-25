@@ -7,6 +7,7 @@ use oriel_draw::{Align, Icon, Rect};
 const ROW: f32 = 34.0;
 /// How many characters of a text are shown.
 const PREVIEW: usize = 90;
+const THUMB: f32 = 26.0;
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let top = area.cut_top(28.0);
@@ -24,6 +25,12 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         return;
     }
     let height = entries.len() as f32 * ROW;
+    panel
+        .thumbs
+        .keep_only(state.clips.iter().filter_map(|entry| match &entry.content {
+            ClipContent::Image { thumbnail, .. } => Some(thumbnail.clone()),
+            _ => None,
+        }));
     ui.scroll("clips", area, height, |ui, full| {
         for (index, entry) in entries.iter().enumerate() {
             let row = Rect::new(full.x, full.y + index as f32 * ROW, full.w, ROW);
@@ -64,14 +71,21 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
         panel.actions.push(Action::UseClip(entry.id));
     }
     let mut inside = row.inset_xy(8.0, 0.0);
-    let mark = inside.cut_left(18.0);
+    let mark = inside.cut_left(THUMB);
     inside.cut_left(10.0);
-    ui.canvas.icon(
-        mark.centered(16.0, 16.0),
-        icon(&entry.content),
-        look.icons,
-        look.dim,
-    );
+    let picture = match &entry.content {
+        ClipContent::Image { thumbnail, .. } => panel.thumbs.get(thumbnail),
+        _ => None,
+    };
+    match picture {
+        Some(picture) => ui.canvas.picture(mark.centered(THUMB, THUMB), 5.0, picture),
+        None => ui.canvas.icon(
+            mark.centered(16.0, 16.0),
+            icon(&entry.content),
+            look.icons,
+            look.dim,
+        ),
+    }
     if response.hovered {
         let buttons = inside.cut_right(56.0);
         let (pin, forget) = (buttons.cut_left_of(26.0), buttons.cut_right_of(26.0));
@@ -124,6 +138,7 @@ fn meta(ui: &mut Ui, inside: &mut Rect, entry: &ClipEntry, state: &State) {
 fn preview(entry: &ClipEntry) -> String {
     match &entry.content {
         ClipContent::Text { .. } => entry.content.preview(PREVIEW),
+        ClipContent::Image { width, height, .. } => format!("Picture, {width} × {height}"),
         _ => entry.content.preview(PREVIEW),
     }
 }

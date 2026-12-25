@@ -24,6 +24,7 @@ mod place;
 mod presence;
 mod shell;
 mod state;
+mod thumbs;
 mod ui;
 mod view;
 pub mod widgets;

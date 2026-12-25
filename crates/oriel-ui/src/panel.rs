@@ -7,6 +7,7 @@ use crate::{
     motion::{FRAME, Spring, Tween},
     news::{self, News},
     pages,
+    thumbs::Thumbs,
 };
 use oriel_core::settings::Motion;
 use oriel_draw::{Rect, Size};
@@ -28,6 +29,8 @@ pub(crate) struct Panel {
     swiped: (f32, f64),
     pub local: pages::Local,
     pub covers: Covers,
+    /// Small copies of pictures that were copied.
+    pub thumbs: Thumbs,
     /// What is told below the closed shape.
     pub news: Option<News>,
     width: Spring,
@@ -50,6 +53,7 @@ impl Panel {
             swiped: (0.0, 0.0),
             local: pages::Local::default(),
             covers: Covers::default(),
+            thumbs: Thumbs::default(),
             news: None,
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
