@@ -55,7 +55,7 @@ pub struct Edited {
 
 /// The text field that has the cursor.
 pub(crate) struct Editing {
-    id: Id,
+    pub(crate) id: Id,
     editor: Editor,
     /// What is being composed at the cursor.
     composing: String,
@@ -122,6 +122,18 @@ impl Ui<'_> {
             .is_some_and(|editing| editing.id == id)
     }
 
+    /// Whether something is typed that can go into a text. The space bar does not, while
+    /// it presses the button that the Tab key went to.
+    pub(crate) fn writes(&self) -> bool {
+        let presses = self.memory.editing.is_none() && self.memory.focus.is_some();
+        match &self.event {
+            Some(Event::Typed(text)) => !(presses && text == " "),
+            Some(Event::Pasted(_)) => true,
+            Some(Event::Composing(text)) => !text.is_empty(),
+            _ => false,
+        }
+    }
+
     /// Puts the cursor into a field, at the end of its text.
     pub fn edit(&mut self, id: impl Hash, text: &str) {
         self.memory.editing = Some(Editing {
@@ -142,7 +154,7 @@ impl Ui<'_> {
     pub fn field(&mut self, id: impl Hash, area: Rect, text: &str, field: Field) -> Edited {
         let id = Id::new(id);
         let mut response = self.interact(id, area);
-        self.focusable(id, area, &mut response);
+        self.reachable(id, area, &mut response);
         self.point_with(&response, Pointer::Text);
         let wanted = response.pressed.is_some() || response.focused && !self.is_painting();
         let has_cursor = self
@@ -736,6 +748,39 @@ mod tests {
         assert!(bench.send(key(Key::Enter), page).entered);
         bench.send(key(Key::Escape), page);
         assert!(bench.memory.editing.is_none());
+    }
+
+    #[test]
+    fn a_field_has_every_key_for_itself() {
+        let mut bench = Bench::new(200, 60);
+        let mut text = String::new();
+        let mut send = |event: Event| {
+            let (pressed, edited) = bench.send(event, |ui| {
+                let button = Rect::new(0.0, 0.0, 200.0, 20.0);
+                let pressed = ui.button("button", button, "Press", crate::widgets::Tone::Plain);
+                if ui.writes() && !ui.is_editing("text") {
+                    ui.edit("text", &text);
+                }
+                let area = Rect::new(0.0, 20.0, 200.0, 40.0);
+                (pressed, ui.field("text", area, &text, Field::default()))
+            });
+            text = edited.text.unwrap_or(std::mem::take(&mut text));
+            (pressed, edited.entered, text.clone())
+        };
+        let typed = |text: &str| Event::Typed(text.into());
+        send(key(Key::Tab));
+        assert_eq!(send(typed(" ")), (true, false, String::new()), "the button");
+        // Letters are not for a button, and what comes after them is not either.
+        for letter in ["a", " ", "b"] {
+            assert!(!send(typed(letter)).0);
+        }
+        assert_eq!(send(key(Key::Enter)), (false, true, "a b".into()));
+        // The Tab key goes on from there.
+        send(key(Key::Tab));
+        assert!(send(key(Key::Enter)).0, "it is the button again");
+        send(key(Key::Tab));
+        send(typed(" "));
+        assert_eq!(send(key(Key::Enter)), (false, true, "a b ".into()));
     }
 
     #[test]

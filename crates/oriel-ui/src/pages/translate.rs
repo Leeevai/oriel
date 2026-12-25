@@ -139,12 +139,11 @@ fn press_keys(ui: &mut Ui, state: &State, panel: &mut Panel) {
         // Typing begins with another text.
         ui.edit_all(TEXT, &local.translate.text);
     }
-    let writes = match &ui.event {
-        Some(Event::Typed(_) | Event::Pasted(_) | Event::Composing(_)) => true,
+    let pastes = match &ui.event {
         Some(Event::Key { key, held }) => *key == Key::Character('v') && held.shortcut(),
         _ => false,
     };
-    if writes && !ui.is_editing(TEXT) {
+    if (pastes || ui.writes()) && !ui.is_editing(TEXT) {
         ui.edit(TEXT, &local.translate.text);
     }
     let copies = |event: &mut Event| match event {

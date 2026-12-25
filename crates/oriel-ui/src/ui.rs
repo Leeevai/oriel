@@ -89,9 +89,9 @@ pub struct Memory {
     pub(crate) tip: Option<Tip>,
     /// Where the last tip was drawn.
     pub(crate) tip_area: Option<Rect>,
-    /// The widget that the keyboard acts on.
+    /// The widget that the Tab key went to last.
     pub(crate) focus: Option<Id>,
-    /// The widgets that can have it, in order.
+    /// The widgets that it can go to, in order.
     order: Vec<Id>,
     /// Whether the keyboard just went to that widget.
     arrives: bool,
@@ -106,6 +106,12 @@ impl Memory {
     /// Asks for everything to be painted again.
     pub(crate) fn dirty_all(&mut self) {
         self.dirty.push(EVERYWHERE);
+    }
+
+    /// The widget that the keyboard acts on. While a field has the cursor, that is it.
+    fn keyed(&self) -> Option<Id> {
+        let field = self.editing.as_ref().map(|editing| editing.id);
+        field.or(self.focus)
     }
 
     /// Ends whatever was going on, such as typing.
@@ -427,17 +433,22 @@ impl<'a> Ui<'a> {
         self.ease(id, if on { 1.0 } else { 0.0 }, area)
     }
 
-    /// Lets the Tab key reach a widget. Enter and the space bar then click it.
-    pub fn focusable(&mut self, id: Id, area: Rect, response: &mut Response) {
+    /// Lets the Tab key reach a widget that knows what to do with the other keys.
+    pub(crate) fn reachable(&mut self, id: Id, area: Rect, response: &mut Response) {
         if !self.painting {
             self.memory.order.push(id);
         }
-        response.focused = self.memory.focus == Some(id);
+        response.focused = self.memory.keyed() == Some(id);
+        if response.focused && !self.painting && std::mem::take(&mut self.memory.arrives) {
+            self.memory.arrival = Some(area);
+        }
+    }
+
+    /// Lets the Tab key reach a widget. Enter and the space bar then click it.
+    pub fn focusable(&mut self, id: Id, area: Rect, response: &mut Response) {
+        self.reachable(id, area, response);
         if !response.focused {
             return;
-        }
-        if !self.painting && std::mem::take(&mut self.memory.arrives) {
-            self.memory.arrival = Some(area);
         }
         let pressed = match &self.event {
             Some(Event::Key {
@@ -459,8 +470,8 @@ impl<'a> Ui<'a> {
         let before = self.memory.order.len();
         let result = content(self);
         let inside = self.memory.order.get(before..).unwrap_or_default();
-        let focus = self.memory.focus;
-        (result, focus.is_some_and(|id| inside.contains(&id)))
+        let keyed = self.memory.keyed();
+        (result, keyed.is_some_and(|id| inside.contains(&id)))
     }
 
     /// Shows which widget the keyboard acts on.
@@ -487,7 +498,7 @@ impl<'a> Ui<'a> {
         let count = order.len();
         let at = self
             .memory
-            .focus
+            .keyed()
             .and_then(|id| order.iter().position(|other| *other == id));
         let next = match at {
             _ if count == 0 => return,

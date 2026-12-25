@@ -79,8 +79,7 @@ fn begin(ui: &mut Ui, state: &State, local: &mut Local) {
 }
 
 fn press_keys(ui: &mut Ui, state: &State, local: &mut Local) {
-    let typed = matches!(ui.event, Some(Event::Typed(_) | Event::Pasted(_)));
-    if typed && !ui.is_editing(FIELD) {
+    if ui.writes() && !ui.is_editing(FIELD) {
         ui.edit(FIELD, &local.note.text);
     }
     let new = |event: &mut Event| match event {
@@ -336,6 +335,24 @@ mod tests {
         assert_eq!(desk.panel.local.note.text, "first");
         desk.send(Event::Typed("!".into()));
         assert_eq!(desk.texts(), ["first!", "last one"]);
+    }
+
+    #[test]
+    fn a_note_can_be_written_with_every_keyboard() {
+        let mut desk = Desk::new(&["last"]);
+        // Some letters are composed first.
+        desk.send(Event::Composing("ka".into()));
+        desk.send(Event::Typed("か".into()));
+        assert_eq!(desk.texts(), ["lastか"]);
+        desk.press(Key::Escape, Modifiers::default());
+        // The first thing that the Tab key goes to is the button for a new one.
+        desk.press(Key::Tab, Modifiers::default());
+        desk.send(Event::Typed(" ".into()));
+        for letter in ["a", " ", "b"] {
+            desk.send(Event::Typed(letter.into()));
+        }
+        assert_eq!(desk.panel.local.note.text, "a b");
+        assert!(desk.texts().contains(&"lastか"), "that is another one");
     }
 
     #[test]
