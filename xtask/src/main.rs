@@ -25,7 +25,7 @@ cargo xtask NAME
                  draw every page with settings at their limits
   film [DIR]     draw every movement as a strip of frames
   frames         time every frame of every movement; run it with --release
-  icon           draw the icon of the program for Windows
+  icon           draw the icon of the program for every system
   pacing         play every movement in a window, to see how evenly frames come
 ";
 
@@ -53,7 +53,7 @@ fn main() -> ExitCode {
             frames::all();
             Ok(())
         }
-        Some("icon") => icon::ico(&root().join("packaging/windows/oriel.ico")),
+        Some("icon") => icon::all(&root().join("packaging")),
         Some("pacing") => pacing::run().map_err(io::Error::other),
         _ => {
             eprint!("{USAGE}");
