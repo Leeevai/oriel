@@ -1,5 +1,6 @@
 //! X11, piece by piece.
 
+mod drag;
 mod drop;
 mod frames;
 mod link;
