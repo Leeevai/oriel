@@ -6,7 +6,7 @@ mod present;
 mod screens;
 mod window;
 
-use crate::{Display, Handler, Host, Message, Preferences, Proxy};
+use crate::{Display, Handler, Host, Message, Preferences, Proxy, Wanted, sampler::Sampler};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -168,6 +168,8 @@ struct MacHost {
     /// What the system said, and when it was last asked.
     preferences: Cell<(f64, Preferences)>,
     media: Option<media::Helper>,
+    /// The thread that measures, once something is to be measured.
+    sampler: Option<Sampler>,
 }
 
 impl MacHost {
@@ -192,7 +194,13 @@ impl MacHost {
             keys: false,
             preferences: Cell::new((f64::MIN, Preferences::default())),
             media: None,
+            sampler: None,
         }
+    }
+
+    fn sampler(&mut self) -> &Sampler {
+        let proxy = self.proxy.clone();
+        self.sampler.get_or_insert_with(|| Sampler::start(proxy))
     }
 
     fn stop_timer(&mut self) {
@@ -332,6 +340,18 @@ impl Host for MacHost {
 
     fn quit(&mut self) {
         NSApplication::sharedApplication(self.mtm).terminate(None);
+    }
+
+    fn watch_stats(&mut self, wanted: Option<Wanted>) {
+        if wanted.is_some() || self.sampler.is_some() {
+            self.sampler().stats(wanted);
+        }
+    }
+
+    fn watch_battery(&mut self, on: bool) {
+        if on || self.sampler.is_some() {
+            self.sampler().battery(on);
+        }
     }
 }
 

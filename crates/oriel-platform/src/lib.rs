@@ -11,6 +11,8 @@
 #[cfg(target_os = "macos")]
 mod macos;
 mod paths;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod sampler;
 
 pub use oriel_ui::{Event, Pointer, Screen, View};
 pub use paths::Folders;
@@ -199,6 +201,10 @@ pub trait Host {
     fn show_app(&mut self, id: &str);
     /// Ends the program.
     fn quit(&mut self);
+    /// Measures the computer this often, as [`Message::Stats`], or stops doing so.
+    fn watch_stats(&mut self, wanted: Option<Wanted>);
+    /// Reports the battery as [`Message::Battery`] when it changes, or stops doing so.
+    fn watch_battery(&mut self, on: bool);
 }
 
 /// Runs a program until it quits.
