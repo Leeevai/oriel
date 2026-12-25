@@ -153,6 +153,11 @@ impl Shell {
         self.panel.presence.is_open()
     }
 
+    /// What the panel shows, or would show when it opens.
+    pub fn view(&self) -> View {
+        self.panel.view
+    }
+
     /// Whether something goes on that should not be interrupted.
     fn is_busy(&self) -> bool {
         let memory = &self.memory;

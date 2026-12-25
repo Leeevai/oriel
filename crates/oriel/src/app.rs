@@ -1,9 +1,13 @@
 //! The program: the interface, the state it shows, and what it does for it.
 
-use oriel_core::{media::NowPlaying, settings::Settings};
+use oriel_core::{
+    media::NowPlaying,
+    settings::{Metric, Page, Settings},
+    stats::{BatteryInfo, BatteryState},
+};
 use oriel_draw::{Pixmap, Size};
-use oriel_platform::{Display, Event, Folders, Handler, Host, Message};
-use oriel_ui::{Action, Cover, News, Screen, Shell, State};
+use oriel_platform::{Display, Event, Folders, Handler, Host, Message, Wanted};
+use oriel_ui::{Action, Cover, News, Screen, Shell, State, View};
 use std::{
     fs, io,
     path::Path,
@@ -15,6 +19,15 @@ use std::{
 const SAVE_DELAY: f64 = 1.0;
 /// The longest side artwork is kept at, in pixels.
 const ARTWORK_SIDE: usize = 512;
+/// How long a change of power is announced, in seconds.
+const POWER_SECONDS: f64 = 2.0;
+
+/// What the system is asked to watch. It is only told when that changes.
+#[derive(Default, PartialEq)]
+struct Watching {
+    stats: Option<Wanted>,
+    battery: bool,
+}
 
 pub struct App {
     state: State,
@@ -30,6 +43,9 @@ pub struct App {
     playing: NowPlaying,
     /// The artwork that the cover was made from.
     decoded: Option<Arc<[u8]>>,
+    watching: Watching,
+    /// Whether the battery was charging, once that is known.
+    charging: Option<bool>,
 }
 
 impl App {
@@ -55,6 +71,8 @@ impl App {
             trace: false,
             playing: NowPlaying::default(),
             decoded: None,
+            watching: Watching::default(),
+            charging: None,
         }
     }
 
@@ -81,6 +99,7 @@ impl App {
         for action in self.shell.take_actions() {
             self.perform(host, action);
         }
+        self.sync_watching(host);
         let window = self.shell.window(&self.state, now);
         let changed = self.shell.paint(&self.state, &mut self.pixels, now);
         host.place(self.display, window);
@@ -90,6 +109,36 @@ impl App {
         host.show_pointer(self.shell.pointer());
         host.take_keys(self.shell.wants_keys());
         host.wake_at(self.next_wake(now));
+    }
+
+    /// Asks the system for what the panel shows now, and no more.
+    fn sync_watching(&mut self, host: &mut dyn Host) {
+        let settings = &self.state.settings;
+        let view = self.shell.view();
+        let shown = self.shell.is_open() && settings.stats.enabled;
+        let metrics = match view {
+            View::Page(Page::Stats) => Some(&settings.stats.page),
+            View::Page(Page::Home) => Some(&settings.stats.home),
+            _ => None,
+        };
+        let stats = metrics
+            .filter(|metrics| shown && !metrics.is_empty())
+            .map(|metrics| Wanted {
+                interval: f64::from(settings.stats.interval),
+                processes: view == View::Page(Page::Stats) && settings.stats.processes,
+                temperature: metrics.contains(&Metric::Temperature),
+            });
+        let wanted = Watching {
+            stats,
+            battery: settings.panel.show_battery || settings.stats.enabled,
+        };
+        if wanted.stats != self.watching.stats {
+            host.watch_stats(wanted.stats);
+        }
+        if wanted.battery != self.watching.battery {
+            host.watch_battery(wanted.battery);
+        }
+        self.watching = wanted;
     }
 
     fn keep_time(&mut self, host: &dyn Host) {
@@ -107,6 +156,7 @@ impl App {
             Action::Set(key, value) => {
                 if self.state.settings.set(key, &value) {
                     self.save_at = Some(host.now() + SAVE_DELAY);
+                    self.apply_setting(key);
                 }
             }
             Action::Media(command) => {
@@ -138,6 +188,28 @@ impl App {
                 self.state.shelf.clear();
             }
             _ => {}
+        }
+    }
+
+    /// Follows a setting that changed, where more than the drawing has to.
+    fn apply_setting(&mut self, key: &str) {
+        if key == "stats.history" {
+            let points = self.state.settings.stats.history as usize;
+            self.state.history.set_points(points);
+        }
+    }
+
+    /// Takes in what the battery says. Plugging in and out are announced.
+    fn power(&mut self, host: &mut dyn Host, battery: Option<BatteryInfo>) {
+        let charging = battery
+            .as_ref()
+            .map(|battery| matches!(battery.state, BatteryState::Charging | BatteryState::Full));
+        let flipped = matches!((self.charging, charging), (Some(was), Some(is)) if was != is);
+        self.charging = charging;
+        self.state.battery = battery;
+        if flipped {
+            self.shell
+                .tell(&self.state, News::Power, POWER_SECONDS, host.now());
         }
     }
 
@@ -267,6 +339,11 @@ impl Handler for App {
                 self.state.cover = cover;
             }
             Message::Note(_) => {}
+            Message::Stats(snapshot) => {
+                self.state.history.push(&snapshot);
+                self.state.stats = Some(*snapshot);
+            }
+            Message::Battery(battery) => self.power(host, battery),
             // The rest is taken in as the parts that need it are written.
             _ => {}
         }
@@ -328,6 +405,96 @@ fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oriel_platform::{Preferences, Proxy};
+    use std::path::PathBuf;
+
+    /// A window system that remembers what it was asked.
+    #[derive(Default)]
+    struct Recorder {
+        asked: Vec<String>,
+    }
+
+    impl Host for Recorder {
+        fn now(&self) -> f64 {
+            0.0
+        }
+
+        fn preferences(&self) -> Preferences {
+            Preferences::default()
+        }
+
+        fn displays(&self) -> &[Display] {
+            &[]
+        }
+
+        fn place(&mut self, _display: usize, _area: oriel_draw::Rect) {}
+
+        fn present(&mut self, _pixels: &Pixmap, _changed: &[oriel_draw::PxRect]) {}
+
+        fn wake_at(&mut self, _time: Option<f64>) {}
+
+        fn show_pointer(&mut self, _pointer: oriel_platform::Pointer) {}
+
+        fn take_keys(&mut self, _wanted: bool) {}
+
+        fn proxy(&self) -> Proxy {
+            Proxy::new(|_| {})
+        }
+
+        fn watch_media(&mut self, _on: bool, _trace: bool) {}
+
+        fn media(&mut self, _command: oriel_core::media::MediaCommand) {}
+
+        fn app_name(&self, id: &str) -> String {
+            id.to_string()
+        }
+
+        fn show_app(&mut self, _id: &str) {}
+
+        fn quit(&mut self) {
+            self.asked.push("quit".into());
+        }
+
+        fn watch_stats(&mut self, wanted: Option<Wanted>) {
+            let what = wanted.map_or("off".to_string(), |wanted| {
+                format!("every {}s", wanted.interval)
+            });
+            self.asked.push(format!("stats {what}"));
+        }
+
+        fn watch_battery(&mut self, on: bool) {
+            self.asked.push(format!("battery {on}"));
+        }
+    }
+
+    /// A program in a folder of its own, started on a recorder.
+    fn start(name: &str) -> (App, Recorder, PathBuf) {
+        let folder = std::env::temp_dir().join(format!("oriel-app-{}-{name}", std::process::id()));
+        fs::remove_dir_all(&folder).ok();
+        let mut app = App::new(Folders::under(&folder));
+        let mut host = Recorder::default();
+        app.start(&mut host);
+        (app, host, folder)
+    }
+
+    #[test]
+    fn it_measures_only_while_the_stats_are_shown() {
+        let (mut app, mut host, folder) = start("measures");
+        let asks = |host: &Recorder, what: &str| host.asked.iter().any(|asked| asked == what);
+        assert!(!asks(&host, "stats every 2s"), "{:?}", host.asked);
+        assert!(asks(&host, "battery true"));
+        let now = host.now();
+        host.asked.clear();
+        app.shell
+            .open(&app.state, Some(View::Page(Page::Stats)), true, now);
+        app.wake(&mut host);
+        assert!(asks(&host, "stats every 2s"), "{:?}", host.asked);
+        host.asked.clear();
+        app.shell.close(&app.state, now);
+        app.wake(&mut host);
+        assert!(asks(&host, "stats off"), "{:?}", host.asked);
+        fs::remove_dir_all(&folder).ok();
+    }
 
     #[test]
     fn settings_come_back_as_they_were_saved() {
