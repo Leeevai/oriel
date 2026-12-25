@@ -52,13 +52,19 @@ impl Look {
             accent.with_lightness(0.25, 0.5)
         };
         let moves = appearance.motion != Motion::Off && !still;
+        // Dark on light is seen more easily than light on dark.
+        let (fill, fill_strong) = if text == Color::WHITE {
+            (0.09, 0.17)
+        } else {
+            (0.055, 0.11)
+        };
         Self {
             background,
             text,
             dim: text.faded(0.62),
             faint: text.faded(0.36),
-            fill: text.faded(0.09),
-            fill_strong: text.faded(0.17),
+            fill: text.faded(fill),
+            fill_strong: text.faded(fill_strong),
             line: text.faded(0.12),
             accent,
             on_accent: accent.readable(),
@@ -118,6 +124,18 @@ mod tests {
             appearance.background_color = background.into();
             assert_eq!(Look::new(&appearance, None, false).text, text);
         }
+    }
+
+    #[test]
+    fn fills_are_lighter_on_a_light_background() {
+        let mut appearance = Appearance::default();
+        let mut alpha = |background: &str| {
+            appearance.background_color = background.into();
+            let look = Look::new(&appearance, None, false);
+            assert!(look.fill.a < look.fill_strong.a);
+            look.fill_strong.a
+        };
+        assert!(alpha("#f4f4f0") < alpha("#000000"));
     }
 
     #[test]
