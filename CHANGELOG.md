@@ -50,6 +50,7 @@ Versioning](https://semver.org/).
 - The launcher finds the settings of Oriel by their names, and its themes: `closed width`
   leads to that setting, and `theme snow` changes how the panel looks. `hide` and `quit` do
   what they say.
+- The launcher opens addresses such as `192.168.1.1` in the browser.
 
 ### Fixed
 

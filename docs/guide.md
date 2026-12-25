@@ -116,7 +116,7 @@ Press the shortcut and type. You do not have to open this page first.
 | `10 km in miles`, `72 °F`, `5'11" to cm` | Other units |
 | `tea 4 min` | A countdown |
 | `translate good morning` | The page for translations, with the text |
-| `github.com` | The website |
+| `github.com`, `192.168.1.1` | The website |
 | `closed width`, `theme snow`, `quit` | Settings, themes and commands of Oriel |
 | Anything else | A search on the web |
 

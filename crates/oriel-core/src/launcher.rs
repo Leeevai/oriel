@@ -9,7 +9,7 @@ use crate::{
     timers, units,
 };
 use serde::{Deserialize, Serialize};
-use std::{cmp::Reverse, collections::HashMap};
+use std::{cmp::Reverse, collections::HashMap, net::Ipv4Addr};
 
 mod own;
 
@@ -274,18 +274,32 @@ fn search(engine: Engine, words: &str) -> Option<Hit> {
 /// Whether a browser can open this. A host alone is enough here, as it is in the
 /// address bar of a browser.
 fn is_link(text: &str) -> bool {
-    let host = text.split(['/', ':', '?']).next().unwrap_or_default();
-    let own = host == "localhost" && text != host;
+    let host = host(text);
+    let own = host == "localhost" && text != host || is_address(host);
     let bare = !text.contains(char::is_whitespace) && (kind::is_host(host) || own);
     bare || Kind::of_text(text) == Kind::Link
 }
 
+/// The name of the computer that a link without a scheme begins with.
+fn host(link: &str) -> &str {
+    link.split(['/', ':', '?']).next().unwrap_or_default()
+}
+
+/// Whether this is the address of a computer, such as `192.168.1.1`.
+fn is_address(host: &str) -> bool {
+    host.parse::<Ipv4Addr>().is_ok()
+}
+
 /// A link that a browser takes. People also write links like `www.example.org`.
 pub fn with_scheme(link: &str) -> String {
+    let host = host(link);
+    // Hardly anything on this computer or in the same house is encrypted, except for what
+    // says so with a port such as 8443.
+    let is_near = host == "localhost" || host.ends_with(".local") || is_address(host);
+    let after = link[host.len()..].split(['/', '?']).next();
     if link.contains("://") {
         link.into()
-    } else if link.starts_with("localhost") {
-        // What runs on this computer is hardly ever encrypted.
+    } else if is_near && !after.is_some_and(|port| port.ends_with("443")) {
         format!("http://{link}")
     } else {
         format!("https://{link}")
@@ -468,6 +482,22 @@ mod tests {
         assert_eq!(plain("example.org/a"), ["https://example.org/a"]);
         assert_eq!(plain("example.org"), ["https://example.org"]);
         assert_eq!(plain("localhost:3000"), ["http://localhost:3000"]);
+    }
+
+    #[test]
+    fn what_is_near_opens_without_encryption() {
+        for (text, link) in [
+            ("192.168.1.1", "http://192.168.1.1"),
+            ("10.0.0.7:8080/admin", "http://10.0.0.7:8080/admin"),
+            ("192.168.1.1:8443", "https://192.168.1.1:8443"),
+            ("printer.local/443", "http://printer.local/443"),
+            ("local.example.org", "https://local.example.org"),
+        ] {
+            assert_eq!(plain(text), [link], "{text}");
+        }
+        for text in ["192.168.1", "1.2.3.400", "1.2.3.4.5"] {
+            assert!(plain(text).is_empty(), "{text}");
+        }
     }
 
     #[test]
