@@ -94,7 +94,12 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
             return;
         }
         (Key::Enter, Some(row)) => {
-            panel.actions.push(Action::UseClip(entries[row].id));
+            let id = entries[row].id;
+            panel.actions.push(if held.shift {
+                Action::UsePlainClip(id)
+            } else {
+                Action::UseClip(id)
+            });
             ui.event = None;
             return;
         }
@@ -347,6 +352,14 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
 /// What the second button offers for an entry.
 fn things_to_do(entry: &ClipEntry, state: &State) -> Vec<(Icon, &'static str, Action)> {
     let mut list = vec![(Icon::Copy, "Copy", Action::UseClip(entry.id))];
+    if let ClipContent::Text {
+        styles: Some(_), ..
+    } = entry.content
+        && !state.settings.clipboard.plain_text
+    {
+        let plain = Action::UsePlainClip(entry.id);
+        list.push((Icon::TextT, "Copy without formatting", plain));
+    }
     match (&entry.content, entry.kind) {
         (ClipContent::Text { text, .. }, Kind::Link) => {
             let link = Action::OpenLink(with_scheme(text.trim()));
@@ -553,7 +566,7 @@ impl Cut for Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, bench::Bench};
+    use crate::{Modifiers, Screen, bench::Bench};
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
@@ -762,6 +775,40 @@ mod tests {
             panel.local.clip_search, "",
             "without a row it is for the field"
         );
+    }
+
+    #[test]
+    fn text_can_be_copied_without_its_formatting() {
+        let (mut state, mut panel) = with_clips(&["one"]);
+        let entry = |state: &State| state.clips.iter().next().unwrap().clone();
+        let offers = |state: &State| {
+            let list = things_to_do(&entry(state), state);
+            list.contains(&(
+                Icon::TextT,
+                "Copy without formatting",
+                Action::UsePlainClip(1),
+            ))
+        };
+        assert!(!offers(&state), "it has none");
+        let styled = ClipContent::Text {
+            text: "one".into(),
+            styles: Some("/tmp/one.styles".into()),
+        };
+        state.clips.push(styled, None, 2);
+        assert!(offers(&state));
+        let mut bench = Bench::new(500, 230);
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        for (key, held) in [(Key::Down, Modifiers::default()), (Key::Enter, shift)] {
+            bench.send(Event::Key { key, held }, |ui| {
+                draw(ui, AREA, &state, &mut panel)
+            });
+        }
+        assert_eq!(panel.actions, [Action::UsePlainClip(1)]);
+        state.settings.clipboard.plain_text = true;
+        assert!(!offers(&state), "it always is");
     }
 
     #[test]

@@ -477,7 +477,8 @@ impl App {
                         .handle(&self.state, Some(Event::Pasted(text)), now);
                 }
             }
-            Action::UseClip(id) => self.use_clip(host, id),
+            Action::UseClip(id) => self.use_clip(host, id, false),
+            Action::UsePlainClip(id) => self.use_clip(host, id, true),
             Action::PinClip(id, pinned) => {
                 if self.state.clips.set_pinned(id, pinned) {
                     self.clips_changed(host);
@@ -835,14 +836,15 @@ impl App {
         }
     }
 
-    /// Puts an entry back on the clipboard, and closes the panel.
-    fn use_clip(&mut self, host: &mut dyn Host, id: u64) {
+    /// Puts an entry back on the clipboard, and closes the panel. If it is `plain`,
+    /// text has no formatting then.
+    fn use_clip(&mut self, host: &mut dyn Host, id: u64, plain: bool) {
         let Some(entry) = self.state.clips.get(id) else {
             return;
         };
         let clip = match &entry.content {
             ClipContent::Text { text, styles } => {
-                let plain = self.state.settings.clipboard.plain_text;
+                let plain = plain || self.state.settings.clipboard.plain_text;
                 let styles = styles.as_ref().filter(|_| !plain);
                 Clip::Text(Text {
                     plain: text.clone(),
@@ -1993,6 +1995,8 @@ mod tests {
         let id = app.state.clips.iter().next().unwrap().id;
         app.perform(&mut host, Action::UseClip(id));
         assert_eq!(host.clipboard, Some(Clip::Text(text.clone())));
+        app.perform(&mut host, Action::UsePlainClip(id));
+        assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
         app.state.settings.clipboard.plain_text = true;
         host.clipboard = None;
         app.perform(&mut host, Action::UseClip(id));
