@@ -10,8 +10,20 @@ pub use links::link;
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
 use std::ops::Range;
 
-/// How many days a month is shown with: whole weeks, always as many of them.
-pub const SHOWN_DAYS: usize = 42;
+/// How many weeks a month is shown with. That is always enough for all of its days.
+pub const SHOWN_WEEKS: usize = 6;
+
+/// Whether the calendar that comes with the system can be read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Access {
+    /// There is none.
+    #[default]
+    Missing,
+    /// The person was not asked yet.
+    Unasked,
+    Denied,
+    Granted,
+}
 
 /// Something that happens at some time.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +144,58 @@ pub fn known_range(today: NaiveDate) -> Range<NaiveDate> {
     start..end
 }
 
+/// The name of a month, from 1 to 12.
+pub fn month_name(month: u32) -> &'static str {
+    const NAMES: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    NAMES[(month as usize).clamp(1, 12) - 1]
+}
+
+pub fn day_name(day: Weekday) -> &'static str {
+    match day {
+        Weekday::Mon => "Monday",
+        Weekday::Tue => "Tuesday",
+        Weekday::Wed => "Wednesday",
+        Weekday::Thu => "Thursday",
+        Weekday::Fri => "Friday",
+        Weekday::Sat => "Saturday",
+        Weekday::Sun => "Sunday",
+    }
+}
+
+/// A day, as people call it: `Today`, `Friday` if it is near, or `4 January`.
+pub fn call_day(day: NaiveDate, today: NaiveDate) -> String {
+    match (day - today).num_days() {
+        -1 => "Yesterday".into(),
+        0 => "Today".into(),
+        1 => "Tomorrow".into(),
+        2..7 => day_name(day.weekday()).into(),
+        _ => short_date(day, today),
+    }
+}
+
+/// A date such as `4 January`, with the year if it is another one.
+pub fn short_date(day: NaiveDate, today: NaiveDate) -> String {
+    let (number, month) = (day.day(), month_name(day.month()));
+    if day.year() == today.year() {
+        format!("{number} {month}")
+    } else {
+        format!("{number} {month} {}", day.year())
+    }
+}
+
 /// How many weeks have begun in the year that most of this week is in.
 pub fn week_number(first: NaiveDate) -> u32 {
     // The fourth day decides, whichever day the week begins with.
@@ -233,6 +297,18 @@ mod tests {
         assert_eq!(first_shown(date, Weekday::Mon), day(2026, 11, 30));
         assert_eq!(first_shown(date, Weekday::Sun), day(2026, 11, 29));
         assert_eq!(first_shown(day(2027, 2, 3), Weekday::Mon), day(2027, 2, 1));
+    }
+
+    #[test]
+    fn days_are_called_what_people_call_them() {
+        let today = day(2026, 12, 25);
+        let call = |date| call_day(date, today);
+        assert_eq!(call(today), "Today");
+        assert_eq!(call(day(2026, 12, 26)), "Tomorrow");
+        assert_eq!(call(day(2026, 12, 24)), "Yesterday");
+        assert_eq!(call(day(2026, 12, 31)), "Thursday");
+        assert_eq!(call(day(2027, 1, 1)), "1 January 2027");
+        assert_eq!(call(day(2026, 12, 4)), "4 December");
     }
 
     #[test]
