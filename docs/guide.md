@@ -14,7 +14,8 @@ at it.
 ## Open, close and move around
 
 - **Open** it by pointing at the shape, or with <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> on
-  a Mac and <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd> elsewhere.
+  a Mac and <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd> elsewhere. A pointer that only
+  passes on its way along the menu bar does not open it.
 - **Close** it by moving away, by clicking somewhere else, or with <kbd>Esc</kbd>. It stays
   open while you type or drag something. After a shortcut, it also stays until the pointer
   has been on it.

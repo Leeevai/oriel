@@ -861,7 +861,7 @@ settings! {
             "Right when closed", Kind::Order(Glance::OPTIONS);
         /// What opens the panel.
         open_on: OpenOn = OpenOn::default(), "Open with", Kind::Choice(OpenOn::OPTIONS);
-        /// How long to point at the closed shape until it opens.
+        /// How long to point at the closed shape until it opens. A pointer that only passes does not open it.
         open_delay: u32 = 90, "Opening delay", number(0.0, 1500.0, 10.0, "ms");
         /// How long the panel stays open after the pointer left it.
         close_delay: u32 = 350, "Closing delay", number(0.0, 3000.0, 50.0, "ms");

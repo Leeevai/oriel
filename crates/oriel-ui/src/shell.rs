@@ -70,11 +70,11 @@ impl Shell {
             Some(Event::Pressed { .. }) => (self.memory.pointer, true),
             _ => (self.memory.pointer, false),
         };
-        let inside = pointer.is_some_and(|at| self.panel.reach(now).contains(at));
+        let at = pointer.filter(|at| self.panel.reach(now).contains(*at));
         let busy = self.is_busy();
         self.panel
             .presence
-            .point(inside, busy, &state.settings.panel, now);
+            .point(at, busy, &state.settings.panel, now);
         // A click that opens or closes the panel does nothing else.
         let before = self.panel.presence.stage();
         let event = if pressed && self.panel.presence.press() {
