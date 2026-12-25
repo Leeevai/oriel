@@ -12,17 +12,23 @@ mkdir -p "$work" target/dist
 cargo build --release --locked -p oriel
 
 # Whatever cannot even say its version is not worth shipping.
-test "$(target/release/oriel version)" = "Oriel $version"
+check() {
+    test "$("$1" version)" = "Oriel $version"
+}
 
 name="oriel-$version-linux-$machine"
 mkdir "$work/$name"
 cp target/release/oriel LICENSE README.md \
     packaging/linux/install.sh packaging/linux/*.desktop packaging/linux/oriel.png "$work/$name"
-tar -C "$work" --owner=0 --group=0 -czf "target/dist/$name.tar.gz" "$name"
-echo "target/dist/$name.tar.gz"
+archive="target/dist/$name.tar.gz"
+tar -C "$work" --owner=0 --group=0 -czf "$archive" "$name"
+mkdir "$work/unpacked"
+tar -C "$work/unpacked" -xzf "$archive"
+check "$work/unpacked/$name/oriel"
+echo "$archive"
 
 root="$work/deb"
-"$work/$name/install.sh" "$root/usr" > /dev/null
+DESTDIR="$root" "$work/$name/install.sh" /usr > /dev/null
 install -D -m 644 LICENSE "$root/usr/share/doc/oriel/copyright"
 mkdir "$root/DEBIAN"
 architecture="$(dpkg --print-architecture)"
@@ -44,4 +50,8 @@ Description: Panel for music, files, copies and more at the top of the screen
  statistics, timers, notes, a launcher and a calendar into a small shape at
  the top of the screen, which opens when you point at it.
 CONTROL
-dpkg-deb --root-owner-group --build "$root" "target/dist/oriel_${version}_$architecture.deb"
+package="target/dist/oriel_${version}_$architecture.deb"
+dpkg-deb --root-owner-group --build "$root" "$package" > /dev/null
+dpkg-deb --extract "$package" "$work/installed"
+check "$work/installed/usr/bin/oriel"
+echo "$package"

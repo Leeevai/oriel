@@ -4,23 +4,29 @@
 #   ./install.sh                     for you only, below ~/.local
 #   sudo ./install.sh /usr/local     for everybody
 #
-# With "remove" in front of the folder, it takes everything away again.
+# With "remove" in front of the folder, it takes everything away again. Packages set
+# DESTDIR to the folder that stands for the root of the system.
 set -eu
-cd "$(dirname "$0")"
 
+here="$(dirname "$0")"
 remove=
 if [ "${1:-}" = remove ]; then
     remove=yes
     shift
 fi
 prefix="${1:-$HOME/.local}"
+case "$prefix" in
+/*) ;;
+*) prefix="$PWD/$prefix" ;;
+esac
+to="${DESTDIR:-}$prefix"
 id=io.github.leeevai.Oriel
 
 place() {
     if [ "$remove" ]; then
-        rm -f "$prefix/$3"
+        rm -f "$to/$3"
     else
-        install -D -m "$1" "$2" "$prefix/$3"
+        install -D -m "$1" "$here/$2" "$to/$3"
     fi
 }
 place 755 oriel bin/oriel
@@ -29,6 +35,6 @@ place 644 oriel.png share/icons/hicolor/256x256/apps/$id.png
 
 if [ "$remove" ]; then
     echo "Oriel is gone from $prefix."
-else
-    echo "Oriel is in $prefix/bin. Start it from your applications, or with: $prefix/bin/oriel"
+    exit
 fi
+echo "Oriel is in $prefix/bin. Start it from your applications, or with: $prefix/bin/oriel"
