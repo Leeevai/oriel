@@ -9,8 +9,9 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSCursor, NSDragOperation, NSDraggingContext, NSDraggingItem,
-    NSDraggingSession, NSDraggingSource, NSEvent, NSPanel, NSPasteboardWriting, NSTrackingArea,
+    NSBackingStoreType, NSColor, NSCursor, NSDragOperation, NSDraggingContext,
+    NSDraggingDestination, NSDraggingInfo, NSDraggingItem, NSDraggingSession, NSDraggingSource,
+    NSEvent, NSPanel, NSPasteboardTypeFileURL, NSPasteboardWriting, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
     NSWindowStyleMask, NSWorkspace,
 };
@@ -65,6 +66,7 @@ impl Window {
         // Clicks do not take the keyboard. Only a text field asks for it.
         panel.setBecomesKeyOnlyIfNeeded(true);
         let view = View::new(mtm, rect);
+        view.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
         let layer = CALayer::new();
         layer.setAnchorPoint(objc2_foundation::NSPoint::new(0.0, 0.0));
         layer.setContentsGravity(unsafe { objc2_quartz_core::kCAGravityTopLeft });
@@ -309,6 +311,42 @@ define_class!(
             self.send(oriel_ui::Event::Released(oriel_ui::Button::Primary));
         }
     }
+
+    unsafe impl NSDraggingDestination for View {
+        #[unsafe(method(draggingEntered:))]
+        fn dragging_entered(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.files_over(info);
+            NSDragOperation::Copy
+        }
+
+        #[unsafe(method(draggingUpdated:))]
+        fn dragging_updated(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.files_over(info);
+            NSDragOperation::Copy
+        }
+
+        #[unsafe(method(draggingExited:))]
+        fn dragging_exited(&self, _info: Option<&ProtocolObject<dyn NSDraggingInfo>>) {
+            self.send(oriel_ui::Event::FilesLeft);
+        }
+
+        #[unsafe(method(prepareForDragOperation:))]
+        fn prepare_for_drag(&self, _info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            true
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn perform_drag(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            let pasteboard = info.draggingPasteboard();
+            match super::clipboard::files(&pasteboard) {
+                Some(paths) => {
+                    self.send(oriel_ui::Event::FilesDropped(paths));
+                    true
+                }
+                None => false,
+            }
+        }
+    }
 );
 
 impl View {
@@ -355,6 +393,19 @@ impl View {
             };
             let on_screen = Point::new(window.x + at.x, window.y + at.y);
             runtime.event(oriel_ui::Event::Moved(on_screen));
+        });
+    }
+
+    /// Tells where files are held over the window.
+    fn files_over(&self, info: &ProtocolObject<dyn NSDraggingInfo>) {
+        let at = self.convertPoint_fromView(info.draggingLocation(), None);
+        let at = Point::new(at.x as f32, at.y as f32);
+        with(move |runtime| {
+            let Some((_, window)) = runtime.host.placed else {
+                return;
+            };
+            let on_screen = Point::new(window.x + at.x, window.y + at.y);
+            runtime.event(oriel_ui::Event::FilesOver(on_screen));
         });
     }
 
