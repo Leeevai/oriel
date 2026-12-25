@@ -1,6 +1,7 @@
 //! Wayland, in sessions that have a place for panels, piece by piece.
 
 mod buffers;
+pub(crate) mod clipboard;
 mod cursor;
 mod drag;
 mod front;
