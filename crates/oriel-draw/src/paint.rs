@@ -120,6 +120,15 @@ pub enum Paint {
         /// Its colours.
         ramp: Ramp,
     },
+    /// A gradient from a point outwards.
+    Radial {
+        /// Where the ramp starts.
+        center: Point,
+        /// How far away it ends.
+        radius: f32,
+        /// Its colours.
+        ramp: Ramp,
+    },
 }
 
 impl Paint {
@@ -176,6 +185,12 @@ pub(crate) enum Shader {
         across: f32,
         down: f32,
     },
+    Radial {
+        table: Box<[Wide; 256]>,
+        center: Point,
+        radius: f32,
+        mapping: Mapping,
+    },
 }
 
 impl Shader {
@@ -193,6 +208,16 @@ impl Shader {
                     down: dy / length / mapping.scale,
                 }
             }
+            Paint::Radial {
+                center,
+                radius,
+                ramp,
+            } => Self::Radial {
+                table: ramp.table(),
+                center,
+                radius: radius.max(0.001),
+                mapping,
+            },
         }
     }
 
@@ -209,6 +234,17 @@ impl Shader {
                 let start = start + y as f32 * down + x as f32 * across;
                 for (i, out) in out.iter_mut().enumerate() {
                     *out = shade(table, start + i as f32 * across, x + i as i32, y);
+                }
+            }
+            Self::Radial {
+                table,
+                center,
+                radius,
+                mapping,
+            } => {
+                for (i, out) in out.iter_mut().enumerate() {
+                    let x = x + i as i32;
+                    *out = shade(table, mapping.middle(x, y).distance(*center) / radius, x, y);
                 }
             }
         }
@@ -288,5 +324,19 @@ mod tests {
                 assert_eq!(wide.narrow(noise(i % 8, i / 8)), value as u32 * 0x0101_0101);
             }
         }
+    }
+
+    #[test]
+    fn a_radial_gradient_starts_in_the_middle() {
+        let ramp = Ramp::even(&[Color::WHITE, Color::BLACK]);
+        let paint = Paint::Radial {
+            center: Point::new(50.5, 0.5),
+            radius: 25.0,
+            ramp,
+        };
+        let pixels = row(paint, 0, 100);
+        assert!(pixels[50] & 0xFF > 250);
+        assert_eq!(pixels[20], 0xFF00_0000);
+        assert!((pixels[40] & 0xFF).abs_diff(pixels[60] & 0xFF) <= 2);
     }
 }
