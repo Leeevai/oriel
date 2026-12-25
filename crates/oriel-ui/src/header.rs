@@ -61,23 +61,21 @@ pub(crate) fn draw(
         // The icons may take all that the other side does not need.
         left.w = (right.right() - 8.0 - left.x).max(0.0);
     }
-    // What does not fit is in a menu.
-    let mut left = Rect {
-        x: left.x - (TAB - PILL.0) / 2.0,
-        ..left
-    };
-    let fitting = (left.w / TAB) as usize;
-    let shown = if pages.len() > fitting {
-        fitting.saturating_sub(1)
+    right.cut_right(3.0);
+    let places = places(left, notch.map(|_| right), pages.len());
+    // What does not fit is in a menu, in the last place.
+    let shown = if pages.len() > places.len() {
+        places.len().saturating_sub(1)
     } else {
         pages.len()
     };
     let (shown, hidden) = pages.split_at(shown);
     let chosen = hidden.iter().position(|view| *view == current);
     let at = shown.iter().position(|view| *view == current);
-    pill(ui, left, at.or(chosen.map(|_| shown.len())));
-    for view in shown {
-        let place = left.cut_left(TAB);
+    let at = at.or(chosen.map(|_| shown.len()));
+    pill(ui, area, at.and_then(|at| places.get(at)).copied());
+    for (view, place) in shown.iter().zip(&places) {
+        let place = *place;
         if tab(ui, place, *view, current) {
             picked = Some(*view);
         }
@@ -86,9 +84,9 @@ pub(crate) fn draw(
             ui.canvas.circle(at, 2.75, ui.look.warning);
         }
     }
-    if !hidden.is_empty() {
+    if let Some(place) = places.last().filter(|_| !hidden.is_empty()) {
         let id = Id::new("more pages");
-        let place = left.cut_left(TAB);
+        let place = *place;
         if ui
             .icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some())
             .clicked
@@ -115,18 +113,39 @@ fn sides(area: Rect, notch: Option<Rect>) -> (Rect, Rect) {
     (one, other)
 }
 
+/// Where icons fit, up to a `count`. If there is something in the middle, they go
+/// on at its right side, where they are next to what is there already.
+fn places(left: Rect, right: Option<Rect>, count: usize) -> Vec<Rect> {
+    let fitting = |side: Rect| (side.w / TAB) as usize;
+    // The first one is in line with everything below.
+    let left = Rect {
+        x: left.x - (TAB - PILL.0) / 2.0,
+        ..left
+    };
+    let tab = |x: f32| Rect { x, w: TAB, ..left };
+    let first = fitting(left).min(count);
+    let mut places: Vec<_> = (0..first).map(|at| tab(left.x + at as f32 * TAB)).collect();
+    if let Some(right) = right {
+        let others = fitting(right).min(count - first);
+        let start = right.right() - others as f32 * TAB;
+        places.extend((0..others).map(|at| tab(start + at as f32 * TAB)));
+    }
+    places
+}
+
 /// Draws the light behind the current page, which slides from one to the next.
-/// `at` is the place of the page in the row, if it is there.
-fn pill(ui: &mut Ui, row: Rect, at: Option<usize>) {
+/// `at` is where the page is in the row, if it is there.
+fn pill(ui: &mut Ui, row: Rect, at: Option<Rect>) {
     let area = row.centered(row.w, PILL.1);
     let id = Id::new("pill");
     let lit = ui.ease_bool(id, at.is_some(), area);
     let Some(at) = at else {
         return;
     };
-    let place = ui.ease_from(id.part("place"), at as f32, at as f32, 0.26, area);
+    let to = at.x - row.x;
+    let x = ui.ease_from(id.part("place"), to, to, 0.26, area);
     let light = Rect {
-        x: area.x + place * TAB + (TAB - PILL.0) / 2.0,
+        x: row.x + x + (TAB - PILL.0) / 2.0,
         w: PILL.0,
         ..area
     };
@@ -254,9 +273,23 @@ mod tests {
     }
 
     #[test]
+    fn icons_go_on_beside_a_notch() {
+        let (state, mut bench) = (state(), Bench::new(440, 60));
+        let notch = Some(Rect::new(90.0, 0.0, 200.0, 32.0));
+        let page = |ui: &mut Ui| draw(ui, ROW, notch, &state, View::default());
+        let stats = Some(View::Page(Page::Stats));
+        // The last one is next to the settings.
+        let last = ROW.right() - PILL.0 - 9.0 - TAB / 2.0;
+        assert_eq!(bench.click(last, 18.0, page), stats);
+        let clipboard = Some(View::Page(Page::Clipboard));
+        assert_eq!(bench.click(last - TAB, 18.0, page), clipboard);
+        assert_eq!(bench.click(200.0, 18.0, page), None, "that is the notch");
+    }
+
+    #[test]
     fn pages_that_do_not_fit_are_in_a_menu() {
         let (state, mut bench) = (state(), Bench::new(440, 200));
-        let notch = Some(Rect::new(100.0, 0.0, 240.0, 32.0));
+        let notch = Some(Rect::new(100.0, 0.0, 280.0, 32.0));
         let page = |ui: &mut Ui| {
             let picked = draw(ui, ROW, notch, &state, View::default());
             ui.overlays(Rect::new(0.0, 0.0, 440.0, 200.0));
