@@ -234,7 +234,7 @@ impl Host for MacHost {
         let (asked, mut preferences) = self.preferences.get();
         let now = self.now();
         if now - asked >= 30.0 {
-            preferences = read_preferences(self.mtm);
+            preferences = read_preferences();
             self.preferences.set((now, preferences));
         }
         // This takes no time, and clocks have to be right as soon as somebody arrives.
@@ -529,7 +529,7 @@ impl Host for MacHost {
 }
 
 /// Asks the system how it is set up, except for how far clocks are ahead.
-fn read_preferences(mtm: MainThreadMarker) -> Preferences {
+fn read_preferences() -> Preferences {
     let locale = NSLocale::currentLocale();
     let format = NSDateFormatter::dateFormatFromTemplate_options_locale(
         &objc2_foundation::NSString::from_str("j"),
@@ -543,17 +543,12 @@ fn read_preferences(mtm: MainThreadMarker) -> Preferences {
         7 => Weekday::Saturday,
         _ => Weekday::Monday,
     };
-    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
-    let _ = mtm;
-    let reduce_motion: bool =
-        unsafe { msg_send![&*workspace, accessibilityDisplayShouldReduceMotion] };
-    let more_contrast: bool =
-        unsafe { msg_send![&*workspace, accessibilityDisplayShouldIncreaseContrast] };
+    let workspace = NSWorkspace::sharedWorkspace();
     Preferences {
         twelve_hours,
         first_day,
-        reduce_motion,
-        more_contrast,
+        reduce_motion: workspace.accessibilityDisplayShouldReduceMotion(),
+        more_contrast: workspace.accessibilityDisplayShouldIncreaseContrast(),
         ..Preferences::default()
     }
 }
