@@ -433,7 +433,7 @@ fn number(ui: &mut Ui, area: Rect, reading: &Reading) {
     let look = ui.look;
     let mut area = area.centered(area.w, 38.0);
     let style = TextStyle {
-        color: reading.color,
+        color: ui.legible(reading.color, area, Color::TRANSPARENT),
         ..look.bold(18.0)
     };
     ui.text(area.cut_top(24.0), &reading.value, &style.digits());

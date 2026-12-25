@@ -301,7 +301,7 @@ fn source(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let (count, color) = if length > LONGEST {
         (
             format!("The first {LONGEST} of {length} characters"),
-            look.warning,
+            ui.legible(look.warning, below, look.card),
         )
     } else {
         (format!("{length} characters"), look.faint)

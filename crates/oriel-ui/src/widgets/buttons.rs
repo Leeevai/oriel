@@ -1,7 +1,7 @@
 //! Things to click.
 
 use crate::{Id, Pointer, Response, Ui};
-use oriel_draw::{Align, Icon, Rect};
+use oriel_draw::{Align, Color, Icon, Rect};
 use std::hash::Hash;
 
 /// How much a button stands out.
@@ -48,7 +48,11 @@ impl Ui<'_> {
                 look.accent.mix(look.text, 0.18),
                 look.on_accent,
             ),
-            Tone::Danger => (look.bad.faded(0.2), look.bad.faded(0.34), look.bad),
+            Tone::Danger => (
+                look.danger,
+                look.danger.mix(Color::WHITE, 0.1),
+                Color::WHITE,
+            ),
         };
         let body = if response.held { area.inset(0.5) } else { area };
         let radius = (body.h / 2.0).min(9.0);
@@ -149,6 +153,41 @@ mod tests {
         bench.now += 1.0;
         bench.paint(page);
         assert_eq!(bench.target, before);
+    }
+
+    #[test]
+    fn what_deletes_something_can_be_read_on_every_theme() {
+        let area = Rect::new(0.0, 0.0, 120.0, 28.0);
+        let page = |ui: &mut Ui| ui.button("delete", area, "Delete", Tone::Danger);
+        for theme in oriel_core::themes::THEMES {
+            let mut appearance = oriel_core::settings::Appearance::default();
+            theme.apply(&mut appearance);
+            for contrast in [false, true] {
+                let wishes = crate::Wishes {
+                    contrast,
+                    ..Default::default()
+                };
+                let mut bench = Bench::new(120, 28);
+                bench.look = crate::Look::new(&appearance, None, wishes);
+                for pointer in [None, Some(oriel_draw::Point::new(4.0, 14.0))] {
+                    let event = pointer.map_or(crate::Event::Left, crate::Event::Moved);
+                    bench.send(event, page);
+                    bench.paint(page);
+                    bench.now += 1.0;
+                    bench.paint(page);
+                    // Far from the word, and the brightest part of it.
+                    let color = |pixel: u32| {
+                        let [_, r, g, b] = pixel.to_be_bytes();
+                        Color::rgb(r, g, b)
+                    };
+                    let ground = color(bench.target.row(14)[8]);
+                    let word = bench.target.row(14).iter().map(|pixel| color(*pixel));
+                    let word = word.map(|word| word.contrast(ground)).fold(1.0, f32::max);
+                    let least = if contrast { 7.0 } else { 4.5 };
+                    assert!(word >= least, "{word} on {}", theme.name);
+                }
+            }
+        }
     }
 
     #[test]

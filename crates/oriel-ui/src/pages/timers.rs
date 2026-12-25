@@ -437,6 +437,7 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
     let (best, worst) = (times.iter().min(), times.iter().max());
     let current = elapsed - stopwatch.laps.last().copied().unwrap_or(0);
     let height = ROW * (times.len() + 1) as f32;
+    let [good, bad] = [look.good, look.bad].map(|color| ui.legible(color, inside, look.card));
     ui.scroll("laps", inside, height, |ui, whole| {
         for (index, time) in std::iter::once(&current).chain(&times).enumerate() {
             let mut row = Rect::new(whole.x, whole.y + ROW * index as f32, whole.w, ROW);
@@ -445,8 +446,8 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
             }
             let color = match index {
                 0 => look.dim,
-                _ if times.len() > 1 && Some(time) == best => look.good,
-                _ if times.len() > 1 && Some(time) == worst => look.bad,
+                _ if times.len() > 1 && Some(time) == best => good,
+                _ if times.len() > 1 && Some(time) == worst => bad,
                 _ => look.text,
             };
             let style = oriel_draw::TextStyle {

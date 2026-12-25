@@ -271,6 +271,11 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("shelf-unsent", 200.0, SHELF).with(|state| {
         state.unsent = Some("Not available now".into());
     }),
+    Shot::new("shelf-unsent-green", 200.0, SHELF).with(|state| {
+        state.unsent = Some("Not available now".into());
+        theme(state, "Artwork");
+        plain_cover(state, 0xFF20_FF40);
+    }),
     Shot::new("shelf-light", 200.0, SHELF).with(light),
     Shot::new("shelf-names", 200.0, SHELF).with(|state| {
         state.shelf.clear();
@@ -300,6 +305,10 @@ pub(super) const LOOKS: &[Shot] = &[
         }
     }),
     Shot::new("clipboard-light", 300.0, CLIPBOARD).with(light),
+    Shot::new("clipboard-sure", 300.0, CLIPBOARD).then(ask_to_clear),
+    Shot::new("clipboard-sure-light", 300.0, CLIPBOARD)
+        .with(light)
+        .then(ask_to_clear),
     Shot::new("clipboard-contrast", 300.0, CLIPBOARD).with(|state| {
         light(state);
         contrast(state);
@@ -411,6 +420,14 @@ pub(super) const LOOKS: &[Shot] = &[
         state.settings.notes.size = 18.0;
     }),
     Shot::new("notes-light", 310.0, NOTES).with(light),
+    Shot::new("notes-sure", 310.0, NOTES)
+        .with(|state| {
+            theme(state, "Artwork");
+            plain_cover(state, 0xFF20_FF40);
+        })
+        .then(|shell, state, now| {
+            click(shell, state, (509.0, 261.0), Button::Primary, now);
+        }),
     Shot::new("stats-bars", 280.0, STATS).with(|state| {
         state.settings.stats.graph = Graph::Bars;
         state.settings.stats.processes = false;
@@ -473,22 +490,22 @@ pub(super) const LOOKS: &[Shot] = &[
         })
         .then(|shell, state, now| move_to(shell, state, (170.0, 130.0), now)),
     Shot::new("timers-stopwatch", 240.0, TIMERS)
+        .with(laps)
+        .then(show_stopwatch),
+    Shot::new("timers-stopwatch-light", 240.0, TIMERS)
         .with(|state| {
-            for (ago, command) in [
-                (754_300, Command::ToggleStopwatch),
-                (690_100, Command::Lap),
-                (611_900, Command::Lap),
-                (560_000, Command::Lap),
-            ] {
-                before(state, ago, command);
-            }
+            light(state);
+            laps(state);
         })
-        .then(|shell, state, now| {
-            click(shell, state, (160.0, 49.0), Button::Primary, now);
-        }),
-    Shot::new("timers-stopwatch-new", 240.0, TIMERS).then(|shell, state, now| {
-        click(shell, state, (160.0, 49.0), Button::Primary, now);
-    }),
+        .then(show_stopwatch),
+    Shot::new("timers-stopwatch-green", 240.0, TIMERS)
+        .with(|state| {
+            theme(state, "Artwork");
+            plain_cover(state, 0xFF20_FF40);
+            laps(state);
+        })
+        .then(show_stopwatch),
+    Shot::new("timers-stopwatch-new", 240.0, TIMERS).then(show_stopwatch),
     Shot::new("timers-rounds", 240.0, TIMERS)
         .with(|state| {
             order(state, Command::Skip);
@@ -842,6 +859,27 @@ fn count(state: &mut State, countdowns: &[(&str, u64, u64)]) {
     }
     let plan = Plan::new(&state.settings.timers);
     state.timers.tick(state.unix, &plan);
+}
+
+/// Runs the stopwatch for a while, with a few laps.
+fn laps(state: &mut State) {
+    for (ago, command) in [
+        (754_300, Command::ToggleStopwatch),
+        (690_100, Command::Lap),
+        (611_900, Command::Lap),
+        (560_000, Command::Lap),
+    ] {
+        before(state, ago, command);
+    }
+}
+
+fn show_stopwatch(shell: &mut Shell, state: &State, now: f64) {
+    click(shell, state, (160.0, 49.0), Button::Primary, now);
+}
+
+/// Clicks on the broom of the clipboard once.
+fn ask_to_clear(shell: &mut Shell, state: &State, now: f64) {
+    click(shell, state, (508.0, 49.0), Button::Primary, now);
 }
 
 /// Replaces the counters. What is counted is at some number of steps.

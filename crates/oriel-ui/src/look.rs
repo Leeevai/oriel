@@ -7,6 +7,8 @@ use oriel_draw::{Color, IconStyle, TextStyle};
 /// system for more of it.
 const CONTRAST: f32 = 250.0;
 
+const RED: Color = Color::rgb(255, 69, 58);
+
 /// What the person asked the system for, to be able to use everything on the screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wishes {
@@ -41,9 +43,14 @@ pub struct Look {
     pub accent: Color,
     /// For text on the accent colour.
     pub on_accent: Color,
+    /// Green, orange and red, light or dark enough to be read on the panel and on cards.
     pub good: Color,
     pub warning: Color,
     pub bad: Color,
+    /// Red to write on in white.
+    pub danger: Color,
+    /// The least contrast of text in one of these colours to what is behind it.
+    pub apart: f32,
     /// Factor for the size of text.
     pub type_scale: f32,
     /// Factor for the height of things that hold text.
@@ -70,7 +77,8 @@ impl Look {
         // Keep the accent apart from the background, whatever it was picked from.
         let accent = accent.with_lightness(0.2, 0.85);
         let apart = if wishes.contrast { 7.0 } else { 4.5 };
-        let accent = accent.seen_on(behind(appearance, background), apart);
+        let ground = behind(appearance, background);
+        let accent = accent.seen_on(ground, apart);
         let moves = appearance.motion != Motion::Off && !wishes.stillness;
         // Dark on light is seen more easily than light on dark.
         let (fill, fill_strong) = match (dark, wishes.contrast) {
@@ -84,6 +92,20 @@ impl Look {
         } else {
             // Like paper on a table. On white, nobody would see that.
             Color::WHITE.faded(0.72)
+        };
+        // Whichever of the two is harder to read on.
+        let on_card = card.over(ground);
+        let harder = if text.contrast(on_card) < text.contrast(ground) {
+            on_card
+        } else {
+            ground
+        };
+        let seen = |color: Color| color.seen_on(harder, apart);
+        // Dark yellow is brown, and this is still orange.
+        let orange = if dark {
+            Color::rgb(255, 176, 32)
+        } else {
+            Color::rgb(255, 122, 0)
         };
         // Less important text is what is missing to black or white, and more or
         // less of that with another contrast.
@@ -113,9 +135,12 @@ impl Look {
             },
             accent,
             on_accent: accent.readable(),
-            good: Color::rgb(48, 209, 88),
-            warning: Color::rgb(255, 176, 32),
-            bad: Color::rgb(255, 69, 58),
+            good: seen(Color::rgb(48, 209, 88)),
+            warning: seen(orange),
+            bad: seen(RED),
+            // It is a little lighter under the pointer, and still dark enough then.
+            danger: RED.seen_on(Color::WHITE, 1.15 * apart),
+            apart,
             type_scale: appearance.font_size / 100.0,
             room: room(appearance),
             icons: match appearance.icons {
@@ -183,12 +208,6 @@ mod tests {
     use super::*;
     use oriel_core::themes::THEMES;
 
-    /// What a colour that lets some light through looks like in front of another.
-    fn on(color: Color, behind: Color) -> Color {
-        let solid = Color { a: 255, ..color };
-        behind.mix(solid, f32::from(color.a) / 255.0)
-    }
-
     #[test]
     fn every_theme_can_be_read() {
         for theme in THEMES {
@@ -196,9 +215,16 @@ mod tests {
             theme.apply(&mut appearance);
             let look = Look::new(&appearance, None, Wishes::default());
             let panel = behind(&appearance, look.background);
-            for (behind, place) in [(panel, "panel"), (on(look.card, panel), "card")] {
-                for (color, least) in [(look.dim, 4.5), (look.faint, 2.9), (look.accent, 4.3)] {
-                    let contrast = on(color, behind).contrast(behind);
+            for (behind, place) in [(panel, "panel"), (look.card.over(panel), "card")] {
+                for (color, least) in [
+                    (look.dim, 4.5),
+                    (look.faint, 2.9),
+                    (look.accent, 4.3),
+                    (look.good, 4.5),
+                    (look.warning, 4.5),
+                    (look.bad, 4.5),
+                ] {
+                    let contrast = color.over(behind).contrast(behind);
                     let what = theme.name;
                     assert!(
                         contrast >= least,
@@ -210,12 +236,32 @@ mod tests {
     }
 
     #[test]
+    fn red_orange_and_green_keep_their_hue_on_every_theme() {
+        for theme in THEMES {
+            let mut appearance = Appearance::default();
+            theme.apply(&mut appearance);
+            let look = Look::new(&appearance, None, Wishes::default());
+            for (color, from, to) in [
+                (look.bad, -5.0, 10.0),
+                (look.danger, -5.0, 10.0),
+                (look.warning, 25.0, 45.0),
+                (look.good, 125.0, 145.0),
+            ] {
+                let [hue, saturation, _] = color.to_hsl();
+                let hue = if hue > 300.0 { hue - 360.0 } else { hue };
+                let fine = (from..=to).contains(&hue) && saturation > 0.6;
+                assert!(fine, "{color:?} of {}", theme.name);
+            }
+        }
+    }
+
+    #[test]
     fn cards_can_be_seen_on_any_background() {
         let mut appearance = Appearance::default();
         for (background, white) in [("#ededf2", true), ("#ffffff", false), ("#101014", true)] {
             appearance.background_color = background.into();
             let look = Look::new(&appearance, None, Wishes::default());
-            let card = on(look.card, look.background);
+            let card = look.card.over(look.background);
             assert_ne!(card, look.background);
             let lighter = card.luminance() > look.background.luminance();
             assert_eq!(lighter, white, "on {background}");
@@ -255,8 +301,11 @@ mod tests {
                 (more.faint, 7.0),
                 (more.symbol, 7.0),
                 (more.accent, 6.8),
+                (more.good, 7.0),
+                (more.warning, 7.0),
+                (more.bad, 7.0),
             ] {
-                let contrast = on(color, panel).contrast(panel);
+                let contrast = color.over(panel).contrast(panel);
                 assert!(contrast >= least, "{color:?} of {}: {contrast}", theme.name);
             }
         }

@@ -81,6 +81,7 @@ pub(crate) fn draw(
     let plain = closed.mix(look.background, open);
     let light = &mut ui.memory.light;
     let paint = paint(plain, body, open, look, appearance, covers, light);
+    ui.memory.ground = Some(paint.clone());
     ui.canvas.fill(shape, paint);
     if appearance.opacity < 100.0 && open > 0.0 {
         let seen = 1.0 - open * (1.0 - appearance.opacity / 100.0);

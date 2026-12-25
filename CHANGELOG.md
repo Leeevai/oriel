@@ -78,6 +78,8 @@ Versioning](https://semver.org/).
 - In the clipboard history and the launcher, <kbd>Enter</kbd> takes what <kbd>Tab</kbd> went
   to. Before, it could be another entry, the one that the arrow keys were at. On the shelf,
   it opens the file, and did nothing before.
+- Red, orange and green are dark enough to read on light themes, and light enough where the
+  artwork colours the panel. The second click that deletes something is on solid red.
 
 ## [0.2.2] - 2026-12-25
 

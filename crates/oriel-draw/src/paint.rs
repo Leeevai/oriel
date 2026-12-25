@@ -167,6 +167,42 @@ impl Paint {
             ramp: Ramp::even(colors),
         }
     }
+
+    /// The colour at a place.
+    pub fn color_at(&self, at: Point) -> Color {
+        let on = |ramp: &Ramp, t: f32| pixel::unpack(Wide::new(ramp.at(t)).narrow(128));
+        match self {
+            Self::Solid(color) => *color,
+            Self::Linear { from, to, ramp } => {
+                let (dx, dy) = (to.x - from.x, to.y - from.y);
+                let length = (dx * dx + dy * dy).max(f32::EPSILON);
+                let t = ((at.x - from.x) * dx + (at.y - from.y) * dy) / length;
+                on(ramp, t)
+            }
+            Self::Radial {
+                center,
+                radius,
+                ramp,
+            } => on(ramp, at.distance(*center) / radius.max(0.001)),
+            Self::Stretch { picture, area } => {
+                let pixels = picture.pixels();
+                let (width, height) = (pixels.width(), pixels.height());
+                // Between which two pixels, and how far from the first to the second.
+                let place = |share: f32, count: usize| {
+                    let last = count.saturating_sub(1);
+                    let at = (share * count as f32 - 0.5).clamp(0.0, last as f32);
+                    (at as usize, (at as usize + 1).min(last), at.fract())
+                };
+                let (left, right, across) = place((at.x - area.x) / area.w.max(1.0), width);
+                let (above, below, down) = place((at.y - area.y) / area.h.max(1.0), height);
+                let along = |row: usize| {
+                    let row = pixels.row(row);
+                    pixel::unpack(row[left]).mix(pixel::unpack(row[right]), across)
+                };
+                along(above).mix(along(below), down)
+            }
+        }
+    }
 }
 
 impl From<Color> for Paint {
@@ -469,6 +505,35 @@ mod tests {
         let mut out = vec![0; len];
         Shader::new(paint, FLAT, 0..len as i32).row(0, y, &mut out);
         out
+    }
+
+    #[test]
+    fn a_colour_at_a_place_is_the_one_that_is_drawn() {
+        let area = Rect::new(2.0, 1.0, 20.0, 10.0);
+        let [red, blue] = [Color::rgb(200, 0, 0), Color::rgb(0, 40, 240)];
+        let pixels = [red, blue, blue, red].map(pixel::pack).to_vec();
+        let picture = Picture::new(Pixmap::from_pixels(2, 2, pixels));
+        for paint in [
+            Paint::Solid(red),
+            Paint::vertical(area, &[red, blue]),
+            Paint::horizontal(area, &[red, blue]),
+            Paint::Radial {
+                center: Point::new(12.0, 6.0),
+                radius: 9.0,
+                ramp: Ramp::even(&[red, blue]),
+            },
+            Paint::Stretch { picture, area },
+        ] {
+            for y in [0, 4, 11] {
+                for (x, drawn) in row(paint.clone(), y, 24).into_iter().enumerate() {
+                    let at = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let (said, drawn) = (paint.color_at(at), pixel::unpack(drawn));
+                    let off = |a: u8, b: u8| a.abs_diff(b);
+                    let off = off(said.r, drawn.r).max(off(said.b, drawn.b));
+                    assert!(off <= 2, "{said:?} is {drawn:?} at {x}, {y} of {paint:?}");
+                }
+            }
+        }
     }
 
     #[test]

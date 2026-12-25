@@ -11,7 +11,7 @@ use crate::{
     motion::{FRAME, Tween, next_frame},
     widgets::{Changing, Editing, Marked, Menu, Recording, Scroll, Tip},
 };
-use oriel_draw::{Canvas, Picture, Point, Rect, Shape, TextStyle};
+use oriel_draw::{Canvas, Paint, Picture, Point, Rect, Shape, TextStyle};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher as _},
@@ -50,6 +50,8 @@ pub struct Memory {
     pub(crate) dirty: Vec<Rect>,
     /// The light behind everything.
     pub(crate) light: backdrop::Kept,
+    /// What the panel is filled with, below everything else.
+    pub(crate) ground: Option<Paint>,
     /// The last text with several lines that was shown without a cursor.
     pub(crate) marked: Option<Marked>,
     /// Areas that have to be painted again at some time. They stay until that has

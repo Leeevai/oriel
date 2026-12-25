@@ -96,7 +96,7 @@ fn send_zone(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     );
     if let Some(why) = why {
         let style = TextStyle {
-            color: look.warning,
+            color: ui.legible(look.warning, rows, look.card),
             ..look.text(10.5).align(Align::Center).lines(2)
         };
         ui.text(rows, why, &style);

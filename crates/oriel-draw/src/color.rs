@@ -69,6 +69,11 @@ impl Color {
         }
     }
 
+    /// What it looks like in front of an opaque colour.
+    pub fn over(self, behind: Self) -> Self {
+        behind.mix(Self { a: 255, ..self }, f32::from(self.a) / 255.0)
+    }
+
     /// Relative luminance, from 0 for black to 1 for white.
     pub fn luminance(self) -> f32 {
         let linear = |channel: u8| {
@@ -195,6 +200,9 @@ mod tests {
         assert_eq!(Color::BLACK.mix(Color::WHITE, 0.0), Color::BLACK);
         assert_eq!(Color::BLACK.mix(Color::WHITE, 1.0), Color::WHITE);
         assert_eq!(Color::BLACK.mix(Color::WHITE, 0.2), Color::rgb(51, 51, 51));
+        let light = Color::WHITE.faded(0.2);
+        assert_eq!(light.over(Color::BLACK), Color::rgb(51, 51, 51));
+        assert_eq!(Color::TRANSPARENT.over(Color::WHITE), Color::WHITE);
     }
 
     #[test]
