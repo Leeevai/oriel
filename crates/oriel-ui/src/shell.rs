@@ -246,7 +246,6 @@ impl Shell {
         }
         let areas = self.damage(target.bounds(), window, scale, now);
         for &area in &areas {
-            target.clear(area);
             let mut canvas = Canvas::new(target, &mut self.cache, scale, area);
             canvas.set_corner_smoothing(self.look.smoothing);
             canvas.shift(-window.x, -window.y);

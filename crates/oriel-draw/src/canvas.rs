@@ -545,6 +545,8 @@ impl<'a> Canvas<'a> {
         };
         if let Shader::Solid(pixel) = shader {
             blend_solid(target, pixel::scale(*pixel, opacity), cover);
+        } else if opacity == 255 && shader.is_opaque() && matches!(cover, Cover::Full(_)) {
+            shader.row(from, y, target);
         } else {
             let row = &mut self.cache.row;
             row.resize(target.len(), 0);

@@ -1,7 +1,7 @@
 //! What shapes are filled with.
 
 use crate::{Color, Picture, Pixmap, Point, PxRect, Rect, pixel};
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 /// Colours along a line from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +64,13 @@ impl Ramp {
         let (from, to) = (premultiplied(from), premultiplied(to));
         let mix = (t - start) / (end - start);
         std::array::from_fn(|i| from[i] + (to[i] - from[i]) * mix)
+    }
+
+    /// Whether nothing shines through any of its colours.
+    fn is_opaque(&self) -> bool {
+        self.stops[..self.len]
+            .iter()
+            .all(|(_, color)| color.a == 255)
     }
 
     fn table(&self) -> Box<[Wide; 256]> {
@@ -200,22 +207,21 @@ pub(crate) enum Shader {
     Solid(u32),
     Linear {
         table: Box<[Wide; 256]>,
+        opaque: bool,
         start: f32,
         across: f32,
         down: f32,
     },
     Radial {
         table: Box<[Wide; 256]>,
+        opaque: bool,
         center: Point,
         radius: f32,
         mapping: Mapping,
     },
     /// Pixels copied from a buffer whose top left corner is at the given place.
     Copy(Rc<Pixmap>, i32, i32),
-    Stretch {
-        source: Picture,
-        area: PxRect,
-    },
+    Stretch(Stretch),
 }
 
 impl Shader {
@@ -228,6 +234,7 @@ impl Shader {
                 let origin = mapping.middle(0, 0);
                 Self::Linear {
                     table: ramp.table(),
+                    opaque: ramp.is_opaque(),
                     start: ((origin.x - from.x) * dx + (origin.y - from.y) * dy) / length,
                     across: dx / length / mapping.scale,
                     down: dy / length / mapping.scale,
@@ -239,14 +246,24 @@ impl Shader {
                 ramp,
             } => Self::Radial {
                 table: ramp.table(),
+                opaque: ramp.is_opaque(),
                 center,
                 radius: radius.max(0.001),
                 mapping,
             },
-            Paint::Stretch { picture, area } => Self::Stretch {
-                source: picture,
-                area: mapping.pixels(area),
-            },
+            Paint::Stretch { picture, area } => {
+                Self::Stretch(Stretch::new(picture, mapping.pixels(area)))
+            }
+        }
+    }
+
+    /// Whether every pixel hides what is below it.
+    pub fn is_opaque(&self) -> bool {
+        match self {
+            Self::Solid(pixel) => pixel >> 24 == 255,
+            Self::Linear { opaque, .. } | Self::Radial { opaque, .. } => *opaque,
+            Self::Copy(..) => false,
+            Self::Stretch(stretch) => stretch.opaque,
         }
     }
 
@@ -259,8 +276,18 @@ impl Shader {
                 start,
                 across,
                 down,
+                ..
             } => {
                 let start = start + y as f32 * down + x as f32 * across;
+                if *across == 0.0 {
+                    // Only the pattern changes along the row, every 8 pixels.
+                    let pattern: [u32; 8] =
+                        std::array::from_fn(|i| shade(table, start, x + i as i32, y));
+                    for part in out.chunks_mut(8) {
+                        part.copy_from_slice(&pattern[..part.len()]);
+                    }
+                    return;
+                }
                 for (i, out) in out.iter_mut().enumerate() {
                     *out = shade(table, start + i as f32 * across, x + i as i32, y);
                 }
@@ -270,6 +297,7 @@ impl Shader {
                 center,
                 radius,
                 mapping,
+                ..
             } => {
                 for (i, out) in out.iter_mut().enumerate() {
                     let x = x + i as i32;
@@ -280,7 +308,7 @@ impl Shader {
                 let row = source.row((y - top) as usize);
                 out.copy_from_slice(&row[(x - left) as usize..][..out.len()]);
             }
-            Self::Stretch { source, area } => stretch(source.pixels(), *area, x, y, out),
+            Self::Stretch(stretch) => stretch.row(x, y, out),
         }
     }
 }
@@ -294,35 +322,127 @@ fn shade(table: &[Wide; 256], t: f32, x: i32, y: i32) -> u32 {
 }
 
 /// Reads a tiny picture between its pixels, so that it looks like soft light.
-fn stretch(source: &Pixmap, area: PxRect, x: i32, y: i32, out: &mut [u32]) {
-    // Position in the source, as the pixel before it and how far past its middle.
-    let place = |at: i32, start: i32, length: usize, count: usize| {
+pub(crate) struct Stretch {
+    source: Picture,
+    area: PxRect,
+    opaque: bool,
+    /// The two rows of the picture that were needed last, already stretched
+    /// sideways. Many rows of the area lie between the same two.
+    rows: RefCell<[SourceRow; 2]>,
+}
+
+/// A row of a picture, with 8 more bits for every channel.
+struct SourceRow {
+    /// Which one it is, once it is known.
+    index: Option<usize>,
+    pixels: Vec<[u16; 4]>,
+}
+
+impl Stretch {
+    fn new(source: Picture, area: PxRect) -> Self {
+        let empty = || SourceRow {
+            index: None,
+            pixels: Vec::new(),
+        };
+        Self {
+            opaque: source.pixels().pixels().iter().all(|p| p >> 24 == 255),
+            source,
+            area,
+            rows: RefCell::new([empty(), empty()]),
+        }
+    }
+
+    /// Where a pixel lies in the picture: between which two, and how far from
+    /// the first to the second, up to 256.
+    fn place(at: i32, start: i32, length: usize, count: usize) -> (usize, usize, u32) {
         let position = ((at - start) as f32 + 0.5) / length as f32 * count as f32 - 0.5;
         let position = position.clamp(0.0, (count - 1) as f32);
         let before = position as usize;
         let past = ((position - before as f32) * 256.0) as u32;
         (before, (before + 1).min(count - 1), past)
+    }
+
+    /// Stretches a row of the picture over the width of the area.
+    fn spread(&self, index: usize, row: &mut SourceRow) {
+        let source = self.source.pixels();
+        let pixels = source.row(index);
+        row.index = Some(index);
+        row.pixels.clear();
+        row.pixels.extend((0..self.area.width()).map(|x| {
+            let (left, right, past) = Self::place(x as i32, 0, self.area.width(), source.width());
+            let (left, right) = (pixels[left].to_ne_bytes(), pixels[right].to_ne_bytes());
+            std::array::from_fn(|c| {
+                (u32::from(left[c]) * (256 - past) + u32::from(right[c]) * past) as u16
+            })
+        }));
+    }
+
+    fn row(&self, x: i32, y: i32, out: &mut [u32]) {
+        let height = self.source.pixels().height();
+        let (above, below, down) = Self::place(y, self.area.y0, self.area.height(), height);
+        let mut rows = self.rows.borrow_mut();
+        // Going down, the lower row soon becomes the upper one.
+        if rows[1].index == Some(above) && rows[0].index != Some(above) {
+            rows.swap(0, 1);
+        }
+        for (row, index) in rows.iter_mut().zip([above, below]) {
+            if row.index != Some(index) {
+                self.spread(index, row);
+            }
+        }
+        let (above, below) = (&rows[0].pixels, &rows[1].pixels);
+        // Beside the area, its outermost pixels go on.
+        let width = self.area.width() as i32;
+        let start = (x - self.area.x0).clamp(0, width);
+        let end = (x + out.len() as i32 - self.area.x0).clamp(start, width);
+        let (left, rest) = out.split_at_mut(((self.area.x0 - x).max(0) as usize).min(out.len()));
+        let (inside, right) = rest.split_at_mut((end - start) as usize);
+        let mix = |from: usize, x: i32, out: &mut [u32]| {
+            let len = out.len();
+            mix_rows(
+                &above[from..][..len],
+                &below[from..][..len],
+                down,
+                x,
+                y,
+                out,
+            );
+        };
+        for (i, out) in left.iter_mut().enumerate() {
+            mix(0, x + i as i32, std::slice::from_mut(out));
+        }
+        mix(start as usize, self.area.x0 + start, inside);
+        for (i, out) in right.iter_mut().enumerate() {
+            mix(
+                width as usize - 1,
+                self.area.x0 + end + i as i32,
+                std::slice::from_mut(out),
+            );
+        }
+    }
+}
+
+/// Mixes two rows, `down` parts of 256 from the second, and rounds with the
+/// pattern of the pixels from `x` on. Written so that it is done for many
+/// channels at once.
+fn mix_rows(above: &[[u16; 4]], below: &[[u16; 4]], down: u32, x: i32, y: i32, out: &mut [u32]) {
+    let pattern: [u32; 8] = std::array::from_fn(|i| u32::from(noise(x + i as i32, y)));
+    let mix = |above: &[u16; 4], below: &[u16; 4], noise: u32| {
+        u32::from_ne_bytes(std::array::from_fn(|c| {
+            let mixed = u32::from(above[c]) * (256 - down) + u32::from(below[c]) * down;
+            (((mixed >> 8) + noise) >> 8) as u8
+        }))
     };
-    let (above, below, down) = place(y, area.y0, area.height(), source.height());
-    let (above, below) = (source.row(above), source.row(below));
-    // Two channels fit in one number, each with room for the 16 bits it grows to.
-    let mix = |a: u32, b: u32, t: u32| {
-        let [a, b] = [a, b].map(|p| [u64::from(p >> 8 & 0xFF_00FF), u64::from(p & 0xFF_00FF)]);
-        let spread = |pair: u64| (pair | pair << 16) & 0xFFFF_0000_FFFF;
-        let t = u64::from(t);
-        [0, 1].map(|i| spread(a[i]) * (256 - t) + spread(b[i]) * t)
-    };
-    let narrow = |pair: u64| (pair >> 16 & 0xFF) as u32 | ((pair >> 48 & 0xFF) as u32) << 16;
+    let (outs, out) = out.as_chunks_mut::<8>();
+    let (aboves, above) = above.as_chunks::<8>();
+    let (belows, below) = below.as_chunks::<8>();
+    for ((out, above), below) in outs.iter_mut().zip(aboves).zip(belows) {
+        for i in 0..8 {
+            out[i] = mix(&above[i], &below[i], pattern[i]);
+        }
+    }
     for (i, out) in out.iter_mut().enumerate() {
-        let x = x + i as i32;
-        let (left, right, across) = place(x, area.x0, area.width(), source.width());
-        let start = mix(above[left], below[left], down);
-        let end = mix(above[right], below[right], down);
-        let round = u64::from(noise(x, y)) * 0x100_0000_0100;
-        let across = u64::from(across);
-        let [alpha_green, red_blue] =
-            [0, 1].map(|i| narrow(start[i] * (256 - across) + end[i] * across + round));
-        *out = alpha_green << 8 | red_blue;
+        *out = mix(&above[i], &below[i], pattern[i]);
     }
 }
 
@@ -417,5 +537,43 @@ mod tests {
         let middle = pixels[20];
         assert!((110..146).contains(&(middle >> 16 & 0xFF)), "{middle:08x}");
         assert!((110..146).contains(&(middle & 0xFF)), "{middle:08x}");
+    }
+
+    #[test]
+    fn stretching_goes_on_beside_the_area_and_in_any_part_of_it() {
+        let colors = vec![0xFFFF_0000, 0xFF00_00FF, 0xFF00_FF00, 0xFFFF_FFFF];
+        let picture = Picture::new(Pixmap::from_pixels(2, 2, colors));
+        let area = Rect::new(10.0, 0.0, 40.0, 20.0);
+        let shader = Shader::new(Paint::Stretch { picture, area }, FLAT);
+        assert!(shader.is_opaque());
+        let mut whole = [0; 60];
+        for y in [0, 9, 19, 4] {
+            shader.row(0, y, &mut whole);
+            assert_eq!(whole[3] >> 24, 255);
+            for (start, end) in [(0, 7), (5, 12), (13, 30), (30, 60), (55, 60)] {
+                let mut part = vec![0; end - start];
+                shader.row(start as i32, y, &mut part);
+                assert_eq!(part, whole[start..end], "{start}..{end} of row {y}");
+            }
+        }
+        shader.row(0, 0, &mut whole);
+        assert_eq!((whole[0], whole[59]), (0xFFFF_0000, 0xFF00_00FF));
+    }
+
+    #[test]
+    fn only_paints_without_holes_are_opaque() {
+        let area = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let opaque = |paint: Paint| Shader::new(paint, FLAT).is_opaque();
+        assert!(opaque(Paint::vertical(area, &[Color::BLACK, Color::WHITE])));
+        assert!(!opaque(Paint::vertical(
+            area,
+            &[Color::BLACK, Color::TRANSPARENT]
+        )));
+        assert!(!opaque(Color::BLACK.faded(0.5).into()));
+        let glass = Picture::new(Pixmap::from_pixels(1, 1, vec![0x8000_0000]));
+        assert!(!opaque(Paint::Stretch {
+            picture: glass,
+            area
+        }));
     }
 }
