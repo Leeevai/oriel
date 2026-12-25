@@ -33,7 +33,8 @@ There is no notification for a change of the pasteboard, so Oriel asks for its c
 every three quarters of a second, and lets the system group that with other wake-ups. Only
 when the count is different is anything read, a tenth of a second later. Programs clear the
 pasteboard first, which is all that counts, and fill it after that. While there is nothing
-on it, Oriel looks again, for six seconds at most.
+on it, Oriel looks again, for six seconds at most. When the panel opens, it looks at once,
+so that something you have only just copied is there.
 
 - A copy marked `org.nspasteboard.TransientType` is not kept.
 - A copy marked `org.nspasteboard.ConcealedType`, which password managers use, is skipped

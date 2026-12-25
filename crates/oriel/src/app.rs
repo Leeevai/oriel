@@ -361,6 +361,10 @@ impl App {
         }
         if wanted.clicks != self.watching.clicks {
             host.watch_clicks(wanted.clicks);
+            if wanted.clicks {
+                // Somebody may have opened it for what they have only just copied.
+                host.check_clipboard();
+            }
         }
         if wanted.apps && !self.watching.apps {
             host.find_apps();
@@ -1603,6 +1607,10 @@ mod tests {
             self.asked.push(format!("clipboard {on}"));
         }
 
+        fn check_clipboard(&mut self) {
+            self.asked.push("check clipboard".into());
+        }
+
         fn check_calendar(&mut self) {
             self.asked.push("check calendar".into());
         }
@@ -2695,6 +2703,21 @@ mod tests {
         assert!(app.shell.is_hidden(), "asked to, it hides anywhere");
         app.message(&mut host, Message::Asked(Request::Hide));
         assert!(!app.shell.is_hidden());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn what_was_only_just_copied_is_looked_for_when_it_opens() {
+        let (mut app, mut host, folder) = start("just-copied");
+        let looks = |host: &Recorder| {
+            let is_it = |asked: &&String| *asked == "check clipboard";
+            host.asked.iter().filter(is_it).count()
+        };
+        assert_eq!(looks(&host), 0);
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        assert_eq!(looks(&host), 1);
+        app.wake(&mut host);
+        assert_eq!(looks(&host), 1, "once is enough");
         fs::remove_dir_all(&folder).ok();
     }
 

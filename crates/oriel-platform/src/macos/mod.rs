@@ -390,6 +390,12 @@ impl Host for MacHost {
         }
     }
 
+    fn check_clipboard(&mut self) {
+        if let Some(watcher) = &self.clipboard {
+            watcher.look();
+        }
+    }
+
     fn check_calendar(&mut self) {
         calendar::check(self.proxy());
     }

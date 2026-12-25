@@ -59,6 +59,11 @@ impl Watcher {
         Self { timer, board }
     }
 
+    /// Does not wait for the next time to look at the pasteboard.
+    pub fn look(&self) {
+        self.board.look();
+    }
+
     /// Takes note that Oriel itself changed the pasteboard, so that is not read back.
     pub fn skip(&self) {
         self.board.seen.set(self.board.pasteboard.changeCount());

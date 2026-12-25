@@ -371,6 +371,9 @@ pub trait Host {
     fn watch_battery(&mut self, on: bool);
     /// Reports what is copied as [`Message::Clipboard`], or stops doing so.
     fn watch_clipboard(&mut self, on: bool);
+    /// Reports what was copied last right away. Not every system says when that happens,
+    /// so it can take a moment otherwise.
+    fn check_clipboard(&mut self) {}
     /// Finds out whether the calendar of the system can be read. The answer is a
     /// [`Message::CalendarAccess`], if the system has a calendar.
     fn check_calendar(&mut self);
