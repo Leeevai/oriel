@@ -24,6 +24,15 @@ impl Ui<'_> {
         let thumb = Rect::new(inside.x + at * width, inside.y, width, inside.h);
         self.canvas.rounded(thumb, radius - 2.0, look.fill_strong);
 
+        // Words get smaller before they are cut.
+        let style = look.text(11.5).weight(550).align(Align::Center);
+        let widths = labels
+            .iter()
+            .map(|label| self.canvas.measure(label, &style, f32::MAX).w);
+        let widest = widths.fold(1.0, f32::max);
+        let size = style.size * ((width - 8.0) / widest).clamp(0.75, 1.0);
+        let style = oriel_draw::TextStyle { size, ..style };
+
         let mut clicked = None;
         for (index, (label, place)) in labels.iter().zip(inside.columns(count, 0.0)).enumerate() {
             let mut response = self.interact(id.part(index), place);
@@ -32,7 +41,6 @@ impl Ui<'_> {
             self.point_with(&response, Pointer::Hand);
             let on = index == chosen || response.hovered;
             let lit = self.ease_bool(id.part(index), on, place);
-            let style = look.text(11.5).weight(550).align(Align::Center);
             let color = look.dim.mix(look.text, lit);
             let style = oriel_draw::TextStyle { color, ..style };
             self.text(place.inset_xy(3.0, 0.0), label, &style);
