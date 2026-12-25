@@ -4,3 +4,4 @@
 #![allow(dead_code)]
 
 mod mail;
+mod memory;
