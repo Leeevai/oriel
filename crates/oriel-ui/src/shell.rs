@@ -1,0 +1,318 @@
+//! The interface as a whole, for whatever window it is in.
+
+use crate::{Action, Event, Look, Memory, Pass, Place, Pointer, State, Ui, panel::Panel};
+use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
+
+/// The interface as a whole. It is told what happens, and says which window it
+/// needs, when it wants to be painted, and what should be done.
+///
+/// Times are in seconds, counted from any moment.
+pub struct Shell {
+    memory: Memory,
+    cache: Cache,
+    look: Look,
+    panel: Panel,
+    /// The window that was painted last, and the pixels it had.
+    painted: Rect,
+    /// What passes that do not draw draw into.
+    nowhere: Pixmap,
+}
+
+impl Shell {
+    pub fn new(state: &State) -> Self {
+        Self {
+            memory: Memory::default(),
+            cache: Cache::new(),
+            look: look(state),
+            panel: Panel::new(state),
+            painted: Rect::default(),
+            nowhere: Pixmap::new(0, 0),
+        }
+    }
+
+    /// Handles an event. Without one, takes in what changed in the state.
+    pub fn handle(&mut self, state: &State, event: Option<Event>, now: f64) {
+        self.sync(state, now);
+        if event.is_none() {
+            self.memory.dirty_all();
+        }
+        let (pointer, pressed) = match &event {
+            Some(Event::Moved(at)) => (Some(*at), false),
+            Some(Event::Left) => (None, false),
+            Some(Event::Pressed { .. }) => (self.memory.pointer, true),
+            _ => (self.memory.pointer, false),
+        };
+        let inside = pointer.is_some_and(|at| self.panel.body(state).contains(at));
+        let busy = self.is_busy();
+        self.panel
+            .presence
+            .point(inside, busy, &state.settings.panel, now);
+        // A click that opens or closes the panel does nothing else.
+        let event = if pressed && self.panel.presence.press() {
+            self.memory.close_all();
+            self.memory.dirty_all();
+            None
+        } else {
+            event
+        };
+        self.update(state, event, now);
+        while std::mem::take(&mut self.memory.again) {
+            self.update(state, None, now);
+        }
+    }
+
+    /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.
+    pub fn open(&mut self, state: &State, stays: bool, now: f64) {
+        self.panel.presence.open(stays);
+        self.memory.dirty_all();
+        self.handle(state, None, now);
+    }
+
+    /// Closes the panel.
+    pub fn close(&mut self, state: &State, now: f64) {
+        self.memory.close_all();
+        self.panel.presence.close();
+        self.handle(state, None, now);
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.panel.presence.is_open()
+    }
+
+    /// Whether something goes on that should not be interrupted.
+    fn is_busy(&self) -> bool {
+        let memory = &self.memory;
+        memory.held.is_some() || memory.menu.is_some() || memory.editing.is_some()
+    }
+
+    /// Whether a text field is waiting for the keyboard.
+    pub fn wants_keys(&self) -> bool {
+        self.memory.editing.is_some()
+    }
+
+    /// The shape the pointer should have.
+    pub fn pointer(&self) -> Pointer {
+        self.memory.shape
+    }
+
+    /// What should be done, since this was called last.
+    pub fn take_actions(&mut self) -> Vec<Action> {
+        let mut actions = std::mem::take(&mut self.panel.actions);
+        actions.extend(self.memory.copied.take().map(Action::Copy));
+        if std::mem::take(&mut self.memory.wants_paste) {
+            actions.push(Action::Paste);
+        }
+        actions
+    }
+
+    /// When to paint next. This may be a time that has passed, or never.
+    pub fn next_wake(&self) -> Option<f64> {
+        if !self.memory.dirty.is_empty() {
+            return Some(0.0);
+        }
+        let wakes = self.memory.wakes.iter().map(|(time, _)| *time);
+        wakes
+            .chain(self.panel.presence.due())
+            .min_by(f64::total_cmp)
+    }
+
+    /// The window that is needed now, in logical units of the screen.
+    pub fn window(&mut self, state: &State, now: f64) -> Rect {
+        self.sync(state, now);
+        self.panel.window(state)
+    }
+
+    /// The part of the window that belongs to the panel, without its shadow.
+    pub fn body(&self, state: &State, _now: f64) -> Rect {
+        self.panel.body(state)
+    }
+
+    /// Paints what changed. `target` gets the size of the window in pixels.
+    /// Returns the areas that are different now.
+    pub fn paint(&mut self, state: &State, target: &mut Pixmap, now: f64) -> Vec<PxRect> {
+        let window = self.window(state, now);
+        let scale = state.screen.scale;
+        let size = |length: f32| (length * scale).round() as usize;
+        let (width, height) = (size(window.w), size(window.h));
+        if (target.width(), target.height()) != (width, height) || window != self.painted {
+            target.reset(width, height);
+            self.memory.dirty_all();
+            self.painted = window;
+        }
+        self.memory.dirty.clear();
+        let areas = vec![target.bounds()];
+        for &area in &areas {
+            target.clear(area);
+            let mut canvas = Canvas::new(target, &mut self.cache, scale, area);
+            canvas.set_corner_smoothing(self.look.smoothing);
+            canvas.shift(-window.x, -window.y);
+            let (look, memory) = (&self.look, &mut self.memory);
+            let mut ui = Ui::new(canvas, look, memory, window, Pass::Paint, now);
+            self.panel.draw(&mut ui, state);
+            ui.finish();
+        }
+        self.cache.end_frame();
+        areas
+    }
+
+    /// Brings everything up to date that follows from the state and the time.
+    fn sync(&mut self, state: &State, now: f64) {
+        let place = Place::new(&state.screen, &state.settings);
+        let look = look(state);
+        if place != self.panel.place || look != self.look {
+            self.panel.place = place;
+            self.look = look;
+            self.memory.dirty_all();
+        }
+        if self.panel.presence.tick(now) {
+            self.memory.dirty_all();
+        }
+    }
+
+    fn update(&mut self, state: &State, event: Option<Event>, now: f64) {
+        let window = self.panel.window(state);
+        let scale = state.screen.scale;
+        let nothing = PxRect::default();
+        let mut canvas = Canvas::new(&mut self.nowhere, &mut self.cache, scale, nothing);
+        canvas.set_corner_smoothing(self.look.smoothing);
+        let (look, memory) = (&self.look, &mut self.memory);
+        let mut ui = Ui::new(canvas, look, memory, window, Pass::Update(event), now);
+        self.panel.draw(&mut ui, state);
+        ui.finish();
+    }
+}
+
+fn look(state: &State) -> Look {
+    let accent = state.cover.as_ref().and_then(|cover| cover.accent);
+    Look::new(&state.settings.appearance, accent, state.reduce_motion)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Button, Modifiers, Screen};
+    use oriel_core::settings::Settings;
+    use oriel_draw::{Point, Size};
+
+    /// A shell on a screen of 1000 by 600 with one pixel for each unit.
+    struct Desk {
+        state: State,
+        shell: Shell,
+        target: Pixmap,
+        now: f64,
+    }
+
+    impl Desk {
+        fn new(settings: Settings) -> Self {
+            let size = Size {
+                w: 1000.0,
+                h: 600.0,
+            };
+            let state = State::new(
+                settings,
+                Screen {
+                    size,
+                    scale: 1.0,
+                    notch: None,
+                },
+            );
+            let shell = Shell::new(&state);
+            Self {
+                state,
+                shell,
+                target: Pixmap::new(0, 0),
+                now: 50.0,
+            }
+        }
+
+        fn send(&mut self, event: Event) {
+            self.shell.handle(&self.state, Some(event), self.now);
+        }
+
+        fn point(&mut self, x: f32, y: f32) {
+            self.send(Event::Moved(Point::new(x, y)));
+        }
+
+        fn click(&mut self, x: f32, y: f32) {
+            self.point(x, y);
+            let (button, held) = (Button::Primary, Modifiers::default());
+            self.send(Event::Pressed {
+                button,
+                clicks: 1,
+                held,
+            });
+            self.send(Event::Released(button));
+        }
+
+        fn paint(&mut self) -> Vec<PxRect> {
+            self.shell.paint(&self.state, &mut self.target, self.now)
+        }
+
+        /// Lets time pass and paints whenever that is wanted. Returns how often.
+        fn wait(&mut self, seconds: f64) -> usize {
+            let (end, mut frames) = (self.now + seconds, 0);
+            while let Some(wake) = self.shell.next_wake().filter(|wake| *wake <= end) {
+                self.now = self.now.max(wake);
+                self.paint();
+                frames += 1;
+                assert!(frames < 1000, "it never comes to rest");
+            }
+            self.now = end;
+            frames
+        }
+
+        /// How solid the pixel at a place of the screen is.
+        fn alpha(&mut self, x: f32, y: f32) -> u32 {
+            let window = self.shell.window(&self.state, self.now);
+            if !window.contains(Point::new(x, y)) {
+                return 0;
+            }
+            self.target.row((y - window.y) as usize)[(x - window.x) as usize] >> 24
+        }
+    }
+
+    #[test]
+    fn pointing_at_the_shape_opens_the_panel() {
+        let mut desk = Desk::new(Settings::default());
+        desk.paint();
+        assert_eq!(
+            (desk.alpha(500.0, 10.0), desk.alpha(500.0, 100.0)),
+            (255, 0)
+        );
+        desk.point(500.0, 10.0);
+        desk.wait(2.0);
+        assert!(desk.shell.is_open());
+        assert_eq!(desk.alpha(500.0, 100.0), 255);
+        desk.point(20.0, 500.0);
+        desk.wait(2.0);
+        assert!(!desk.shell.is_open());
+        assert_eq!(desk.alpha(500.0, 100.0), 0);
+        assert_eq!(
+            desk.shell.next_wake(),
+            None,
+            "nothing happens while it is closed"
+        );
+    }
+
+    #[test]
+    fn a_click_next_to_the_panel_closes_it() {
+        let mut desk = Desk::new(Settings::default());
+        desk.click(500.0, 10.0);
+        assert!(desk.shell.is_open(), "a click does not wait");
+        desk.wait(1.0);
+        desk.click(500.0, 100.0);
+        assert!(desk.shell.is_open());
+        desk.click(20.0, 100.0);
+        assert!(!desk.shell.is_open());
+    }
+
+    #[test]
+    fn a_change_of_the_settings_is_seen_at_once() {
+        let mut desk = Desk::new(Settings::default());
+        desk.paint();
+        desk.state.settings.panel.idle_height = 50.0;
+        desk.shell.handle(&desk.state, None, desk.now);
+        desk.wait(2.0);
+        assert_eq!(desk.alpha(500.0, 40.0), 255);
+    }
+}

@@ -68,11 +68,6 @@ impl Ui<'_> {
         picked.map(|(_, option)| option)
     }
 
-    /// Asks for everything to be painted again.
-    pub fn redraw_everything(&mut self) {
-        self.redraw(Rect::new(-1e5, -1e5, 2e5, 2e5));
-    }
-
     /// Draws what is above everything else, inside `bounds`. Call this last.
     pub fn overlays(&mut self, bounds: Rect) {
         self.draw_tip(bounds);

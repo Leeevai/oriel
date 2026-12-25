@@ -83,6 +83,24 @@ pub struct Memory {
     order: Vec<Id>,
 }
 
+/// Covers any screen.
+const EVERYWHERE: Rect = Rect::new(-1e5, -1e5, 2e5, 2e5);
+
+impl Memory {
+    /// Asks for everything to be painted again.
+    pub(crate) fn dirty_all(&mut self) {
+        self.dirty.push(EVERYWHERE);
+    }
+
+    /// Ends whatever was going on, such as typing.
+    pub(crate) fn close_all(&mut self) {
+        self.menu = None;
+        self.editing = None;
+        self.focus = None;
+        self.held = None;
+    }
+}
+
 /// What the pointer does with a widget.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Response {
@@ -138,6 +156,7 @@ impl<'a> Ui<'a> {
             Some(Event::Left) => memory.pointer = None,
             _ => {}
         }
+        memory.wakes.clear();
         memory.shape = Pointer::Arrow;
         memory.tip = None;
         if !painting {
@@ -172,7 +191,14 @@ impl<'a> Ui<'a> {
         self.memory.dirty.push(area.inset(-3.0));
     }
 
-    /// Asks for an area to be painted again at some time.
+    /// Asks for everything to be painted again.
+    pub fn redraw_everything(&mut self) {
+        self.memory.dirty_all();
+    }
+
+    /// Asks for an area to be painted again at some time. Every pass has to ask
+    /// for all of these. So if something repeats, take the next one of fixed
+    /// times: counted from now, it would never come while events do.
     pub fn redraw_at(&mut self, time: f64, area: Rect) {
         self.memory.wakes.push((time, area.inset(-3.0)));
     }
@@ -271,8 +297,8 @@ impl<'a> Ui<'a> {
         let known = self.memory.tweens.get(&id).map(|(tween, _)| *tween);
         let mut tween = known.unwrap_or(Tween::resting(start));
         if !self.painting {
-            // Moving starts with the next frame.
-            if tween.target() != target {
+            // Moving starts, or goes on, with the next frame.
+            if tween.target() != target || !tween.is_done(now) {
                 self.redraw(area);
             }
             return tween.at(now);
