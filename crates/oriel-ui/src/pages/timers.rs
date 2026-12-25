@@ -551,44 +551,96 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
         return;
     }
     let times: Vec<u64> = stopwatch.lap_times().collect();
-    let (best, worst) = (times.iter().min(), times.iter().max());
+    let last = times.len() + 1;
     let current = elapsed - stopwatch.laps.last().copied().unwrap_or(0);
-    let height = ROW * (times.len() + 1) as f32;
-    let [good, bad] = [look.good, look.bad].map(|color| ui.legible(color, inside, look.card));
+    let style = look.text(12.0).digits();
+    let small = look.dim(10.5);
+    let mut width = |text: &str, style: &TextStyle| ui.canvas.measure(text, style, f32::MAX).w;
+    let longest = times
+        .iter()
+        .chain([&current])
+        .max()
+        .map(|time| precise(*time));
+    let time_width = width(&longest.unwrap_or_default(), &style).ceil();
+    // Where there is little room, a sign says the same as the word.
+    let room = inside.w - time_width - 14.0;
+    let word_width = MARKS.map(|(word, ..)| width(word, &small)).into_iter();
+    let word_width = word_width.fold(0.0, f32::max).ceil();
+    let name = format!("Lap {last}");
+    let has_words = width(&last.to_string(), &style) + word_width <= room;
+    let mark_width = if has_words { word_width } else { 10.0 };
+    let is_named = width(&name, &style) + mark_width <= room;
+    let height = ROW * last as f32;
     ui.scroll("laps", inside, height, |ui, whole| {
         for (index, time) in std::iter::once(&current).chain(&times).enumerate() {
             let mut row = Rect::new(whole.x, whole.y + ROW * index as f32, whole.w, ROW);
             if !ui.sees(row) {
                 continue;
             }
-            let color = match index {
-                0 => look.dim,
-                _ if times.len() > 1 && Some(time) == best => good,
-                _ if times.len() > 1 && Some(time) == worst => bad,
+            let mark = if index == 0 {
+                None
+            } else {
+                mark(*time, &times)
+            };
+            let color = match (index, mark) {
+                (0, _) => look.dim,
+                (_, Some(Mark::Fastest)) => look.good,
+                (_, Some(Mark::Slowest)) => look.bad,
                 _ => look.text,
             };
-            let style = TextStyle {
-                color,
-                ..look.text(12.0).digits()
+            let style = TextStyle { color, ..style };
+            let number = (last - index).to_string();
+            let said = || {
+                let said = format!("Lap {number}, {}", precise(*time));
+                match mark {
+                    Some(mark) => said + ", " + MARKS[mark as usize].0,
+                    None => said,
+                }
             };
-            let text = precise(*time);
-            let number = times.len() + 1 - index;
-            ui.together(row, |ui| {
-                ui.later(|ui| ui.text(row, &text, &style.align(Align::Right)));
-                row.w -= 60.0;
-                ui.text(row, &format!("Lap {number}"), &style);
+            ui.says(row, said, |ui| {
+                let place = row.cut_right(time_width);
+                ui.text(place, &precise(*time), &style.align(Align::Right));
+                if index == 0 && stopwatch.watch.is_running() {
+                    ui.redraw_at(ui.now() + 0.1, place);
+                }
+                row.cut_right(7.0);
+                if let Some(mark) = mark {
+                    let (word, icon) = MARKS[mark as usize];
+                    let place = row.cut_right(mark_width);
+                    if has_words {
+                        let style = TextStyle { color, ..small };
+                        ui.text(place, word, &style.align(Align::Right));
+                    } else {
+                        let place = place.centered(10.0, 10.0);
+                        ui.canvas.icon(place, icon, look.icons, color);
+                    }
+                }
+                let lap = if is_named { "Lap " } else { "" };
+                ui.text(row, &format!("{lap}{number}"), &style);
             });
-            if index == 0 && stopwatch.watch.is_running() {
-                ui.redraw_at(ui.now() + 0.1, row);
-                let end = Rect {
-                    x: whole.right() - 60.0,
-                    w: 60.0,
-                    ..row
-                };
-                ui.redraw_at(ui.now() + 0.1, end);
-            }
         }
     });
+}
+
+/// What is to say about a lap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    Fastest,
+    Slowest,
+}
+
+/// How these are called, and a sign for each.
+const MARKS: [(&str, Icon); 2] = [("fastest", Icon::CaretUp), ("slowest", Icon::CaretDown)];
+
+/// Whether a lap is the fastest or the slowest one of some that are not all the same.
+fn mark(time: u64, times: &[u64]) -> Option<Mark> {
+    let (best, worst) = (times.iter().min()?, times.iter().max()?);
+    match time {
+        _ if best == worst => None,
+        time if time == *best => Some(Mark::Fastest),
+        time if time == *worst => Some(Mark::Slowest),
+        _ => None,
+    }
 }
 
 /// A length with tenths of seconds, such as `1:02.3`.
@@ -821,6 +873,16 @@ mod tests {
         bench.click(130.0, 13.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.local.timers, Mode::Stopwatch);
         assert_eq!(panel.local.timer_text, "Tea 4");
+    }
+
+    #[test]
+    fn the_fastest_and_the_slowest_lap_are_named() {
+        let times = [50, 40, 60, 40];
+        let marks = times.map(|time| mark(time, &times));
+        let fastest = Some(Mark::Fastest);
+        assert_eq!(marks, [None, fastest, Some(Mark::Slowest), fastest]);
+        assert_eq!(mark(50, &[50]), None, "there is nothing to compare it to");
+        assert_eq!(mark(50, &[50, 50]), None);
     }
 
     #[test]

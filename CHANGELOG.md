@@ -134,6 +134,8 @@ Versioning](https://semver.org/).
   one. The two lines of a note there do not touch any more when the text is large.
 - On a narrow panel, the two texts of a translation are one below the other. Before, the
   names of the languages ran into the button between them.
+- The words *fastest* and *slowest* stand beside these laps. Before, only green and red told
+  them apart, which many people cannot see.
 - `4 min 30` is a countdown of four and a half minutes. Before, it took only four, and was
   called *30*. `1 day` took a minute, `meeting at 15:00` ended after 15 of them, and `set
   timer 5 minutes` was called *set timer*.
