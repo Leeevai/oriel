@@ -69,7 +69,8 @@ A place for files on their way somewhere.
   opens the window for sharing. On Linux it hands the files to LocalSend, KDE Connect or
   Bluetooth, whichever is installed.
 
-The files stay where they are. The shelf only remembers them.
+The files stay where they are. The shelf only remembers them. That is why a picture in a web
+page or an attachment in a mail has to be saved before it can go there.
 
 ### Clipboard
 
