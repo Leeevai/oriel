@@ -194,7 +194,7 @@ impl State {
 }
 
 /// Artwork, prepared for drawing.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Cover {
     pub picture: Picture,
     /// Its colours without its shapes, to put behind things.

@@ -6,15 +6,19 @@
 mod story;
 
 use super::{apps, com::Com};
-use crate::{Message, Proxy};
+use crate::{Message, Proxy, covers};
 use oriel_core::media::{MediaCommand, MediaState};
+use oriel_ui::Cover;
 use std::{
     iter,
-    sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    },
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use story::{Seen, Story, Timeline, choose};
+use story::{Mark, Seen, Story, Timeline, Told, choose};
 use windows::{
     Foundation::TypedEventHandler,
     Media::Control::{
@@ -68,7 +72,7 @@ impl Media {
             }
             proxy.send(Message::Media {
                 state: MediaState::unavailable(),
-                artwork: None,
+                cover: None,
             });
         };
         let thread = thread::Builder::new().name("now playing".into());
@@ -199,6 +203,8 @@ struct Listener {
     /// The number of the player that the panel shows.
     shown: Option<u32>,
     story: Story,
+    /// What the last artwork looks like, if it is a picture.
+    cover: Option<(Mark, Option<Arc<Cover>>)>,
     trace: bool,
 }
 
@@ -215,6 +221,7 @@ impl Listener {
             count: 0,
             shown: None,
             story: Story::default(),
+            cover: None,
             trace,
         })
     }
@@ -327,23 +334,49 @@ impl Listener {
             .players
             .iter()
             .find(|player| Some(player.number) == shown);
-        let seen = player.map(|player| {
-            let song_now = wait(player.session.TryGetMediaPropertiesAsync())?;
-            let state = player.state(&song_now);
-            let wants = song || other || self.story.wants_artwork(&state);
-            Some(Seen {
-                artwork: wants.then(|| artwork(&song_now)).flatten(),
-                timeline: player.timeline().unwrap_or_default(),
-                state,
-            })
-        });
-        let told = match seen {
-            None => self.story.end(),
-            Some(seen) => self.story.hear(seen, now),
+        let Some(player) = player else {
+            let told = self.story.end();
+            self.tell(told, None, proxy);
+            self.cover = None;
+            return;
         };
-        if let Some((state, artwork)) = told {
-            proxy.send(Message::Media { state, artwork });
+        let Some(song_now) = wait(player.session.TryGetMediaPropertiesAsync()) else {
+            self.story.hear(None, now);
+            return;
+        };
+        let mut seen = Seen {
+            state: player.state(&song_now),
+            timeline: player.timeline().unwrap_or_default(),
+            artwork: None,
+        };
+        let wants = song || other || self.story.wants_artwork(&seen.state);
+        // The words do not wait for the picture.
+        let told = self.story.hear(Some(seen.clone()), now);
+        self.tell(told, None, proxy);
+        if let Some(bytes) = wants.then(|| artwork(&song_now)).flatten() {
+            seen.artwork = Some(Mark::of(&bytes));
+            let told = self.story.hear(Some(seen), now);
+            self.tell(told, Some(&bytes), proxy);
         }
+    }
+
+    /// Passes on what is new. `bytes` are the artwork that was looked at.
+    fn tell(&mut self, told: Option<Told>, bytes: Option<&[u8]>, proxy: &Proxy) {
+        let Some((state, artwork)) = told else {
+            return;
+        };
+        let known = self.cover.as_ref().map(|(mark, _)| *mark);
+        if let (Some(mark), Some(bytes)) = (artwork, bytes)
+            && known != artwork
+        {
+            self.cover = Some((mark, covers::read(bytes, self.trace)));
+        }
+        let cover = self
+            .cover
+            .as_ref()
+            .filter(|(mark, _)| artwork == Some(*mark));
+        let cover = cover.and_then(|(_, cover)| cover.clone());
+        proxy.send(Message::Media { state, cover });
     }
 
     /// Passes on to the player what the person wants from it.

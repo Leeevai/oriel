@@ -1,9 +1,10 @@
 //! Players, which all say what they play in the same way: MPRIS.
 
 use super::lock;
-use crate::{Message, Proxy, linux::formats};
+use crate::{Message, Proxy, covers, linux::formats};
 use futures_util::{StreamExt, stream::select};
 use oriel_core::media::{MediaCommand, MediaState};
+use oriel_ui::Cover;
 use std::{
     collections::HashMap,
     fs,
@@ -308,16 +309,15 @@ struct Shown {
     trace: bool,
     last: Option<Player>,
     /// The artwork that was read last.
-    picture: Option<(Origin, Option<Arc<[u8]>>)>,
+    picture: Option<(Origin, Option<Arc<Cover>>)>,
 }
 
 impl Shown {
     async fn show(&mut self, player: Option<Player>) {
         let Some(player) = player else {
             if self.last.take().is_some() {
-                let state = MediaState::unavailable();
-                let artwork = None;
-                self.proxy.send(Message::Media { state, artwork });
+                let (state, cover) = (MediaState::unavailable(), None);
+                self.proxy.send(Message::Media { state, cover });
             }
             return;
         };
@@ -330,24 +330,24 @@ impl Shown {
             .picture
             .as_ref()
             .filter(|(other, _)| *other == origin)
-            .map(|(_, bytes)| bytes.clone());
-        let tell = |artwork| {
+            .map(|(_, cover)| cover.clone());
+        let tell = |cover| {
             let state = player.state.clone();
-            self.proxy.send(Message::Media { state, artwork });
+            self.proxy.send(Message::Media { state, cover });
         };
-        if let Some(artwork) = known {
-            tell(artwork);
+        if let Some(cover) = known {
+            tell(cover);
         } else {
             // The words do not wait for the picture.
             tell(None);
             let link = player.artwork.clone();
             let trace = self.trace;
-            let read = zruntime::unblock(move || read_picture(&link, trace)).await;
-            let bytes: Option<Arc<[u8]>> = read.map(Into::into);
-            if bytes.is_some() {
-                tell(bytes.clone());
+            let read = move || covers::read(&read_picture(&link, trace)?, trace);
+            let cover = zruntime::unblock(read).await;
+            if cover.is_some() {
+                tell(cover.clone());
             }
-            self.picture = Some((origin, bytes));
+            self.picture = Some((origin, cover));
         }
         self.last = Some(player);
     }

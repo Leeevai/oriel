@@ -12,7 +12,7 @@ use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
 use oriel_core::{
     calendar::{self, Access, Event as Happening},
     clipboard::{ClipContent, ClipboardHistory, Push},
-    media::{MediaCommand, NowPlaying},
+    media::{MediaCommand, MediaState, NowPlaying},
     notes::Notes,
     settings::{Glance, Keep, Metric, Page, Settings},
     stats::{BatteryInfo, BatteryState},
@@ -37,8 +37,6 @@ use std::{
 const SAVE_DELAY: f64 = 1.0;
 /// How long changes to the clipboard history wait before they are written.
 const CLIPS_SAVE_DELAY: f64 = 5.0;
-/// The longest side artwork is kept at, in pixels.
-const ARTWORK_SIDE: usize = 512;
 /// The longest side of the pictures of files, in pixels.
 const FILE_SIDE: usize = 128;
 /// How long a change of power is announced, in seconds.
@@ -105,9 +103,7 @@ pub struct App {
     pub trace: bool,
     /// Where other Oriels ask for something.
     pub line: Option<Line>,
-    playing: NowPlaying,
-    /// The artwork that the cover was made from.
-    decoded: Option<Arc<[u8]>>,
+    playing: NowPlaying<Arc<Cover>>,
     watching: Watching,
     /// Whether the battery was charging, once that is known.
     charging: Option<bool>,
@@ -190,7 +186,6 @@ impl App {
             trace: false,
             line: None,
             playing: NowPlaying::default(),
-            decoded: None,
             watching: Watching::default(),
             charging: None,
             store: Store::nowhere(),
@@ -1228,13 +1223,7 @@ impl App {
     }
 
     /// Takes in what a player says.
-    fn hear(
-        &mut self,
-        host: &mut dyn Host,
-        state: oriel_core::media::MediaState,
-        artwork: Option<Arc<[u8]>>,
-    ) {
-        let mut state = state;
+    fn hear(&mut self, host: &mut dyn Host, mut state: MediaState, cover: Option<Arc<Cover>>) {
         if state.app_name.is_empty() && !state.app_id.is_empty() {
             state.app_name = host.app_name(&state.app_id);
         }
@@ -1243,12 +1232,15 @@ impl App {
             state.app_id.to_lowercase() == app || state.app_name.to_lowercase() == app
         });
         if ignored {
-            state = oriel_core::media::MediaState::unavailable();
+            state = MediaState::unavailable();
         }
         if self.trace {
-            let bytes = artwork.as_ref().map_or(0, |bytes| bytes.len());
+            let artwork = cover.as_ref().map_or("no".to_owned(), |cover| {
+                let pixels = cover.picture.pixels();
+                format!("{} x {} pixels of", pixels.width(), pixels.height())
+            });
             eprintln!(
-                "oriel: {} \"{}\" by \"{}\" from {}, {bytes} bytes of artwork",
+                "oriel: {} \"{}\" by \"{}\" from {}, {artwork} artwork",
                 if state.playing {
                     "playing"
                 } else {
@@ -1259,7 +1251,7 @@ impl App {
                 state.app_id
             );
         }
-        let changes = self.playing.report(state, artwork, self.state.unix);
+        let changes = self.playing.report(state, cover, self.state.unix);
         let now = host.now();
         if changes.track
             && self.state.settings.player.announce
@@ -1269,20 +1261,13 @@ impl App {
             self.state.media = self.playing.state().clone();
             self.shell.tell(&self.state, News::Track, seconds, now);
         }
-        self.show_playing(host);
+        self.show_playing();
     }
 
-    /// Shows what plays, and has its artwork decoded if that is new.
-    fn show_playing(&mut self, host: &mut dyn Host) {
+    /// Shows what plays.
+    fn show_playing(&mut self) {
         self.state.media = self.playing.state().clone();
-        let artwork = self.playing.artwork().cloned();
-        if artwork.as_ref().map(Arc::as_ptr) != self.decoded.as_ref().map(Arc::as_ptr) {
-            self.decoded = artwork.clone();
-            match artwork {
-                Some(bytes) => decode(bytes, host.proxy()),
-                None => self.state.cover = None,
-            }
-        }
+        self.state.cover = self.playing.artwork().cloned();
     }
 }
 
@@ -1363,18 +1348,7 @@ impl Handler for App {
     fn message(&mut self, host: &mut dyn Host, message: Message) {
         self.keep_time(host);
         match message {
-            Message::Media { state, artwork } => self.hear(host, state, artwork),
-            Message::Cover(cover) => {
-                if self.trace {
-                    eprintln!(
-                        "oriel: {}",
-                        cover
-                            .as_ref()
-                            .map_or("artwork could not be decoded", |_| "artwork decoded")
-                    );
-                }
-                self.state.cover = cover;
-            }
+            Message::Media { state, cover } => self.hear(host, state, cover),
             Message::FilePicture { path, picture } => {
                 if let Some(icon) = self.state.icons.get_mut(&path) {
                     icon.clone_from(&picture);
@@ -1455,7 +1429,7 @@ impl Handler for App {
         self.translate(host);
         self.check_camera(now);
         if self.playing.settle(self.state.unix) {
-            self.show_playing(host);
+            self.show_playing();
             self.shell.handle(&self.state, None, now);
         }
         self.follow(host, true);
@@ -1477,17 +1451,6 @@ impl Handler for App {
             self.store.tidy(&ClipboardHistory::new(0));
         }
     }
-}
-
-/// Decodes artwork on another thread, and sends the cover back.
-fn decode(bytes: Arc<[u8]>, proxy: Proxy) {
-    std::thread::Builder::new()
-        .name("artwork".into())
-        .spawn(move || {
-            let cover = Cover::new(&bytes, ARTWORK_SIDE).map(Arc::new);
-            proxy.send(Message::Cover(cover));
-        })
-        .ok();
 }
 
 /// Writes a copied picture to files on another thread, and sends back what the history
@@ -1515,7 +1478,7 @@ mod tests {
     use super::*;
     use crate::files;
     use oriel_core::{counters, translate::Question};
-    use oriel_draw::{Picture, Point};
+    use oriel_draw::{Picture, Pixmap, Point};
     use oriel_platform::{Answer, Preferences};
     use oriel_ui::{Button, Key, Modifiers};
     use std::{
@@ -1801,6 +1764,35 @@ mod tests {
         ask(&mut app, &format!("add {}", file.display())).unwrap();
         assert_eq!(app.state.shelf.items().len(), 1);
         assert!(ask(&mut app, "dance").is_err());
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn every_song_comes_with_its_own_cover() {
+        let (mut app, mut host, folder) = start("cover");
+        let cover = |color| {
+            let picture = Pixmap::from_pixels(2, 2, vec![color; 4]);
+            Cover::new(&picture.to_png(), 2).map(Arc::new)
+        };
+        let (red, blue) = (cover(0xFFFF_0000), cover(0xFF00_00FF));
+        assert!(red.is_some() && red != blue);
+        for (title, cover, shown) in [
+            ("One", &red, &red),
+            // It is not known yet, so the last one stays for a moment.
+            ("Two", &None, &red),
+            ("Two", &blue, &blue),
+            ("Two", &None, &blue),
+        ] {
+            let state = MediaState {
+                available: true,
+                playing: true,
+                title: title.into(),
+                ..MediaState::default()
+            };
+            let cover = cover.clone();
+            app.message(&mut host, Message::Media { state, cover });
+            assert_eq!(&app.state.cover, shown, "{title}");
+        }
         fs::remove_dir_all(folder).ok();
     }
 

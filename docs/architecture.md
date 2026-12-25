@@ -102,7 +102,8 @@ The main thread takes events and draws. Whatever may take long has a thread of i
 which sleeps while there is nothing to do, and answers with a `Message`:
 
 - measurements, only while something shows them
-- what plays, and decoding its artwork
+- what plays, with its artwork, which is decoded there too, so that an old one never comes
+  after a new one
 - the clipboard on Windows and Linux, where another program may take its time to hand
   something over
 - copied pictures: they are written to files there, with a small copy for the list, and

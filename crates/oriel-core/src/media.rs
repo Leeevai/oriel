@@ -1,7 +1,6 @@
 //! What is playing.
 
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 
 /// A track and where it is at.
 ///
@@ -95,12 +94,24 @@ const GRACE: u64 = 700;
 /// Players tell about a new track first and send its artwork a moment later, or
 /// never. Until then the old artwork stays for a moment, so that it does not
 /// flicker, but never for longer: it would belong to the wrong track.
-#[derive(Debug, Default)]
-pub struct NowPlaying {
+///
+/// `A` is what artwork is kept as.
+#[derive(Debug)]
+pub struct NowPlaying<A> {
     state: MediaState,
-    artwork: Option<Arc<[u8]>>,
+    artwork: Option<A>,
     /// Until when the artwork of the last track is shown.
     borrowed: Option<u64>,
+}
+
+impl<A> Default for NowPlaying<A> {
+    fn default() -> Self {
+        Self {
+            state: MediaState::default(),
+            artwork: None,
+            borrowed: None,
+        }
+    }
 }
 
 /// What a report changed.
@@ -114,19 +125,19 @@ pub struct Changes {
     pub any: bool,
 }
 
-impl NowPlaying {
+impl<A: PartialEq> NowPlaying<A> {
     pub fn state(&self) -> &MediaState {
         &self.state
     }
 
-    /// The artwork as the player sent it, such as a JPEG file.
-    pub fn artwork(&self) -> Option<&Arc<[u8]>> {
+    /// The artwork to show.
+    pub fn artwork(&self) -> Option<&A> {
         self.artwork.as_ref()
     }
 
     /// Takes in what a player says at `now`, in unix milliseconds. Without
     /// `artwork`, nothing is known about it yet.
-    pub fn report(&mut self, state: MediaState, artwork: Option<Arc<[u8]>>, now: u64) -> Changes {
+    pub fn report(&mut self, state: MediaState, artwork: Option<A>, now: u64) -> Changes {
         let same = self.state.same_track(&state);
         let had = self.artwork.is_some();
         let new_artwork = match artwork {
@@ -311,60 +322,52 @@ mod tests {
         }
     }
 
-    fn picture(byte: u8) -> Option<Arc<[u8]>> {
-        Some(vec![byte; 4].into())
-    }
-
-    fn shown(playing: &NowPlaying) -> Option<u8> {
-        playing.artwork().map(|bytes| bytes[0])
-    }
-
     #[test]
     fn artwork_that_comes_later_replaces_the_old_one() {
         let mut playing = NowPlaying::default();
-        let first = playing.report(song("One"), picture(1), 0);
+        let first = playing.report(song("One"), Some("1"), 0);
         assert!(first.track && first.artwork && first.any);
         let second = playing.report(song("Two"), None, 10_000);
         assert!(second.track && !second.artwork);
-        assert_eq!(shown(&playing), Some(1), "it stays for a moment");
+        assert_eq!(playing.artwork(), Some(&"1"), "it stays for a moment");
         assert!(!playing.settle(10_100));
-        let third = playing.report(song("Two"), picture(2), 10_200);
+        let third = playing.report(song("Two"), Some("2"), 10_200);
         assert!(!third.track && third.artwork);
-        assert_eq!(shown(&playing), Some(2));
+        assert_eq!(playing.artwork(), Some(&"2"));
         assert_eq!(playing.due(), None);
     }
 
     #[test]
     fn a_track_without_artwork_does_not_keep_the_old_one() {
         let mut playing = NowPlaying::default();
-        playing.report(song("One"), picture(1), 0);
+        playing.report(song("One"), Some("1"), 0);
         playing.report(song("Two"), None, 10_000);
         assert_eq!(playing.due(), Some(10_000 + GRACE));
         assert!(playing.settle(10_000 + GRACE));
-        assert_eq!(shown(&playing), None);
+        assert_eq!(playing.artwork(), None);
         assert!(!playing.settle(99_999), "only once");
     }
 
     #[test]
     fn reports_about_the_same_track_keep_its_artwork() {
         let mut playing = NowPlaying::default();
-        playing.report(song("One"), picture(1), 0);
+        playing.report(song("One"), Some("1"), 0);
         let paused = MediaState {
             playing: false,
             ..song("One")
         };
         let changes = playing.report(paused.clone(), None, 500);
         assert!(changes.any && !changes.track && !changes.artwork);
-        assert_eq!((shown(&playing), playing.due()), (Some(1), None));
-        assert_eq!(playing.report(paused, picture(1), 600), Changes::default());
+        assert_eq!((playing.artwork(), playing.due()), (Some(&"1"), None));
+        assert_eq!(playing.report(paused, Some("1"), 600), Changes::default());
     }
 
     #[test]
     fn nothing_playing_has_no_artwork() {
         let mut playing = NowPlaying::default();
-        playing.report(song("One"), picture(1), 0);
+        playing.report(song("One"), Some("1"), 0);
         let changes = playing.report(MediaState::unavailable(), None, 500);
         assert!(changes.artwork && !changes.track);
-        assert_eq!(shown(&playing), None);
+        assert_eq!(playing.artwork(), None);
     }
 }

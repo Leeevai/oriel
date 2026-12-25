@@ -10,6 +10,7 @@
 
 mod camera;
 mod clock;
+mod covers;
 mod drives;
 mod gpu;
 mod heat;
@@ -195,15 +196,13 @@ pub struct Wanted {
 /// Something that happened on another thread, told on the main thread.
 #[derive(Debug)]
 pub enum Message {
-    /// A player said what it plays. Without artwork, nothing is known about it yet.
+    /// A player said what it plays. Without a cover, nothing is known about that yet.
     Media {
         /// What plays.
         state: MediaState,
-        /// Its artwork, as the player sent it.
-        artwork: Option<Arc<[u8]>>,
+        /// Its artwork.
+        cover: Option<Arc<Cover>>,
     },
-    /// Artwork was decoded, or could not be.
-    Cover(Option<Arc<Cover>>),
     /// The picture of a file that was asked for, if there is one.
     FilePicture {
         /// The file.

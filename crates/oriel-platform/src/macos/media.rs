@@ -5,8 +5,9 @@
 //! change, followed by the bytes of the artwork when there is new artwork, and
 //! reads commands from its input.
 
-use crate::{Message, Proxy};
+use crate::{Message, Proxy, covers};
 use oriel_core::media::{MediaCommand, MediaState};
+use oriel_ui::Cover;
 use std::{
     io::{self, BufRead, BufReader, Write},
     path::PathBuf,
@@ -49,7 +50,7 @@ impl Helper {
         let output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
         thread::Builder::new()
             .name("now playing".into())
-            .spawn(move || read_reports(BufReader::new(output), &proxy))?;
+            .spawn(move || read_reports(BufReader::new(output), &proxy, trace))?;
         Ok(Self { child, input })
     }
 
@@ -91,9 +92,10 @@ fn find_library() -> io::Result<PathBuf> {
 }
 
 /// Reads reports until the helper goes away.
-fn read_reports(mut output: impl BufRead, proxy: &Proxy) {
+fn read_reports(mut output: impl BufRead, proxy: &Proxy, trace: bool) {
     let mut line = String::new();
-    let mut artwork: Option<(String, Arc<[u8]>)> = None;
+    // The artwork that came last, and what the player calls it.
+    let mut artwork: Option<(String, Option<Arc<Cover>>)> = None;
     loop {
         line.clear();
         let Ok(1..) = output.read_line(&mut line) else {
@@ -109,15 +111,6 @@ fn read_reports(mut output: impl BufRead, proxy: &Proxy) {
         let number = |key: &str| report[key].as_f64();
         let length = report["artwork"].as_u64().unwrap_or(0) as usize;
         let id = text("artworkId");
-        if length > 0 {
-            let mut bytes = vec![0; length];
-            if output.read_exact(&mut bytes).is_err() {
-                break;
-            }
-            artwork = Some((id.clone(), Arc::from(bytes)));
-        } else if id.is_empty() {
-            artwork = None;
-        }
         let state = MediaState {
             available: report["playing"].is_boolean(),
             playing: report["playing"].as_bool().unwrap_or(false),
@@ -131,19 +124,99 @@ fn read_reports(mut output: impl BufRead, proxy: &Proxy) {
             timestamp: number("timestamp").map(|seconds| (seconds * 1000.0) as u64),
             rate: number("rate").unwrap_or(1.0),
         };
-        let same = artwork
-            .as_ref()
-            .is_some_and(|(known, _)| *known == id && !id.is_empty());
-        let bytes = same
-            .then(|| artwork.as_ref().map(|(_, bytes)| bytes.clone()))
-            .flatten();
-        proxy.send(Message::Media {
-            state,
-            artwork: bytes,
-        });
+        if length > 0 {
+            let mut bytes = vec![0; length];
+            if output.read_exact(&mut bytes).is_err() {
+                break;
+            }
+            // The words do not wait for the picture.
+            proxy.send(Message::Media {
+                state: state.clone(),
+                cover: None,
+            });
+            artwork = Some((id.clone(), covers::read(&bytes, trace)));
+        } else if id.is_empty() {
+            artwork = None;
+        }
+        let cover = artwork.as_ref().filter(|(known, _)| *known == id);
+        let cover = cover.and_then(|(_, cover)| cover.clone());
+        proxy.send(Message::Media { state, cover });
     }
     proxy.send(Message::Media {
         state: MediaState::unavailable(),
-        artwork: None,
+        cover: None,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oriel_draw::Pixmap;
+    use std::sync::mpsc::channel;
+
+    /// What is said about some reports: their titles, with the covers. A report has a
+    /// title, a name for its artwork, and the colour of that if it comes along.
+    fn heard(reports: &[(&str, &str, Option<u32>)]) -> Vec<(String, Option<Arc<Cover>>)> {
+        let mut output = Vec::new();
+        for &(title, id, color) in reports {
+            let file = color.map(|color| Pixmap::from_pixels(2, 2, vec![color; 4]).to_png());
+            let file = file.unwrap_or_default();
+            let report = serde_json::json!({
+                "playing": true, "title": title, "artworkId": id, "artwork": file.len(),
+            });
+            writeln!(output, "{report}").unwrap();
+            output.extend(file);
+        }
+        let (post, inbox) = channel();
+        let proxy = Proxy::new(move |message| {
+            post.send(message).ok();
+        });
+        read_reports(&output[..], &proxy, false);
+        drop(proxy);
+        let said = inbox.iter().map(|message| match message {
+            Message::Media { state, cover } => (state.title, cover),
+            other => panic!("{other:?}"),
+        });
+        said.collect()
+    }
+
+    /// The colour of a cover.
+    fn color(cover: &Option<Arc<Cover>>) -> Option<u32> {
+        let cover = cover.as_ref()?;
+        Some(cover.picture.pixels().row(0)[0])
+    }
+
+    #[test]
+    fn songs_have_the_artwork_that_came_for_them() {
+        const RED: u32 = 0xFFFF_0000;
+        const BLUE: u32 = 0xFF00_00FF;
+        let said = heard(&[
+            ("One", "a", Some(RED)),
+            // It is paused.
+            ("One", "a", None),
+            // The next one of the album.
+            ("Two", "a", None),
+            // There is a better picture with the same name.
+            ("Two", "a", Some(BLUE)),
+            ("Three", "", None),
+            ("Four", "b", None),
+        ]);
+        let said: Vec<_> = said
+            .iter()
+            .map(|(title, cover)| (&**title, color(cover)))
+            .collect();
+        let expected = [
+            ("One", None),
+            ("One", Some(RED)),
+            ("One", Some(RED)),
+            ("Two", Some(RED)),
+            ("Two", None),
+            ("Two", Some(BLUE)),
+            ("Three", None),
+            ("Four", None),
+            // The helper is gone.
+            ("", None),
+        ];
+        assert_eq!(said, expected);
+    }
 }

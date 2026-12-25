@@ -5,7 +5,7 @@
 //! position is only told once in a while.
 
 use oriel_core::media::MediaState;
-use std::sync::Arc;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// When to look for artwork again after a new track, in milliseconds. Many
 /// players have it later than the title, and not all of them say when.
@@ -26,7 +26,19 @@ const UNTIL_1970: i64 = 11_644_473_600_000;
 const TICKS: f64 = 10_000_000.0;
 
 /// What to tell the program: what plays, and the artwork if it is known.
-pub(super) type Told = (MediaState, Option<Arc<[u8]>>);
+pub(super) type Told = (MediaState, Option<Mark>);
+
+/// What tells one artwork from another: its length, and a number made of its bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Mark(usize, u64);
+
+impl Mark {
+    pub fn of(bytes: &[u8]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Self(bytes.len(), hasher.finish())
+    }
+}
 
 /// What a player says about the position, as the system has it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -39,12 +51,13 @@ pub(super) struct Timeline {
 }
 
 /// What a player says at one moment.
+#[derive(Clone)]
 pub(super) struct Seen {
     /// What it plays, without a position.
     pub state: MediaState,
     pub timeline: Timeline,
     /// The artwork, if it was looked at and there is some.
-    pub artwork: Option<Vec<u8>>,
+    pub artwork: Option<Mark>,
 }
 
 /// What was told so far, and what is still missing.
@@ -52,9 +65,9 @@ pub(super) struct Seen {
 pub(super) struct Story {
     told: MediaState,
     /// The artwork of this track, once it is known.
-    artwork: Option<Arc<[u8]>>,
+    artwork: Option<Mark>,
     /// The last track before this one that had artwork.
-    before: Option<(MediaState, Arc<[u8]>)>,
+    before: Option<(MediaState, Mark)>,
     timeline: Timeline,
     /// Where the person moved the track, and when.
     moved: Option<(f64, u64)>,
@@ -115,30 +128,27 @@ impl Story {
             }
             self.since = now;
         }
-        let new_artwork = artwork.is_some_and(|bytes| self.take_artwork(&state, bytes, now));
+        let new_artwork = artwork.is_some_and(|mark| self.take_artwork(&state, mark, now));
         self.locate(&mut state, timeline, now);
         if !new_artwork && !differs(&self.told, &state, now) {
             return None;
         }
         self.told = state.clone();
-        Some((state, self.artwork.clone()))
+        Some((state, self.artwork))
     }
 
     /// Takes in artwork, unless it still seems to be that of the last track. Returns
     /// whether it is new.
-    fn take_artwork(&mut self, state: &MediaState, bytes: Vec<u8>, now: u64) -> bool {
-        if self.artwork.as_deref() == Some(&bytes) {
+    fn take_artwork(&mut self, state: &MediaState, artwork: Mark, now: u64) -> bool {
+        if self.artwork == Some(artwork) {
             return false;
         }
-        let old = self.before.as_ref().filter(|(_, old)| **old == *bytes);
-        let Some((before, old)) = old else {
-            self.artwork = Some(bytes.into());
-            return true;
-        };
-        if now.saturating_sub(self.since) < doubt(before, state) {
+        let old = self.before.as_ref().filter(|(_, old)| *old == artwork);
+        let doubt = old.map_or(0, |(before, _)| doubt(before, state));
+        if now.saturating_sub(self.since) < doubt {
             return false;
         }
-        self.artwork = Some(old.clone());
+        self.artwork = Some(artwork);
         true
     }
 
@@ -275,7 +285,7 @@ mod tests {
         Some(Seen {
             state: state.clone(),
             timeline,
-            artwork: (!artwork.is_empty()).then(|| artwork.to_vec()),
+            artwork: (!artwork.is_empty()).then(|| Mark::of(artwork)),
         })
     }
 
@@ -283,7 +293,7 @@ mod tests {
     fn begun(state: &MediaState) -> Story {
         let mut story = Story::default();
         let told = story.hear(seen(state, at(0, START), b"old"), START);
-        assert_eq!(told.unwrap().1.as_deref(), Some(b"old".as_slice()));
+        assert_eq!(told.unwrap().1, Some(Mark::of(b"old")));
         assert_eq!(story.due(), None, "nothing is missing");
         story
     }
@@ -298,7 +308,7 @@ mod tests {
         assert!(story.wants_artwork(&next));
         assert_eq!(story.hear(seen(&next, at(0, now), b"old"), now + 200), None);
         let told = story.hear(seen(&next, at(0, now), b"new"), now + 700);
-        assert_eq!(told.unwrap().1.as_deref(), Some(b"new".as_slice()));
+        assert_eq!(told.unwrap().1, Some(Mark::of(b"new")));
         // It is known now, and does not have to be looked at again.
         assert!(!story.wants_artwork(&next));
     }
@@ -329,7 +339,6 @@ mod tests {
             (track("Two", "Other", ""), LOOKS[3]),
         ] {
             let mut story = begun(&first);
-            let old = story.artwork.clone().unwrap();
             let mut told = story.hear(seen(&next, at(0, START), b"old"), START);
             if wait > 0 {
                 assert_eq!(told.unwrap().1, None);
@@ -337,8 +346,7 @@ mod tests {
                 assert_eq!(story.hear(seen(&next, at(0, START), b"old"), early), None);
                 told = story.hear(seen(&next, at(0, START), b"old"), START + wait);
             }
-            // It is the same one, so that it is not decoded again.
-            assert!(Arc::ptr_eq(&told.unwrap().1.unwrap(), &old));
+            assert_eq!(told.unwrap().1, Some(Mark::of(b"old")));
         }
     }
 
