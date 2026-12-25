@@ -46,7 +46,9 @@ pub(crate) fn key(event: &NSEvent) -> Option<Event> {
         119 => Some(Key::End),
         116 => Some(Key::PageUp),
         121 => Some(Key::PageDown),
-        _ => None,
+        // These need Shift on some keyboards, but not for shortcuts.
+        code if held.command => digit(code).map(Key::Character),
+        code => function(code).map(Key::Function),
     };
     if let Some(key) = special {
         return Some(Event::Key { key, held });
@@ -65,9 +67,42 @@ pub(crate) fn key(event: &NSEvent) -> Option<Event> {
             held,
         });
     }
-    // Keys like F1 type characters that are not meant to be seen.
+    // Some keys type characters that are not meant to be seen.
     let shown = typed
         .chars()
         .all(|c| !c.is_control() && !('\u{f700}'..='\u{f8ff}').contains(&c));
     (!typed.is_empty() && shown).then_some(Event::Typed(typed))
+}
+
+/// The digit on a key of the row above the letters.
+fn digit(code: u16) -> Option<char> {
+    const CODES: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25];
+    let digit = CODES.iter().position(|other| *other == code)?;
+    char::from_digit(digit as u32, 10)
+}
+
+/// The number of a key such as F1.
+fn function(code: u16) -> Option<u8> {
+    const CODES: [u16; 20] = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
+    ];
+    let index = CODES.iter().position(|other| *other == code)?;
+    Some(index as u8 + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digits_and_function_keys_have_their_codes() {
+        assert_eq!(digit(18), Some('1'));
+        assert_eq!(digit(23), Some('5'));
+        assert_eq!(digit(29), Some('0'));
+        assert_eq!(digit(0), None);
+        assert_eq!(function(122), Some(1));
+        assert_eq!(function(111), Some(12));
+        assert_eq!(function(90), Some(20));
+        assert_eq!(function(53), None);
+    }
 }

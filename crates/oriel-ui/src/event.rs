@@ -51,6 +51,8 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    /// F1 and the keys beside it.
+    Function(u8),
 }
 
 /// A button of the mouse or trackpad.
