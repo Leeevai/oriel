@@ -21,7 +21,7 @@ use std::{
     ffi::{CStr, c_char, c_void},
     io::{self, Write},
     ptr::NonNull,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
 };
 
 const FRAMEWORK: &CStr = c"/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote";
@@ -108,6 +108,8 @@ fn notification_name(pointer: *mut c_void, symbol: &CStr) -> String {
 }
 
 static FUNCTIONS: OnceLock<MediaRemote> = OnceLock::new();
+/// The artwork that was sent last, so that it is not sent again.
+static SENT_ARTWORK: Mutex<Option<String>> = Mutex::new(None);
 
 /// The entry point. Perl calls it with its interpreter and the subroutine, which
 /// play no part here.
@@ -248,7 +250,20 @@ fn describe(info: &Info) -> Report {
 impl Report {
     /// Writes the report, with the artwork after it when it is new.
     fn send(&self) {
-        let bytes = self.artwork.as_deref();
+        let bytes = {
+            let mut sent = SENT_ARTWORK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let is_new =
+                self.artwork.is_some() && sent.as_deref() != Some(self.artwork_id.as_str());
+            if is_new {
+                *sent = Some(self.artwork_id.clone());
+            }
+            if self.artwork_id.is_empty() {
+                *sent = None;
+            }
+            is_new.then_some(self.artwork.as_deref()).flatten()
+        };
         let report = serde_json::json!({
             "playing": self.playing,
             "title": self.title,
