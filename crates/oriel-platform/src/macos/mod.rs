@@ -448,6 +448,10 @@ impl Host for MacHost {
         share::reveal(path);
     }
 
+    fn trash(&mut self, path: &str) -> Result<(), String> {
+        share::trash(path)
+    }
+
     fn picture_of(&mut self, path: &str, side: usize) {
         pictures::ask(path, side, self.proxy());
     }

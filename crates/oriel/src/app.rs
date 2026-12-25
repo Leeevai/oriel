@@ -939,6 +939,11 @@ mod tests {
             self.asked.push(format!("reveal {path}"));
         }
 
+        fn trash(&mut self, path: &str) -> Result<(), String> {
+            self.asked.push(format!("trash {path}"));
+            Ok(())
+        }
+
         fn picture_of(&mut self, path: &str, side: usize) {
             self.asked.push(format!("picture {path} {side}"));
         }

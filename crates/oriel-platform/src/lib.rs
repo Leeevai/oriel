@@ -243,6 +243,8 @@ pub trait Host {
     fn open_link(&mut self, link: &str);
     /// Shows a file in the file manager.
     fn reveal(&mut self, path: &str);
+    /// Moves a file to the trash, from where people can get it back.
+    fn trash(&mut self, path: &str) -> Result<(), String>;
     /// Asks what a file looks like in a file manager. The answer is a
     /// [`Message::FilePicture`], at most `side` pixels wide and high.
     fn picture_of(&mut self, path: &str, side: usize);
