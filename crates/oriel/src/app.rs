@@ -1112,7 +1112,7 @@ mod tests {
             app.perform(host, Action::WriteNote { file, text });
         };
         write(&mut app, &mut host, "text");
-        let path = folder.join("data/notes/one.md");
+        let path = folder.join("data").join("notes").join("one.md");
         assert!(!path.exists(), "it waits for more to be typed");
         assert_eq!(app.next_wake(0.0), Some(SAVE_DELAY));
         host.time = SAVE_DELAY;
