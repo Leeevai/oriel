@@ -230,6 +230,8 @@ fn grid(
         let light = Rect::new(area.x + x, area.y + y, to.w, to.h);
         ui.canvas.rounded(light, 8.0, look.fill_strong);
     }
+    // Two digits take 1.25 times the size, and numbers should not touch each other.
+    let size = look.text(12.0).size.min((width - 7.0) / 1.25);
     let last = first + TimeDelta::days(SHOWN_WEEKS as i64 * 7);
     let busy = if ui.is_painting() {
         state.agenda.days(first..last)
@@ -271,7 +273,7 @@ fn grid(
         };
         let events = busy.iter().find(|(date, _)| *date == day);
         let events = events.map_or(&[][..], |(_, events)| events.as_slice());
-        let style = style.digits().align(Align::Center);
+        let style = TextStyle { size, ..style }.digits().align(Align::Center);
         // There is always room for the points, so that all numbers are in line.
         ui.text(cell.shifted(0.0, -1.5), &day.day().to_string(), &style);
         let outside = if day.month() == month.month() {
