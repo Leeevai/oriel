@@ -47,6 +47,7 @@ starship-battery = "0.12"
 sys-locale = "0.3"
 sysinfo = { version = "0.40", default-features = false, features = ["component", "disk", "network", "system"] }
 unicode-segmentation = "1"
+xkbcommon-dl = { version = "0.4", features = ["x11"] }
 zeno = "0.3"
 
 [profile.release]

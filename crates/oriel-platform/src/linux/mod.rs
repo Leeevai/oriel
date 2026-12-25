@@ -7,6 +7,7 @@ mod entries;
 mod files;
 mod formats;
 mod icons;
+mod keyboard;
 mod locale;
 mod login;
 mod mail;
