@@ -13,6 +13,7 @@ pub mod paths;
 pub mod settings;
 pub mod shelf;
 pub mod stats;
+pub mod timers;
 
 /// The crate version, used by the app to report what it is running.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

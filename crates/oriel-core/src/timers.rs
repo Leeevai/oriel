@@ -1,0 +1,502 @@
+//! Countdowns, a stopwatch, and work in rounds with breaks in between.
+//!
+//! Nothing here counts by itself. Every timer remembers when it started, and what
+//! has passed follows from the time it is now. Times are in milliseconds since 1970,
+//! and lengths are in milliseconds.
+
+use serde::{Deserialize, Serialize};
+
+/// Time that passes while it runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Watch {
+    /// Since when it runs, if it does.
+    since: Option<u64>,
+    /// What had passed before that.
+    before: u64,
+}
+
+impl Watch {
+    pub fn is_running(&self) -> bool {
+        self.since.is_some()
+    }
+
+    pub fn elapsed(&self, now: u64) -> u64 {
+        let running = self.since.map_or(0, |since| now.saturating_sub(since));
+        self.before + running
+    }
+
+    pub fn start(&mut self, now: u64) {
+        self.since.get_or_insert(now);
+    }
+
+    pub fn pause(&mut self, now: u64) {
+        self.before = self.elapsed(now);
+        self.since = None;
+    }
+
+    fn toggle(&mut self, now: u64) {
+        if self.is_running() {
+            self.pause(now);
+        } else {
+            self.start(now);
+        }
+    }
+
+    /// When `length` will have passed, if it runs.
+    fn reaches(&self, length: u64) -> Option<u64> {
+        let since = self.since?;
+        Some(since + length.saturating_sub(self.before))
+    }
+}
+
+/// Counts down from a length.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Countdown {
+    pub id: u64,
+    /// What it is for. It may be empty.
+    pub name: String,
+    pub length: u64,
+    pub watch: Watch,
+    /// Whether it got to its end.
+    #[serde(default)]
+    pub over: bool,
+}
+
+impl Countdown {
+    pub fn left(&self, now: u64) -> u64 {
+        if self.over {
+            return 0;
+        }
+        self.length.saturating_sub(self.watch.elapsed(now))
+    }
+}
+
+/// Counts up, and remembers times on the way.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stopwatch {
+    pub watch: Watch,
+    /// What had passed at the end of every lap, the first one first.
+    pub laps: Vec<u64>,
+}
+
+impl Stopwatch {
+    /// How long every lap took, the last one first.
+    pub fn lap_times(&self) -> impl Iterator<Item = u64> {
+        let starts = std::iter::once(0).chain(self.laps.iter().copied());
+        let times: Vec<u64> = self
+            .laps
+            .iter()
+            .zip(starts)
+            .map(|(end, start)| end - start)
+            .collect();
+        times.into_iter().rev()
+    }
+}
+
+/// What a round consists of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Phase {
+    #[default]
+    Work,
+    Pause,
+    LongPause,
+}
+
+/// How long the phases are, and how they follow each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plan {
+    pub work: u64,
+    pub pause: u64,
+    pub long_pause: u64,
+    /// The rounds of work until a long break.
+    pub rounds: u32,
+    /// Whether the next phase starts by itself.
+    pub goes_on: bool,
+}
+
+impl Plan {
+    pub fn length(&self, phase: Phase) -> u64 {
+        match phase {
+            Phase::Work => self.work,
+            Phase::Pause => self.pause,
+            Phase::LongPause => self.long_pause,
+        }
+    }
+}
+
+/// Work in rounds, with a short break after each and a long one after some.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rounds {
+    pub phase: Phase,
+    pub watch: Watch,
+    /// The rounds that are finished since the last long break.
+    pub done: u32,
+}
+
+impl Rounds {
+    pub fn left(&self, now: u64, plan: &Plan) -> u64 {
+        let length = plan.length(self.phase);
+        length.saturating_sub(self.watch.elapsed(now))
+    }
+
+    /// Whether anything happened yet.
+    pub fn is_new(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The phase after this one.
+    pub fn next(&self, plan: &Plan) -> Phase {
+        match self.phase {
+            Phase::Work if self.done + 1 >= plan.rounds => Phase::LongPause,
+            Phase::Work => Phase::Pause,
+            Phase::Pause | Phase::LongPause => Phase::Work,
+        }
+    }
+
+    fn go_on(&mut self, plan: &Plan) {
+        let next = self.next(plan);
+        self.done = match self.phase {
+            Phase::Work => self.done + 1,
+            Phase::Pause => self.done,
+            Phase::LongPause => 0,
+        };
+        self.phase = next;
+        self.watch = Watch::default();
+    }
+}
+
+/// Something that came to its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Over {
+    /// A countdown, with its name and its length.
+    Countdown { name: String, length: u64 },
+    /// A phase, and the one that comes now.
+    Phase { over: Phase, next: Phase },
+}
+
+/// What people do with the timers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Count down from a length.
+    Add {
+        name: String,
+        length: u64,
+    },
+    /// Pause a countdown or go on with it. One that is over starts again.
+    Toggle(u64),
+    /// Give a countdown more time.
+    Extend(u64, u64),
+    Remove(u64),
+    ToggleStopwatch,
+    Lap,
+    ResetStopwatch,
+    ToggleRounds,
+    /// Go to the next phase.
+    Skip,
+    ResetRounds,
+}
+
+/// All timers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Timers {
+    /// The newest one comes first.
+    pub countdowns: Vec<Countdown>,
+    pub stopwatch: Stopwatch,
+    pub rounds: Rounds,
+    next_id: u64,
+}
+
+/// What a timer that runs has left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Left {
+    pub time: u64,
+    pub length: u64,
+}
+
+impl Left {
+    /// The part that is left, from 0 to 1.
+    pub fn share(&self) -> f32 {
+        if self.length == 0 {
+            return 0.0;
+        }
+        (self.time as f64 / self.length as f64).min(1.0) as f32
+    }
+}
+
+impl Timers {
+    pub fn obey(&mut self, command: Command, now: u64, plan: &Plan) {
+        match command {
+            Command::Add { name, length } => {
+                let mut watch = Watch::default();
+                watch.start(now);
+                self.next_id += 1;
+                let countdown = Countdown {
+                    id: self.next_id,
+                    name,
+                    length,
+                    watch,
+                    over: false,
+                };
+                self.countdowns.insert(0, countdown);
+            }
+            Command::Toggle(id) => {
+                if let Some(countdown) = self.countdown(id) {
+                    if countdown.over {
+                        countdown.over = false;
+                        countdown.watch = Watch::default();
+                    }
+                    countdown.watch.toggle(now);
+                }
+            }
+            Command::Extend(id, by) => {
+                if let Some(countdown) = self.countdown(id) {
+                    if countdown.over {
+                        // It goes on from its end.
+                        countdown.over = false;
+                        countdown.watch = Watch {
+                            since: Some(now),
+                            before: countdown.length,
+                        };
+                    }
+                    countdown.length += by;
+                }
+            }
+            Command::Remove(id) => self.countdowns.retain(|countdown| countdown.id != id),
+            Command::ToggleStopwatch => self.stopwatch.watch.toggle(now),
+            Command::Lap => {
+                if self.stopwatch.watch.is_running() {
+                    let elapsed = self.stopwatch.watch.elapsed(now);
+                    self.stopwatch.laps.push(elapsed);
+                }
+            }
+            Command::ResetStopwatch => self.stopwatch = Stopwatch::default(),
+            Command::ToggleRounds => self.rounds.watch.toggle(now),
+            Command::Skip => {
+                let running = self.rounds.watch.is_running();
+                self.rounds.go_on(plan);
+                if running {
+                    self.rounds.watch.start(now);
+                }
+            }
+            Command::ResetRounds => self.rounds = Rounds::default(),
+        }
+    }
+
+    fn countdown(&mut self, id: u64) -> Option<&mut Countdown> {
+        let mut countdowns = self.countdowns.iter_mut();
+        countdowns.find(|countdown| countdown.id == id)
+    }
+
+    /// Ends what is over by now.
+    pub fn tick(&mut self, now: u64, plan: &Plan) -> Vec<Over> {
+        let mut over = Vec::new();
+        for countdown in &mut self.countdowns {
+            if countdown.watch.is_running() && countdown.left(now) == 0 {
+                countdown.over = true;
+                countdown.watch = Watch::default();
+                over.push(Over::Countdown {
+                    name: countdown.name.clone(),
+                    length: countdown.length,
+                });
+            }
+        }
+        let rounds = &mut self.rounds;
+        if rounds.watch.is_running() && rounds.left(now, plan) == 0 {
+            let phase = rounds.phase;
+            rounds.go_on(plan);
+            if plan.goes_on {
+                // Even if the computer slept for hours, only one phase is over.
+                rounds.watch.start(now);
+            }
+            over.push(Over::Phase {
+                over: phase,
+                next: rounds.phase,
+            });
+        }
+        over
+    }
+
+    /// When something is over next.
+    pub fn next_end(&self, plan: &Plan) -> Option<u64> {
+        let countdowns = self.countdowns.iter();
+        let ends = countdowns.filter_map(|countdown| countdown.watch.reaches(countdown.length));
+        let phase = self.rounds.watch.reaches(plan.length(self.rounds.phase));
+        ends.chain(phase).min()
+    }
+
+    /// The timer that is over first, of those that run.
+    pub fn nearest(&self, now: u64, plan: &Plan) -> Option<Left> {
+        let running = self.countdowns.iter().filter(|c| c.watch.is_running());
+        let countdowns = running.map(|countdown| Left {
+            time: countdown.left(now),
+            length: countdown.length,
+        });
+        let rounds = self.rounds.watch.is_running().then(|| Left {
+            time: self.rounds.left(now, plan),
+            length: plan.length(self.rounds.phase),
+        });
+        countdowns.chain(rounds).min_by_key(|left| left.time)
+    }
+
+    /// Whether there is nothing worth keeping.
+    pub fn is_empty(&self) -> bool {
+        self.countdowns.is_empty() && self.stopwatch == Stopwatch::default() && self.rounds.is_new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINUTE: u64 = 60_000;
+    const PLAN: Plan = Plan {
+        work: 25 * MINUTE,
+        pause: 5 * MINUTE,
+        long_pause: 15 * MINUTE,
+        rounds: 2,
+        goes_on: true,
+    };
+
+    fn with(length: u64) -> (Timers, u64) {
+        let mut timers = Timers::default();
+        let name = "Tea".into();
+        timers.obey(Command::Add { name, length }, 1000, &PLAN);
+        let id = timers.countdowns[0].id;
+        (timers, id)
+    }
+
+    #[test]
+    fn a_watch_only_counts_while_it_runs() {
+        let mut watch = Watch::default();
+        assert_eq!(watch.elapsed(500), 0);
+        watch.start(1000);
+        watch.start(1500);
+        assert_eq!(watch.elapsed(3000), 2000, "it was already running");
+        watch.pause(3000);
+        assert_eq!(watch.elapsed(9000), 2000);
+        watch.start(9000);
+        assert_eq!(watch.elapsed(9500), 2500);
+        assert_eq!(watch.reaches(3000), Some(10_000));
+        assert_eq!(watch.elapsed(100), 2000, "clocks can be set back");
+    }
+
+    #[test]
+    fn a_countdown_ends_once() {
+        let (mut timers, id) = with(3 * MINUTE);
+        assert_eq!(timers.next_end(&PLAN), Some(1000 + 3 * MINUTE));
+        assert_eq!(timers.tick(1000 + 2 * MINUTE, &PLAN), []);
+        let over = timers.tick(1000 + 3 * MINUTE, &PLAN);
+        let expected = Over::Countdown {
+            name: "Tea".into(),
+            length: 3 * MINUTE,
+        };
+        assert_eq!(over, [expected]);
+        assert_eq!(timers.tick(1000 + 4 * MINUTE, &PLAN), []);
+        assert_eq!(timers.next_end(&PLAN), None);
+        assert_eq!(timers.countdowns[0].left(0), 0);
+        // It can start again.
+        timers.obey(Command::Toggle(id), 10 * MINUTE, &PLAN);
+        assert_eq!(timers.next_end(&PLAN), Some(13 * MINUTE));
+    }
+
+    #[test]
+    fn a_countdown_can_pause_and_get_more_time() {
+        let (mut timers, id) = with(MINUTE);
+        timers.obey(Command::Toggle(id), 31_000, &PLAN);
+        assert_eq!(timers.nearest(90_000, &PLAN), None, "it is paused");
+        assert_eq!(timers.countdowns[0].left(90_000), 30_000);
+        timers.obey(Command::Extend(id, MINUTE), 90_000, &PLAN);
+        timers.obey(Command::Toggle(id), 100_000, &PLAN);
+        assert_eq!(timers.next_end(&PLAN), Some(190_000));
+        timers.tick(190_000, &PLAN);
+        timers.obey(Command::Extend(id, MINUTE), 200_000, &PLAN);
+        assert_eq!(timers.next_end(&PLAN), Some(260_000), "a minute from now");
+        timers.obey(Command::Remove(id), 0, &PLAN);
+        assert!(timers.countdowns.is_empty());
+    }
+
+    #[test]
+    fn work_and_breaks_follow_each_other() {
+        let mut timers = Timers::default();
+        timers.obey(Command::ToggleRounds, 0, &PLAN);
+        let (mut now, mut phases) = (0, Vec::new());
+        for _ in 0..5 {
+            now = timers.next_end(&PLAN).unwrap();
+            for over in timers.tick(now, &PLAN) {
+                let Over::Phase { next, .. } = over else {
+                    unreachable!()
+                };
+                phases.push(next);
+            }
+        }
+        use Phase::{LongPause, Pause, Work};
+        assert_eq!(phases, [Pause, Work, LongPause, Work, Pause]);
+        assert_eq!(now, (25 + 5 + 25 + 15 + 25) * MINUTE);
+    }
+
+    #[test]
+    fn sleeping_through_a_phase_ends_only_that_one() {
+        let mut timers = Timers::default();
+        timers.obey(Command::ToggleRounds, 0, &PLAN);
+        let hours = 5 * 60 * MINUTE;
+        assert_eq!(timers.tick(hours, &PLAN).len(), 1);
+        assert_eq!(timers.rounds.left(hours, &PLAN), PLAN.pause);
+        // With a pause in between, the next one waits.
+        let plan = Plan {
+            goes_on: false,
+            ..PLAN
+        };
+        assert_eq!(timers.tick(2 * hours, &plan).len(), 1);
+        assert!(!timers.rounds.watch.is_running());
+        assert_eq!(timers.rounds.phase, Phase::Work);
+    }
+
+    #[test]
+    fn skipping_keeps_it_running_or_not() {
+        let mut timers = Timers::default();
+        timers.obey(Command::Skip, 0, &PLAN);
+        assert_eq!(timers.rounds.phase, Phase::Pause);
+        assert!(!timers.rounds.watch.is_running());
+        timers.obey(Command::ToggleRounds, 0, &PLAN);
+        timers.obey(Command::Skip, 10, &PLAN);
+        assert_eq!(timers.next_end(&PLAN), Some(10 + PLAN.work));
+        timers.obey(Command::ResetRounds, 0, &PLAN);
+        assert!(timers.is_empty());
+    }
+
+    #[test]
+    fn laps_are_counted_from_the_one_before() {
+        let mut timers = Timers::default();
+        timers.obey(Command::Lap, 500, &PLAN);
+        assert!(timers.stopwatch.laps.is_empty(), "it does not run");
+        timers.obey(Command::ToggleStopwatch, 1000, &PLAN);
+        for now in [4000, 9000, 10_000] {
+            timers.obey(Command::Lap, now, &PLAN);
+        }
+        let times: Vec<_> = timers.stopwatch.lap_times().collect();
+        assert_eq!(times, [1000, 5000, 3000]);
+    }
+
+    #[test]
+    fn the_nearest_end_is_shown() {
+        let (mut timers, _) = with(30 * MINUTE);
+        timers.obey(Command::ToggleRounds, 1000, &PLAN);
+        let left = timers.nearest(1000 + 5 * MINUTE, &PLAN).unwrap();
+        assert_eq!((left.time, left.length), (20 * MINUTE, 25 * MINUTE));
+        assert_eq!(left.share(), 0.8);
+    }
+
+    #[test]
+    fn timers_survive_a_restart() {
+        let (mut timers, _) = with(MINUTE);
+        timers.obey(Command::ToggleStopwatch, 5, &PLAN);
+        let text = serde_json::to_string(&timers).unwrap();
+        assert_eq!(serde_json::from_str::<Timers>(&text).unwrap(), timers);
+        let nothing: Timers = serde_json::from_str("{}").unwrap();
+        assert!(nothing.is_empty());
+    }
+}
