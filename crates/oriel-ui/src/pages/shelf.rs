@@ -196,7 +196,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     let size = PICTURE * (1.0 - 0.06 * ui.pressed(id, &response, tile));
     let mark = inside.cut_top(56.0).centered(size, size);
     match state.pictures.get(&item.path) {
-        Some(picture) => ui.canvas.picture(fitted(mark, picture), 4.0, picture),
+        Some(picture) => ui.picture(fitted(mark, picture), 4.0, picture),
         None => ui
             .canvas
             .icon(mark.inset(5.0), icon(item), look.icons, look.text),

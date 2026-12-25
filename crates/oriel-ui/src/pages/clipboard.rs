@@ -433,7 +433,7 @@ fn mark(ui: &mut Ui, area: Rect, entry: &ClipEntry, panel: &mut Panel) {
     if let ClipContent::Image { thumbnail, .. } = &entry.content
         && let Some(picture) = panel.thumbs.get(thumbnail)
     {
-        ui.canvas.picture(place, 7.0, picture);
+        ui.picture(place, 7.0, picture);
         return;
     }
     ui.canvas.fill(shape, look.fill);

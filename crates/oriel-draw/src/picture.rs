@@ -99,6 +99,18 @@ impl Picture {
         self.pixels().pixels().is_empty()
     }
 
+    /// Whether there is something in all four corners. Icons, and pages with a shadow,
+    /// have nothing there.
+    pub fn has_corners(&self) -> bool {
+        let (pixels, width) = (self.pixels().pixels(), self.pixels().width());
+        let ends = [width, pixels.len()].map(|end| end.checked_sub(1));
+        let corners = [Some(0), ends[0], pixels.len().checked_sub(width), ends[1]];
+        corners.into_iter().all(|at| {
+            let pixel = at.and_then(|at| pixels.get(at));
+            pixel.is_some_and(|pixel| pixel >> 24 > 0xF0)
+        })
+    }
+
     /// The middle of the picture, scaled to fill `width` by `height` pixels.
     pub(crate) fn filling(&self, width: usize, height: usize) -> Pixmap {
         let (w, h) = (self.pixels().width() as f32, self.pixels().height() as f32);
@@ -248,6 +260,17 @@ mod tests {
         let picture = plain(1, 1, 0);
         assert_ne!(picture.id(), plain(1, 1, 0).id());
         assert_eq!(picture.id(), picture.clone().id());
+    }
+
+    #[test]
+    fn icons_have_nothing_in_the_corners() {
+        assert!(plain(3, 2, 0xFF10_2030).has_corners());
+        for corner in [(0, 0), (2, 0), (0, 1), (2, 1)] {
+            let mut pixels = Pixmap::from_pixels(3, 2, vec![0xFF10_2030; 6]);
+            pixels.row_mut(corner.1)[corner.0] = 0;
+            assert!(!Picture::new(pixels).has_corners(), "{corner:?}");
+        }
+        assert!(!plain(0, 0, 0).has_corners());
     }
 
     #[test]

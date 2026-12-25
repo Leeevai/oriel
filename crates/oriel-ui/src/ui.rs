@@ -11,7 +11,7 @@ use crate::{
     motion::{FRAME, Tween, next_frame},
     widgets::{Changing, Editing, Marked, Menu, Recording, Scroll, Tip},
 };
-use oriel_draw::{Canvas, Point, Rect, Shape, TextStyle};
+use oriel_draw::{Canvas, Picture, Point, Rect, Shape, TextStyle};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher as _},
@@ -291,6 +291,16 @@ impl<'a> Ui<'a> {
         self.canvas.text(area, text, style)
     }
 
+    /// Draws a small picture. A line around it that is hardly to be seen gives a white
+    /// one an edge on a white panel, and a black one on a black panel.
+    pub fn picture(&mut self, area: Rect, radius: f32, picture: &Picture) {
+        self.canvas.picture(area, radius, picture);
+        if picture.has_corners() {
+            let shape = Shape::Rounded(area, radius.into());
+            self.canvas.outline(shape, 0.5, self.look.line);
+        }
+    }
+
     /// Makes `area` something that can be clicked. When areas overlap, the last
     /// one is on top.
     pub fn interact(&mut self, id: Id, area: Rect) -> Response {
@@ -538,6 +548,7 @@ impl<'a> Ui<'a> {
 mod tests {
     use super::*;
     use crate::bench::Bench;
+    use oriel_draw::{Color, Pixmap};
 
     const LEFT: Rect = Rect::new(0.0, 0.0, 40.0, 40.0);
     const RIGHT: Rect = Rect::new(30.0, 0.0, 40.0, 40.0);
@@ -548,6 +559,30 @@ mod tests {
             ui.interact(Id::new("left"), LEFT),
             ui.interact(Id::new("right"), RIGHT),
         ]
+    }
+
+    #[test]
+    fn a_white_picture_has_an_edge_on_white() {
+        const WHITE: u32 = 0xFFFF_FFFF;
+        let mut bench = Bench::new(60, 40);
+        bench.look.line = Color::BLACK.faded(0.12);
+        let mut paint = |corner: u32| {
+            let mut pixels = Pixmap::from_pixels(40, 20, vec![WHITE; 800]);
+            pixels.row_mut(0)[0] = corner;
+            let picture = Picture::new(pixels);
+            bench.paint(|ui| {
+                let page = Rect::new(0.0, 0.0, 60.0, 40.0);
+                ui.canvas
+                    .fill(Shape::Rounded(page, 0.0.into()), Color::WHITE);
+                ui.picture(Rect::new(10.0, 10.0, 40.0, 20.0), 4.0, &picture);
+            });
+            bench.target.row(20).to_vec()
+        };
+        let row = paint(WHITE);
+        assert_eq!((row[5], row[30], row[55]), (WHITE, WHITE, WHITE));
+        assert!(row[8..12].iter().any(|pixel| *pixel < WHITE), "{row:x?}");
+        // Icons and pages with a shadow have an edge of their own.
+        assert!(paint(0).iter().all(|pixel| *pixel == WHITE));
     }
 
     #[test]
