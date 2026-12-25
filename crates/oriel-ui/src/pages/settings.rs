@@ -39,7 +39,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     search(ui, column.cut_top(27.0), panel);
     column.cut_top(7.0);
     sections(ui, side, named, panel);
-    let help = area.cut_bottom(HELP * ui.look.room);
+    let mut help = area.cut_bottom(HELP * ui.look.room);
     area.cut_bottom(8.0);
 
     let section = &SECTIONS[panel.local.section.min(SECTIONS.len() - 1)];
@@ -66,7 +66,10 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         let id = Id::new(("entries", titled, panel.local.section));
         let shown = ui.ease_from(id, 0.0, 1.0, 0.18, area);
         ui.faded(shown, |ui| {
-            pointed = entries(ui, id, area, &groups, state, panel);
+            let height;
+            (pointed, height) = entries(ui, id, area, &groups, state, panel);
+            // The words stay close to a short list.
+            help.y = help.y.min(area.y + height + 8.0);
         });
     }
     if panel.local.pointed != pointed.map(|entry| entry.key) {
@@ -179,7 +182,8 @@ fn icon(section: &Section) -> Icon {
     Icon::from_name(section.icon).unwrap_or(Icon::SlidersHorizontal)
 }
 
-/// Cards with settings. Returns the one that the pointer is at.
+/// Cards with settings. Returns the one that the pointer is at, and how high they
+/// are together.
 fn entries(
     ui: &mut Ui,
     id: Id,
@@ -187,7 +191,7 @@ fn entries(
     groups: &[Group],
     state: &State,
     panel: &mut Panel,
-) -> Option<&'static Entry> {
+) -> (Option<&'static Entry>, f32) {
     let look = ui.look;
     let values = state.settings.values();
     // The heights depend on how many lines the chips need.
@@ -243,7 +247,7 @@ fn entries(
             y += 10.0;
         }
     });
-    pointed
+    (pointed, all)
 }
 
 fn row_height(ui: &mut Ui, entry: &Entry, values: &Values, width: f32) -> f32 {
