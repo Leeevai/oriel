@@ -2,7 +2,7 @@
 
 use crate::{Action, Id, Look, State, Ui, backdrop, panel::Panel};
 use oriel_core::{
-    settings::{self, SECTIONS},
+    settings,
     themes::{THEMES, Theme},
 };
 use oriel_draw::{Align, Rect, Shape};
@@ -48,21 +48,11 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             preview(ui, id, place, theme, state);
         }
         if response.clicked {
-            panel.actions.extend(changes(theme, state));
+            let changes = theme.changes(&state.settings).into_iter();
+            let actions = changes.map(|(key, value)| Action::Set(key, value));
+            panel.actions.extend(actions);
         }
     }
-}
-
-/// What a theme changes.
-fn changes(theme: &Theme, state: &State) -> Vec<Action> {
-    let mut with = state.settings.clone();
-    theme.apply(&mut with.appearance);
-    let (before, after) = (state.settings.values(), with.values());
-    let entries = SECTIONS.iter().flat_map(|section| section.entries);
-    let changed = entries.filter(|entry| before.get(entry.key) != after.get(entry.key));
-    changed
-        .filter_map(|entry| Some(Action::Set(entry.key, after.get(entry.key)?.clone())))
-        .collect()
 }
 
 /// Draws what the panel would look like, with a piece of music on it.
@@ -136,7 +126,6 @@ mod tests {
             assert!(state.settings.set(key, &value), "{key}");
         }
         assert!(THEMES[3].is_on(&state.settings.appearance));
-        assert!(changes(&THEMES[3], &state).is_empty());
     }
 
     #[test]

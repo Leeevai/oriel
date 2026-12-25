@@ -1,9 +1,10 @@
 //! Looks that are ready to use: some settings that go well together.
 
-use crate::settings::{Accent, Appearance, Background};
+use crate::settings::{self, Accent, Appearance, Background, Settings};
+use serde_json::Value;
 
 /// Some settings about the appearance. All others stay as they are.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Theme {
     pub name: &'static str,
     background: Background,
@@ -112,6 +113,18 @@ impl Theme {
         to.glow = self.glow;
     }
 
+    /// The settings that it changes, with their new values.
+    pub fn changes(&self, settings: &Settings) -> Vec<(&'static str, Value)> {
+        let mut with = settings.clone();
+        self.apply(&mut with.appearance);
+        let (before, after) = (settings.values(), with.values());
+        let changed = settings::entries().filter_map(|entry| {
+            let value = after.get(entry.key)?;
+            (before.get(entry.key) != Some(value)).then(|| (entry.key, value.clone()))
+        });
+        changed.collect()
+    }
+
     /// Whether everything looks like it already.
     pub fn is_on(&self, now: &Appearance) -> bool {
         let mut with = now.clone();
@@ -123,7 +136,6 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::Settings;
 
     #[test]
     fn everything_begins_with_the_first_theme() {
@@ -141,6 +153,22 @@ mod tests {
             assert!(theme.is_on(&appearance), "{}", theme.name);
             assert_eq!(appearance.font_size, 120.0);
         }
+    }
+
+    #[test]
+    fn only_what_is_different_has_to_change() {
+        let mut settings = Settings::default();
+        assert!(THEMES[0].changes(&settings).is_empty());
+        let changes = THEMES[1].changes(&settings);
+        let keys: Vec<_> = changes.iter().map(|(key, _)| *key).collect();
+        assert_eq!(
+            keys,
+            ["appearance.background", "appearance.artwork_strength"]
+        );
+        for (key, value) in &changes {
+            assert!(settings.set(key, value));
+        }
+        assert!(THEMES[1].is_on(&settings.appearance));
     }
 
     #[test]
