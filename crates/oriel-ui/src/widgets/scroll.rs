@@ -1,11 +1,9 @@
 //! Content that is larger than its area.
 
-use crate::{Event, Id, Key, Modifiers, Ui, motion::FRAME};
+use crate::{Event, Id, Key, Modifiers, Ui, motion::FRAME, ui::NEXT};
 use oriel_draw::{Edges, Point, Rect};
 use std::hash::Hash;
 
-/// How much is shown next to what the keyboard went to. Any row is less than that.
-const NEXT: f32 = 48.0;
 /// How far an arrow key scrolls.
 const LINE: f32 = 44.0;
 /// How far content fades at an edge where it goes on. That is about a row, so that also
@@ -56,7 +54,20 @@ impl Ui<'_> {
         height: f32,
         content: impl FnOnce(&mut Self, Rect) -> R,
     ) -> R {
-        self.scroll_along(Way::Down, Id::new(id), area, height, content)
+        self.scroll_along(Way::Down, Id::new(id), area, height, None, content)
+    }
+
+    /// The same, but a part of the content does not fade where it is right at an edge. It
+    /// comes with how much that counts, from 0 to 1.
+    pub(crate) fn scroll_around<R>(
+        &mut self,
+        id: Id,
+        area: Rect,
+        height: f32,
+        part: Option<(Rect, f32)>,
+        content: impl FnOnce(&mut Self, Rect) -> R,
+    ) -> R {
+        self.scroll_along(Way::Down, Id::new(id), area, height, part, content)
     }
 
     /// The same for content that is `width` wide and goes from left to right.
@@ -67,7 +78,7 @@ impl Ui<'_> {
         width: f32,
         content: impl FnOnce(&mut Self, Rect) -> R,
     ) -> R {
-        self.scroll_along(Way::Across, Id::new(id), area, width, content)
+        self.scroll_along(Way::Across, Id::new(id), area, width, None, content)
     }
 
     fn scroll_along<R>(
@@ -76,6 +87,7 @@ impl Ui<'_> {
         id: Id,
         area: Rect,
         length: f32,
+        part: Option<(Rect, f32)>,
         content: impl FnOnce(&mut Self, Rect) -> R,
     ) -> R {
         let room = match way {
@@ -106,10 +118,15 @@ impl Ui<'_> {
         let scale = self.canvas.scale();
         let offset = (scroll.offset * scale).round() / scale;
         let fade = fade(room);
-        let (before, after) = (
+        let (mut before, mut after) = (
             scroll.offset.min(fade),
             (furthest - scroll.offset).min(fade),
         );
+        if let Some((part, share)) = part {
+            let near = |fade: f32, far: f32| fade + share * (fade.min(far.abs()) - fade);
+            before = near(before, part.y - scroll.offset);
+            after = near(after, scroll.offset + room - part.bottom());
+        }
         let (whole, edges) = match way {
             Way::Down => (
                 Rect::new(area.x, area.y - offset, area.w, length.max(room)),
@@ -142,12 +159,12 @@ impl Ui<'_> {
         });
         self.reach = reach;
         if let (false, Some(at)) = (known, self.memory.arrival) {
-            // Something in it has the keyboard now. What comes next should be seen too.
+            // Something in it has the keyboard now, or has just opened.
             let (from, to) = match way {
                 Way::Down => (at.y - whole.y, at.bottom() - whole.y),
                 Way::Across => (at.x - whole.x, at.right() - whole.x),
             };
-            self.scroll_into(id, area, room, (from - NEXT).max(0.0), to + NEXT);
+            self.scroll_into(id, area, room, from.max(0.0), to);
         }
 
         // What is inside comes first: it may scroll itself, or have changed how
@@ -604,6 +621,31 @@ mod tests {
         let [above, last, edge] = ink(5);
         assert_eq!(above, 255);
         assert!(last < 130 && edge < 30, "{last} {edge}");
+    }
+
+    #[test]
+    fn a_part_that_is_right_at_an_edge_does_not_fade() {
+        let mut bench = Bench::new(50, 100);
+        let area = Rect::new(0.0, 0.0, 50.0, 100.0);
+        let mut edges = |part: Rect, share: f32| {
+            bench.target.reset(50, 100);
+            bench.paint(|ui| {
+                ui.start_scrolled(Id::new("ink"), area, 150.0);
+                let part = Some((part, share));
+                ui.scroll_around(Id::new("ink"), area, 300.0, part, |ui, whole| {
+                    ui.canvas.rect(whole, oriel_draw::Color::WHITE);
+                });
+            });
+            [1, 98].map(|y: usize| bench.target.row(y)[10] >> 24)
+        };
+        let part = |from: f32, to: f32| Rect::new(0.0, from, 50.0, to - from);
+        assert_eq!(edges(part(100.0, 200.0), 1.0), [255; 2]);
+        let [top, bottom] = edges(part(100.0, 160.0), 1.0);
+        assert!(top == 255 && bottom < 30, "{top} {bottom}");
+        assert!(edges(part(40.0, 260.0), 1.0).iter().all(|ink| *ink < 30));
+        let half = edges(part(100.0, 200.0), 0.5);
+        assert!(half.iter().all(|ink| (10..60).contains(ink)), "{half:?}");
+        assert!(edges(part(100.0, 200.0), 0.0).iter().all(|ink| *ink < 30));
     }
 
     #[test]

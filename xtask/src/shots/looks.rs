@@ -12,8 +12,8 @@ use oriel_core::{
     media::MediaState,
     notes::{Note, Notes},
     settings::{
-        Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, Numbers, OpenOn,
-        SECTIONS, Shape, Tint, Visualizer,
+        Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, Motion, Numbers,
+        OpenOn, SECTIONS, Shape, Tint, Visualizer,
     },
     sound::Sound,
     stats::DiskInfo,
@@ -78,6 +78,7 @@ pub(super) const LIMITED: &[&str] = &[
     "closed-speakers",
     "timers-rounds",
     "settings-panel",
+    "settings-colour",
     "welcome",
     "translate-old",
     "notes-list",
@@ -824,6 +825,18 @@ pub(super) const LOOKS: &[Shot] = &[
             press(shell, state, Key::Backspace, now);
         }
     }),
+    Shot::new("settings-colour", 360.0, SETTINGS).then(pick_color),
+    Shot::new("settings-colour-light", 360.0, SETTINGS)
+        .with(light)
+        .then(pick_color),
+    Shot::new("settings-colour-low", 300.0, SETTINGS)
+        .with(|state| {
+            narrow(state);
+            notch(state);
+            state.settings.panel.height = 80.0;
+            state.settings.appearance.motion = Motion::Off;
+        })
+        .then(pick_color),
     Shot::new("settings-keys", 360.0, SETTINGS)
         .with(|state| {
             state.settings.shortcuts.hide = "Ctrl+Alt+Up".into();
@@ -996,6 +1009,18 @@ fn notch(state: &mut State) {
 
 fn narrow(state: &mut State) {
     state.settings.panel.width = 400.0;
+}
+
+/// Opens the picker of the accent colour.
+fn pick_color(shell: &mut Shell, state: &State, now: f64) {
+    type_in(shell, state, "accent colour", now);
+    let spoken = shell.spoken(state, now).unwrap_or_default();
+    let mut parts = spoken.parts.iter();
+    let swatch = parts.find(|part| part.name == "Pick a colour");
+    let swatch = swatch.expect("there is a colour").area.center();
+    let body = shell.body(now);
+    let at = (swatch.x - body.x, swatch.y - body.y);
+    click(shell, state, at, Button::Primary, now);
 }
 
 /// Does something with the timers as if it was `ago` milliseconds earlier.

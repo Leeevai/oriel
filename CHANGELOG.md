@@ -52,6 +52,9 @@ Versioning](https://semver.org/).
   went to.
 - The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.
 - *Quit*, below the general settings. Before, only the menu of the icon had it.
+- A colour picker. Click on a colour in the settings, and pull on the area and the bar below
+  it, or take one of the colours to begin with: those of the themes, of your other settings
+  and of what is playing. The whole panel follows at once. The arrow keys do the same.
 - Colours can be written like `#ff9f0a`, `fa0`, `rgb(255, 159, 10)` or `orange`, in the
   settings and with `oriel set`.
 - The arrow keys go along the files on the shelf, and <kbd>⌘</kbd><kbd>⌫</kbd>, or

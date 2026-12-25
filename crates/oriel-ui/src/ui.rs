@@ -10,7 +10,7 @@ use crate::{
     Button, Event, Key, Look, Pointer, backdrop,
     motion::{FRAME, Tween, next_frame},
     spoken::{FAR, Kind, Listing, Spoken, Wish},
-    widgets::{Changing, Editing, Marked, Menu, Offer, Recording, Scroll, Tip},
+    widgets::{Changing, Editing, Marked, Menu, Offer, Picker, Recording, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Paint, Picture, Point, Rect, Shape, TextStyle};
 use std::{
@@ -83,6 +83,7 @@ pub struct Memory {
     /// When widgets appeared.
     appeared: HashMap<Id, (f64, u32)>,
     pub(crate) changing: HashMap<Id, Changing>,
+    pub(crate) pickers: HashMap<Id, Picker>,
     /// Counts paint passes.
     pub(crate) frame: u32,
     pub(crate) scrolls: HashMap<Id, Scroll>,
@@ -112,11 +113,14 @@ pub struct Memory {
     order: Vec<Id>,
     /// Whether the keyboard just went to that widget.
     arrives: bool,
-    /// Where that is, so that a list can bring it into sight.
+    /// What a list should bring into sight.
     pub(crate) arrival: Option<Rect>,
     /// What the last pass wrote down for a screen reader.
     pub(crate) spoken: Option<Spoken>,
 }
+
+/// How much is shown next to what the keyboard went to. Any row is less than that.
+pub(crate) const NEXT: f32 = 48.0;
 
 /// Covers any screen.
 pub(crate) const EVERYWHERE: Rect = Rect::new(-1e5, -1e5, 2e5, 2e5);
@@ -333,6 +337,11 @@ impl<'a> Ui<'a> {
         !self.clip.inset(-reach).intersect(area).is_empty()
     }
 
+    /// The area in which widgets can be seen.
+    pub(crate) fn sight(&self) -> Rect {
+        self.clip
+    }
+
     /// Where something is once all of it can be seen, for what is on its way there.
     pub(crate) fn in_sight(&self, area: Rect) -> Rect {
         let clip = self.clip;
@@ -503,7 +512,8 @@ impl<'a> Ui<'a> {
         }
         response.focused = self.memory.keyed() == Some(id);
         if response.focused && !self.painting && std::mem::take(&mut self.memory.arrives) {
-            self.memory.arrival = Some(area);
+            // What comes next should be seen too.
+            self.memory.arrival = Some(area.inset(-NEXT));
         }
     }
 
@@ -517,7 +527,7 @@ impl<'a> Ui<'a> {
         let Some(focus) = self.wished(id, lead) else {
             return;
         };
-        self.memory.arrival = Some(area);
+        self.memory.arrival = Some(area.inset(-NEXT));
         if focus && self.memory.keyed() != Some(id) {
             self.memory.editing = None;
             self.memory.recording = None;
@@ -690,6 +700,9 @@ impl<'a> Ui<'a> {
             self.memory.tweens.retain(|_, (_, used)| *used == frame);
             self.memory.appeared.retain(|_, (_, used)| *used == frame);
             self.memory.changing.retain(|_, text| text.frame == frame);
+            self.memory
+                .pickers
+                .retain(|_, picker| picker.frame == frame);
             self.memory.frame = frame.wrapping_add(1);
         }
     }

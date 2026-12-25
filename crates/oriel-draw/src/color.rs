@@ -157,6 +157,28 @@ impl Color {
         Self::rgb(channel(0.0), channel(8.0), channel(4.0))
     }
 
+    /// Hue in degrees, then saturation and brightness from 0 to 1. Unlike the lightness
+    /// of [`to_hsl`](Self::to_hsl), full brightness is the colour at its strongest.
+    pub fn to_hsv(self) -> [f32; 3] {
+        let [r, g, b] = [self.r, self.g, self.b].map(|c| f32::from(c) / 255.0);
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let [hue, ..] = self.to_hsl();
+        let saturation = if max > 0.0 { (max - min) / max } else { 0.0 };
+        [hue, saturation, max]
+    }
+
+    /// An opaque colour from hue in degrees, saturation and brightness.
+    pub fn from_hsv(hue: f32, saturation: f32, brightness: f32) -> Self {
+        let brightness = brightness.clamp(0.0, 1.0);
+        let reach = saturation.clamp(0.0, 1.0) * brightness;
+        let channel = |offset: f32| {
+            let k = (offset + hue.rem_euclid(360.0) / 60.0) % 6.0;
+            let c = brightness - reach * k.min(4.0 - k).clamp(0.0, 1.0);
+            (c * 255.0).round() as u8
+        };
+        Self::rgb(channel(5.0), channel(3.0), channel(1.0))
+    }
+
     /// The same colour with its lightness kept between `low` and `high`.
     pub fn with_lightness(self, low: f32, high: f32) -> Self {
         let [hue, saturation, lightness] = self.to_hsl();
@@ -249,6 +271,23 @@ mod tests {
         ] {
             let [h, s, l] = color.to_hsl();
             assert_eq!(Color::from_hsl(h, s, l), color);
+        }
+    }
+
+    #[test]
+    fn hsv_round_trips() {
+        assert_eq!(Color::rgb(255, 0, 0).to_hsv(), [0.0, 1.0, 1.0]);
+        assert_eq!(Color::rgb(0, 0, 128).to_hsv()[..2], [240.0, 1.0]);
+        assert_eq!(Color::WHITE.to_hsv(), [0.0, 0.0, 1.0]);
+        assert_eq!(Color::BLACK.to_hsv(), [0.0, 0.0, 0.0]);
+        assert_eq!(Color::from_hsv(360.0, 1.0, 1.0), Color::rgb(255, 0, 0));
+        let steps = || (0..=255_u8).step_by(15);
+        for (r, g, b) in
+            steps().flat_map(|r| steps().flat_map(move |g| steps().map(move |b| (r, g, b))))
+        {
+            let color = Color::rgb(r, g, b);
+            let [hue, saturation, brightness] = color.to_hsv();
+            assert_eq!(Color::from_hsv(hue, saturation, brightness), color);
         }
     }
 

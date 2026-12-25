@@ -104,6 +104,11 @@ pub const THEMES: &[Theme] = &[
 ];
 
 impl Theme {
+    /// Its accent colour while nothing plays.
+    pub fn accent(&self) -> &'static str {
+        self.accent
+    }
+
     /// Changes what belongs to it.
     pub fn apply(&self, to: &mut Appearance) {
         to.background = self.background;

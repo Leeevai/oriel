@@ -81,6 +81,18 @@ pub struct Number {
     pub step: f32,
 }
 
+impl Number {
+    /// A share between 0 and 1 in whole percent.
+    pub(crate) fn percent(share: f32) -> Self {
+        Self {
+            now: (100.0 * share).round(),
+            least: 0.0,
+            most: 100.0,
+            step: 1.0,
+        }
+    }
+}
+
 /// Something that a screen reader can read or use.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {

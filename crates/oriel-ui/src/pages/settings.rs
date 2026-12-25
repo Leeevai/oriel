@@ -1,5 +1,7 @@
 //! Everything that can be changed, section by section.
 
+mod color;
+
 use super::{Local, about, themes};
 use crate::{
     Action, Event, Id, Key, Pointer, Response, State, Ui,
@@ -11,7 +13,7 @@ use crate::{
 use oriel_core::settings::{
     self, Entry, Kind, SECTIONS, Section, Settings, Values, WORKED_ON, WORKED_ON_NAME,
 };
-use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
+use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 use serde_json::{Value, json};
 
 const SIDE: f32 = 134.0;
@@ -55,6 +57,7 @@ struct Group<'a> {
 }
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+    ui.leave_picker();
     let named = area.w >= NARROW;
     let mut side = area.cut_left(if named { SIDE * ui.look.room } else { 32.0 });
     area.cut_left(12.0);
@@ -309,7 +312,18 @@ fn entries(
             ui.start_scrolled(id, area, middle);
         }
     }
-    ui.scroll(id, area, all, |ui, full| {
+    let mut picked = None;
+    let mut y = 0.0;
+    for (group, heights) in groups.iter().zip(&heights) {
+        y += title(group);
+        for (entry, height) in group.entries.iter().zip(heights) {
+            let row = Rect::new(0.0, y, area.w, *height);
+            picked = picked.or_else(|| ui.around_picker(setting(entry), row));
+            y += height;
+        }
+        y += if heights.is_empty() { 0.0 } else { 10.0 };
+    }
+    ui.scroll_around(id, area, all, picked, |ui, full| {
         let mut y = full.y;
         for (group, heights) in groups.iter().zip(&heights) {
             if let Some(title) = group.title {
@@ -359,8 +373,10 @@ fn entries(
 }
 
 fn row_height(ui: &mut Ui, entry: &Entry, values: &Values, width: f32) -> f32 {
-    let Kind::Order(options) = entry.kind else {
-        return ROW;
+    let options = match entry.kind {
+        Kind::Order(options) => options,
+        Kind::Color => return ROW + ui.picker_height(setting(entry)),
+        _ => return ROW,
     };
     let value = values.get(entry.key).unwrap_or(&Value::Null);
     let chips = chips(ui, options, value, width - 2.0 * MARGIN);
@@ -400,6 +416,8 @@ fn draw_entry(
     let least = match entry.kind {
         Kind::Order(_) => 0.0,
         Kind::Toggle => 66.0,
+        // With the arrow that sets it back.
+        Kind::Color => color::width(ui) + 36.0,
         _ => 130.0,
     };
     let style = look.text(12.5);
@@ -412,7 +430,10 @@ fn draw_entry(
         let default = reset(ui, id, &mut line, entry, value);
         default.or_else(|| order(ui, id, inside, options, value, panel))
     } else {
-        let control = control(ui, id, &mut line, entry, value, state, &response);
+        let mut control = control(ui, id, &mut line, entry, value, state, &response);
+        if entry.kind == Kind::Color {
+            control = control.or_else(|| color::pick(ui, id, (row, ROW), entry, values, state));
+        }
         reset(ui, id, &mut line, entry, value).or(control)
     };
     if let Some(value) = changed {
@@ -504,7 +525,10 @@ fn control(
             ui.shortcut(id, place.centered(place.w, 25.0), keys, taken)
                 .map(Value::String)
         }
-        Kind::Color => color(ui, id, line.cut_right(112.0), entry, value),
+        Kind::Color => {
+            let place = line.cut_right(color::width(ui));
+            color::control(ui, id, place, entry, value)
+        }
         Kind::Order(_) => None,
         Kind::Font => typeface(ui, id, line, value),
         Kind::Text(hint) | Kind::List(hint) => {
@@ -596,23 +620,6 @@ fn as_typed(value: &Value) -> String {
         Value::String(text) => text.clone(),
         _ => String::new(),
     }
-}
-
-/// A swatch and the hex code, which can be typed.
-fn color(ui: &mut Ui, id: Id, mut area: Rect, entry: &Entry, value: &Value) -> Option<Value> {
-    let swatch = area.cut_right(26.0);
-    area.cut_right(6.0);
-    let look = ui.look;
-    let shown = value.as_str().and_then(Color::from_hex);
-    let shown = shown.unwrap_or(look.accent);
-    ui.canvas.rounded(swatch.centered(22.0, 22.0), 6.0, shown);
-    ui.canvas.outline(
-        oriel_draw::Shape::Rounded(swatch.centered(22.0, 22.0), 6.0.into()),
-        1.0,
-        look.line,
-    );
-    let field = area.cut_right(80.0).centered(80.0, 25.0);
-    written(ui, id, field, entry, value, "")
 }
 
 /// One of the options that can be turned on and put in an order.

@@ -212,6 +212,11 @@ one by what it does. Every change can be seen right away, and one click sets it 
 The twelve themes set colours, borders and glow together. Everything can be changed
 afterwards.
 
+A click on a colour opens a picker below it. Pull on the area for how strong and how bright
+the colour is, and on the bar for its hue, or take one of the colours at the bottom. The
+panel follows at once. You can also type a colour: `#ff9f0a`, `fa0`, `rgb(255, 159, 10)` or
+`orange`.
+
 ![The twelve themes](images/themes.webp)
 
 Oriel follows the wishes you have told your system: with less motion, things do not fly
@@ -238,13 +243,14 @@ These work while the panel has the keyboard:
 | <kbd>Tab</kbd> | <kbd>Tab</kbd> | The next button, then <kbd>Space</kbd> to press it |
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | Choose something in a list, and use it. A page without a list scrolls, also with <kbd>Page Up</kbd>, <kbd>Page Down</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> |
 | <kbd>←</kbd> <kbd>→</kbd> | <kbd>←</kbd> <kbd>→</kbd> | Move a slider or the position in the track, or go along the files on the shelf |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Change a colour in its picker, with <kbd>⇧</kbd> by ten steps |
 | <kbd>⌃</kbd><kbd>Enter</kbd> | <kbd>Menu</kbd> or <kbd>Shift</kbd><kbd>F10</kbd> | Everything a right-click offers for it |
 | <kbd>⇧</kbd><kbd>Enter</kbd> | <kbd>Shift</kbd><kbd>Enter</kbd> | Copy from the history without formatting |
 | <kbd>⌘</kbd><kbd>P</kbd> | <kbd>Ctrl</kbd><kbd>P</kbd> | Pin what is chosen in the history |
 | <kbd>⌘</kbd><kbd>⌫</kbd> | <kbd>Ctrl</kbd><kbd>⌫</kbd> | Delete it from the history, or take a file off the shelf |
 | <kbd>⌘</kbd><kbd>N</kbd> | <kbd>Ctrl</kbd><kbd>N</kbd> | A new note |
 | <kbd>⌘</kbd><kbd>F</kbd> | <kbd>Ctrl</kbd><kbd>F</kbd> | Search the settings |
-| <kbd>Esc</kbd> | <kbd>Esc</kbd> | Clear a search, then close the panel |
+| <kbd>Esc</kbd> | <kbd>Esc</kbd> | Close a colour picker, clear a search, then close the panel |
 
 The [command line](command-line.md) does the same things from scripts and from other
 programs.
