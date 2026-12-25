@@ -1,0 +1,490 @@
+//! Clipboard history: entries, deduplication, pinning and search.
+//!
+//! The history keeps entries in memory, newest first. Images are stored by
+//! the platform layer as files; the history only keeps their metadata and a
+//! small thumbnail so that an unbounded history stays cheap.
+
+use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use serde::{Deserialize, Serialize};
+
+use crate::paths::file_name;
+
+/// What a clipboard entry holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ClipContent {
+    Text {
+        text: String,
+    },
+    Image {
+        width: u32,
+        height: u32,
+        /// Size of the stored image file in bytes.
+        size: u64,
+        /// Path of the stored image file.
+        path: String,
+        /// Small preview as a `data:` URL.
+        thumbnail: String,
+        /// Hash of the raw image bytes, computed by whoever stored the file.
+        digest: u64,
+    },
+    Files {
+        paths: Vec<String>,
+    },
+}
+
+impl ClipContent {
+    /// A stable hash used to detect duplicates.
+    pub fn digest(&self) -> u64 {
+        match self {
+            ClipContent::Text { text } => {
+                let mut hasher = DefaultHasher::new();
+                "text".hash(&mut hasher);
+                text.hash(&mut hasher);
+                hasher.finish()
+            }
+            ClipContent::Image { digest, .. } => *digest,
+            ClipContent::Files { paths } => {
+                let mut hasher = DefaultHasher::new();
+                "files".hash(&mut hasher);
+                paths.hash(&mut hasher);
+                hasher.finish()
+            }
+        }
+    }
+
+    /// A short, single-line description for lists.
+    pub fn preview(&self, max_chars: usize) -> String {
+        match self {
+            ClipContent::Text { text } => {
+                let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let mut out: String = collapsed.chars().take(max_chars).collect();
+                if collapsed.chars().count() > max_chars {
+                    out.push('…');
+                }
+                out
+            }
+            ClipContent::Image { width, height, .. } => format!("Image {width}×{height}"),
+            ClipContent::Files { paths } => match paths.as_slice() {
+                [] => "No files".to_string(),
+                [one] => file_name(one),
+                many => format!("{} files", many.len()),
+            },
+        }
+    }
+
+    /// Whether the content is empty and should not be recorded.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            ClipContent::Text { text } => text.trim().is_empty(),
+            ClipContent::Image { width, height, .. } => *width == 0 || *height == 0,
+            ClipContent::Files { paths } => paths.is_empty(),
+        }
+    }
+
+    /// Whether `query` (case-insensitive) occurs in the content.
+    pub fn matches(&self, query: &str) -> bool {
+        let query = query.to_lowercase();
+        match self {
+            ClipContent::Text { text } => text.to_lowercase().contains(&query),
+            ClipContent::Image { .. } => "image".contains(&query),
+            ClipContent::Files { paths } => paths.iter().any(|p| p.to_lowercase().contains(&query)),
+        }
+    }
+}
+
+/// One item in the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipEntry {
+    pub id: u64,
+    pub content: ClipContent,
+    /// Unix milliseconds when the entry was first captured.
+    pub created: u64,
+    /// Unix milliseconds when the entry was last captured or copied back.
+    pub last_used: u64,
+    pub pinned: bool,
+    /// Application the content came from, when known.
+    pub source_app: Option<String>,
+    pub preview: String,
+    #[serde(skip)]
+    pub digest: u64,
+}
+
+/// Number of characters kept in previews.
+pub const PREVIEW_CHARS: usize = 160;
+
+/// Newest-first clipboard history with optional size cap.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ClipboardHistory {
+    entries: VecDeque<ClipEntry>,
+    next_id: u64,
+    /// Maximum number of unpinned entries kept; `0` means unlimited.
+    max_entries: usize,
+}
+
+/// What happened when content was pushed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Push {
+    /// A new entry was created.
+    Added(u64),
+    /// An existing entry with the same content moved to the front.
+    Refreshed(u64),
+    /// The content was empty and ignored.
+    Ignored,
+}
+
+impl ClipboardHistory {
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            entries: VecDeque::new(),
+            next_id: 1,
+            max_entries,
+        }
+    }
+
+    /// Records `content`, deduplicating against existing entries.
+    pub fn push(&mut self, content: ClipContent, source_app: Option<String>, now: u64) -> Push {
+        if content.is_empty() {
+            return Push::Ignored;
+        }
+        let digest = content.digest();
+        if let Some(index) = self.entries.iter().position(|e| e.digest == digest) {
+            let mut entry = self.entries.remove(index).expect("index from position");
+            entry.last_used = now;
+            if entry.source_app.is_none() {
+                entry.source_app = source_app;
+            }
+            let id = entry.id;
+            self.entries.push_front(entry);
+            return Push::Refreshed(id);
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let preview = content.preview(PREVIEW_CHARS);
+        self.entries.push_front(ClipEntry {
+            id,
+            content,
+            created: now,
+            last_used: now,
+            pinned: false,
+            source_app,
+            preview,
+            digest,
+        });
+        self.trim();
+        Push::Added(id)
+    }
+
+    /// Drops the oldest unpinned entries beyond the cap.
+    fn trim(&mut self) {
+        if self.max_entries == 0 {
+            return;
+        }
+        let mut unpinned = self.entries.iter().filter(|e| !e.pinned).count();
+        while unpinned > self.max_entries {
+            if let Some(index) = self.entries.iter().rposition(|e| !e.pinned) {
+                self.entries.remove(index);
+                unpinned -= 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// Changes the cap and trims if needed.
+    pub fn set_max_entries(&mut self, max_entries: usize) {
+        self.max_entries = max_entries;
+        self.trim();
+    }
+
+    pub fn max_entries(&self) -> usize {
+        self.max_entries
+    }
+
+    pub fn get(&self, id: u64) -> Option<&ClipEntry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// Marks an entry as used now and moves it to the front.
+    pub fn touch(&mut self, id: u64, now: u64) -> bool {
+        let Some(index) = self.entries.iter().position(|e| e.id == id) else {
+            return false;
+        };
+        let mut entry = self.entries.remove(index).expect("index from position");
+        entry.last_used = now;
+        self.entries.push_front(entry);
+        true
+    }
+
+    pub fn remove(&mut self, id: u64) -> Option<ClipEntry> {
+        let index = self.entries.iter().position(|e| e.id == id)?;
+        self.entries.remove(index)
+    }
+
+    pub fn set_pinned(&mut self, id: u64, pinned: bool) -> bool {
+        match self.entries.iter_mut().find(|e| e.id == id) {
+            Some(entry) => {
+                entry.pinned = pinned;
+                self.trim();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Removes every entry, or every unpinned entry when `keep_pinned` is set.
+    /// Returns the removed entries so their files can be deleted.
+    pub fn clear(&mut self, keep_pinned: bool) -> Vec<ClipEntry> {
+        if keep_pinned {
+            let (kept, removed): (Vec<_>, Vec<_>) = self.entries.drain(..).partition(|e| e.pinned);
+            self.entries = kept.into();
+            removed
+        } else {
+            self.entries.drain(..).collect()
+        }
+    }
+
+    /// Entries newest first; with `pinned_first`, pinned entries come before the rest.
+    pub fn entries(&self, pinned_first: bool) -> Vec<&ClipEntry> {
+        let mut out: Vec<&ClipEntry> = self.entries.iter().collect();
+        if pinned_first {
+            out.sort_by_key(|e| !e.pinned);
+        }
+        out
+    }
+
+    /// Entries whose content or source app matches `query`, newest first.
+    pub fn search(&self, query: &str, pinned_first: bool) -> Vec<&ClipEntry> {
+        let query = query.trim();
+        if query.is_empty() {
+            return self.entries(pinned_first);
+        }
+        let lowered = query.to_lowercase();
+        self.entries(pinned_first)
+            .into_iter()
+            .filter(|e| {
+                e.content.matches(query)
+                    || e.source_app
+                        .as_deref()
+                        .is_some_and(|app| app.to_lowercase().contains(&lowered))
+            })
+            .collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &ClipEntry> {
+        self.entries.iter()
+    }
+
+    /// Recomputes digests after deserialization, since they are not stored.
+    pub fn rehash(&mut self) {
+        for entry in &mut self.entries {
+            entry.digest = entry.content.digest();
+        }
+        let max_id = self.entries.iter().map(|e| e.id).max().unwrap_or(0);
+        if self.next_id <= max_id {
+            self.next_id = max_id + 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(s: &str) -> ClipContent {
+        ClipContent::Text { text: s.into() }
+    }
+
+    fn files(paths: &[&str]) -> ClipContent {
+        ClipContent::Files {
+            paths: paths.iter().map(|p| p.to_string()).collect(),
+        }
+    }
+
+    fn image(digest: u64) -> ClipContent {
+        ClipContent::Image {
+            width: 10,
+            height: 20,
+            size: 100,
+            path: format!("/tmp/{digest}.png"),
+            thumbnail: "data:image/png;base64,AA==".into(),
+            digest,
+        }
+    }
+
+    #[test]
+    fn push_adds_newest_first() {
+        let mut h = ClipboardHistory::new(0);
+        assert_eq!(h.push(text("one"), None, 1), Push::Added(1));
+        assert_eq!(h.push(text("two"), None, 2), Push::Added(2));
+        let ids: Vec<u64> = h.iter().map(|e| e.id).collect();
+        assert_eq!(ids, vec![2, 1]);
+    }
+
+    #[test]
+    fn push_ignores_empty_content() {
+        let mut h = ClipboardHistory::new(0);
+        assert_eq!(h.push(text("   \n"), None, 1), Push::Ignored);
+        assert_eq!(h.push(files(&[]), None, 1), Push::Ignored);
+        assert!(h.is_empty());
+    }
+
+    #[test]
+    fn duplicates_move_to_front_and_keep_their_id() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("one"), None, 1);
+        h.push(text("two"), None, 2);
+        assert_eq!(
+            h.push(text("one"), Some("Notes".into()), 3),
+            Push::Refreshed(1)
+        );
+        let front = h.iter().next().unwrap();
+        assert_eq!(front.id, 1);
+        assert_eq!(front.created, 1);
+        assert_eq!(front.last_used, 3);
+        assert_eq!(front.source_app.as_deref(), Some("Notes"));
+        assert_eq!(h.len(), 2);
+    }
+
+    #[test]
+    fn images_deduplicate_by_digest() {
+        let mut h = ClipboardHistory::new(0);
+        assert_eq!(h.push(image(7), None, 1), Push::Added(1));
+        assert_eq!(h.push(image(7), None, 2), Push::Refreshed(1));
+        assert_eq!(h.push(image(8), None, 3), Push::Added(2));
+    }
+
+    #[test]
+    fn cap_drops_oldest_unpinned() {
+        let mut h = ClipboardHistory::new(2);
+        h.push(text("a"), None, 1);
+        h.push(text("b"), None, 2);
+        h.push(text("c"), None, 3);
+        let previews: Vec<&str> = h.iter().map(|e| e.preview.as_str()).collect();
+        assert_eq!(previews, vec!["c", "b"]);
+    }
+
+    #[test]
+    fn pinned_entries_survive_the_cap() {
+        let mut h = ClipboardHistory::new(2);
+        h.push(text("a"), None, 1);
+        assert!(h.set_pinned(1, true));
+        h.push(text("b"), None, 2);
+        h.push(text("c"), None, 3);
+        h.push(text("d"), None, 4);
+        let previews: Vec<&str> = h.iter().map(|e| e.preview.as_str()).collect();
+        assert_eq!(previews, vec!["d", "c", "a"]);
+    }
+
+    #[test]
+    fn unlimited_history_keeps_everything() {
+        let mut h = ClipboardHistory::new(0);
+        for i in 0..1000 {
+            h.push(text(&format!("entry {i}")), None, i);
+        }
+        assert_eq!(h.len(), 1000);
+        h.set_max_entries(10);
+        assert_eq!(h.len(), 10);
+    }
+
+    #[test]
+    fn remove_and_get() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("a"), None, 1);
+        assert!(h.get(1).is_some());
+        assert!(h.remove(1).is_some());
+        assert!(h.get(1).is_none());
+        assert!(h.remove(1).is_none());
+        assert!(!h.set_pinned(1, true));
+    }
+
+    #[test]
+    fn touch_moves_to_front() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("a"), None, 1);
+        h.push(text("b"), None, 2);
+        assert!(h.touch(1, 9));
+        assert_eq!(h.iter().next().unwrap().id, 1);
+        assert_eq!(h.get(1).unwrap().last_used, 9);
+        assert!(!h.touch(42, 9));
+    }
+
+    #[test]
+    fn clear_can_keep_pinned() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("a"), None, 1);
+        h.push(text("b"), None, 2);
+        h.set_pinned(2, true);
+        let removed = h.clear(true);
+        assert_eq!(removed.len(), 1);
+        assert_eq!(h.len(), 1);
+        assert_eq!(h.clear(false).len(), 1);
+        assert!(h.is_empty());
+    }
+
+    #[test]
+    fn entries_can_put_pinned_first() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("a"), None, 1);
+        h.push(text("b"), None, 2);
+        h.push(text("c"), None, 3);
+        h.set_pinned(1, true);
+        let plain: Vec<u64> = h.entries(false).iter().map(|e| e.id).collect();
+        assert_eq!(plain, vec![3, 2, 1]);
+        let pinned: Vec<u64> = h.entries(true).iter().map(|e| e.id).collect();
+        assert_eq!(pinned, vec![1, 3, 2]);
+    }
+
+    #[test]
+    fn search_is_case_insensitive_and_covers_sources() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("Hello World"), Some("Safari".into()), 1);
+        h.push(files(&["/Users/me/Report.PDF"]), None, 2);
+        h.push(image(1), None, 3);
+        assert_eq!(h.search("world", false).len(), 1);
+        assert_eq!(h.search("report", false).len(), 1);
+        assert_eq!(h.search("safari", false).len(), 1);
+        assert_eq!(h.search("IMAGE", false).len(), 1);
+        assert_eq!(h.search("nothing", false).len(), 0);
+        assert_eq!(h.search("  ", false).len(), 3);
+    }
+
+    #[test]
+    fn previews_are_short_single_lines() {
+        let long = "word ".repeat(100);
+        let content = text(&long);
+        let preview = content.preview(PREVIEW_CHARS);
+        assert!(preview.ends_with('…'));
+        assert_eq!(preview.chars().count(), PREVIEW_CHARS + 1);
+        assert_eq!(text("a\n\n  b\tc").preview(10), "a b c");
+        assert_eq!(image(1).preview(10), "Image 10×20");
+        assert_eq!(files(&["/a/b/c.txt"]).preview(10), "c.txt");
+        assert_eq!(files(&["C:\\x\\y.doc"]).preview(10), "y.doc");
+        assert_eq!(files(&["/a", "/b"]).preview(10), "2 files");
+    }
+
+    #[test]
+    fn serialization_round_trips_and_rehashes() {
+        let mut h = ClipboardHistory::new(5);
+        h.push(text("a"), None, 1);
+        h.push(files(&["/x"]), None, 2);
+        let json = serde_json::to_string(&h).unwrap();
+        let mut back: ClipboardHistory = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back.iter().next().unwrap().digest, 0);
+        back.rehash();
+        assert_eq!(back.push(text("a"), None, 3), Push::Refreshed(1));
+        assert_eq!(back.push(text("b"), None, 4), Push::Added(3));
+    }
+}

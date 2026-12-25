@@ -4,6 +4,7 @@
 //! model shared by the system integrations and the interface, and the logic
 //! around it, so that all of it can be unit tested on any machine.
 
+pub mod clipboard;
 pub mod format;
 pub mod media;
 pub mod paths;
