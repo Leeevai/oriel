@@ -1,0 +1,62 @@
+# The command line
+
+`oriel` starts Oriel, or opens its panel if it runs already. With a command, it talks to the
+Oriel that runs, so scripts, other programs and the shortcuts of your desktop can use it.
+
+| Command | What it does |
+| --- | --- |
+| `oriel toggle` | Open the panel, or close it |
+| `oriel show [PAGE]` | Open the panel, on a page such as `clipboard`, `stats` or `settings` |
+| `oriel hide` | Take Oriel off the screen, or bring it back |
+| `oriel quit` | End Oriel |
+| `oriel play`, `pause`, `play-pause` | Go on with what plays, or stop it |
+| `oriel next`, `previous` | Go to another track |
+| `oriel add FILE...` | Put files on the shelf |
+| `oriel timer TEXT` | Start a countdown, such as `oriel timer tea 4 min` |
+| `oriel translate [TEXT]` | Translate a text, or what was copied last |
+| `oriel get [KEY]` | Say what a [setting](settings.md) is, or what all of them are |
+| `oriel set KEY VALUE` | Change a setting |
+| `oriel reset KEY` | Give a setting its default |
+| `oriel theme NAME` | Put on a theme |
+| `oriel path [NAME]` | Say where the settings, data, cache or notes are |
+| `oriel help`, `version` | Say this, or which version it is |
+
+`get`, `set`, `reset`, `theme` and `path` also work while Oriel does not run.
+
+## Where it is
+
+- **macOS:** inside of the application. Give it a short name once:
+
+  ```bash
+  sudo ln -s /Applications/Oriel.app/Contents/MacOS/oriel /usr/local/bin/oriel
+  ```
+
+- **Linux:** `/usr/bin/oriel` from the package, `~/.local/bin/oriel` from the archive.
+- **Windows:** `oriel.exe` in the folder where you put it.
+
+## Examples
+
+Put the newest screenshot on the shelf:
+
+```bash
+oriel add "$(ls -t ~/Desktop/*.png | head -1)"
+```
+
+Another look in the evening:
+
+```bash
+oriel theme Midnight
+oriel set appearance.accent "#ff9f0a"
+oriel set appearance.accent_from custom
+```
+
+Say when something long is done:
+
+```bash
+make && oriel timer "Done 1 s"
+```
+
+## When something goes wrong
+
+`oriel --trace` starts Oriel and has it say what it hears and does. These lines help in a
+bug report. They contain the titles of what plays, but not what you copy.
