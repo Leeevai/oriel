@@ -690,7 +690,9 @@ impl Panel {
 
     /// Goes to another page with the keyboard.
     fn press_keys(&mut self, ui: &mut Ui, state: &State) {
-        let Some(Event::Key { key, held }) = ui.event else {
+        // An open menu shows some of these keys, so they work there as well.
+        let event = ui.event.as_ref().or(ui.kept.as_ref());
+        let Some(&Event::Key { key, held }) = event else {
             return;
         };
         if ui.memory.recording.is_some() {
@@ -708,6 +710,10 @@ impl Panel {
             _ => return,
         };
         ui.event = None;
+        if ui.kept.take().is_some() {
+            (ui.memory.menu, ui.memory.again) = (None, true);
+            ui.redraw_everything();
+        }
         if let Some(view) = view {
             self.local.starts_search = true;
             self.turn_to(ui, state, view);

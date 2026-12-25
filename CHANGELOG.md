@@ -90,6 +90,8 @@ Versioning](https://semver.org/).
   guide](docs/guide.md#screen-readers) says what works. Nobody who uses no screen reader
   pays for it.
 - The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.
+- <kbd>⌘</kbd><kbd>1</kbd> to <kbd>9</kbd> and <kbd>Ctrl</kbd><kbd>Tab</kbd> lead to other
+  pages from an open menu as well.
 - *Quit*, below the general settings. Before, only the menu of the icon had it.
 - A colour picker. Click on a colour in the settings, and pull on the area and the bar below
   it, or take one of the colours to begin with: those of the themes, of your other settings

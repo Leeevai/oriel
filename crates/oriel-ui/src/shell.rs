@@ -957,6 +957,19 @@ mod tests {
     }
 
     #[test]
+    fn keys_lead_to_pages_from_an_open_menu() {
+        let mut desk = Desk::new(Settings::default());
+        desk.show(Page::Translate);
+        desk.wait(1.0);
+        let body = desk.shell.body(desk.now);
+        desk.click(body.x + 40.0, 58.0);
+        assert!(desk.shell.memory.menu.is_some());
+        desk.choose('2');
+        assert!(desk.shell.memory.menu.is_none());
+        assert_eq!(desk.shell.view(), View::all(&desk.state)[1]);
+    }
+
+    #[test]
     fn pointing_at_the_shape_opens_the_panel() {
         let mut desk = Desk::new(Settings::default());
         desk.paint();
