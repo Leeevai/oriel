@@ -100,6 +100,46 @@ impl Color {
             Self::WHITE
         }
     }
+
+    /// Hue in degrees, then saturation and lightness from 0 to 1.
+    pub fn to_hsl(self) -> [f32; 3] {
+        let [r, g, b] = [self.r, self.g, self.b].map(|c| f32::from(c) / 255.0);
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let lightness = (max + min) / 2.0;
+        let spread = max - min;
+        if spread == 0.0 {
+            return [0.0, 0.0, lightness];
+        }
+        let saturation = spread / (1.0 - (2.0 * lightness - 1.0).abs());
+        let sector = if max == r {
+            ((g - b) / spread).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / spread + 2.0
+        } else {
+            (r - g) / spread + 4.0
+        };
+        [sector * 60.0, saturation.min(1.0), lightness]
+    }
+
+    /// An opaque colour from hue in degrees, saturation and lightness.
+    pub fn from_hsl(hue: f32, saturation: f32, lightness: f32) -> Self {
+        let lightness = lightness.clamp(0.0, 1.0);
+        let reach = saturation.clamp(0.0, 1.0) * lightness.min(1.0 - lightness);
+        let channel = |offset: f32| {
+            let k = (offset + hue.rem_euclid(360.0) / 30.0) % 12.0;
+            let c = lightness - reach * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
+            (c * 255.0).round() as u8
+        };
+        Self::rgb(channel(0.0), channel(8.0), channel(4.0))
+    }
+
+    /// The same colour with its lightness kept between `low` and `high`.
+    pub fn with_lightness(self, low: f32, high: f32) -> Self {
+        let [hue, saturation, lightness] = self.to_hsl();
+        let color = Self::from_hsl(hue, saturation, lightness.clamp(low, high));
+        Self { a: self.a, ..color }
+    }
 }
 
 #[cfg(test)]
@@ -153,5 +193,31 @@ mod tests {
         assert!(Color::WHITE.luminance() > 0.999);
         assert_eq!(Color::rgb(255, 214, 10).readable(), Color::BLACK);
         assert_eq!(Color::rgb(10, 132, 255).readable(), Color::WHITE);
+    }
+
+    #[test]
+    fn converts_primary_colours_to_hsl() {
+        assert_eq!(Color::rgb(255, 0, 0).to_hsl(), [0.0, 1.0, 0.5]);
+        assert_eq!(Color::rgb(0, 255, 0).to_hsl(), [120.0, 1.0, 0.5]);
+        assert_eq!(Color::rgb(0, 0, 255).to_hsl(), [240.0, 1.0, 0.5]);
+        assert_eq!(Color::WHITE.to_hsl(), [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn hsl_round_trips() {
+        for color in [
+            Color::rgb(12, 200, 99),
+            Color::rgb(250, 3, 180),
+            Color::rgb(7, 7, 8),
+        ] {
+            let [h, s, l] = color.to_hsl();
+            assert_eq!(Color::from_hsl(h, s, l), color);
+        }
+    }
+
+    #[test]
+    fn lightness_can_be_limited() {
+        let dark = Color::rgba(20, 0, 0, 40).with_lightness(0.5, 1.0);
+        assert_eq!(dark, Color::rgba(255, 0, 0, 40));
     }
 }
