@@ -12,7 +12,9 @@ mod media;
 mod pictures;
 mod preferences;
 mod programs;
+mod registry;
 mod screens;
+mod session;
 mod share;
 mod surface;
 mod window;
@@ -431,7 +433,7 @@ impl Host for WinHost {
     fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
 
     fn boot_id(&self) -> String {
-        String::new()
+        session::name()
     }
 
     fn copy(&mut self, clip: &Clip) {
