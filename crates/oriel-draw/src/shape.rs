@@ -181,6 +181,10 @@ impl Silhouette {
     /// Writes the coverage of row `y`, one byte per pixel of
     /// [`bounds`](Self::bounds), and returns the part that is fully covered.
     pub fn row(&self, y: i32, cover: &mut [u8]) -> Range<usize> {
+        if y < self.body.y0 || y >= self.body.y1 {
+            cover.fill(0);
+            return 0..0;
+        }
         let flare = self.flare.size;
         let (left, rest) = cover.split_at_mut(flare);
         let (body, right) = rest.split_at_mut(self.body.width());

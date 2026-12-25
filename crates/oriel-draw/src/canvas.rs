@@ -227,7 +227,11 @@ impl<'a> Canvas<'a> {
                 let round = self.corner(round, limit - thinner);
                 let flare = (flare * self.scale).min(height) + thinner;
                 Silhouette {
-                    body: outer.grown(-inset),
+                    // The top edge belongs to the screen, so it moves away instead.
+                    body: PxRect {
+                        y0: outer.y0 - inset,
+                        ..outer.grown(-inset)
+                    },
                     corners: [square.clone(), square, round.clone(), round],
                     flare: self.corner(flare, height + thinner),
                 }
@@ -415,5 +419,22 @@ mod tests {
         let map = draw(2.0, |canvas| canvas.circle(Point::new(5.0, 5.0), 4.0, RED));
         assert_eq!(drawn(&map), PxRect::new(2, 2, 18, 18));
         assert_eq!(map.row(2)[2], 0);
+    }
+
+    #[test]
+    fn the_edge_of_the_screen_has_no_outline() {
+        let shape = Shape::Notch {
+            body: Rect::new(5.0, 0.0, 10.0, 12.0),
+            flare: 4.0,
+            radius: 4.0,
+        };
+        let map = draw(1.0, |canvas| canvas.outline(shape, 1.0, RED));
+        assert_eq!(map.row(0)[10], 0, "nothing along the top");
+        assert_eq!(map.row(6)[5] >> 24, 255, "the left side");
+        assert_eq!(map.row(6)[14] >> 24, 255, "the right side");
+        assert_eq!(map.row(11)[10] >> 24, 255, "the bottom");
+        assert_eq!(map.row(6)[10], 0, "nothing inside");
+        let mirrored = |row: &[u32]| row.iter().rev().copied().collect::<Vec<_>>();
+        assert!((0..20).all(|y| mirrored(map.row(y)) == map.row(y)));
     }
 }
