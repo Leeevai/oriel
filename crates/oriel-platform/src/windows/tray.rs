@@ -85,7 +85,10 @@ impl Tray {
 
     /// Puts the icon on the taskbar. Before there is one, this does nothing.
     pub fn show(&self) {
-        self.tell(NIM_ADD);
+        // While people log in, the taskbar can be too busy to answer in time.
+        if !self.tell(NIM_ADD) {
+            self.tell(NIM_ADD);
+        }
         self.tell(NIM_SETVERSION);
     }
 
@@ -100,7 +103,8 @@ impl Tray {
         }
     }
 
-    fn tell(&self, what: NOTIFY_ICON_MESSAGE) {
+    /// Tells the taskbar about the icon. Returns whether it took that.
+    fn tell(&self, what: NOTIFY_ICON_MESSAGE) -> bool {
         let mut name = [0; 128];
         for (to, unit) in name.iter_mut().zip("Oriel".encode_utf16()) {
             *to = unit;
@@ -118,7 +122,7 @@ impl Tray {
             },
             ..Default::default()
         };
-        unsafe { Shell_NotifyIconW(what, &about) }.ok().ok();
+        unsafe { Shell_NotifyIconW(what, &about) }.as_bool()
     }
 }
 
