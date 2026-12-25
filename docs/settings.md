@@ -173,6 +173,7 @@ A month at a glance, and what happens on its days.
 | **Calendar links**<br>Links to calendars, which most online calendars have in their settings, or files that end in .ics. | `calendar.links` | None | names separated by commas |
 | **Read links every**<br>How often links are read again. | `calendar.refresh` | 30 min | 5 to 720 min |
 | **Remind me before**<br>Say it before something begins. At 0, nothing is said. | `calendar.remind` | 5 min | 0 to 60 min |
+| **Sound**<br>Play a sound with the reminder. | `calendar.sound` | Off | `on`, `off` |
 | **Weeks begin on**<br>The day on which weeks begin. | `calendar.week_start` | As the system has it | `auto` (As the system has it), `monday` (Monday), `saturday` (Saturday), `sunday` (Sunday) |
 | **Numbers of weeks**<br>Show the numbers of the weeks in the year. | `calendar.week_numbers` | Off | `on`, `off` |
 

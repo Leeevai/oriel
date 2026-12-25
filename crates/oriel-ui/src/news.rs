@@ -20,6 +20,15 @@ pub enum News {
     Copied(String),
     /// A countdown, a round or a break is over.
     Timer(Over),
+    /// Something in a calendar begins soon.
+    Event {
+        /// What it is called.
+        title: String,
+        /// How many minutes are left.
+        minutes: u32,
+        /// Whether it is a call.
+        call: bool,
+    },
 }
 
 impl News {
@@ -30,6 +39,7 @@ impl News {
             Self::Power => None,
             Self::Copied(_) => Some(Page::Clipboard),
             Self::Timer(_) => Some(Page::Timers),
+            Self::Event { .. } => Some(Page::Calendar),
         }
     }
 }
@@ -107,6 +117,28 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
                 }
             };
             line(ui, row, icon, title, &more);
+        }
+        News::Event {
+            title,
+            minutes,
+            call,
+        } => {
+            let icon = if *call {
+                Icon::VideoCamera
+            } else {
+                Icon::CalendarBlank
+            };
+            let title = if title.is_empty() {
+                "Something begins"
+            } else {
+                title
+            };
+            let more = match minutes {
+                0 => "now".into(),
+                minutes => format!("in {minutes} min"),
+            };
+            let accent = ui.look.accent;
+            line(ui, row, (icon, accent), title, &more);
         }
     }
 }

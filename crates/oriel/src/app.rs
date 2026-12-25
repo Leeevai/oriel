@@ -6,7 +6,7 @@ use crate::{
     files::Kept,
     notes,
 };
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
 use oriel_core::{
     calendar::{self, Access, Event as Happening},
     clipboard::{ClipContent, ClipboardHistory, Push},
@@ -43,6 +43,8 @@ const POWER_SECONDS: f64 = 2.0;
 const RETRY_DELAY: f64 = 30.0;
 /// How long the end of a timer is announced, in seconds.
 const TIMER_SECONDS: f64 = 8.0;
+/// How long something that begins soon is announced, in seconds.
+const EVENT_SECONDS: f64 = 8.0;
 /// How long a copy is announced, in seconds.
 const COPIED_SECONDS: f64 = 1.5;
 /// What the calendar of the system is called among all of them.
@@ -105,6 +107,10 @@ pub struct App {
     asks_calendar: bool,
     /// The calendars that links lead to.
     feeds: Feeds,
+    /// When something begins that has to be said before, by the clock here.
+    upcoming: Option<NaiveDateTime>,
+    /// Everything that begins up to this time was said already.
+    reminded: Option<NaiveDateTime>,
 }
 
 impl App {
@@ -147,6 +153,8 @@ impl App {
             hidden: false,
             recording: false,
             asks_calendar: false,
+            upcoming: None,
+            reminded: None,
         }
     }
 
@@ -281,6 +289,7 @@ impl App {
         if wanted.calendar != self.watching.calendar {
             if wanted.calendar.is_none() {
                 self.state.agenda.remove(SYSTEM_CALENDAR);
+                self.look_ahead();
             }
             host.watch_calendar(wanted.calendar.clone());
         }
@@ -301,6 +310,7 @@ impl App {
             let is_known = |name: &str| name == SYSTEM_CALENDAR || feeds.has(name);
             self.state.agenda.keep(is_known);
             self.state.lost_calendars = feeds.lost(self.state.unix);
+            self.look_ahead();
         }
         if !self.resting {
             let days = calendar::known_range(self.state.time.date());
@@ -327,6 +337,7 @@ impl App {
         self.feeds.heard(link, kept, error, times);
         if let Ok(events) = events {
             self.state.agenda.set(link, events);
+            self.look_ahead();
         }
         self.state.lost_calendars = self.feeds.lost(self.state.unix);
     }
@@ -513,6 +524,7 @@ impl App {
         let answers = std::mem::take(&mut self.asks_calendar);
         if access != Access::Granted {
             self.state.agenda.remove(SYSTEM_CALENDAR);
+            self.look_ahead();
         } else if answers {
             self.state.settings.calendar.system = true;
             self.settings_file.changed(host.now() + SAVE_DELAY);
@@ -736,6 +748,59 @@ impl App {
         }
     }
 
+    /// Finds out what begins next.
+    fn look_ahead(&mut self) {
+        // What began already is no news, and neither is what was said.
+        let time = self.state.time;
+        let after = self.reminded.map_or(time, |reminded| reminded.max(time));
+        let next = self.state.agenda.next(after);
+        self.upcoming = next.first().map(|event| event.start);
+    }
+
+    /// When to say that something begins.
+    fn reminder(&self) -> Option<NaiveDateTime> {
+        let settings = &self.state.settings.calendar;
+        let ahead = TimeDelta::minutes(settings.remind.into());
+        let wanted = settings.enabled && settings.remind > 0 && !self.resting;
+        self.upcoming.filter(|_| wanted).map(|start| start - ahead)
+    }
+
+    /// Says what begins soon.
+    fn remind(&mut self, host: &mut dyn Host) {
+        let time = self.state.time;
+        if self.upcoming.is_some_and(|start| start <= time) {
+            // The computer slept through it.
+            self.look_ahead();
+        }
+        if self.reminder().is_none_or(|due| due > time) {
+            return;
+        }
+        let Some(start) = self.upcoming else {
+            return;
+        };
+        let events = self.state.agenda.next(start - TimeDelta::milliseconds(1));
+        let Some(first) = events.first() else {
+            return;
+        };
+        let title = match events.len() {
+            1 => first.title.clone(),
+            count => format!("{} and {} more", first.title, count - 1),
+        };
+        let left = (start - time).num_seconds().max(0);
+        let news = News::Event {
+            title,
+            minutes: u32::try_from((left + 59) / 60).unwrap_or(0),
+            call: events.iter().any(|event| event.is_call()),
+        };
+        self.reminded = Some(start);
+        self.look_ahead();
+        if self.state.settings.calendar.sound {
+            host.ring();
+        }
+        self.shell
+            .tell(&self.state, news, EVENT_SECONDS, host.now());
+    }
+
     /// When something has to happen next.
     fn next_wake(&self, now: f64) -> Option<f64> {
         let at = |unix: u64| now + unix.saturating_sub(self.state.unix) as f64 / 1000.0;
@@ -750,6 +815,10 @@ impl App {
             self.playing.due().map(at),
             self.state.timers.next_end(&plan).map(at),
             self.feeds.due().filter(|_| !self.resting).map(at),
+            self.reminder().map(|due| {
+                let left = (due - self.state.time).num_milliseconds().max(0);
+                now + left as f64 / 1000.0
+            }),
         ];
         wakes.into_iter().flatten().min_by(f64::total_cmp)
     }
@@ -921,6 +990,7 @@ impl Handler for App {
                 // It may have been turned off since.
                 if self.watching.calendar.is_some() {
                     self.state.agenda.set(SYSTEM_CALENDAR, events);
+                    self.look_ahead();
                 }
             }
             Message::Note(_) => {}
@@ -948,6 +1018,7 @@ impl Handler for App {
         let now = host.now();
         self.save_if_due(now);
         self.end_timers(host);
+        self.remind(host);
         if self.playing.settle(self.state.unix) {
             self.show_playing(host);
             self.shell.handle(&self.state, None, now);
@@ -1317,6 +1388,47 @@ mod tests {
         assert_eq!(app.feeds.due(), None);
         feed(&mut app, &mut host);
         assert!(!app.state.agenda.is_known(), "it comes too late");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn what_begins_soon_is_said_once() {
+        let (mut app, mut host, folder) = start("reminders");
+        app.state.settings.calendar.sound = true;
+        let time = app.state.time;
+        let event = |title: &str, minutes: i64| Happening {
+            title: title.into(),
+            start: time + TimeDelta::minutes(minutes),
+            end: time + TimeDelta::minutes(minutes + 30),
+            all_day: false,
+            place: String::new(),
+            link: String::new(),
+            color: None,
+        };
+        let events = vec![event("Over", -5), event("Soon", 3), event("Later", 60)];
+        app.watching.calendar = Some(calendar::known_range(time.date()));
+        app.state.settings.calendar.system = true;
+        app.message(&mut host, Message::Calendar(events));
+        let rings = |host: &Recorder| host.asked.iter().filter(|asked| *asked == "ring").count();
+        assert_eq!(rings(&host), 0);
+        assert_eq!(
+            app.next_wake(7.0),
+            Some(7.0),
+            "there are only 3 minutes left"
+        );
+        for _ in 0..3 {
+            app.wake(&mut host);
+            assert_eq!(rings(&host), 1);
+        }
+        let next = app.next_wake(0.0).unwrap();
+        assert!(next < 60.0, "the notice goes again");
+        assert_eq!(app.reminder(), Some(time + TimeDelta::minutes(55)));
+        // Nobody is there to hear it.
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert_eq!(app.reminder(), None);
+        app.message(&mut host, Message::System(SystemEvent::Active));
+        app.perform(&mut host, Action::Set("calendar.remind", 0.into()));
+        assert_eq!(app.reminder(), None);
         fs::remove_dir_all(folder).ok();
     }
 

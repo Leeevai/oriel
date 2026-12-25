@@ -19,6 +19,14 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-track", 100.0, None).then(|shell, state, now| {
         shell.tell(state, News::Track, 60.0, now);
     }),
+    Shot::new("closed-event", 100.0, None).then(|shell, state, now| {
+        let news = News::Event {
+            title: "Call with the lighthouse".into(),
+            minutes: 5,
+            call: true,
+        };
+        shell.tell(state, news, 60.0, now);
+    }),
     Shot::new("closed-power", 100.0, None).then(|shell, state, now| {
         shell.tell(state, News::Power, 60.0, now);
     }),

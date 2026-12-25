@@ -881,6 +881,8 @@ settings! {
         refresh: u32 = 30, "Read links every", number(5.0, 720.0, 5.0, "min");
         /// Say it before something begins. At 0, nothing is said.
         remind: u32 = 5, "Remind me before", number(0.0, 60.0, 1.0, "min");
+        /// Play a sound with the reminder.
+        sound: bool = false, "Sound", Kind::Toggle;
         /// The day on which weeks begin.
         week_start: WeekStart = WeekStart::default(),
             "Weeks begin on", Kind::Choice(WeekStart::OPTIONS);
