@@ -7,7 +7,7 @@ use crate::{
     shape::{Corner, Shadow, Silhouette},
 };
 use std::{mem::take, ops::Range, rc::Rc};
-use zeno::{Style, Transform};
+use zeno::{Cap, Join, Stroke, Style, Transform};
 
 /// How much of a run of pixels is covered.
 #[derive(Clone, Copy)]
@@ -222,6 +222,13 @@ impl<'a> Canvas<'a> {
     /// Fills the inside of a path.
     pub fn fill_path(&mut self, path: &Path, paint: impl Into<Paint>) {
         self.draw_path(path, Style::default(), paint);
+    }
+
+    /// Draws along a path with a round pen that is `width` wide.
+    pub fn stroke_path(&mut self, path: &Path, width: f32, paint: impl Into<Paint>) {
+        let mut pen = Stroke::new(width);
+        pen.cap(Cap::Round).join(Join::Round);
+        self.draw_path(path, Style::Stroke(pen), paint);
     }
 
     fn draw_path(&mut self, path: &Path, style: Style, paint: impl Into<Paint>) {
@@ -562,5 +569,15 @@ mod tests {
         };
         let filled = shifted(&|canvas| canvas.fill_path(&path, RED));
         assert_eq!(filled, shifted(&|canvas| canvas.rect(area, RED)));
+    }
+
+    #[test]
+    fn strokes_have_round_ends() {
+        let mut path = Path::new();
+        path.move_to(Point::new(5.0, 10.0))
+            .line_to(Point::new(15.0, 10.0));
+        let map = draw(1.0, |canvas| canvas.stroke_path(&path, 4.0, RED));
+        assert_eq!(drawn(&map), PxRect::new(3, 8, 17, 12));
+        assert!(map.row(8)[3] >> 24 < 128 && map.row(8)[10] >> 24 == 255);
     }
 }
