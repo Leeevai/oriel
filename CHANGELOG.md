@@ -138,6 +138,7 @@ Versioning](https://semver.org/).
 - With large text in a narrow panel, the stats leave out graphs that would only be a blot.
 - Names of files such as `main.rs` and `photo.png` start a search in the launcher. Before,
   <kbd>Enter</kbd> led to a website that is not there.
+- `10 % 3` in the launcher is 1, the rest of that division. Before, it was 0.3.
 
 ## [0.2.2] - 2026-12-25
 

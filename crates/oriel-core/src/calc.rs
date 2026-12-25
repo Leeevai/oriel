@@ -152,9 +152,12 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
     let text = text.replace("**", "^");
     let mut tokens = Vec::new();
     let mut rest = text.as_str();
+    // Whether there is a space before this, and whether there was one before a percent sign.
+    let (mut is_apart, mut was_apart) = (false, false);
     while let Some(first) = rest.chars().next() {
         if first.is_whitespace() {
             rest = rest.trim_start();
+            is_apart = true;
             continue;
         }
         let (token, length) = if first.is_ascii_digit() || first == '.' {
@@ -191,13 +194,34 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
                 '+' | '-' | '*' | '/' | '^' | '%' | '!' | '°' | '(' | ')' => first,
                 '×' | '·' => '*',
                 // Many people write 3x4.
-                'x' if matches!(tokens.last(), Some(Token::Number(_) | Token::Sign(')'))) => '*',
+                'x' if matches!(
+                    tokens.last(),
+                    Some(Token::Number(_) | Token::Sign(')' | '%'))
+                ) =>
+                {
+                    '*'
+                }
                 '÷' => '/',
                 '−' | '–' => '-',
                 _ => return None,
             };
             (Token::Sign(sign), first.len_utf8())
         };
+        let begins = matches!(
+            token,
+            Token::Number(_) | Token::Function(_) | Token::Sign('(')
+        );
+        if let Some(before @ Token::Sign('%')) = tokens.last_mut().filter(|_| begins) {
+            // 10 % 3 is the rest of a division, but 10% 3 could be anything.
+            if is_apart != was_apart {
+                return None;
+            }
+            *before = Token::Rest;
+        }
+        if matches!(token, Token::Sign('%')) {
+            was_apart = is_apart;
+        }
+        is_apart = false;
         tokens.push(token);
         rest = &rest[length..];
     }
@@ -432,6 +456,9 @@ mod tests {
         check("2 ^ -1", 0.5);
         check("2 ** 10 =", 1024.0);
         check("17 mod 5", 2.0);
+        check("10 % 3", 1.0);
+        check("10%4 + 1", 3.0);
+        check("17 % (2 + 3)", 2.0);
         check("5!", 120.0);
     }
 
@@ -462,6 +489,8 @@ mod tests {
         check("50 * 10%", 5.0);
         check("10% + 5%", 0.15);
         check("19%", 0.19);
+        check("10% x 80", 8.0);
+        check("10 % - 3", -2.9);
         check("20% off 80", 64.0);
         check("20% off 80 + 6", 70.0);
     }
@@ -528,6 +557,7 @@ mod tests {
             "171!",
             "2.5!",
             "20 off 80",
+            "20% 80",
             "20% offer 80",
         ] {
             assert_eq!(result(text, Region::USUAL), None, "{text}");
