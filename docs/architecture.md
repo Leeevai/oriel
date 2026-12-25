@@ -29,7 +29,7 @@ Low memory is a hard requirement, so the interface is drawn natively.
 | `oriel-ui` | Widgets and panels, a pure function of state and input | written |
 | `oriel-platform` | Window, media, clipboard, stats and sharing per system | started |
 | `oriel-nowplaying` | macOS library that reads now-playing data | planned |
-| `oriel` | The program that ties them together | planned |
+| `oriel` | The program that ties them together | started |
 
 Because the interface is a pure function, any panel can be drawn to an image
 without a screen. That is how it will be tested on every system.

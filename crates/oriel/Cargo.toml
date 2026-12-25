@@ -1,0 +1,15 @@
+[package]
+name = "oriel"
+description = "A panel below the notch, or where one would be"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+oriel-core = { workspace = true }
+oriel-draw = { workspace = true }
+oriel-platform = { workspace = true }
+oriel-ui = { workspace = true }
+serde_json = { workspace = true }
