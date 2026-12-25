@@ -3,7 +3,7 @@
 use crate::{
     Cache, Color, Fonts, Icon, IconStyle, Paint, Paragraph, Path, Picture, Pixmap, Point, PxRect,
     Radii, Rect, Shape, Size, TextStyle,
-    paint::{Mapping, Shader},
+    paint::{Mapping, Shader, Zoomed},
     pixel,
     shape::{Corner, Shadow, Silhouette},
     text::{Ink, Spot},
@@ -43,8 +43,19 @@ pub struct State {
     shift: Point,
     opacity: f32,
     fade: Option<Fade>,
+    /// The row of pixels above which everything is as it is, and the one from which on
+    /// nothing is left.
+    ends: Option<(i32, i32)>,
     /// Whether shapes may start and end between pixels.
     exact: bool,
+}
+
+/// What was drawn before something else was [set apart](Canvas::set_apart).
+pub struct Apart {
+    target: Pixmap,
+    state: State,
+    /// Where the corner of the new pixels would be.
+    corner: Point,
 }
 
 /// Distances from the edges of an area over which drawing fades out.
@@ -116,6 +127,7 @@ impl<'a> Canvas<'a> {
             shift: Point::default(),
             opacity: 1.0,
             fade: None,
+            ends: None,
             exact: false,
         };
         Self {
@@ -205,6 +217,79 @@ impl<'a> Canvas<'a> {
             across: (length(edges.left), length(edges.right)),
             down: (length(edges.top), length(edges.bottom)),
         });
+    }
+
+    /// Fades out everything over the last `length` above `bottom` from now on.
+    pub fn end_at(&mut self, bottom: f32, length: f32) {
+        let row = |y: f32| ((y + self.state.shift.y) * self.scale).round() as i32;
+        self.state.ends = Some((row(bottom - length), row(bottom)));
+    }
+
+    /// Draws what is in `area` on pixels of its own from now on, until it is
+    /// [put back](Self::put_back). It looks as it would in its place.
+    pub fn set_apart(&mut self, area: Rect) -> Apart {
+        // From there, places are as far between two pixels as they were before, on
+        // screens with parts of pixels in a unit, too.
+        const EVEN: f32 = 20.0;
+        let shift = self.state.shift;
+        let even = |at: f32| (at / EVEN).floor() * EVEN;
+        let corner = Point::new(even(area.x + shift.x), even(area.y + shift.y));
+        // Something may be rounded to the pixel after the last one.
+        let length = |end: f32| (end * self.scale).ceil().max(0.0) as usize + 1;
+        self.cache.sets_apart = true;
+        let mut pixels = take(&mut self.cache.apart);
+        pixels.reset(
+            length(area.right() + shift.x - corner.x),
+            length(area.bottom() + shift.y - corner.y),
+        );
+        let state = State {
+            clip: pixels.bounds(),
+            shift: Point::new(shift.x - corner.x, shift.y - corner.y),
+            opacity: 1.0,
+            fade: None,
+            ends: None,
+            exact: self.state.exact,
+        };
+        Apart {
+            target: std::mem::replace(self.target, pixels),
+            state: std::mem::replace(&mut self.state, state),
+            corner,
+        }
+    }
+
+    /// Puts back what was set apart, `size` times as large and more transparent. What was
+    /// drawn at `from` is at `to` then.
+    pub fn put_back(&mut self, apart: Apart, from: Point, to: Point, size: f32, opacity: f32) {
+        let Apart {
+            target,
+            state,
+            corner,
+        } = apart;
+        let source = std::mem::replace(self.target, target);
+        self.state = state;
+        // Where the corner is now, in pixels.
+        let shift = self.state.shift;
+        let place = |corner: f32, from: f32, to: f32, shift: f32| {
+            (to + shift + (corner - from - shift) * size) * self.scale
+        };
+        let zoomed = Zoomed::new(
+            source,
+            place(corner.x, from.x, to.x, shift.x),
+            place(corner.y, from.y, to.y, shift.y),
+            size,
+        );
+        let area = zoomed.area().intersect(self.state.clip);
+        let rows = (area.y0..area.y1).filter(|y| !zoomed.is_empty(*y));
+        let rows: Vec<i32> = rows.collect();
+        let shader = Shader::Zoomed(zoomed);
+        self.fade(opacity);
+        for y in rows {
+            self.blend(area.x0, y, Cover::Full(area.width()), &shader);
+        }
+        self.state = state;
+        if let Shader::Zoomed(zoomed) = shader {
+            self.cache.apart = zoomed.into_pixels();
+        }
     }
 
     /// The device pixels of a rectangle. Its size stays the same wherever it is,
@@ -667,6 +752,7 @@ impl<'a> Canvas<'a> {
             clip,
             opacity,
             fade,
+            ends,
             ..
         } = self.state;
         let from = x.max(clip.x0);
@@ -674,7 +760,12 @@ impl<'a> Canvas<'a> {
         if from >= to || !(clip.y0..clip.y1).contains(&y) {
             return;
         }
-        let opacity = (opacity * 255.0).round() as u32;
+        let left = match ends {
+            Some((_, end)) if y >= end => return,
+            Some((start, end)) if y >= start => (end - y) as f32 / (end - start + 1) as f32,
+            _ => 1.0,
+        };
+        let opacity = (opacity * left * 255.0).round() as u32;
         let cover = cover.part((from - x) as usize..(to - x) as usize);
         let target = &mut self.target.row_mut(y as usize)[from as usize..to as usize];
         let mut faded = take(&mut self.cache.faded);
@@ -808,6 +899,53 @@ mod tests {
         assert!(second.x0 > both.x0 && second.x1 == both.x1);
         assert_eq!((second.y0, second.y1), (both.y0, both.y1));
         assert!(drawn(&show(|_| None)).is_empty());
+    }
+
+    #[test]
+    fn what_was_set_apart_comes_back_as_it_was() {
+        let area = Rect::new(3.0, 4.0, 5.0, 3.0);
+        for scale in [1.0, 1.25, 1.5] {
+            let there = draw(scale, |canvas| {
+                canvas.shift(0.5, 1.0);
+                canvas.rounded(area, 1.0, RED);
+            });
+            let back = draw(scale, |canvas| {
+                canvas.shift(0.5, 1.0);
+                let apart = canvas.set_apart(area);
+                canvas.rounded(area, 1.0, RED);
+                let corner = Point::new(area.x, area.y);
+                canvas.put_back(apart, corner, corner, 1.0, 1.0);
+            });
+            assert!(back == there, "{scale}");
+        }
+    }
+
+    #[test]
+    fn what_was_set_apart_can_come_back_larger() {
+        let map = draw(1.0, |canvas| {
+            let area = Rect::new(3.0, 4.0, 5.0, 3.0);
+            let apart = canvas.set_apart(area);
+            canvas.rect(area, RED);
+            canvas.rect(Rect::new(15.0, 4.0, 2.0, 2.0), RED);
+            canvas.fade(0.5);
+            let (from, to) = (Point::new(3.0, 4.0), Point::new(6.0, 7.0));
+            canvas.put_back(apart, from, to, 2.0, 1.0);
+        });
+        assert_eq!(map.row(10)[10], 0xFFFF_0000);
+        let area = drawn(&map);
+        assert!((5..=6).contains(&area.x0) && (16..=17).contains(&area.x1));
+        assert!((6..=7).contains(&area.y0) && (13..=14).contains(&area.y1));
+    }
+
+    #[test]
+    fn the_end_of_an_area_can_fade_out() {
+        let map = draw(1.0, |canvas| {
+            canvas.end_at(12.0, 4.0);
+            canvas.rect(Rect::new(0.0, 0.0, 20.0, 20.0), RED);
+        });
+        let alpha = |y: usize| map.row(y)[3] >> 24;
+        assert_eq!((alpha(7), alpha(12)), (255, 0));
+        assert!(alpha(7) >= alpha(8) && alpha(8) > alpha(10) && alpha(11) > 0);
     }
 
     #[test]

@@ -25,7 +25,7 @@ mod shape;
 mod text;
 
 pub use cache::Cache;
-pub use canvas::{Canvas, Edges, State};
+pub use canvas::{Apart, Canvas, Edges, State};
 pub use color::Color;
 pub use geom::{Point, PxRect, Rect, Size};
 pub use icon::IconStyle;

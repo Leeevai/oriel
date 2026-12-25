@@ -1,6 +1,6 @@
 //! What shapes are filled with.
 
-use crate::{Color, Picture, Point, PxRect, Rect, pixel};
+use crate::{Color, Picture, Pixmap, Point, PxRect, Rect, pixel};
 use std::{cell::RefCell, ops::Range};
 
 /// Colours along a line from 0 to 1.
@@ -258,6 +258,7 @@ pub(crate) enum Shader {
     /// Pixels copied from a buffer whose top left corner is at the given place.
     Copy(Picture, i32, i32),
     Stretch(Stretch),
+    Zoomed(Zoomed),
 }
 
 impl Shader {
@@ -299,7 +300,7 @@ impl Shader {
         match self {
             Self::Solid(pixel) => pixel >> 24 == 255,
             Self::Linear { opaque, .. } | Self::Radial { opaque, .. } => *opaque,
-            Self::Copy(..) => false,
+            Self::Copy(..) | Self::Zoomed(_) => false,
             Self::Stretch(stretch) => stretch.opaque,
         }
     }
@@ -346,6 +347,7 @@ impl Shader {
                 out.copy_from_slice(&row[(x - left) as usize..][..out.len()]);
             }
             Self::Stretch(stretch) => stretch.row(x, y, out),
+            Self::Zoomed(zoomed) => zoomed.row(x, y, out),
         }
     }
 }
@@ -491,10 +493,117 @@ fn mix_rows(above: &[[u16; 4]], below: &[[u16; 4]], down: u32, x: i32, y: i32, o
     }
 }
 
+/// Pixels that are shown larger or smaller, between those of the target.
+pub(crate) struct Zoomed {
+    source: Pixmap,
+    /// Where their corner is.
+    left: f32,
+    top: f32,
+    size: f32,
+    /// Whether they are on pixels of the target as they are.
+    fits: bool,
+    /// What is above and below them.
+    nothing: Vec<u32>,
+    /// A row between two of them, with nothing at both of its ends.
+    row: RefCell<Vec<u32>>,
+}
+
+impl Zoomed {
+    pub fn new(source: Pixmap, left: f32, top: f32, size: f32) -> Self {
+        // Nobody can see a hundredth of a pixel.
+        let even = |at: f32| match at.round() {
+            pixel if (at - pixel).abs() < 0.01 => pixel,
+            _ => at,
+        };
+        let (left, top) = (even(left), even(top));
+        Self {
+            nothing: vec![0; source.width()],
+            source,
+            left,
+            top,
+            size: size.max(0.001),
+            fits: size == 1.0 && left.fract() == 0.0 && top.fract() == 0.0,
+            row: RefCell::default(),
+        }
+    }
+
+    pub fn into_pixels(self) -> Pixmap {
+        self.source
+    }
+
+    /// The pixels of the target that they can touch.
+    pub fn area(&self) -> PxRect {
+        let end = |start: f32, length: usize| (start + length as f32 * self.size).ceil() as i32;
+        PxRect::new(
+            self.left.floor() as i32,
+            self.top.floor() as i32,
+            end(self.left, self.source.width()),
+            end(self.top, self.source.height()),
+        )
+    }
+
+    /// Which one is at the middle of a pixel of the target.
+    fn place(&self, at: i32, start: f32) -> f32 {
+        (at as f32 + 0.5 - start) / self.size - 0.5
+    }
+
+    /// The two rows at one of the target, and how far it is from the first to the second.
+    fn rows(&self, y: i32) -> ([&[u32]; 2], u32) {
+        let height = self.source.height() as i32;
+        let pixels = |at: i32| match at {
+            at if (0..height).contains(&at) => self.source.row(at as usize),
+            _ => &self.nothing,
+        };
+        let down = self.place(y, self.top);
+        let above = down.floor();
+        let share = ((down - above) * 256.0) as u32;
+        ([pixels(above as i32), pixels(above as i32 + 1)], share)
+    }
+
+    /// Whether there is nothing in a row of the target.
+    pub fn is_empty(&self, y: i32) -> bool {
+        let (rows, _) = self.rows(y);
+        rows.iter().all(|row| row.iter().all(|pixel| *pixel == 0))
+    }
+
+    fn row(&self, x: i32, y: i32, out: &mut [u32]) {
+        const ONE: f32 = 65536.0;
+        let ([above, below], share) = self.rows(y);
+        let from = usize::try_from(x - self.left as i32).ok();
+        let same = from.and_then(|from| above.get(from..from + out.len()));
+        if let Some(same) = same.filter(|_| self.fits) {
+            return out.copy_from_slice(same);
+        }
+        let mut row = self.row.borrow_mut();
+        row.clear();
+        row.push(0);
+        row.extend(above.iter().zip(below).map(|(a, b)| between(*a, *b, share)));
+        row.push(0);
+        // Counted in parts of a pixel from the empty one at the left.
+        let last = (row.len() - 1) as i64 * ONE as i64 - 1;
+        let step = (ONE / self.size) as i64;
+        let start = ((self.place(x, self.left) + 1.0) * ONE) as i64;
+        for (out, i) in out.iter_mut().zip(0..) {
+            let at = (start + i * step).clamp(0, last);
+            let (before, share) = ((at >> 16) as usize, (at >> 8 & 0xFF) as u32);
+            *out = between(row[before], row[before + 1], share);
+        }
+    }
+}
+
+/// A pixel with `share` parts of 256 of the second, and the rest of the first.
+fn between(first: u32, second: u32, share: u32) -> u32 {
+    const EVERY_OTHER: u32 = 0x00FF_00FF;
+    let mix = |first: u32, second: u32| {
+        (first & EVERY_OTHER) * (256 - share) + (second & EVERY_OTHER) * share
+    };
+    let alpha_green = mix(first >> 8, second >> 8) & !EVERY_OTHER;
+    alpha_green | (mix(first, second) >> 8 & EVERY_OTHER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Pixmap;
 
     const FLAT: Mapping = Mapping {
         scale: 1.0,
@@ -544,6 +653,25 @@ mod tests {
         assert_eq!(ramp.at(0.75), [127.5; 4]);
         assert_eq!(ramp.at(2.0), [0.0; 4]);
         assert_eq!(Ramp::new(&[(0.5, Color::WHITE)]).at(0.1), [255.0; 4]);
+    }
+
+    #[test]
+    fn pixels_can_be_shown_larger_and_smaller() {
+        let zoomed = |left: f32, size: f32| {
+            let source = Pixmap::from_pixels(2, 1, vec![0xFF00_0000, 0xFFFF_FFFF]);
+            Zoomed::new(source, left, 0.0, size)
+        };
+        let row = |zoomed: &Zoomed, x: i32| {
+            let mut out = [0; 4];
+            zoomed.row(x, 0, &mut out);
+            out
+        };
+        assert_eq!(zoomed(3.0, 1.0).area(), PxRect::new(3, 0, 5, 1));
+        let same = row(&zoomed(3.0, 1.0), 2);
+        assert_eq!(same, [0, 0xFF00_0000, 0xFFFF_FFFF, 0], "nothing changes");
+        let half = row(&zoomed(3.5, 1.0), 3);
+        assert_eq!(half, [0x7F00_0000, 0xFF7F_7F7F, 0x7F7F_7F7F, 0]);
+        assert_eq!(zoomed(0.0, 2.0).area(), PxRect::new(0, 0, 4, 2));
     }
 
     #[test]

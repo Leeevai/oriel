@@ -1,6 +1,6 @@
 //! What is kept between frames.
 
-use crate::{Fonts, Icon, IconStyle, Picture, path::Stencil, shape::Corner};
+use crate::{Fonts, Icon, IconStyle, Picture, Pixmap, path::Stencil, shape::Corner};
 use std::{collections::HashMap, rc::Rc};
 
 /// Pictures scaled for the screen are dropped after this many unused frames.
@@ -28,6 +28,10 @@ pub struct Cache {
     pub(crate) mask: Vec<u8>,
     /// Spare memory for coverage that is being faded.
     pub(crate) faded: Vec<u8>,
+    /// Pixels for what is set apart. They stay for the next frame if it is likely to need
+    /// them, too.
+    pub(crate) apart: Pixmap,
+    pub(crate) sets_apart: bool,
 }
 
 struct Scaled {
@@ -88,6 +92,9 @@ impl Cache {
         self.pictures
             .retain(|_, scaled| frame.wrapping_sub(scaled.used) <= PICTURE_FRAMES);
         self.fonts.end_frame();
+        if !std::mem::take(&mut self.sets_apart) {
+            self.apart = Pixmap::default();
+        }
     }
 
     /// Drops everything that can be made again, to give memory back.
