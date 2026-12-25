@@ -230,6 +230,9 @@ pub trait Host {
     fn open_at_login(&mut self, on: bool) -> Result<(), String>;
     /// Whether the program starts when the person logs in.
     fn opens_at_login(&self) -> bool;
+    /// Reports a click anywhere outside the window as [`Event::PressedOutside`],
+    /// or stops doing so.
+    fn watch_clicks(&mut self, on: bool);
 }
 
 /// Runs a program until it quits.

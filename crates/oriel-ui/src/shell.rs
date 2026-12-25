@@ -45,6 +45,12 @@ impl Shell {
         if event.is_none() {
             self.memory.dirty_all();
         }
+        if matches!(event, Some(Event::PressedOutside)) {
+            if self.is_open() {
+                self.close(state, now);
+            }
+            return;
+        }
         let (pointer, pressed) = match &event {
             Some(Event::Moved(at)) => (Some(*at), false),
             Some(Event::Left) => (None, false),
@@ -463,6 +469,17 @@ mod tests {
             !desk.paint().is_empty(),
             "it is painted again when it is back"
         );
+    }
+
+    #[test]
+    fn a_click_in_another_application_closes_it() {
+        let mut desk = Desk::new(Settings::default());
+        desk.click(500.0, 10.0);
+        assert!(desk.shell.is_open());
+        desk.send(Event::PressedOutside);
+        assert!(!desk.shell.is_open());
+        desk.send(Event::PressedOutside);
+        assert!(!desk.shell.is_open(), "and does nothing to a closed one");
     }
 
     #[test]

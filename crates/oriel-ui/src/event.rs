@@ -108,4 +108,6 @@ pub enum Event {
     FilesLeft,
     /// Files were dropped here.
     FilesDropped(Vec<String>),
+    /// A button was pressed somewhere else on the screen, outside the window.
+    PressedOutside,
 }

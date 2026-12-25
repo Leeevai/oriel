@@ -38,6 +38,7 @@ struct Watching {
     stats: Option<Wanted>,
     battery: bool,
     clipboard: bool,
+    clicks: bool,
 }
 
 pub struct App {
@@ -173,6 +174,7 @@ impl App {
             stats,
             battery: awake && (settings.panel.show_battery || settings.stats.enabled),
             clipboard: awake && settings.clipboard.enabled,
+            clicks: self.shell.is_open(),
         };
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
@@ -182,6 +184,9 @@ impl App {
         }
         if wanted.clipboard != self.watching.clipboard {
             host.watch_clipboard(wanted.clipboard);
+        }
+        if wanted.clicks != self.watching.clicks {
+            host.watch_clicks(wanted.clicks);
         }
         self.watching = wanted;
     }
@@ -796,6 +801,10 @@ mod tests {
         fn opens_at_login(&self) -> bool {
             false
         }
+
+        fn watch_clicks(&mut self, on: bool) {
+            self.asked.push(format!("clicks {on}"));
+        }
     }
 
     /// Something was copied in an application.
@@ -979,6 +988,19 @@ mod tests {
         assert!(app.shell.is_hidden(), "asked to, it hides anywhere");
         app.message(&mut host, Message::Asked(Request::Hide));
         assert!(!app.shell.is_hidden());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn clicks_elsewhere_are_watched_while_it_is_open() {
+        let (mut app, mut host, folder) = start("clicks");
+        let asks = |host: &Recorder, what: &str| host.asked.iter().any(|asked| asked == what);
+        assert!(!asks(&host, "clicks true"));
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        assert!(asks(&host, "clicks true"));
+        app.event(&mut host, Event::PressedOutside);
+        assert!(!app.shell.is_open());
+        assert_eq!(host.asked.last().map(String::as_str), Some("clicks false"));
         fs::remove_dir_all(&folder).ok();
     }
 

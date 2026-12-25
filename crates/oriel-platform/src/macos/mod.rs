@@ -18,13 +18,14 @@ use crate::{
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
-    runtime::ProtocolObject,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSHapticFeedbackManager,
-    NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer,
-    NSPasteboard, NSRunningApplication, NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSEvent, NSEventMask,
+    NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime,
+    NSHapticFeedbackPerformer, NSPasteboard, NSRunningApplication, NSWorkspace,
 };
 use objc2_foundation::{
     NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
@@ -186,6 +187,8 @@ struct MacHost {
     _power: power::Observers,
     /// Whether the window was ordered out, for an empty area.
     hidden: bool,
+    /// What watches for clicks in other applications.
+    clicks: Option<Retained<AnyObject>>,
 }
 
 impl MacHost {
@@ -216,6 +219,7 @@ impl MacHost {
             shortcuts: None,
             _power: power::Observers::start(),
             hidden: false,
+            clicks: None,
         }
     }
 
@@ -459,6 +463,20 @@ impl Host for MacHost {
 
     fn opens_at_login(&self) -> bool {
         login::is_on()
+    }
+
+    fn watch_clicks(&mut self, on: bool) {
+        if on && self.clicks.is_none() {
+            let block = RcBlock::new(|_: NonNull<NSEvent>| {
+                with(|runtime| runtime.event(crate::Event::PressedOutside));
+            });
+            let buttons = NSEventMask::LeftMouseDown
+                | NSEventMask::RightMouseDown
+                | NSEventMask::OtherMouseDown;
+            self.clicks = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(buttons, &block);
+        } else if !on && let Some(monitor) = self.clicks.take() {
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
     }
 }
 
