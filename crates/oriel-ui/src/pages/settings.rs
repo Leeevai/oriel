@@ -217,7 +217,7 @@ fn entries(
             }
             if group.themes {
                 let place = Rect::new(full.x, y, full.w, themes::height(full.w));
-                ui.canvas.rounded(place, 12.0, look.fill);
+                ui.canvas.rounded(place, 12.0, look.card);
                 if ui.sees(place) {
                     themes::draw(ui, place, state, panel);
                 }
@@ -225,7 +225,7 @@ fn entries(
             }
             let height: f32 = heights.iter().sum();
             ui.canvas
-                .rounded(Rect::new(full.x, y, full.w, height), 12.0, look.fill);
+                .rounded(Rect::new(full.x, y, full.w, height), 12.0, look.card);
             for (index, (entry, height)) in group.entries.iter().zip(heights).enumerate() {
                 let row = Rect::new(full.x, y, full.w, *height);
                 y += height;

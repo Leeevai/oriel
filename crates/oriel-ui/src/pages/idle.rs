@@ -149,7 +149,7 @@ fn clock_face(ui: &mut Ui, area: Rect, state: &State) {
     let look = ui.look;
     let middle = area.center();
     let radius = area.w.min(area.h) / 2.0 - 1.0;
-    ui.canvas.circle(middle, radius, look.fill);
+    ui.canvas.circle(middle, radius, look.card);
     for hour in 0..12 {
         let quarter = hour % 3 == 0;
         let (from, width, color) = if quarter {

@@ -143,7 +143,7 @@ fn countdowns(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
 /// One countdown: a ring with what is left, its name, and what can be done.
 fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, panel: &mut Panel) {
     let look = ui.look;
-    ui.canvas.rounded(area, RADIUS, look.fill);
+    ui.canvas.rounded(area, RADIUS, look.card);
     let mut inside = area.inset_xy(11.0, 9.0);
     let side = inside.h.min(82.0);
     let place = inside.cut_left(side).centered(side, side);
@@ -316,7 +316,7 @@ fn quick_tiles(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
                 ..whole
             };
             for (place, (name, length)) in line.columns(columns, GAP).zip(items) {
-                ui.canvas.rounded(place, RADIUS, look.fill);
+                ui.canvas.rounded(place, RADIUS, look.card);
                 let id = Id::new(("quick", name, length));
                 let response = ui.tile(id, place, RADIUS);
                 let give = ui.pressed(id, &response, place);
@@ -376,7 +376,7 @@ fn stopwatch(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let running = stopwatch.watch.is_running();
     let side = area.cut_right((area.w * 0.38).clamp(120.0, 210.0));
     area.cut_right(GAP);
-    ui.canvas.rounded(area, RADIUS, look.fill);
+    ui.canvas.rounded(area, RADIUS, look.card);
 
     let mut rows = area.centered(area.w - 20.0, 96.0);
     let time = rows.cut_top(54.0);
@@ -424,7 +424,7 @@ fn stopwatch(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
 fn laps(ui: &mut Ui, area: Rect, state: &State) {
     const ROW: f32 = 22.0;
     let look = ui.look;
-    ui.canvas.rounded(area, RADIUS, look.fill);
+    ui.canvas.rounded(area, RADIUS, look.card);
     let stopwatch = &state.timers.stopwatch;
     let elapsed = stopwatch.watch.elapsed(state.unix);
     let inside = area.inset_xy(12.0, 7.0);
@@ -489,7 +489,7 @@ fn rounds(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let plan = Plan::new(&state.settings.timers);
     let rounds = &state.timers.rounds;
-    ui.canvas.rounded(area, RADIUS, look.fill);
+    ui.canvas.rounded(area, RADIUS, look.card);
     let mut inside = area.inset_xy(14.0, 11.0);
     let side = inside.h;
     let place = inside.cut_left(side);

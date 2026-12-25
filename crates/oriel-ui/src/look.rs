@@ -13,7 +13,9 @@ pub struct Look {
     pub dim: Color,
     /// For hints and things that cannot be used.
     pub faint: Color,
-    /// Behind cards and controls.
+    /// Behind what belongs together.
+    pub card: Color,
+    /// Behind controls, on cards and elsewhere.
     pub fill: Color,
     /// The same under the pointer.
     pub fill_strong: Color,
@@ -54,6 +56,12 @@ impl Look {
         let moves = appearance.motion != Motion::Off && !still;
         // Dark on light is seen more easily than light on dark.
         let (fill, fill_strong) = if dark { (0.09, 0.17) } else { (0.055, 0.11) };
+        let card = if dark || background.to_hsl()[2] > 0.955 {
+            text.faded(fill)
+        } else {
+            // Like paper on a table. On white, nobody would see that.
+            Color::WHITE.faded(0.72)
+        };
         // Less important text is what is missing to black or white, and more or
         // less of that with another contrast.
         let less = |strength: f32| {
@@ -65,6 +73,7 @@ impl Look {
             text,
             dim: less(0.65),
             faint: less(if dark { 0.42 } else { 0.47 }),
+            card,
             fill: text.faded(fill),
             fill_strong: text.faded(fill_strong),
             line: text.faded(0.12),
@@ -138,6 +147,46 @@ pub(crate) fn room(appearance: &Appearance) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oriel_core::themes::THEMES;
+
+    /// What a colour that lets some light through looks like in front of another.
+    fn on(color: Color, behind: Color) -> Color {
+        let solid = Color { a: 255, ..color };
+        behind.mix(solid, f32::from(color.a) / 255.0)
+    }
+
+    #[test]
+    fn every_theme_can_be_read() {
+        for theme in THEMES {
+            let mut appearance = Appearance::default();
+            theme.apply(&mut appearance);
+            let look = Look::new(&appearance, None, false);
+            let panel = behind(&appearance, look.background);
+            for (behind, place) in [(panel, "panel"), (on(look.card, panel), "card")] {
+                for (color, least) in [(look.dim, 4.5), (look.faint, 2.9), (look.accent, 4.3)] {
+                    let contrast = on(color, behind).contrast(behind);
+                    let what = theme.name;
+                    assert!(
+                        contrast >= least,
+                        "{color:?} on a {place} of {what}: {contrast}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cards_can_be_seen_on_any_background() {
+        let mut appearance = Appearance::default();
+        for (background, white) in [("#ededf2", true), ("#ffffff", false), ("#101014", true)] {
+            appearance.background_color = background.into();
+            let look = Look::new(&appearance, None, false);
+            let card = on(look.card, look.background);
+            assert_ne!(card, look.background);
+            let lighter = card.luminance() > look.background.luminance();
+            assert_eq!(lighter, white, "on {background}");
+        }
+    }
 
     #[test]
     fn quiet_text_stands_out_more_if_that_is_wanted() {

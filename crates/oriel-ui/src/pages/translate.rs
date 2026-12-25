@@ -163,7 +163,7 @@ fn press_keys(ui: &mut Ui, state: &State, panel: &mut Panel) {
 fn card(ui: &mut Ui, area: Rect, lit: f32) -> (Rect, Rect, Rect) {
     let look = ui.look;
     let shape = Shape::Rounded(area, RADIUS.into());
-    ui.canvas.fill(shape, look.fill);
+    ui.canvas.fill(shape, look.card);
     if lit > 0.0 {
         ui.canvas.outline(shape, 1.0, look.accent.faded(0.5 * lit));
     }

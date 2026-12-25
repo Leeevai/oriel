@@ -51,7 +51,7 @@ fn ground(ui: &mut Ui, area: Rect, zone: Target, panel: &Panel) -> f32 {
     let near = ui.ease_bool(id, over, area);
     let lit = ui.ease_bool(id.part("aimed"), aimed, area);
     let shape = Shape::Rounded(area, 14.0.into());
-    let fill = look.fill.mix(look.accent.faded(0.26), lit);
+    let fill = look.card.mix(look.accent.faded(0.26), lit);
     ui.canvas.fill(shape, fill);
     if near > 0.0 {
         let line = look.accent.faded(near * (0.35 + 0.5 * lit));
@@ -77,7 +77,7 @@ fn send_zone(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         }
     }
     let bright = ui.ease_bool(id, hovered, area);
-    ui.canvas.rounded(area, 14.0, look.fill.faded(bright));
+    ui.canvas.rounded(area, 14.0, look.card.faded(bright));
     let mut rows = area.centered(area.w - 12.0, 76.0);
     let give = ui.pressed(id, &response, area);
     let size = 32.0 * (1.0 + 0.16 * lit + 0.05 * bright - 0.08 * give);

@@ -159,7 +159,7 @@ fn ideas(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         let Some((name, what)) = counters::read(text, today) else {
             continue;
         };
-        ui.canvas.rounded(place, RADIUS, look.fill);
+        ui.canvas.rounded(place, RADIUS, look.card);
         let id = Id::new(("idea", text));
         let response = ui.tile(id, place, RADIUS);
         let give = ui.pressed(id, &response, place);
@@ -225,7 +225,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
     let look = ui.look;
     let icon = icon(counter);
     let color = color(icon, look);
-    ui.canvas.rounded(area, RADIUS, look.fill);
+    ui.canvas.rounded(area, RADIUS, look.card);
     let mut response = match &counter.what {
         What::Tally(tally) => {
             water(ui, id, area, tally.share(), color);

@@ -161,7 +161,11 @@ impl Ui<'_> {
         let radius = (area.h / 2.0).min(9.0);
         if !field.bare {
             let lit = self.ease_bool(id, response.hovered || editing.is_some(), area);
-            let color = look.fill.mix(look.fill_strong, lit * 0.6);
+            let color = if field.lines {
+                look.card
+            } else {
+                look.fill.mix(look.fill_strong, lit * 0.6)
+            };
             self.canvas.rounded(area, radius, color);
         }
         if editing.is_some() && !field.fixed && !field.bare {

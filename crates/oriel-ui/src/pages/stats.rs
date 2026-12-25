@@ -62,7 +62,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
 /// The name, what there is to say about it, the value, and its recent past.
 fn card(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
     let look = ui.look;
-    ui.canvas.rounded(area, RADIUS, look.fill);
+    ui.canvas.rounded(area, RADIUS, look.card);
     let mut inside = area.inset_xy(10.0, 7.0);
     let mut rest = title(ui, &mut inside, reading.icon, &reading.name, reading.color);
     if reading.parts.is_empty() || CORE * reading.parts.len() as f32 > rest.w {
@@ -122,7 +122,7 @@ fn cores(ui: &mut Ui, area: Rect, parts: &[f32], color: Color) {
 /// The apps that use the processor most. They change places without jumping.
 fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot) {
     let look = ui.look;
-    ui.canvas.rounded(area, RADIUS, look.fill);
+    ui.canvas.rounded(area, RADIUS, look.card);
     let mut inside = area.inset_xy(10.0, 7.0);
     let rest = title(ui, &mut inside, Icon::Pulse, "Busiest", look.accent);
     if stats.process_count > 0 {
