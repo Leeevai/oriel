@@ -149,6 +149,101 @@ impl Entry {
             }
         }
     }
+
+    /// Reads a value the way people type it: `on` or `yes`, a number with or
+    /// without its unit, the name of an option, a list separated by commas.
+    pub fn parse(&self, text: &str) -> Option<Value> {
+        let text = text.trim();
+        let find = |options: &[(&str, &str)], text: &str| {
+            let named = |(value, label): &&(&str, &str)| {
+                value.eq_ignore_ascii_case(text) || label.eq_ignore_ascii_case(text)
+            };
+            options
+                .iter()
+                .find(named)
+                .map(|(value, _)| Value::from(*value))
+        };
+        let parts = || {
+            text.split(',')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+        };
+        let value = match self.kind {
+            Kind::Toggle => match text.to_lowercase().as_str() {
+                "on" | "true" | "yes" | "1" => true.into(),
+                "off" | "false" | "no" | "0" => false.into(),
+                _ => return None,
+            },
+            Kind::Number { unit, .. } => {
+                let number = text.strip_suffix(unit).unwrap_or(text).trim();
+                number.parse::<f64>().ok()?.into()
+            }
+            Kind::Choice(options) => find(options, text)?,
+            Kind::Order(options) => parts()
+                .map(|part| find(options, part))
+                .collect::<Option<Vec<_>>>()?
+                .into(),
+            Kind::List => parts().collect(),
+            _ => text.into(),
+        };
+        self.accept(&value)
+    }
+
+    /// Writes a value the way people read it.
+    pub fn show(&self, value: &Value) -> String {
+        let name = |options: &[(&str, &str)], value: &Value| {
+            let stored = value.as_str().unwrap_or_default();
+            let option = options.iter().find(|(option, _)| *option == stored);
+            option.map_or(stored, |(_, label)| label).to_owned()
+        };
+        let list = |texts: Vec<String>| {
+            if texts.is_empty() {
+                "None".into()
+            } else {
+                texts.join(", ")
+            }
+        };
+        match self.kind {
+            Kind::Toggle => if value == &Value::Bool(true) {
+                "On"
+            } else {
+                "Off"
+            }
+            .into(),
+            Kind::Number { step, unit, .. } => {
+                let number = value.as_f64().unwrap_or_default();
+                let digits = if step < 1.0 { 1 } else { 0 };
+                let space = if matches!(unit, "%" | "°" | "") {
+                    ""
+                } else {
+                    " "
+                };
+                format!("{number:.digits$}{space}{unit}")
+            }
+            Kind::Choice(options) => name(options, value),
+            Kind::Order(options) => {
+                let chosen = value.as_array().into_iter().flatten();
+                list(chosen.map(|value| name(options, value)).collect())
+            }
+            Kind::List => {
+                let texts = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str);
+                list(texts.map(str::to_owned).collect())
+            }
+            _ => {
+                let text = value.as_str().unwrap_or_default();
+                let empty = match self.kind {
+                    Kind::Font => "Inter",
+                    Kind::Screen => "Main screen",
+                    _ => "None",
+                };
+                if text.is_empty() { empty } else { text }.into()
+            }
+        }
+    }
 }
 
 impl Settings {
@@ -788,5 +883,42 @@ mod tests {
         settings.panel.pages = vec![Page::Stats, Page::Home];
         settings.player.announce_seconds = 4.5;
         assert_eq!(Settings::from_json(&settings.to_json()), settings);
+    }
+
+    #[test]
+    fn values_can_be_typed() {
+        let parse = |key: &str, text: &str| entry(key).unwrap().parse(text);
+        assert_eq!(parse("general.tray_icon", "Yes"), Some(json!(true)));
+        assert_eq!(parse("general.tray_icon", "off"), Some(json!(false)));
+        assert_eq!(parse("general.tray_icon", "maybe"), None);
+        assert_eq!(parse("panel.width", " 600 pt"), Some(json!(600.0)));
+        assert_eq!(parse("panel.width", "wide"), None);
+        assert_eq!(parse("panel.shape", "Island"), Some(json!("island")));
+        assert_eq!(parse("stats.home", "GPU, cpu"), Some(json!(["gpu", "cpu"])));
+        assert_eq!(parse("stats.home", "gpu, moon"), None);
+        assert_eq!(
+            parse("player.ignore_apps", "Safari,, Chrome"),
+            Some(json!(["Safari", "Chrome"]))
+        );
+        assert_eq!(
+            parse("appearance.accent", "#ABCDEF"),
+            Some(json!("#abcdef"))
+        );
+    }
+
+    #[test]
+    fn values_can_be_read() {
+        let show = |key: &str, value: Value| entry(key).unwrap().show(&value);
+        assert_eq!(show("general.tray_icon", json!(true)), "On");
+        assert_eq!(show("panel.width", json!(540.0)), "540 pt");
+        assert_eq!(show("player.announce_seconds", json!(2.5)), "2.5 s");
+        assert_eq!(show("appearance.opacity", json!(80)), "80%");
+        assert_eq!(
+            show("clipboard.keep", json!("boot")),
+            "Until the computer restarts"
+        );
+        assert_eq!(show("stats.home", json!(["cpu", "gpu"])), "CPU, GPU");
+        assert_eq!(show("player.ignore_apps", json!([])), "None");
+        assert_eq!(show("appearance.font", json!("")), "Inter");
     }
 }
