@@ -50,7 +50,7 @@ fn player(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     ui.text(row, title, &title_style);
     ui.text(area.cut_top(18.0), artist, &artist_style);
     buttons(ui, area.cut_bottom(32.0), state, panel);
-    position(ui, area.centered(area.w, 16.0), state);
+    position(ui, area.centered(area.w, 16.0), state, panel);
 }
 
 /// Previous, play or pause, and next.
@@ -85,13 +85,17 @@ fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
 }
 
 /// Where in the track it is.
-fn position(ui: &mut Ui, area: Rect, state: &State) {
+fn position(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let media = &state.media;
     let (Some(duration), Some(elapsed)) = (
         media.duration.filter(|length| *length > 0.0),
         media.elapsed_at(state.unix),
     ) else {
         return;
+    };
+    let elapsed = match panel.local.seeking {
+        Some(share) => f64::from(share) * duration,
+        None => elapsed,
     };
     let style = ui.look.dim(10.5).digits();
     let long = duration >= 3600.0;
@@ -109,7 +113,24 @@ fn position(ui: &mut Ui, area: Rect, state: &State) {
     };
     ui.text(right, &end, &style.align(Align::Right));
     let share = (elapsed / duration).clamp(0.0, 1.0) as f32;
-    progress(ui, bar.centered(bar.w, 5.0), share, state);
+    let id = Id::new("position");
+    let response = ui.interact(id, bar);
+    ui.point_with(&response, Pointer::Hand);
+    if let Some(at) = response.drag {
+        panel.local.seeking = Some(((at.x - bar.x) / bar.w).clamp(0.0, 1.0));
+    }
+    let hovered = response.hovered || response.held;
+    if !response.held || response.clicked {
+        // Letting go anywhere counts, also next to the bar.
+        if let Some(share) = panel.local.seeking.take() {
+            let position = f64::from(share) * duration;
+            panel
+                .actions
+                .push(Action::Media(MediaCommand::Seek { position }));
+        }
+    }
+    let lit = ui.ease_bool(id, hovered, bar);
+    progress(ui, bar.centered(bar.w, 5.0 + 2.0 * lit), share, state);
     if media.playing {
         // Paint again when the number of seconds changes.
         let rate = if media.rate > 0.0 { media.rate } else { 1.0 };
@@ -188,5 +209,35 @@ mod tests {
         }
         bench.click(50.0, 50.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.actions, [Action::ShowPlayer]);
+    }
+
+    #[test]
+    fn the_position_follows_the_pointer_and_is_sent_once() {
+        use crate::{Button, Event, Modifiers};
+        use oriel_draw::Point;
+        let (state, mut panel) = playing();
+        let (middle, mut bench) = (middle(&state), Bench::new(500, 112));
+        let mut send = |event, panel: &mut Panel| {
+            bench.send(event, |ui| draw(ui, AREA, &state, panel));
+        };
+        let (button, held) = (Button::Primary, Modifiers::default());
+        send(Event::Moved(Point::new(middle - 20.0, 61.0)), &mut panel);
+        send(
+            Event::Pressed {
+                button,
+                clicks: 1,
+                held,
+            },
+            &mut panel,
+        );
+        send(Event::Moved(Point::new(middle, 90.0)), &mut panel);
+        assert!(panel.actions.is_empty(), "nothing is sent on the way");
+        assert!((panel.local.seeking.unwrap() - 0.5).abs() < 0.01);
+        send(Event::Released(button), &mut panel);
+        send(Event::Moved(Point::new(middle + 9.0, 90.0)), &mut panel);
+        let [Action::Media(MediaCommand::Seek { position })] = panel.actions[..] else {
+            panic!("{:?}", panel.actions);
+        };
+        assert!((position - 100.0).abs() < 1.0, "{position}");
     }
 }

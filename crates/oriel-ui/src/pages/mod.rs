@@ -6,6 +6,13 @@ use crate::{State, Ui, View, panel::Panel};
 use oriel_core::settings::Page;
 use oriel_draw::Rect;
 
+/// What pages remember while the panel is there.
+#[derive(Default)]
+pub(crate) struct Local {
+    /// Where in the track the pointer is, while it moves the position.
+    pub seeking: Option<f32>,
+}
+
 /// Height of a page.
 pub(crate) fn height(view: View, state: &State) -> f32 {
     let height = match view {

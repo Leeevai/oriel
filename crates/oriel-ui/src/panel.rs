@@ -23,6 +23,7 @@ pub(crate) struct Panel {
     turn: Tween,
     /// How far a swipe went, and when it last moved.
     swiped: (f32, f64),
+    pub local: pages::Local,
     width: Spring,
     height: Spring,
     /// 1 while the panel is open, 0 while it is closed.
@@ -41,6 +42,7 @@ impl Panel {
             view: View::default(),
             turn: Tween::default(),
             swiped: (0.0, 0.0),
+            local: pages::Local::default(),
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
             shown: Tween::default(),
