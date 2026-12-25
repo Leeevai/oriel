@@ -61,6 +61,17 @@ pub fn parts(text: &str) -> Vec<Part> {
     parts
 }
 
+/// What the items of lists begin with, each from the start of its line.
+pub fn signs(text: &str) -> Vec<Range<usize>> {
+    let mut start = 0;
+    let lines = text.split_inclusive('\n').filter_map(|line| {
+        let sign = Mark::of(line).map(|mark| start..start + mark.length);
+        start += line.len();
+        sign
+    });
+    lines.collect()
+}
+
 /// How long the signs of a heading are, with the space after them.
 fn heading(line: &str) -> Option<usize> {
     let signs = line.bytes().take_while(|byte| *byte == b'#').count();
@@ -176,6 +187,8 @@ mod tests {
             (open, "[ ]"),
         ];
         assert_eq!(found(text), expected);
+        let signs: Vec<_> = signs(text).into_iter().map(|sign| &text[sign]).collect();
+        assert_eq!(signs, ["  - ", "- [x] ", "* [ ] ", "[ ]", "1. "]);
     }
 
     #[test]
