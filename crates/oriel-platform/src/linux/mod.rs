@@ -5,6 +5,7 @@
 
 mod clipboard;
 mod desktop;
+mod dragged;
 mod entries;
 mod files;
 mod formats;
