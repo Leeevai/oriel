@@ -6,6 +6,7 @@ use oriel_core::stats::{
 };
 use starship_battery::State;
 use std::{
+    path::Path,
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
     time::{Duration, Instant},
@@ -274,21 +275,37 @@ impl Meter {
         }
     }
 
-    /// Bytes per second since the last measurement, over every interface but
-    /// the loopback.
+    /// Bytes per second since the last measurement.
     fn network(&mut self) -> Flow {
         self.networks.refresh(true);
         let elapsed = self.network_read.elapsed().as_secs_f64().max(0.001);
         self.network_read = Instant::now();
         let mut flow = Flow::default();
         for (name, data) in &self.networks {
-            if !name.to_string_lossy().starts_with("lo") {
+            if counts(&name.to_string_lossy()) {
                 flow.incoming += data.received() as f64 / elapsed;
                 flow.outgoing += data.transmitted() as f64 / elapsed;
             }
         }
         flow
     }
+}
+
+/// Whether nothing else counts what goes through a network. What goes through a tunnel or a
+/// bridge also goes through the network that it is made of.
+fn counts(network: &str) -> bool {
+    if cfg!(target_os = "linux") {
+        let network = Path::new("/sys/class/net").join(network);
+        return network.join("device").exists();
+    }
+    let others: &[&str] = if cfg!(windows) {
+        &["vEthernet", "Loopback"]
+    } else {
+        &[
+            "lo", "utun", "ipsec", "ppp", "gif", "stf", "bridge", "vmnet", "vmenet",
+        ]
+    };
+    !others.iter().any(|other| network.starts_with(other))
 }
 
 /// The averages that Unix has always had. Windows has none.
@@ -353,6 +370,25 @@ impl Cells {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_goes_through_a_tunnel_counts_once() {
+        let (real, others) = if cfg!(target_os = "macos") {
+            (&["en0", "en12", "awdl0"][..], &["lo0", "utun3", "bridge0"])
+        } else if cfg!(windows) {
+            let others = &[
+                "vEthernet (WSL)",
+                "Loopback Pseudo-Interface 1",
+                "vEthernet",
+            ];
+            (&["Ethernet", "Wi-Fi", "Local Area Connection"][..], others)
+        } else {
+            // Which ones are real depends on the computer.
+            (&[][..], &["lo", "tun0", "docker0"])
+        };
+        assert!(real.iter().all(|name| counts(name)));
+        assert!(!others.iter().any(|name| counts(name)));
+    }
 
     #[test]
     fn the_systems_own_volumes_are_left_out() {
