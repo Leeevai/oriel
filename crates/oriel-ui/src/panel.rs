@@ -253,6 +253,8 @@ impl Panel {
         let open = self.place.body(self.open_size(state));
         let (row, _) = self.areas(state, body);
         if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
+            // Whoever clicks on the launcher wants to type.
+            self.local.starts_search = view == View::Page(Page::Launcher);
             self.turn_to(ui, state, view);
         }
         self.press_keys(ui, state);
@@ -274,8 +276,28 @@ impl Panel {
             state,
             (1.0 - turn.abs(), turn.signum()),
         );
-        // Pages come first: they may scroll sideways themselves.
+        // Pages come first: they may scroll sideways, or take what is typed.
         self.swipe(ui, state);
+        self.just_type(ui, state);
+    }
+
+    /// Starts the launcher with what someone types while no field has the cursor.
+    fn just_type(&mut self, ui: &mut Ui, state: &State) {
+        let launcher = View::Page(Page::Launcher);
+        let can = state.settings.launcher.types && View::all(state).contains(&launcher);
+        if !can || self.view == launcher {
+            return;
+        }
+        let blank = |text: &str| text.trim().is_empty();
+        let typed = |event: &mut Event| matches!(event, Event::Typed(text) if !blank(text));
+        if let Some(Event::Typed(text)) = ui.event.take_if(typed) {
+            self.local.launcher_text = text;
+            self.local.launcher_at = None;
+            self.local.starts_search = true;
+            self.turn_to(ui, state, launcher);
+            // The next letter may already wait for the field to be there.
+            ui.memory.again = true;
+        }
     }
 
     /// Draws a page of which some share can be seen. The less that is, the further
@@ -355,6 +377,7 @@ impl Panel {
         };
         ui.event = None;
         if let Some(view) = view {
+            self.local.starts_search = true;
             self.turn_to(ui, state, view);
         }
     }

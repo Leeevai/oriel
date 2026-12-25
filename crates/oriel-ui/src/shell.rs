@@ -533,6 +533,36 @@ mod tests {
     }
 
     #[test]
+    fn typing_starts_the_launcher() {
+        let mut desk = Desk::new(Settings::default());
+        let home = View::Page(Page::Home);
+        let launcher = View::Page(Page::Launcher);
+        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.shell.listen(&desk.state, desk.now);
+        desk.send(Event::Typed(" ".into()));
+        assert_eq!(desk.shell.view(), home);
+        desk.send(Event::Typed("s".into()));
+        assert_eq!(desk.shell.view(), launcher);
+        desk.send(Event::Typed("af".into()));
+        assert_eq!(desk.shell.panel.local.launcher_text, "saf");
+        // On the clipboard page, the search there takes it.
+        let clipboard = View::Page(Page::Clipboard);
+        desk.shell
+            .open(&desk.state, Some(clipboard), true, desk.now);
+        desk.shell.listen(&desk.state, desk.now);
+        desk.send(Event::Typed("text".into()));
+        assert_eq!(desk.shell.view(), clipboard);
+        assert_eq!(desk.shell.panel.local.clip_search, "text");
+        // Some people do not want this.
+        desk.shell.close(&desk.state, desk.now);
+        desk.state.settings.launcher.types = false;
+        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.shell.listen(&desk.state, desk.now);
+        desk.send(Event::Typed("s".into()));
+        assert_eq!(desk.shell.view(), home);
+    }
+
+    #[test]
     fn a_click_that_opens_or_closes_the_panel_taps_back() {
         let mut desk = Desk::new(Settings::default());
         desk.click(500.0, 10.0);
