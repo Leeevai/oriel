@@ -2,8 +2,8 @@
 
 use crate::{Id, Ui};
 use oriel_core::settings::Visualizer;
-use oriel_draw::{Color, Path, Point, Rect};
-use std::hash::Hash;
+use oriel_draw::{Color, Paint, Path, Point, Rect};
+use std::{f32::consts::PI, hash::Hash};
 
 /// How high a part stands at some time, from 0 to 1. It looks like music, but
 /// does not follow it: hearing what plays would need the right to record.
@@ -64,19 +64,31 @@ impl Ui<'_> {
                 }
             }
             Visualizer::Wave => {
+                let time = time as f32;
+                // Where there is room, others go along with it.
+                let waves: u8 = if area.w > 60.0 { 3 } else { 1 };
+                let turns = (area.w / 9.0).clamp(11.0, 24.0);
                 let count = ((area.w / 3.0) as usize).max(4);
-                let mut path = Path::new();
-                let points: Vec<_> = (0..=count)
-                    .map(|part| {
-                        let x = part as f32 / count as f32;
-                        // Calm at both ends.
-                        let calm = (x * std::f32::consts::PI).sin();
-                        let swing = ((time * 7.0) as f32 - x * 11.0).sin() * calm * level(part / 4);
-                        Point::new(area.x + area.w * x, area.center().y - swing * area.h * 0.55)
-                    })
-                    .collect();
-                path.smooth_through(&points);
-                self.canvas.stroke_path(&path, 1.8, color(count / 2, count));
+                for wave in (0..waves).map(f32::from) {
+                    let points: Vec<_> = (0..=count)
+                        .map(|part| {
+                            let x = part as f32 / count as f32;
+                            // Calm at both ends.
+                            let calm = (x * PI).sin();
+                            let loud = (time * 2.3 + x * 4.0 + wave * 1.7).sin();
+                            let loud = 0.16 + 0.84 * life * (0.6 + 0.4 * loud);
+                            let turn = time * (7.0 - wave) - x * (turns - wave * 3.0) + wave;
+                            let swing = turn.sin() * calm * loud * area.h * 0.48;
+                            Point::new(area.x + area.w * x, area.center().y - swing)
+                        })
+                        .collect();
+                    let mut path = Path::new();
+                    path.smooth_through(&points);
+                    let paint = Paint::horizontal(area, colors);
+                    self.faded(1.0 - 0.32 * wave, |ui| {
+                        ui.canvas.stroke_path(&path, 1.8, paint);
+                    });
+                }
             }
             Visualizer::Dots => {
                 let count = ((area.w / 6.0).round() as usize).clamp(3, 32);
