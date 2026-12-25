@@ -121,6 +121,7 @@ Versioning](https://semver.org/).
 - The speed of disks has the same arrows as that of the network, instead of *R* and *W*.
 - The names of files on the shelf are cut in the middle when they almost fit on one line,
   and their size stays below. Before, the ending could be alone on the second line.
+- On the home page, the time of an event that is on or begins soon has the accent colour.
 
 ## [0.2.2] - 2026-12-25
 

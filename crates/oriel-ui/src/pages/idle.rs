@@ -7,7 +7,7 @@ use oriel_core::{
     calendar::{Event, day_name, month_name},
     settings::{Idle, Page},
 };
-use oriel_draw::{Align, Color, Path, Point, Rect};
+use oriel_draw::{Color, Path, Point, Rect, TextStyle};
 use std::f32::consts::TAU;
 
 /// Height of the lines about something that comes next, and the space above them.
@@ -132,7 +132,10 @@ fn entry(ui: &mut Ui, area: Rect, event: &Event, state: &State, panel: &mut Pane
     let half = inside.h / 2.0;
     ui.text(inside.cut_top(half), title, &title_style);
     let when_style = if soon {
-        look.text(11.0).weight(600).align(Align::Left)
+        TextStyle {
+            color: ui.legible(look.accent, inside, Color::TRANSPARENT),
+            ..look.text(11.0).weight(600)
+        }
     } else {
         when_style
     };
