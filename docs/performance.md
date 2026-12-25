@@ -14,14 +14,18 @@ that was measured, and what keeps it low.
 | Memory after the start | 8 to 13 MB | 9 to 13 MB | 7 to 8 MB |
 | Memory after much use | 16 to 20 MB | 9 to 14 MB | 29 MB |
 
+The mirror needs more, since every picture of the camera is a new one: between 1 and 17%
+while it is on, depending on the format of the camera, and nothing once it is off.
+
 The shares are of one processor core, over five to ten seconds. A computer with ten cores
 has a thousand percent. Memory is what the *Activity Monitor* and the *Task Manager* show,
 and on Linux the proportional share (`Pss`), which also counts what is only read from files.
 
-These are from version 0.1.0 with its default settings: on an M4 Mac mini and in virtual
-machines with macOS 15 and 26, in virtual machines with Windows for Intel and ARM
-processors, and on Linux with Sway, GNOME, KDE Plasma and Openbox. Whenever something moves,
-the system also has a little work to bring it to the display, which is not in these numbers.
+Except for the mirror, these are from version 0.1.0 with its default settings: on an M4 Mac
+mini and in virtual machines with macOS 15 and 26, in virtual machines with Windows for
+Intel and ARM processors, and on Linux with Sway, GNOME, KDE Plasma and Openbox. Whenever
+something moves, the system also has a little work to bring it to the display, which is not
+in these numbers.
 
 ## How long a frame takes
 

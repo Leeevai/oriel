@@ -69,6 +69,12 @@ average.
 - The launcher finds what the Start menu has, also from the Microsoft Store.
 - Deleting puts a file into the recycle bin.
 
+## The mirror
+
+Pictures come from Media Foundation, which is not loaded before the camera is turned on for
+the first time. Windows does not ask. If the page says that Oriel may not use the camera,
+switch *Let desktop apps access your camera* on in the privacy settings.
+
 ## The rest
 
 - The icon is in the notification area. Windows hides new ones behind an arrow until they

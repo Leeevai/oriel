@@ -3,8 +3,8 @@
 How each part of Oriel reaches macOS, and what that costs. Oriel needs macOS 14 or newer, on
 Apple silicon or Intel. [How to install it](install.md#macos) is on its own page.
 
-Oriel never asks for Accessibility, screen recording or input monitoring. The only thing it
-may ask for is your calendar, when you click on the button for it.
+Oriel never asks for Accessibility, screen recording or input monitoring. It may ask for
+your calendar and for the camera, and only when you click on the button for that.
 
 ## The window
 
@@ -70,6 +70,13 @@ go.
 Events come from EventKit. macOS asks you first, when you click on the button for it on the
 calendar page. Oriel only reads them, and reads them again when the system says that
 something changed.
+
+## The mirror
+
+Pictures come from an `AVCaptureSession`, in the smallest size that is large enough. A
+thread of its own cuts them to the shape of the mirror, and only the newest one is ever
+kept. AVFoundation is not loaded before the camera is turned on for the first time. macOS
+asks you then, and shows its green light while the camera is on.
 
 ## Translations
 

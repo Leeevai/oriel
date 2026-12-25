@@ -107,6 +107,7 @@ which sleeps while there is nothing to do, and answers with a `Message`:
   something over
 - the calendar, calendar links, translations, notes, pictures of files, the list of
   applications
+- the camera, only while somebody looks into the mirror
 
 ## Now playing on macOS
 

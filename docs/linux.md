@@ -87,6 +87,12 @@ They come from `/proc` and `/sys`, and only while something shows them. Temperat
 sensor that the kernel knows. How busy the graphics processor is can be read for AMD, and
 for some others.
 
+## The mirror
+
+Pictures come straight from the camera's device, such as `/dev/video0`, as YUYV, NV12 or
+JPEG. Desktops give people access to it when they sign in. Elsewhere, your user may have to
+be in the group `video`. Another program that uses the camera keeps it for itself.
+
 ## The rest
 
 - Applications are the `.desktop` files, and their icons come from the icon theme.
