@@ -7,7 +7,8 @@ use oriel_draw::{Align, Icon, Picture, Rect, Shape};
 
 /// Width of the place to send files from.
 const SEND: f32 = 104.0;
-const TILE: f32 = 76.0;
+/// How wide a file is at least, and at most.
+const TILE: (f32, f32) = (80.0, 112.0);
 const GAP: f32 = 4.0;
 /// Longest side of the picture of a file.
 const PICTURE: f32 = 46.0;
@@ -116,19 +117,27 @@ fn shelf_zone(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     }
     let mut row = area.inset_xy(0.0, 6.0);
     row.cut_left(6.0);
-    let width = items.len() as f32 * (TILE + GAP) - GAP;
+    let wide = tile_width(items.len(), row.w);
+    let width = items.len() as f32 * (wide + GAP) - GAP;
     ui.scroll_across("shelf", row, width, |ui, whole| {
+        let w = ui.ease_from(Id::new("shelf-tiles"), wide, wide, 0.22, whole);
         for (index, item) in items.iter().enumerate() {
-            let left = index as f32 * (TILE + GAP);
-            let tile = Rect::new(whole.x + left, whole.y, TILE, whole.h);
+            let left = index as f32 * (wide + GAP);
+            let tile = Rect::new(whole.x + left, whole.y, wide, whole.h);
             if ui.sees(tile) {
                 // The others close the gap when one is taken off.
                 let id = Id::new(("shelf-place", item.id));
                 let x = whole.x + ui.ease_from(id, left, left, 0.22, whole);
-                draw_tile(ui, Rect { x, ..tile }, item, state, panel);
+                draw_tile(ui, Rect { x, w, ..tile }, item, state, panel);
             }
         }
     });
+}
+
+/// How wide each file is, for longer names while there are only a few.
+fn tile_width(files: usize, room: f32) -> f32 {
+    let share = (room + GAP) / files.max(1) as f32 - GAP;
+    share.floor().clamp(TILE.0, TILE.1)
 }
 
 fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &mut Panel) {
@@ -167,7 +176,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
         ]
     });
     panel.actions.extend(done);
-    let mut inside = tile.inset_xy(5.0, 0.0).centered(tile.w - 10.0, 90.0);
+    let mut inside = tile.centered(tile.w - 4.0, 90.0);
     let size = PICTURE * (1.0 - 0.06 * ui.pressed(id, &response, tile));
     let mark = inside.cut_top(56.0).centered(size, size);
     match state.pictures.get(&item.path) {
@@ -179,7 +188,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     inside.cut_top(3.0);
     let style = look.text(11.0).align(Align::Center);
     let name = ui.shortened(&item.name, &style, inside.w);
-    ui.text(inside.cut_top(15.0), &name, &style);
+    ui.text(inside.cut_top(14.0), &name, &style);
     let size = if item.is_dir {
         String::from("Folder")
     } else {
@@ -243,6 +252,8 @@ mod tests {
     const AREA: Rect = Rect::new(0.0, 0.0, 500.0, 110.0);
     /// Where the first file begins.
     const LEFT: f32 = SEND + 10.0 + 6.0;
+    /// How much room there is for them.
+    const ROOM: f32 = AREA.w - LEFT - 34.0;
 
     fn with_files(names: &[&str]) -> (State, Panel) {
         let screen = Screen {
@@ -281,9 +292,8 @@ mod tests {
         let (state, mut panel) = with_files(&["a.txt", "b.txt"]);
         let mut bench = Bench::new(500, 110);
         let id = state.shelf.items()[0].id;
-        bench.click(LEFT + TILE - 12.0, 18.0, |ui| {
-            draw(ui, AREA, &state, &mut panel)
-        });
+        let corner = LEFT + tile_width(2, ROOM) - 12.0;
+        bench.click(corner, 18.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.actions, [Action::Unshelve(id)]);
         panel.actions.clear();
         bench.click(500.0 - 17.0, 55.0, |ui| draw(ui, AREA, &state, &mut panel));
@@ -321,7 +331,7 @@ mod tests {
             |event, panel: &mut Panel| bench.send(event, |ui| draw(ui, AREA, &state, panel));
         let button = crate::Button::Primary;
         for (index, item) in state.shelf.items().iter().enumerate() {
-            let left = LEFT + index as f32 * (TILE + GAP);
+            let left = LEFT + index as f32 * (tile_width(3, ROOM) + GAP);
             let at = |x: f32| crate::Event::Moved(Point::new(left + x, 55.0));
             send(at(36.0), &mut panel);
             send(
@@ -339,6 +349,13 @@ mod tests {
             send(crate::Event::Released(button), &mut panel);
             let actions = std::mem::take(&mut panel.actions);
             assert_eq!(actions, [Action::Drag(vec![item.path.clone()])]);
+        }
+    }
+
+    #[test]
+    fn a_few_files_share_the_room() {
+        for (files, wide) in [(1, 112.0), (3, 112.0), (4, 83.0), (5, 80.0), (90, 80.0)] {
+            assert_eq!(tile_width(files, ROOM), wide, "{files}");
         }
     }
 
