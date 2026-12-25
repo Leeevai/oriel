@@ -206,18 +206,22 @@ pub struct Cover {
 impl Cover {
     /// Reads an image file. `longest` is the most pixels a side has to have.
     pub fn new(bytes: &[u8], longest: usize) -> Option<Self> {
-        let picture = Picture::decode(bytes, longest)?;
-        let (ambient, accents) = (picture.ambient(), picture.accents(2));
-        Some(Self {
-            picture,
-            ambient,
-            accents,
-        })
+        Picture::decode(bytes, longest).map(Self::from)
     }
 
     /// The colour that stands out most.
     pub fn accent(&self) -> Option<Color> {
         self.accents.first().copied()
+    }
+}
+
+impl From<Picture> for Cover {
+    fn from(picture: Picture) -> Self {
+        Self {
+            ambient: picture.ambient(),
+            accents: picture.accents(2),
+            picture,
+        }
     }
 }
 

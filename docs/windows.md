@@ -35,6 +35,7 @@ nothing is asked in between.
   four times in three seconds.
 - Of several players, it follows the one that the media keys would control, as long as that
   one plays.
+- Spotify hands out covers in a frame with its logo. Oriel cuts that off.
 
 ## The clipboard
 

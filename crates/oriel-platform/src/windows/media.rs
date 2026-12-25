@@ -369,7 +369,12 @@ impl Listener {
         if let (Some(mark), Some(bytes)) = (artwork, bytes)
             && known != artwork
         {
-            self.cover = Some((mark, covers::read(bytes, self.trace)));
+            let read = if state.app_id.to_lowercase().contains("spotify") {
+                covers::read_framed
+            } else {
+                covers::read
+            };
+            self.cover = Some((mark, read(bytes, self.trace)));
         }
         let cover = self
             .cover
