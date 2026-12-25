@@ -216,7 +216,8 @@ impl Shell {
     pub fn keyboard(&self) -> Keyboard {
         if self.memory.recording.is_some() {
             Keyboard::Recording
-        } else if self.memory.editing.is_some() || self.panel.listens {
+        } else if self.memory.editing.is_some() || self.memory.menu.is_some() || self.panel.listens
+        {
             Keyboard::Typing
         } else {
             Keyboard::Nothing

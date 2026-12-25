@@ -8,6 +8,8 @@ const ROW: f32 = 25.0;
 const MARGIN: f32 = 5.0;
 /// How far the shadow reaches.
 const SHADOW: f32 = 32.0;
+/// After so many seconds, typing begins with another option.
+const PAUSE: f64 = 1.0;
 
 /// The menu that is open.
 pub(crate) struct Menu {
@@ -20,8 +22,29 @@ pub(crate) struct Menu {
     icons: Vec<Icon>,
     /// The option that is chosen at the moment, if it is about a choice.
     chosen: Option<usize>,
-    /// The option the keyboard is at.
+    /// The option that the pointer or the keyboard is at.
     at: Option<usize>,
+    /// Whether the pointer was used last. One that only lies there is no reason to
+    /// leave what the keyboard went to.
+    by_pointer: bool,
+    /// Whether it was not drawn yet.
+    fresh: bool,
+    /// What was typed to find an option, and when.
+    typed: (String, f64),
+}
+
+impl Menu {
+    /// Goes to the first option that begins with what was typed.
+    fn look_for(&mut self, text: &str, now: f64) {
+        let (typed, last) = &mut self.typed;
+        if now - *last > PAUSE {
+            typed.clear();
+        }
+        *last = now;
+        *typed += &text.to_lowercase();
+        let begins = |label: &String| label.to_lowercase().starts_with(typed.as_str());
+        self.at = self.labels.iter().position(begins).or(self.at);
+    }
 }
 
 impl Ui<'_> {
@@ -62,6 +85,9 @@ impl Ui<'_> {
             icons: Vec::new(),
             chosen,
             at: None,
+            by_pointer: true,
+            fresh: true,
+            typed: Default::default(),
         });
         self.memory.again = true;
         self.redraw_everything();
@@ -86,6 +112,9 @@ impl Ui<'_> {
                 icons: list.iter().map(|(icon, _, _)| *icon).collect(),
                 chosen: None,
                 at: None,
+                by_pointer: true,
+                fresh: true,
+                typed: Default::default(),
             });
             self.memory.again = true;
             self.redraw_everything();
@@ -148,6 +177,10 @@ impl Ui<'_> {
         let mut picked = None;
         let inside = area.inset(MARGIN);
         let scroll = menu.id.part("scroll");
+        if std::mem::take(&mut menu.fresh) {
+            let chosen = menu.chosen.unwrap_or(0) as f32;
+            self.start_scrolled(scroll, inside, (chosen + 0.5) * ROW);
+        }
         let shadow = area.inset(-SHADOW);
         let shown = self.ease_from(menu.id.part("shown"), 0.0, 1.0, 0.14, shadow);
         self.faded(shown, |ui| {
@@ -160,7 +193,16 @@ impl Ui<'_> {
                 picked = ui.options(&mut menu, whole);
             });
         });
-        if let Some(Event::Key { key, .. }) = self.event {
+        let before = menu.at;
+        match &self.event {
+            Some(Event::Typed(_) | Event::Key { .. }) => menu.by_pointer = false,
+            Some(Event::Moved(_) | Event::Scrolled { .. }) => menu.by_pointer = true,
+            _ => {}
+        }
+        if let Some(Event::Typed(text)) = &self.event {
+            menu.look_for(text, self.now());
+            self.event = None;
+        } else if let Some(Event::Key { key, .. }) = self.event {
             let last = menu.labels.len().saturating_sub(1);
             let at = menu.at.or(menu.chosen);
             match key {
@@ -173,11 +215,11 @@ impl Ui<'_> {
                 Key::Up => menu.at = Some(at.map_or(last, |at| at.saturating_sub(1))),
                 _ => {}
             }
-            if let Some(at) = menu.at {
-                let top = at as f32 * ROW;
-                self.scroll_to(scroll, inside, top, top + ROW);
-            }
             self.event = None;
+        }
+        if let Some(at) = menu.at.filter(|_| menu.at != before) {
+            let top = at as f32 * ROW;
+            self.scroll_to(scroll, inside, top, top + ROW);
             self.redraw(area);
         }
         if let Some(option) = picked {
@@ -194,7 +236,7 @@ impl Ui<'_> {
         let mut picked = None;
         for (index, row) in whole.rows(count, 0.0).enumerate() {
             let response = self.interact(menu.id.part(index), row);
-            if response.hovered {
+            if response.hovered && menu.by_pointer {
                 menu.at = Some(index);
             }
             if response.clicked {
@@ -242,6 +284,7 @@ impl Ui<'_> {
 mod tests {
     use super::*;
     use crate::{Modifiers, bench::Bench};
+    use oriel_draw::Point;
 
     const BOUNDS: Rect = Rect::new(0.0, 0.0, 200.0, 160.0);
 
@@ -292,7 +335,7 @@ mod tests {
             picked
         };
         let mut bench = Bench::new(200, 160);
-        bench.send(Event::Moved(oriel_draw::Point::new(50.0, 20.0)), page);
+        bench.send(Event::Moved(Point::new(50.0, 20.0)), page);
         let pressed = Event::Pressed {
             button: crate::Button::Secondary,
             clicks: 1,
@@ -337,5 +380,38 @@ mod tests {
             );
         }
         assert_eq!(bench.send(Event::Left, page).0, Some(1));
+    }
+
+    #[test]
+    fn typing_goes_to_an_option() {
+        const LANGUAGES: [&str; 9] = [
+            "Arabic", "Basque", "Danish", "English", "Finnish", "French", "German", "Greek",
+            "Welsh",
+        ];
+        let page = |ui: &mut Ui| {
+            let picked = ui.menu("to", Rect::new(20.0, 10.0, 100.0, 24.0), &LANGUAGES, 8);
+            ui.overlays(BOUNDS);
+            picked
+        };
+        let mut bench = Bench::new(200, 160);
+        bench.click(50.0, 20.0, page);
+        bench.paint(page);
+        // The chosen option is the last one, so it can be seen at the bottom.
+        bench.click(60.0, 145.0, page);
+        assert_eq!(bench.send(Event::Left, page), None, "it is chosen already");
+        bench.click(50.0, 20.0, page);
+        bench.send(Event::Moved(Point::new(60.0, 100.0)), page);
+        let at = |bench: &Bench| bench.memory.menu.as_ref().and_then(|menu| menu.at);
+        for (letter, expected) in [("f", 4), ("r", 5), ("x", 5)] {
+            bench.send(Event::Typed(letter.into()), page);
+            bench.paint(page);
+            assert_eq!(at(&bench), Some(expected), "{letter}");
+        }
+        bench.now += PAUSE + 0.1;
+        bench.send(Event::Typed("G".into()), page);
+        assert_eq!(at(&bench), Some(6), "after a pause, it starts anew");
+        let (key, held) = (Key::Enter, Modifiers::default());
+        bench.send(Event::Key { key, held }, page);
+        assert_eq!(bench.send(Event::Left, page), Some(6));
     }
 }

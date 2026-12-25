@@ -196,6 +196,18 @@ impl Ui<'_> {
         self.scroll_into(Id::new(id), area, area.w, from, to);
     }
 
+    /// Begins with some position in the middle of `area`, or as close to it as
+    /// that can be. It is measured from the top of the content.
+    pub(crate) fn start_scrolled(&mut self, id: Id, area: Rect, middle: f32) {
+        let offset = (middle - area.h / 2.0).max(0.0);
+        let scroll = Scroll {
+            offset,
+            target: offset,
+            ..Scroll::default()
+        };
+        self.memory.scrolls.insert(id, scroll);
+    }
+
     fn scroll_into(&mut self, id: Id, area: Rect, room: f32, from: f32, to: f32) {
         let scroll = self.memory.scrolls.entry(id).or_default();
         scroll.target = scroll.target.min(from).max(to - room);
