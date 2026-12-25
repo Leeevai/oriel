@@ -168,7 +168,7 @@ impl Story {
         let next = |look: &u64| self.since + look;
         let look = LOOKS.iter().map(next).find(|look| *look > self.heard);
         // Without a title, there is nothing to look for.
-        let look = look.filter(|_| self.told.has_content());
+        let look = look.filter(|_| self.told.has_content() && self.artwork.is_none());
         gap.into_iter().chain(look).min()
     }
 }
@@ -268,6 +268,7 @@ mod tests {
         let mut story = Story::default();
         let told = story.hear(seen(state, at(0, START), b"old"), START);
         assert_eq!(told.unwrap().1.as_deref(), Some(b"old".as_slice()));
+        assert_eq!(story.due(), None, "nothing is missing");
         story
     }
 
