@@ -14,6 +14,8 @@ mod gpu;
 #[cfg(target_os = "macos")]
 mod macos;
 mod paths;
+#[cfg(target_os = "macos")]
+mod runtime;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod sampler;
 mod zone;

@@ -17,7 +17,9 @@ mod tray;
 mod window;
 
 use crate::{
-    Clip, Display, Handler, Host, Message, Preferences, Proxy, Request, Wanted, clock::Clock,
+    Clip, Display, Handler, Host, Message, Preferences, Proxy, Request, Wanted,
+    clock::Clock,
+    runtime::{self, Runtime, with},
     sampler::Sampler,
 };
 use block2::RcBlock;
@@ -52,66 +54,6 @@ use std::{
 /// the next frame. A frame takes 0.0167 seconds on most displays.
 const SOON: f64 = 0.016;
 
-/// The program and the window system together, on the main thread.
-struct Runtime {
-    host: MacHost,
-    handler: Box<dyn Handler>,
-}
-
-/// Something to do with the runtime.
-type Job = Box<dyn FnOnce(&mut Runtime)>;
-
-thread_local! {
-    static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
-    /// What is to be done once the runtime is free.
-    static LATER: RefCell<Vec<Job>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Runs `job` with the runtime, now or as soon as it is free. Jobs run in order.
-fn with(job: impl FnOnce(&mut Runtime) + 'static) {
-    LATER.with(|later| later.borrow_mut().push(Box::new(job)));
-    drain();
-}
-
-fn drain() {
-    RUNTIME.with(|cell| {
-        // While a job runs, what it asks for waits until it is done.
-        let Ok(mut slot) = cell.try_borrow_mut() else {
-            return;
-        };
-        let Some(runtime) = slot.as_mut() else {
-            return;
-        };
-        loop {
-            let next = LATER.with(|later| {
-                let mut later = later.borrow_mut();
-                (!later.is_empty()).then(|| later.remove(0))
-            });
-            match next {
-                Some(job) => job(runtime),
-                None => break,
-            }
-        }
-    });
-}
-
-impl Runtime {
-    fn event(&mut self, event: crate::Event) {
-        self.handler.event(&mut self.host, event);
-    }
-
-    fn wake(&mut self) {
-        self.handler.wake(&mut self.host);
-    }
-
-    /// Hands over what other threads sent.
-    fn deliver(&mut self) {
-        while let Ok(message) = self.host.inbox.try_recv() {
-            self.handler.message(&mut self.host, message);
-        }
-    }
-}
-
 /// Runs the program as an application that only lives in its window.
 pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("the program has to start on the main thread")?;
@@ -144,8 +86,7 @@ define_class!(
                 return;
             };
             let host = MacHost::new(self.mtm());
-            RUNTIME.with(|cell| *cell.borrow_mut() = Some(Runtime { host, handler }));
-            with(|runtime| runtime.handler.start(&mut runtime.host));
+            runtime::start(host, handler);
         }
 
         #[unsafe(method(applicationWillTerminate:))]
@@ -173,7 +114,7 @@ impl Delegate {
 }
 
 /// The window system, for the program.
-struct MacHost {
+pub(crate) struct MacHost {
     mtm: MainThreadMarker,
     clock: Clock,
     displays: Vec<Display>,
@@ -183,7 +124,7 @@ struct MacHost {
     timer: Option<Retained<NSTimer>>,
     link: Option<Retained<CADisplayLink>>,
     proxy: Proxy,
-    inbox: Receiver<Message>,
+    pub(crate) inbox: Receiver<Message>,
     pointer: Pointer,
     keyboard: Keyboard,
     /// What the system said, and when it was last asked.

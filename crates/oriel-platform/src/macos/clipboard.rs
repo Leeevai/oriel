@@ -42,7 +42,7 @@ impl Watcher {
             }
             watched.set(count);
             if let Some(message) = read(&pasteboard) {
-                with(move |runtime| runtime.handler.message(&mut runtime.host, message));
+                with(move |runtime| runtime.message(message));
             }
         });
         let timer =

@@ -92,11 +92,7 @@ impl Drop for Observers {
 }
 
 fn tell(event: SystemEvent) {
-    with(move |runtime| {
-        runtime
-            .handler
-            .message(&mut runtime.host, Message::System(event));
-    });
+    with(move |runtime| runtime.message(Message::System(event)));
 }
 
 /// Looks whether an application has the whole screen the panel is on.
@@ -104,9 +100,6 @@ fn check_full_screen() {
     with(|runtime| {
         let display = runtime.host.placed.map_or(0, |(display, _)| display);
         let full = screens::fullscreen_on(runtime.host.mtm, display);
-        runtime.handler.message(
-            &mut runtime.host,
-            Message::System(SystemEvent::FullScreen(full)),
-        );
+        runtime.message(Message::System(SystemEvent::FullScreen(full)));
     });
 }
