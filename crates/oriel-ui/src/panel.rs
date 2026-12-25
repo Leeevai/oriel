@@ -25,6 +25,8 @@ pub(crate) struct Panel {
     pub view: View,
     /// Where the page comes from when it changes: 1 is right, -1 is left.
     turn: Tween,
+    /// The page that makes room for it.
+    leaving: View,
     /// How far a swipe went, and when it last moved.
     swiped: (f32, f64),
     pub local: pages::Local,
@@ -50,6 +52,7 @@ impl Panel {
             actions: Vec::new(),
             view: View::default(),
             turn: Tween::default(),
+            leaving: View::default(),
             swiped: (0.0, 0.0),
             local: pages::Local::default(),
             covers: Covers::default(),
@@ -199,18 +202,35 @@ impl Panel {
         }
         self.press_keys(ui, state);
         area.cut_bottom(padding);
+        // The old page leaves to one side while the new one comes from the other.
         let turn = self.turn.at(ui.now());
         if !self.turn.is_done(ui.now()) {
             ui.redraw_at(ui.now() + FRAME, open);
+            // It is quicker, so that the two do not get in each other's way.
+            let left = (1.0 - (1.0 - turn.abs()) * 2.2).max(0.0);
+            if ui.is_painting() && left > 0.0 {
+                self.page(ui, area, self.leaving, state, (left, -turn.signum()));
+            }
         }
-        let saved = ui.canvas.save();
-        ui.canvas.shift(turn * 26.0, 0.0);
-        ui.faded(1.0 - turn.abs(), |ui| {
-            pages::draw(ui, area, self.view, state, self)
-        });
-        ui.canvas.restore(saved);
+        self.page(
+            ui,
+            area,
+            self.view,
+            state,
+            (1.0 - turn.abs(), turn.signum()),
+        );
         // Pages come first: they may scroll sideways themselves.
         self.swipe(ui, state);
+    }
+
+    /// Draws a page of which some share can be seen. The less that is, the further
+    /// it is off to a side.
+    fn page(&mut self, ui: &mut Ui, area: Rect, view: View, state: &State, seen: (f32, f32)) {
+        let (share, side) = seen;
+        let saved = ui.canvas.save();
+        ui.canvas.shift((1.0 - share) * side * 30.0, 0.0);
+        ui.faded(share, |ui| pages::draw(ui, area, view, state, self));
+        ui.canvas.restore(saved);
     }
 
     /// Goes to another page.
@@ -223,9 +243,9 @@ impl Panel {
         } else {
             1.0
         };
-        self.view = view;
+        self.leaving = std::mem::replace(&mut self.view, view);
         self.turn = Tween::resting(side);
-        self.turn.go(0.0, 0.24 * ui.look.pace, ui.now());
+        self.turn.go(0.0, 0.3 * ui.look.pace, ui.now());
         ui.redraw_everything();
     }
 
