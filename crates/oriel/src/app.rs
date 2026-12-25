@@ -249,6 +249,8 @@ impl App {
 
     fn follow(&mut self, host: &mut dyn Host, paint: bool) {
         let now = host.now();
+        // What it needs depends on whether it is open.
+        self.shell.tick(&self.state, now);
         let actions = self.shell.take_actions();
         if !actions.is_empty() {
             for action in actions {
@@ -1478,7 +1480,7 @@ fn keep_picture(
 mod tests {
     use super::*;
     use crate::files;
-    use oriel_core::{counters, translate::Question};
+    use oriel_core::{counters, settings::Motion, translate::Question};
     use oriel_draw::{Picture, Pixmap, Point};
     use oriel_platform::{Answer, Preferences};
     use oriel_ui::{Button, Key, Modifiers};
@@ -2685,6 +2687,29 @@ mod tests {
         assert!(!app.shell.is_open());
         assert_eq!(host.asked.last().map(String::as_str), Some("clicks false"));
         fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn a_page_is_looked_after_on_every_visit() {
+        for motion in [Motion::Smooth, Motion::Off] {
+            let (mut app, mut host, folder) = start("visits");
+            app.state.settings.appearance.motion = motion;
+            for _ in 0..2 {
+                host.asked.clear();
+                let view = View::Page(Page::Calendar);
+                app.message(&mut host, Message::Asked(Request::Show(view)));
+                assert!(host.asked.contains(&"check calendar".to_owned()));
+                app.event(&mut host, Event::Moved(Point { x: 720.0, y: 60.0 }));
+                app.event(&mut host, Event::Left);
+                while app.shell.is_open() {
+                    let soon = host.time + 0.016;
+                    host.time = app.next_wake(host.time).unwrap().max(soon);
+                    app.wake(&mut host);
+                }
+                assert!(host.asked.contains(&"clicks false".to_owned()));
+            }
+            fs::remove_dir_all(folder).ok();
+        }
     }
 
     #[test]

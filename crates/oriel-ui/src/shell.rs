@@ -447,6 +447,22 @@ impl Shell {
             self.look = look;
             self.memory.dirty_all();
         }
+        self.tick(state, now);
+        self.panel.listens &= self.is_open();
+        self.panel.launches &= self.is_open();
+        if !self.is_open() && self.panel.is_still(now) {
+            self.panel.rest(state);
+        }
+        let glances = Glances::new(state, &self.look, &mut self.cache.fonts);
+        if glances != self.panel.glances {
+            self.panel.glances = glances;
+            self.memory.dirty_all();
+        }
+        self.panel.aim(state, self.look.pace, now);
+    }
+
+    /// Opens or closes the panel, if it is time to.
+    pub fn tick(&mut self, state: &State, now: f64) {
         // Whoever answers the system comes back from there.
         let asks = state.camera == Camera::Asking && self.is_open();
         if std::mem::replace(&mut self.asks, asks) && !asks && self.is_open() {
@@ -461,17 +477,6 @@ impl Shell {
             }
             self.memory.dirty_all();
         }
-        self.panel.listens &= self.is_open();
-        self.panel.launches &= self.is_open();
-        if !self.is_open() && self.panel.is_still(now) {
-            self.panel.rest(state);
-        }
-        let glances = Glances::new(state, &self.look, &mut self.cache.fonts);
-        if glances != self.panel.glances {
-            self.panel.glances = glances;
-            self.memory.dirty_all();
-        }
-        self.panel.aim(state, self.look.pace, now);
     }
 
     /// If the panel opened on a notice, shows the page it was about.
