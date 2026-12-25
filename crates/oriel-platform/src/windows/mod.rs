@@ -3,6 +3,7 @@
 mod apps;
 mod clipboard;
 mod com;
+mod drag;
 mod drop;
 mod events;
 mod files;
@@ -419,7 +420,9 @@ impl Host for WinHost {
 
     fn share(&mut self, _paths: &[String]) {}
 
-    fn drag(&mut self, _paths: &[String]) {}
+    fn drag(&mut self, paths: &[String]) {
+        drag::begin(self.window.handle(), paths);
+    }
 
     // There is nothing in these computers that could tap.
     fn tap(&mut self) {}

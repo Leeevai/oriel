@@ -153,7 +153,7 @@ impl IDropTarget_Impl for Target_Impl {
 }
 
 /// The files among what is dragged.
-fn files(data: &IDataObject) -> Option<Vec<String>> {
+pub(crate) fn files(data: &IDataObject) -> Option<Vec<String>> {
     unsafe {
         let mut medium = data.GetData(&FILES).ok()?;
         let paths = clipboard::paths(HDROP(medium.u.hGlobal.0));

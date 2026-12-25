@@ -1,7 +1,7 @@
 //! The one window. It is above all others, and a click does not give it the
 //! keyboard.
 
-use super::{drop, events, surface::Surface};
+use super::{drag, drop, events, surface::Surface};
 use crate::runtime::{Runtime, with};
 use oriel_draw::{Pixmap, PxRect};
 use oriel_ui::{Button, Event, Keyboard, Pointer};
@@ -48,6 +48,8 @@ use windows::{
 pub(crate) const DELIVER: u32 = WM_APP;
 /// The screen is about to show another frame.
 pub(crate) const FRAME: u32 = WM_APP + 1;
+/// Files are to be dragged out of the window.
+pub(crate) const DRAG: u32 = WM_APP + 2;
 /// The timer for what happens later.
 const LATER: usize = 1;
 /// What mice are called among all devices that people use: a page and a number.
@@ -284,6 +286,7 @@ unsafe extern "system" fn answer(
     match message {
         DELIVER => with(Runtime::deliver),
         FRAME => with(Runtime::frame),
+        DRAG => drag::run(window),
         WM_TIMER => with(|runtime| {
             // It would come again and again.
             runtime.host.window.stop_timer();
