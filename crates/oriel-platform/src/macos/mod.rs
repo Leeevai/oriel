@@ -26,6 +26,7 @@ use crate::{
     Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock,
     gate::Gate,
+    reader,
     runtime::{self, Runtime, with},
     sampler::Sampler,
     zone,
@@ -52,8 +53,8 @@ use oriel_core::{
     media::MediaCommand,
     region::{Region, has_month_first},
 };
-use oriel_draw::Rect;
-use oriel_ui::{Keyboard, Pointer};
+use oriel_draw::{Point, Rect};
+use oriel_ui::{Keyboard, Pointer, spoken::Spoken};
 use std::{
     cell::{Cell, RefCell},
     ops::Range,
@@ -353,6 +354,26 @@ impl Host for MacHost {
 
     fn pointer_display(&mut self) -> Option<usize> {
         screens::pointer(&self.places)
+    }
+
+    fn is_read(&self) -> bool {
+        let listens = self.preferences().screen_reader || reader::was_asked();
+        if !listens && reader::is_awake() {
+            reader::sleep();
+        }
+        listens
+    }
+
+    fn read_out(&mut self, spoken: Spoken) {
+        let Some((display, area)) = self.placed else {
+            return;
+        };
+        let scale = self.displays.get(display).map_or(1.0, |on| on.screen.scale);
+        reader::read_out(spoken, Point::new(area.x, area.y), scale);
+        if !reader::is_awake() {
+            // It has not come here yet, but should hear the news.
+            self.window.ask();
+        }
     }
 
     fn in_step(&self) -> bool {
@@ -672,6 +693,7 @@ fn read_preferences() -> Preferences {
         first_day,
         reduce_motion: workspace.accessibilityDisplayShouldReduceMotion(),
         more_contrast: workspace.accessibilityDisplayShouldIncreaseContrast(),
+        screen_reader: workspace.isVoiceOverEnabled(),
         ..Preferences::default()
     }
 }

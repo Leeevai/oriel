@@ -333,6 +333,7 @@ impl Shell {
     pub fn hide(&mut self, hidden: bool) {
         if hidden != self.hidden {
             self.hidden = hidden;
+            self.untold = true;
             self.memory.dirty_all();
         }
     }
@@ -560,6 +561,16 @@ impl Shell {
         }
     }
 
+    /// Whether there may be something new for a screen reader.
+    pub fn has_untold(&self) -> bool {
+        self.untold
+    }
+
+    /// Has the next answer of [`spoken`](Self::spoken) be everything again.
+    pub fn forget_reading(&mut self) {
+        self.untold = true;
+    }
+
     /// Everything that a screen reader can read or use now, unless nothing happened
     /// since the last time.
     pub fn spoken(&mut self, state: &State, now: f64) -> Option<Spoken> {
@@ -568,6 +579,9 @@ impl Shell {
         self.untold |= told.take_if(|(_, until)| now >= *until).is_some();
         if !std::mem::take(&mut self.untold) {
             return None;
+        }
+        if self.hidden {
+            return Some(Spoken::default());
         }
         self.run(state, Pass::Describe, now);
         self.memory.spoken.take()
@@ -1530,6 +1544,33 @@ mod tests {
             .iter()
             .find(|part| Some(part.id) == spoken.focus);
         assert_eq!(part.expect("it is there").name, view.name());
+    }
+
+    #[test]
+    fn a_screen_reader_hears_where_everything_will_be() {
+        let mut desk = Desk::new(Settings::default());
+        desk.paint();
+        for open in [true, false] {
+            if open {
+                desk.show(Page::Timers);
+            } else {
+                desk.shell.close(&desk.state, desk.now);
+            }
+            desk.wait(0.02);
+            let spoken = desk.hear().expect("it has begun to move");
+            desk.wait(3.0);
+            assert_eq!(desk.hear(), Some(spoken), "it is there now");
+        }
+    }
+
+    #[test]
+    fn a_hidden_panel_has_nothing_to_say() {
+        let mut desk = Desk::new(Settings::default());
+        assert!(desk.hear().is_some_and(|spoken| !spoken.parts.is_empty()));
+        desk.shell.hide(true);
+        assert_eq!(desk.hear(), Some(Spoken::default()));
+        desk.shell.hide(false);
+        assert!(desk.hear().is_some_and(|spoken| !spoken.parts.is_empty()));
     }
 
     #[test]

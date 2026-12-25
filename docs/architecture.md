@@ -8,6 +8,7 @@ code.
 - [The crates](#the-crates)
 - [From something that happens to pixels](#from-something-that-happens-to-pixels)
 - [Drawing](#drawing)
+- [Screen readers](#screen-readers)
 - [Threads](#threads)
 - [Now playing on macOS](#now-playing-on-macos)
 - [Files and commands](#files-and-commands)
@@ -95,6 +96,33 @@ than a small panel is worth.
   use, and dropped when the panel closes.
 - Inter comes with the program. Installed fonts are only looked up once a character shows up
   that Inter does not have, or when you choose another typeface.
+
+## Screen readers
+
+Pixels say nothing to a screen reader, so a page can also be run to write down what is on
+it, in place of drawing it. The result is `Spoken`: a list of parts, each with what it is,
+its name, its value and where it is. The widgets write themselves down, and what the pointer
+is told when it rests on an icon is its name here, too. A page only adds what neither says:
+
+```rust
+ui.about(id, |part| part.more = "Something is over".into());
+```
+
+What somebody does with a screen reader comes back as `Event::Wished`, which a widget takes
+like a click, a key or typed text. A test runs all pages and complains about whatever can be
+reached with <kbd>Tab</kbd> and has no name, or the same id as something else. `cargo xtask
+heard` prints what a screen reader finds on each of them.
+
+`oriel-platform` translates `Spoken` for the system. On macOS and Windows,
+[AccessKit](https://accesskit.dev) does the larger part of that.
+
+Nobody who has no screen reader pays for this:
+
+- The first question about the window makes the adapter, and only then is anything written
+  down. On Windows, the library for this is loaded at that moment, too.
+- After that, it is written down again when something has changed, ten times a second at
+  most.
+- When nobody has asked for two minutes and no screen reader runs, all of it goes.
 
 ## Threads
 

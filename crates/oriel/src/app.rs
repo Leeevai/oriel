@@ -76,6 +76,10 @@ const CAMERA_PATIENCE: f64 = 4.0;
 /// How long the system has to notice what fills a screen that the panel comes to, before
 /// it can be seen there, in seconds.
 const ARRIVAL: f64 = 0.03;
+
+/// The least time between two moments at which a screen reader is told what there is.
+const READING: f64 = 0.1;
+
 /// How long somebody has to stop typing before their text is translated.
 const TYPING: f64 = 0.4;
 
@@ -181,6 +185,8 @@ pub struct App {
     translated_by: Option<Means>,
     /// When to have the text translated that is on the page.
     translate_at: Option<f64>,
+    /// When a screen reader can be told the next time what there is, if one listens.
+    read_at: Option<f64>,
 }
 
 impl App {
@@ -249,6 +255,7 @@ impl App {
             translator: Translator::default(),
             translated_by: None,
             translate_at: None,
+            read_at: None,
         }
     }
 
@@ -361,6 +368,7 @@ impl App {
                     changed: &changed,
                 });
             }
+            self.read_out(host, now);
             // What came into sight may need something, such as an icon.
             for action in self.shell.take_actions() {
                 self.perform(host, action);
@@ -376,6 +384,26 @@ impl App {
         }
         host.take_keys(keyboard);
         host.wake_at(self.next_wake(now));
+    }
+
+    /// Tells a screen reader what there is now, if one listens and something is new.
+    fn read_out(&mut self, host: &mut dyn Host, now: f64) {
+        if !host.is_read() {
+            self.read_at = None;
+            return;
+        }
+        if self.read_at.is_some_and(|at| now < at) {
+            return;
+        }
+        if self.read_at.is_none() {
+            // Whoever comes now has heard nothing.
+            self.shell.forget_reading();
+        }
+        self.read_at = Some(now);
+        if let Some(spoken) = self.shell.spoken(&self.state, now) {
+            self.read_at = Some(now + READING);
+            host.read_out(spoken);
+        }
     }
 
     /// Asks the system for what the panel shows now, and no more.
@@ -1318,6 +1346,7 @@ impl App {
             self.next_nudge(),
             self.translate_at,
             self.camera_due,
+            self.read_at.filter(|_| self.shell.has_untold()),
             self.feeds.due().filter(|_| !self.resting).map(at),
             self.reminder().map(|due| {
                 let left = due.duration_since(self.state.time);
@@ -1657,6 +1686,13 @@ impl Handler for App {
             Message::Asked(request) => self.asked(host, request),
             Message::Words { words, answer } => answer.give(self.told(host, &words)),
             Message::System(event) => self.system(host, event),
+            Message::Wished(id, wish) => return self.event(host, Event::Wished(id, wish)),
+            Message::Listening => {
+                // It waits for the answer, and cannot wait for a frame.
+                self.read_at = None;
+                let now = host.now();
+                self.read_out(host, now);
+            }
         }
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -1743,6 +1779,12 @@ mod tests {
         changed: usize,
         /// Where messages of other threads go, if a test waits for them.
         post: Option<Sender<Message>>,
+        /// Whether a screen reader listens.
+        listens: bool,
+        /// How often it was told something, and what it was in the end.
+        told: (usize, String),
+        /// When it wants to be woken up.
+        wake: Option<f64>,
     }
 
     impl Host for Recorder {
@@ -1793,7 +1835,17 @@ mod tests {
             self.in_step
         }
 
-        fn wake_at(&mut self, _time: Option<f64>) {}
+        fn is_read(&self) -> bool {
+            self.listens
+        }
+
+        fn read_out(&mut self, spoken: oriel_ui::spoken::Spoken) {
+            self.told = (self.told.0 + 1, spoken.to_string());
+        }
+
+        fn wake_at(&mut self, time: Option<f64>) {
+            self.wake = time;
+        }
 
         fn show_pointer(&mut self, _pointer: oriel_platform::Pointer) {}
 
@@ -2546,6 +2598,43 @@ mod tests {
             host.time += 0.02;
             app.wake(host);
         }
+    }
+
+    #[test]
+    fn a_screen_reader_is_told_what_is_new() {
+        let (mut app, mut host, folder) = start("reader");
+        rest(&mut app, &mut host);
+        app.message(&mut host, Message::Asked(Request::Open));
+        rest(&mut app, &mut host);
+        assert_eq!(host.told.0, 0, "nobody listens");
+        host.listens = true;
+        app.message(&mut host, Message::Listening);
+        assert_eq!(host.told.0, 1, "it waits for that");
+        assert!(host.told.1.contains("Tab \"Settings\""), "{}", host.told.1);
+        rest(&mut app, &mut host);
+        let before = host.told.0;
+        rest(&mut app, &mut host);
+        // Every wake-up could have something new, but it is told now and then.
+        assert!(host.told.0 - before <= 21, "{} times", host.told.0 - before);
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        settle(&mut app, &mut host);
+        while let Some(at) = app.read_at.filter(|_| app.shell.has_untold()) {
+            assert!(host.wake.is_some_and(|wake| wake <= at), "it comes to that");
+            host.time = at;
+            app.wake(&mut host);
+        }
+        assert!(
+            host.told.1.starts_with("Button \"Oriel\""),
+            "{}",
+            host.told.1
+        );
+        host.listens = false;
+        let before = host.told.0;
+        app.message(&mut host, Message::Asked(Request::Open));
+        rest(&mut app, &mut host);
+        assert_eq!(host.told.0, before);
+        assert_eq!(app.read_at, None);
+        fs::remove_dir_all(folder).ok();
     }
 
     /// What the camera was asked last.

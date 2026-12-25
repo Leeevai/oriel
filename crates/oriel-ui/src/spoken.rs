@@ -127,6 +127,19 @@ pub struct Spoken {
     pub focus: Option<Id>,
 }
 
+impl Spoken {
+    /// What a screen reader goes to by itself: what the keyboard acts on, or else the page
+    /// as a whole.
+    pub fn rests_on(&self) -> Option<Id> {
+        let whole = |part: &&Part| {
+            let kinds = [Kind::Group, Kind::Menu, Kind::Button];
+            part.within.is_none() && kinds.contains(&part.kind)
+        };
+        let whole = || self.parts.iter().rfind(whole).map(|part| part.id);
+        self.focus.or_else(whole)
+    }
+}
+
 /// A line for each part, for people who look for mistakes.
 impl fmt::Display for Spoken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

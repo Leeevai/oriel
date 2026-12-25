@@ -1,6 +1,6 @@
 //! How the person set up the system.
 
-use super::screens;
+use super::{registry, screens};
 use crate::{Preferences, zone};
 use jiff::civil::Weekday;
 use oriel_core::region::{Region, has_month_first};
@@ -13,13 +13,16 @@ use windows::{
         UI::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             WindowsAndMessaging::{
-                SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
+                SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETSCREENREADER,
                 SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
             },
         },
     },
-    core::BOOL,
+    core::{BOOL, PCWSTR, w},
 };
+
+/// Where the screen reader of the system says whether it runs.
+const NARRATOR: PCWSTR = w!(r"Software\Microsoft\Narrator\NoRoam");
 
 pub(crate) fn read() -> Preferences {
     // It counts from Monday, which is 0.
@@ -37,6 +40,7 @@ pub(crate) fn read() -> Preferences {
         first_day: first_day.unwrap_or(Weekday::Monday),
         reduce_motion: !animates(),
         more_contrast: has_contrast(),
+        screen_reader: is_read(),
     }
 }
 
@@ -73,6 +77,16 @@ fn has_contrast() -> bool {
     let flags = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default();
     let asked = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, to, flags) };
     asked.is_ok() && contrast.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// Whether a screen reader runs. Most of them tell the system, but not the one that comes
+/// with it.
+fn is_read() -> bool {
+    let mut on = BOOL::default();
+    let to = Some((&raw mut on).cast());
+    let flags = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default();
+    unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, to, flags) }.ok();
+    on.as_bool() || registry::number(NARRATOR, w!("RunningState")) == Some(1)
 }
 
 #[cfg(test)]

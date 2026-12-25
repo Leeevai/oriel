@@ -250,8 +250,13 @@ impl Panel {
     /// Runs everything in one pass.
     pub fn draw(&mut self, ui: &mut Ui, state: &State) {
         let now = ui.now();
-        let (body, window) = (self.body(now), self.window(now));
-        let shown = self.passage.shown(now);
+        let window = self.window(now);
+        // What is read out is already where it is going.
+        let (body, shown) = if ui.describes() {
+            (self.goal(), f32::from(u8::from(self.presence.is_open())))
+        } else {
+            (self.body(now), self.passage.shown(now))
+        };
         if !self.is_still(now) || self.covers.share() < 1.0 {
             ui.redraw_at(now + FRAME, window);
         }

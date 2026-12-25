@@ -207,6 +207,7 @@ impl Host for LinuxHost {
             first_day: self.locale.first_day,
             reduce_motion: desktop.reduce_motion,
             more_contrast: desktop.more_contrast,
+            ..Preferences::default()
         }
     }
 

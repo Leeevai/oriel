@@ -20,6 +20,7 @@ pub(crate) mod pipe;
 mod power;
 mod preferences;
 mod programs;
+mod reader;
 mod registry;
 mod screens;
 mod session;
@@ -39,7 +40,7 @@ use crate::{
 use jiff::civil::Date;
 use oriel_core::media::MediaCommand;
 use oriel_draw::{Point, Rect};
-use oriel_ui::{Button, Event, Keyboard, Modifiers, Pointer};
+use oriel_ui::{Button, Event, Keyboard, Modifiers, Pointer, spoken::Spoken};
 use serde_json::Value;
 use std::{
     cell::Cell,
@@ -482,6 +483,26 @@ impl Host for WinHost {
             (place.left..place.right).contains(&at.x) && (place.top..place.bottom).contains(&at.y)
         };
         self.places.iter().position(has)
+    }
+
+    fn is_read(&self) -> bool {
+        let listens = self.preferences().screen_reader || crate::reader::was_asked();
+        if !listens && crate::reader::is_awake() {
+            crate::reader::sleep();
+        }
+        listens
+    }
+
+    fn read_out(&mut self, spoken: Spoken) {
+        let Some((display, area)) = self.placed else {
+            return;
+        };
+        let scale = self.displays.get(display).map_or(1.0, |on| on.screen.scale);
+        crate::reader::read_out(spoken, Point::new(area.x, area.y), scale);
+        if !crate::reader::is_awake() {
+            // It has not come here yet, but should hear the news.
+            reader::prepare(self.window.handle());
+        }
     }
 
     fn in_step(&self) -> bool {

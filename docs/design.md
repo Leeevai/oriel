@@ -69,3 +69,7 @@ Everything can be reached without a pointer: <kbd>Tab</kbd> goes to every button
 lists follow it, and a ring shows where it is. Without a list, the arrow keys scroll. Menus
 open at what is chosen, and typing finds an option. Letters go to the page that is open, or
 to the launcher.
+
+A screen reader finds the same things in the same order. Every one of them has a name of its
+own, which is the word next to it or on it wherever there is one, and what it says without
+words, such as with a colour, is said in words there.

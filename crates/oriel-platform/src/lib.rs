@@ -28,6 +28,8 @@ mod menu;
 mod paths;
 mod processes;
 #[cfg(any(target_os = "macos", windows))]
+mod reader;
+#[cfg(any(target_os = "macos", windows))]
 mod runtime;
 mod sampler;
 #[cfg(unix)]
@@ -56,7 +58,10 @@ use oriel_core::{
     translate,
 };
 use oriel_draw::{Picture, Pixmap, PxRect, Rect};
-use oriel_ui::Cover;
+use oriel_ui::{
+    Cover,
+    spoken::{Spoken, Wish},
+};
 use serde_json::Value;
 use std::{ops::Range, sync::Arc};
 
@@ -86,6 +91,8 @@ pub struct Preferences {
     pub reduce_motion: bool,
     /// Whether the person asked for text that stands out more.
     pub more_contrast: bool,
+    /// Whether a screen reader runs, as far as the system says so.
+    pub screen_reader: bool,
 }
 
 impl Default for Preferences {
@@ -97,6 +104,7 @@ impl Default for Preferences {
             first_day: Weekday::Monday,
             reduce_motion: false,
             more_contrast: false,
+            screen_reader: false,
         }
     }
 }
@@ -292,6 +300,10 @@ pub enum Message {
     },
     /// The computer did something by itself.
     System(SystemEvent),
+    /// A screen reader asks what is in the window, and waits for [`Host::read_out`].
+    Listening,
+    /// A screen reader wants to do something with a part of the interface.
+    Wished(oriel_ui::Id, Wish),
 }
 
 /// Sends messages to the main thread from anywhere.
@@ -369,6 +381,12 @@ pub trait Host {
     fn front_display(&mut self) -> Option<usize>;
     /// Which display the pointer is on, if the system says so.
     fn pointer_display(&mut self) -> Option<usize>;
+    /// Whether anybody reads the window with a screen reader, or did a moment ago.
+    fn is_read(&self) -> bool {
+        false
+    }
+    /// Has a screen reader find this in the window, and hear what is new in it.
+    fn read_out(&mut self, _spoken: Spoken) {}
     /// Whether [`Handler::wake`] is about to come for the next frame anyway, so
     /// that nothing has to be painted before.
     fn in_step(&self) -> bool;

@@ -24,6 +24,7 @@ Oriel can draw itself without a window, so most changes can be looked at right a
 | --- | --- |
 | `cargo xtask looks` | Draws the panel in more than a hundred situations into `target/looks` |
 | `cargo xtask looks DIR stats` | Only those whose names begin with `stats` |
+| `cargo xtask heard` | Writes what a screen reader finds in the same situations |
 | `cargo xtask limits` | Draws every page with every number at its smallest and largest |
 | `cargo xtask film` | Draws every movement as a strip of frames |
 | `cargo xtask frames` | Measures how long every frame of every movement takes |

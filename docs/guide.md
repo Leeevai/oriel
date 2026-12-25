@@ -258,6 +258,32 @@ These work while the panel has the keyboard:
 The [command line](command-line.md) does the same things from scripts and from other
 programs.
 
+## Screen readers
+
+The panel works with VoiceOver on macOS and Narrator on Windows. There is nothing to switch
+on. Open the panel with its shortcut, which also gives it the keyboard, and use the keys
+above. The closed shape is a button called *Oriel*.
+
+- Every tab, button, switch, slider, field and menu has a name, and says how it is set. In
+  the settings, it also says what a setting does.
+- Whatever can be pressed, set or written in can be used with the keys of the screen reader
+  as well. That also goes for sliders and for the position in the track.
+- Lists are there as a whole, also what is out of sight.
+- What comes by itself is said once nothing else is being said: a timer that is over, a new
+  track, what was copied, a low battery, and the first result while you type.
+
+What does not work, or works in another way:
+
+- What a right-click offers is not among the actions that VoiceOver and Narrator list. Go to
+  the thing with <kbd>Tab</kbd> or the arrow keys, and open it with
+  <kbd>⌃</kbd><kbd>Enter</kbd>, or <kbd>Shift</kbd><kbd>F10</kbd> on Windows.
+- Files can only be dragged with a pointer. What lies on the shelf can be opened, shared and
+  copied without one.
+- Graphs only say their latest value.
+- While the panel is hidden, screen readers do not find it either.
+
+Without a screen reader, none of this is there: it takes no memory and no time.
+
 ## Where your things are
 
 `oriel path settings`, `oriel path data`, `oriel path notes` and `oriel path cache` print

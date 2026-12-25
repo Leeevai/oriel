@@ -1,4 +1,5 @@
-//! Gives the program for Windows an icon, and says in its properties what it is.
+//! Gives the program for Windows an icon, and says in its properties what it is. And has a
+//! library wait until somebody needs it.
 //!
 //! Microsoft has a compiler for such resources. It would be one more thing to
 //! install, and the file that the linker wants from it is simple.
@@ -38,6 +39,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let file = Path::new(&env::var("OUT_DIR")?).join("oriel.res");
     fs::write(&file, all)?;
     println!("cargo:rustc-link-arg-bins={}", file.display());
+    // Only screen readers need this one.
+    for arg in ["/DELAYLOAD:uiautomationcore.dll", "delayimp.lib"] {
+        println!("cargo:rustc-link-arg-bins={arg}");
+    }
     Ok(())
 }
 

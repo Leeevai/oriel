@@ -1,7 +1,7 @@
 //! The one window. It is above all others, and a click does not give it the
 //! keyboard.
 
-use super::{drag, drop, events, power, surface::Surface, tray};
+use super::{drag, drop, events, power, reader, surface::Surface, tray};
 use crate::runtime::{Runtime, with};
 use oriel_draw::{Pixmap, PxRect};
 use oriel_ui::{Button, Event, Keyboard, Pointer};
@@ -33,12 +33,12 @@ use windows::{
                 SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SetCoalescableTimer, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow,
                 WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLIPBOARDUPDATE, WM_CLOSE, WM_CONTEXTMENU,
-                WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY,
-                WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
+                WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_GETOBJECT,
+                WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
                 WM_IME_STARTCOMPOSITION, WM_INPUT, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
                 WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-                WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE,
-                WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMECHANGE, WM_TIMER,
+                WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFOCUS,
+                WM_SETTINGCHANGE, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMECHANGE, WM_TIMER,
                 WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
@@ -57,6 +57,8 @@ pub(crate) const DRAG: u32 = WM_APP + 2;
 pub(crate) const TRAY: u32 = WM_APP + 3;
 /// The taskbar says something to all bars.
 pub(crate) const TASKBAR: u32 = WM_APP + 4;
+/// A screen reader wants something.
+pub(crate) const WISH: u32 = WM_APP + 5;
 /// The icon was chosen with the keyboard. The system has no name for it here.
 const KEY_SELECT: u32 = NIN_SELECT + 1;
 /// What windows of this kind are called.
@@ -299,6 +301,13 @@ unsafe extern "system" fn answer(
         DELIVER => with(Runtime::deliver),
         FRAME => with(Runtime::frame),
         DRAG => drag::run(window),
+        WISH => reader::grant(),
+        WM_GETOBJECT => {
+            if let Some(result) = reader::asked(window, wparam, lparam) {
+                return result;
+            }
+            return unsafe { DefWindowProcW(window, message, wparam, lparam) };
+        }
         TRAY => match lparam.0 as u32 & 0xFFFF {
             NIN_SELECT | KEY_SELECT => with(Runtime::picked),
             WM_CONTEXTMENU => tray::show_menu(window, halves(wparam.0 as u32)),
@@ -358,7 +367,11 @@ unsafe extern "system" fn answer(
         WM_HOTKEY => with(move |runtime| runtime.asked(wparam.0)),
         // The system would look for a menu.
         WM_SYSKEYUP | WM_SYSCHAR => {}
-        WM_KILLFOCUS => with(Runtime::lost_keys),
+        WM_SETFOCUS => crate::reader::has_keys(true),
+        WM_KILLFOCUS => {
+            crate::reader::has_keys(false);
+            with(Runtime::lost_keys);
+        }
         WM_IME_SETCONTEXT => {
             // What is being composed is shown in the panel, not in a window above it.
             let parts = LPARAM(lparam.0 & !(ISC_SHOWUICOMPOSITIONWINDOW as isize));

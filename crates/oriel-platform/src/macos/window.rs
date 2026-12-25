@@ -1,7 +1,10 @@
 //! The one window: a panel above the menu bar, on every space.
 
 use super::{events, present::Buffers, with};
-use crate::Message;
+use crate::{Message, reader};
+use accesskit::{ActionHandler, ActionRequest};
+use accesskit_macos::Adapter;
+use dispatch2::DispatchQueue;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class,
     msg_send,
@@ -18,12 +21,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSObjectProtocol, NSPoint, NSPointInRect, NSRect, NSRunLoop, NSRunLoopCommonModes,
-    NSSize, NSString, NSURL,
+    NSSize, NSString, NSURL, ns_string,
 };
 use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer};
 use oriel_draw::{Pixmap, Point, PxRect, Rect};
 use oriel_ui::{Keyboard, Pointer};
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    ptr::null_mut,
+};
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
 pub(super) const LEVEL: isize = 26;
@@ -65,6 +71,8 @@ impl Window {
         panel.setMovable(false);
         panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
         panel.setAcceptsMouseMovedEvents(true);
+        // Nobody sees this, but a screen reader says it.
+        panel.setTitle(ns_string!("Oriel"));
         // Clicks do not take the keyboard. Only a text field asks for it.
         panel.setBecomesKeyOnlyIfNeeded(true);
         let view = View::new(mtm, rect);
@@ -170,6 +178,11 @@ impl Window {
         );
     }
 
+    /// Looks into the window the way a screen reader does.
+    pub fn ask(&self) {
+        self.view.children();
+    }
+
     /// Takes the window off the screen, or puts it back.
     pub fn set_hidden(&self, hidden: bool) {
         if hidden {
@@ -215,6 +228,27 @@ define_class!(
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_become_key_window(&self) -> bool {
             true
+        }
+
+        /// The view knows it. A window only asks something of its own that has the keys.
+        #[unsafe(method(accessibilityFocusedUIElement))]
+        fn accessibility_focus(&self) -> *mut AnyObject {
+            let view = self.contentView();
+            view.map_or(null_mut(), |view| unsafe {
+                msg_send![&*view, accessibilityFocusedUIElement]
+            })
+        }
+
+        #[unsafe(method(becomeKeyWindow))]
+        fn become_key_window(&self) {
+            unsafe { msg_send![super(self), becomeKeyWindow] }
+            reader::has_keys(true);
+        }
+
+        #[unsafe(method(resignKeyWindow))]
+        fn resign_key_window(&self) {
+            unsafe { msg_send![super(self), resignKeyWindow] }
+            reader::has_keys(false);
         }
     }
 );
@@ -335,6 +369,25 @@ define_class!(
             self.send(oriel_ui::Event::Key { key, held });
         }
 
+        /// A screen reader asks what is in the window.
+        #[unsafe(method(accessibilityChildren))]
+        fn accessibility_children(&self) -> *mut AnyObject {
+            self.children()
+        }
+
+        #[unsafe(method(accessibilityFocusedUIElement))]
+        fn accessibility_focus(&self) -> *mut AnyObject {
+            let focus = self.ask(|adapter, first| adapter.focus(first).cast());
+            focus.unwrap_or(null_mut())
+        }
+
+        #[unsafe(method(accessibilityHitTest:))]
+        fn accessibility_hit_test(&self, at: NSPoint) -> *mut AnyObject {
+            let at = accesskit_macos::NSPoint::new(at.x, at.y);
+            let hit = self.ask(|adapter, first| adapter.hit_test(at, first).cast());
+            hit.unwrap_or(null_mut())
+        }
+
         /// The display is about to show another frame.
         #[unsafe(method(tick:))]
         fn tick(&self, link: &CADisplayLink) {
@@ -418,7 +471,33 @@ define_class!(
     }
 );
 
+/// Does what a screen reader wants once it has got its answer. Before that, what it reads
+/// must not change.
+struct Later;
+
+impl ActionHandler for Later {
+    fn do_action(&mut self, request: ActionRequest) {
+        DispatchQueue::main().exec_async(|| reader::act(request));
+    }
+}
+
 impl View {
+    /// Answers a screen reader.
+    fn ask<R>(&self, answer: impl FnOnce(&mut Adapter, &mut reader::First) -> R) -> Option<R> {
+        let make = || {
+            let has_keys = self.window().is_some_and(|window| window.isKeyWindow());
+            let view: *const Self = self;
+            unsafe { Adapter::new(view.cast_mut().cast(), has_keys, Later) }
+        };
+        reader::asked(make, answer)
+    }
+
+    /// Everything that is in the window.
+    fn children(&self) -> *mut AnyObject {
+        let children = self.ask(|adapter, first| adapter.view_children(first).cast());
+        children.unwrap_or(null_mut())
+    }
+
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(ViewIvars::default());
         unsafe { msg_send![super(this), initWithFrame: frame] }

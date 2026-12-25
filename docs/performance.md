@@ -66,6 +66,11 @@ instruments go.
 and the lock arrive as notifications, and nothing asks for them in between. Where a player
 only says its position when it changes, Oriel goes on counting by itself.
 
+**Screen readers cost nobody else anything.** What is on the panel is only written down for
+them [once one asks](architecture.md#screen-readers). Without one, the memory after the
+start, the processor time and the time for a frame are the same as they were before Oriel
+could do this. Only the file is larger, by 0.3 to 0.4 MB.
+
 **It rests with you.** While the display is dark, the computer sleeps or is locked, it does
 nothing at all.
 

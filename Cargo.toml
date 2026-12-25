@@ -18,6 +18,10 @@ repository = "https://github.com/Leeevai/oriel"
 rust-version = "1.89"
 
 [workspace.dependencies]
+accesskit = "0.25"
+accesskit_consumer = "0.39"
+accesskit_macos = "0.27"
+accesskit_windows = "0.35"
 block2 = "0.6"
 cosmic-text = "0.19"
 dispatch2 = "0.3"
