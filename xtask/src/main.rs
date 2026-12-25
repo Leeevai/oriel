@@ -1,5 +1,7 @@
 //! Chores for working on Oriel. Run them with `cargo xtask NAME`.
 
+mod frames;
+mod sample;
 mod shots;
 
 use std::{
@@ -13,6 +15,7 @@ cargo xtask NAME
 
   docs           write docs/settings.md
   shots [DIR]    draw the pictures of the documentation, or put them somewhere else
+  frames         time every frame of every movement; run it with --release
 ";
 
 fn main() -> ExitCode {
@@ -21,6 +24,10 @@ fn main() -> ExitCode {
         Some("shots") => {
             let folder = env::args().nth(2).map(PathBuf::from);
             shots::all(&folder.unwrap_or_else(|| root().join("docs/images")))
+        }
+        Some("frames") => {
+            frames::all();
+            Ok(())
         }
         _ => {
             eprint!("{USAGE}");

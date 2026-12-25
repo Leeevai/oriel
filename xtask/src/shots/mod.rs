@@ -1,7 +1,6 @@
 //! Pictures of the panel for the documentation, drawn without a window.
 
-mod sample;
-
+use crate::sample;
 use oriel_core::settings::{Page, Settings};
 use oriel_draw::{Cache, Canvas, Color, Paint, Picture, Pixmap, Point, Ramp, Rect, Size};
 use oriel_ui::{Shell, View};
