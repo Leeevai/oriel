@@ -16,6 +16,9 @@ serde_json = { workspace = true }
 starship-battery = { workspace = true }
 sysinfo = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
 dispatch2 = { workspace = true }

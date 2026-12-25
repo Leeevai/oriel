@@ -11,6 +11,8 @@
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod clock;
 mod gpu;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

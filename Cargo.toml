@@ -38,6 +38,7 @@ oriel-core = { path = "crates/oriel-core" }
 oriel-draw = { path = "crates/oriel-draw" }
 oriel-platform = { path = "crates/oriel-platform" }
 oriel-ui = { path = "crates/oriel-ui" }
+rustix = { version = "1", features = ["event", "fs", "mm", "pipe", "process", "shm", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 starship-battery = "0.12"

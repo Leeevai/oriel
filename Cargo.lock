@@ -893,6 +893,7 @@ dependencies = [
  "oriel-core",
  "oriel-draw",
  "oriel-ui",
+ "rustix",
  "serde_json",
  "starship-battery",
  "sysinfo",
