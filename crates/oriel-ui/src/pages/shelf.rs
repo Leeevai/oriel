@@ -1,18 +1,23 @@
 //! Files put aside for a moment, to be dragged, shared or opened.
 
-use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
+use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::Tone};
 use oriel_core::{format, shelf::ShelfItem};
 use oriel_draw::{Align, Icon, Rect};
 
 const TILE: f32 = 72.0;
 const GAP: f32 = 6.0;
 
-pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     if panel.local.dropping {
         let look = ui.look;
         let shape = oriel_draw::Shape::Rounded(area.inset(1.0), 12.0.into());
         ui.canvas.outline(shape, 2.0, look.accent.faded(0.8));
         ui.canvas.fill(shape, look.accent.faded(0.08));
+    }
+    if !state.shelf.is_empty() {
+        let side = area.cut_right(92.0);
+        area.cut_right(10.0);
+        buttons(ui, side, state, panel);
     }
     let items = state.shelf.items();
     if items.is_empty() {
@@ -49,6 +54,14 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
     if response.pressed == Some(2) {
         panel.actions.push(Action::Open(item.path.clone()));
     }
+    if response.hovered {
+        let corner = Rect::new(tile.right() - 22.0, tile.y + 2.0, 20.0, 20.0);
+        let off = ui.icon_button(id.part("off"), corner, Icon::XCircle, 14.0, false);
+        ui.tip(&off, corner, "Take off the shelf");
+        if off.clicked {
+            panel.actions.push(Action::Unshelve(item.id));
+        }
+    }
     let mut inside = tile.inset_xy(4.0, 6.0);
     let mark = inside.cut_top(34.0);
     ui.canvas
@@ -66,6 +79,16 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
         format::bytes(item.size)
     };
     ui.text(inside, &size, &look.dim(10.0).align(Align::Center));
+}
+
+/// What can be done with everything on the shelf.
+fn buttons(ui: &mut Ui, area: Rect, _state: &State, panel: &mut Panel) {
+    let mut rows = area.centered(area.w, 64.0).rows(2, 8.0);
+    let (share, clear) = (rows.next().unwrap(), rows.next().unwrap());
+    let _ = share;
+    if ui.button("clear-shelf", clear, "Clear", Tone::Plain) {
+        panel.actions.push(Action::ClearShelf);
+    }
 }
 
 fn icon(item: &ShelfItem) -> Icon {
@@ -164,5 +187,19 @@ mod tests {
             |ui| draw(ui, AREA, &state, &mut panel),
         );
         assert_eq!(panel.actions, [Action::Open("/tmp/a.txt".into())]);
+    }
+
+    #[test]
+    fn the_corner_takes_a_file_off_and_clear_takes_all() {
+        let (state, mut panel) = with_files(&["a.txt", "b.txt"]);
+        let mut bench = Bench::new(500, 110);
+        let id = state.shelf.items()[0].id;
+        bench.click(TILE - 12.0, 12.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::Unshelve(id)]);
+        panel.actions.clear();
+        bench.click(500.0 - 46.0, 55.0 + 18.0, |ui| {
+            draw(ui, AREA, &state, &mut panel)
+        });
+        assert_eq!(panel.actions, [Action::ClearShelf]);
     }
 }

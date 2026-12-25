@@ -131,6 +131,12 @@ impl App {
                 self.state.clips.clear(true);
             }
             Action::Shelve(paths) => self.shelve(&paths),
+            Action::Unshelve(id) => {
+                self.state.shelf.remove(id);
+            }
+            Action::ClearShelf => {
+                self.state.shelf.clear();
+            }
             _ => {}
         }
     }

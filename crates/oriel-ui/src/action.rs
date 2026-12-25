@@ -29,4 +29,8 @@ pub enum Action {
     Shelve(Vec<String>),
     /// Open a file with whatever opens it.
     Open(String),
+    /// Take a file off the shelf.
+    Unshelve(u64),
+    /// Take every file off the shelf.
+    ClearShelf,
 }
