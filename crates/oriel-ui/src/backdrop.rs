@@ -85,15 +85,13 @@ fn lights(state: &State, look: &Look, second: &str) -> [Color; 2] {
         }
         [] => [look.accent, Color::from_hex(second).unwrap_or(look.accent)],
     };
-    let (low, high) = if look.text == Color::WHITE {
-        (0.36, 0.56)
-    } else {
-        (0.6, 0.8)
-    };
+    let dark = look.text == Color::WHITE;
+    let (low, high) = if dark { (0.36, 0.56) } else { (0.6, 0.8) };
     colors.map(|color| {
         let [hue, saturation, lightness] = color.to_hsl();
         // Dark orange and yellow look like mud, and dark wine red does not.
         let warm = (1.0 - (hue - 35.0).abs() / 45.0).max(0.0);
+        let warm = if dark { warm } else { 0.0 };
         let hue = (hue - 52.0 * warm).rem_euclid(360.0);
         Color::from_hsl(
             hue,

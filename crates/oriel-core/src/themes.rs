@@ -78,7 +78,13 @@ pub const THEMES: &[Theme] = &[
         ..FIRST
     },
     solid("Graphite", "#1c1c1f", "#a9b4c6"),
-    solid("Snow", "#f5f5f7", "#0a7aff"),
+    Theme {
+        name: "Snow",
+        colors: ("#ededf2", "#b8a4ff"),
+        strength: 40.0,
+        accent: "#0a6af0",
+        ..FIRST
+    },
     solid("Paper", "#f4eee2", "#b3532d"),
     gradient("Ocean", ("#03121f", "#0d4f78"), 180.0, "#56cfff"),
     gradient("Forest", ("#06120c", "#1d4d36"), 180.0, "#7fe0a0"),
