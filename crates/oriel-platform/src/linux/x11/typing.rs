@@ -116,9 +116,6 @@ impl Typing {
                 .x(i32::from(place.x) + i32::from(place.width) / 2)
                 .y(i32::from(place.y));
             link.conn.configure_window(window, &at).ok();
-            let time = [link.time.get()];
-            let kind = AtomEnum::CARDINAL;
-            link.describe(window, link.atoms._NET_WM_USER_TIME, kind, &time);
             link.conn.map_window(window).ok();
             activate(link, window);
             return;
@@ -186,9 +183,10 @@ fn select(link: &Link, stop: EventType, start: EventType) {
 /// If the window is gone by now, nobody has the keyboard until the next click.
 fn give_focus(link: &Link, window: Window) {
     let lost = InputFocus::POINTER_ROOT;
-    link.conn
-        .set_input_focus(lost, window, link.time.get())
-        .ok();
+    // Not the time of the last click or key here. The panel may be opened by a
+    // command after others had the keyboard, and older times do not count then.
+    let now = x11rb::CURRENT_TIME;
+    link.conn.set_input_focus(lost, window, now).ok();
 }
 
 /// A window of one pixel that nobody sees, and that can have the keyboard.
@@ -211,8 +209,8 @@ fn stand_in(link: &Link) -> Option<Window> {
 
 /// Asks the window manager to put a window in front and give it the keyboard.
 fn activate(link: &Link, window: Window) {
-    // 2 stands for something the person did, not the program.
-    let data = [2, link.time.get(), 0, 0, 0];
+    // 2 stands for something the person did, not the program, and 0 for now.
+    let data = [2, 0, 0, 0, 0];
     let message = ClientMessageEvent::new(32, window, link.atoms._NET_ACTIVE_WINDOW, data);
     let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
     link.conn.send_event(false, link.root, to, message).ok();
