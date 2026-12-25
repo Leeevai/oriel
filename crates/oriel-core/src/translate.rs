@@ -92,6 +92,23 @@ pub fn name(code: &str) -> &str {
     same.map_or(code, |(_, name)| name)
 }
 
+/// The language to translate into, and the one for text that is in it already.
+/// `to` and `second` are what the settings say, and `own` the languages of the
+/// person, the most important one first.
+pub fn targets<'a>(to: &'a str, second: &'a str, own: &[&'a str]) -> (&'a str, &'a str) {
+    let to = if to == AUTO {
+        own.first().copied().unwrap_or("en")
+    } else {
+        to
+    };
+    let chosen = Some(second).filter(|second| *second != AUTO);
+    let others = chosen.into_iter().chain(own.iter().copied());
+    // Whoever reads just one language may still write to people in another.
+    let mut others = others.chain(["en", "es"]);
+    let second = others.find(|language| *language != to);
+    (to, second.unwrap_or(to))
+}
+
 /// What to translate, and into what.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Question {
@@ -101,6 +118,18 @@ pub struct Question {
     pub to: String,
     /// What it is translated into if it is in that language already.
     pub second: String,
+}
+
+impl Question {
+    /// Whether this only goes on from another question, as it does while somebody
+    /// types, so that there may be more to come.
+    pub fn goes_on(&self, before: Option<&Self>) -> bool {
+        let same = before.is_none_or(|before| {
+            (&self.from, &self.to, &self.second) == (&before.from, &before.to, &before.second)
+        });
+        let length = before.map_or(0, |before| before.text.chars().count());
+        same && self.text.chars().count().abs_diff(length) <= 2
+    }
 }
 
 /// Text in another language.
@@ -131,10 +160,17 @@ pub enum Problem {
 /// What became of a question.
 pub type Answer = Result<Translated, Problem>;
 
+/// The longest text that is translated, in characters.
+pub const LONGEST: usize = 10_000;
+
 /// The last question and the last answer. While somebody types, the answer is
 /// about what was there a moment ago.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Translation {
+    /// The languages there are, if that is known.
+    pub languages: Vec<&'static str>,
+    /// Whether nothing here can translate.
+    pub nobody: bool,
     pub asked: Option<Question>,
     /// The question that the answer belongs to.
     pub answered: Option<(Question, Answer)>,
@@ -154,10 +190,28 @@ impl Translation {
         }
     }
 
-    /// Forgets everything, since there is nothing to translate any more.
+    /// Forgets what was asked, since there is nothing to translate any more.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        (self.asked, self.answered) = (None, None);
     }
+}
+
+/// The question that asks the program on macOS for its languages.
+pub const LANGUAGES_PLEASE: &str = "{}";
+
+/// Reads languages from what the program or a server answers, without those that
+/// nobody could choose.
+pub fn read_languages(answer: &str) -> Vec<&'static str> {
+    let answer: Value = serde_json::from_str(answer).unwrap_or_default();
+    let list = answer["languages"].as_array().or(answer.as_array());
+    let codes = list.into_iter().flatten().filter_map(|language| {
+        let code = language.as_str().or(language["code"].as_str())?;
+        known(code)
+    });
+    let mut codes: Vec<_> = codes.collect();
+    codes.sort_unstable();
+    codes.dedup();
+    codes
 }
 
 /// Writes a question for the program that translates on macOS.
@@ -265,6 +319,20 @@ mod tests {
     }
 
     #[test]
+    fn languages_follow_from_those_of_the_person() {
+        assert_eq!(targets(AUTO, AUTO, &["de", "fr"]), ("de", "fr"));
+        assert_eq!(targets(AUTO, AUTO, &["de"]), ("de", "en"));
+        assert_eq!(targets(AUTO, AUTO, &["en"]), ("en", "es"));
+        assert_eq!(targets("fr", AUTO, &["de", "fr"]), ("fr", "de"));
+        assert_eq!(targets("fr", "ja", &["de"]), ("fr", "ja"));
+        assert_eq!(
+            targets("fr", "fr", &[]),
+            ("fr", "en"),
+            "it has to be another one"
+        );
+    }
+
+    #[test]
     fn questions_are_one_line() {
         let mut two = question("Guten\nMorgen \"du\"");
         assert!(!write(&two).contains('\n') && !write(&two).contains("from"));
@@ -273,6 +341,20 @@ mod tests {
         assert_eq!(
             (&line["from"], &line["text"]),
             (&json!("de"), &json!(two.text))
+        );
+    }
+
+    #[test]
+    fn typing_goes_on_from_the_last_question() {
+        assert!(question("G").goes_on(None));
+        assert!(question("Gut").goes_on(Some(&question("Gu"))));
+        assert!(question("G").goes_on(Some(&question("Gu"))));
+        assert!(!question("Guten Morgen").goes_on(None), "it was pasted");
+        let mut other = question("Gut");
+        other.to = "fr".into();
+        assert!(
+            !other.goes_on(Some(&question("Gut"))),
+            "nobody types a language"
         );
     }
 
@@ -314,6 +396,15 @@ mod tests {
         let error = read_reply(r#"{"error":"Invalid API key"}"#, &asked, "en");
         assert_eq!(error, Err(Problem::Other("Invalid API key".into())));
         assert!(read_reply("<html>", &asked, "en").is_err());
+    }
+
+    #[test]
+    fn languages_are_read() {
+        let program = r#"{"languages":["en-US","en-GB","de-AT","zh-HK","zh"]}"#;
+        assert_eq!(read_languages(program), ["de", "en", "zh", "zh-TW"]);
+        let server = r#"[{"code":"zt","name":"Chinese"},{"code":"nb"},{"code":"xx"}]"#;
+        assert_eq!(read_languages(server), ["nb", "zh-TW"]);
+        assert!(read_languages("<html>").is_empty());
     }
 
     #[test]
