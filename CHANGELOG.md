@@ -23,7 +23,9 @@ Versioning](https://semver.org/).
   means what it does where you live.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
-  emptier side was as wide as the full one, and covered menus with plain black.
+  emptier side was as wide as the full one, and covered menus with plain black. It never
+  covers more than a third of the menu bar, and what matters least gives way first.
+- What you add to the closed shape comes and goes gently, such as the next event.
 
 ### Added
 

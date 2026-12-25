@@ -29,7 +29,7 @@ pub struct Place {
     pub flare: f32,
     /// Radius of the bottom corners when it is open.
     pub radius: f32,
-    screen: Size,
+    pub(crate) screen: Size,
 }
 
 impl Place {

@@ -1,6 +1,6 @@
 //! Small things that people can put on the closed shape: the time, a measurement.
 
-use crate::{Look, State, Ui, header, pages::idle, pages::readings};
+use crate::{Id, Look, State, Ui, header, pages::idle, pages::readings};
 use oriel_core::{
     calendar::{day_name, month_name},
     settings::{Glance, Metric},
@@ -14,13 +14,15 @@ const ICON: f32 = 13.0;
 const BEHIND: f32 = 4.0;
 const BATTERY: f32 = 27.0;
 
-/// One of them, as it is shown now.
-#[derive(Debug, PartialEq)]
+/// One of them, as it is shown now or was last.
+#[derive(Clone, Debug, PartialEq)]
 struct Item {
     what: Glance,
     icon: Option<(Icon, Color)>,
     text: String,
     width: f32,
+    /// Whether there is something to say.
+    there: bool,
 }
 
 /// What there is at both sides of the closed shape.
@@ -31,58 +33,112 @@ pub(crate) struct Glances {
 }
 
 impl Glances {
-    /// Reads what the settings ask for.
-    pub fn new(state: &State, look: &Look, fonts: &mut Fonts) -> Self {
+    /// Reads what the settings ask for. What has nothing to say any more says what it did
+    /// in the `last` ones, until it is out of sight.
+    pub fn new(state: &State, look: &Look, fonts: &mut Fonts, last: &Self) -> Self {
         let panel = &state.settings.panel;
-        let mut side = |chosen: &[Glance]| {
-            let items = chosen.iter();
-            items
-                .filter_map(|what| item(*what, state, look, fonts))
-                .collect()
+        let mut side = |chosen: &[Glance], last: &[Item]| {
+            let read = |what: &Glance| {
+                let last = || last.iter().find(|item| item.what == *what).cloned();
+                item(*what, state, look, fonts).unwrap_or_else(|| Item {
+                    there: false,
+                    ..last().unwrap_or_else(|| Item::nothing(*what))
+                })
+            };
+            chosen.iter().map(read).collect()
         };
         Self {
-            left: side(&panel.closed_left),
-            right: side(&panel.closed_right),
+            left: side(&panel.closed_left, &last.left),
+            right: side(&panel.closed_right, &last.right),
         }
+    }
+
+    /// Those that have something to say.
+    fn there(&self) -> impl Iterator<Item = &Item> {
+        let items = self.left.iter().chain(&self.right);
+        items.filter(|item| item.there)
     }
 
     /// Whether they say no more than any clock does.
     pub fn is_clock(&self) -> bool {
-        let mut items = self.left.iter().chain(&self.right);
-        items.all(|item| matches!(item.what, Glance::Time | Glance::Date))
+        self.there()
+            .all(|item| matches!(item.what, Glance::Time | Glance::Date))
     }
 
-    /// The width of what is at the left and at the right, with a space behind each.
-    pub fn sides(&self) -> (f32, f32) {
-        let width = |items: &[Item]| items.iter().map(|item| item.width + GAP).sum();
-        (width(&self.left), width(&self.right))
+    /// How many there may be at the left and at the right.
+    pub fn count(&self) -> (usize, usize) {
+        (self.left.len(), self.right.len())
     }
 
-    /// Draws what is at the left, and takes its room away from `row`.
-    pub fn draw_left(&self, ui: &mut Ui, row: &mut Rect, state: &State) {
-        for item in &self.left {
-            draw(ui, row.cut_left(item.width), item, state, Align::Left);
-            row.cut_left(GAP);
+    /// The width of so many at the left and at the right, with a space behind each.
+    pub fn sides(&self, count: (usize, usize)) -> (f32, f32) {
+        let width = |items: &[Item], count: usize| {
+            let there = items.iter().take(count).filter(|item| item.there);
+            there.map(|item| item.width + GAP).sum()
+        };
+        (width(&self.left, count.0), width(&self.right, count.1))
+    }
+
+    /// Draws so many at the left, and takes their room away from `row`. Those that come or
+    /// go fade, and others make room for them somewhere in `area`.
+    pub fn draw_left(&self, ui: &mut Ui, row: &mut Rect, count: usize, state: &State, area: Rect) {
+        for (at, item) in self.left.iter().enumerate() {
+            let id = Id::new(("glance at the left", item.what));
+            let seen = ui.ease_bool(id, item.there && at < count, area);
+            let room = row.cut_left((item.width + GAP) * seen);
+            let place = Rect {
+                w: item.width,
+                ..room
+            };
+            item.fade(ui, place, seen, state, Align::Left);
         }
     }
 
-    /// Draws what is at the right. The last one is at the end.
-    pub fn draw_right(&self, ui: &mut Ui, row: &mut Rect, state: &State) {
-        for item in self.right.iter().rev() {
-            draw(ui, row.cut_right(item.width), item, state, Align::Right);
-            row.cut_right(GAP);
+    /// Draws so many at the right. The last one is at the end.
+    pub fn draw_right(&self, ui: &mut Ui, row: &mut Rect, count: usize, state: &State, area: Rect) {
+        for (at, item) in self.right.iter().enumerate().rev() {
+            let id = Id::new(("glance at the right", item.what));
+            let seen = ui.ease_bool(id, item.there && at < count, area);
+            let room = row.cut_right((item.width + GAP) * seen);
+            let place = Rect {
+                x: room.right() - item.width,
+                w: item.width,
+                ..room
+            };
+            item.fade(ui, place, seen, state, Align::Right);
         }
     }
 
     /// When something else is to be shown, as far as that depends on the time.
     pub fn due(&self, state: &State, now: f64) -> Option<f64> {
-        let mut items = self.left.iter().chain(&self.right);
+        let mut items = self.there();
         let by_time = |what| matches!(what, Glance::Time | Glance::Date | Glance::Event);
         let left = 60.0 - f64::from(state.time.second());
         let left = left - f64::from(state.time.subsec_nanosecond()) / 1e9;
         items
             .any(|item| by_time(item.what))
             .then_some(now + left + 0.001)
+    }
+}
+
+impl Item {
+    fn nothing(what: Glance) -> Self {
+        Self {
+            what,
+            icon: None,
+            text: String::new(),
+            width: 0.0,
+            there: false,
+        }
+    }
+
+    /// Draws it as far as it is to be seen.
+    fn fade(&self, ui: &mut Ui, place: Rect, seen: f32, state: &State, align: Align) {
+        if seen == 1.0 {
+            draw(ui, place, self, state, align);
+        } else if seen > 0.0 {
+            ui.faded(seen, |ui| draw(ui, place, self, state, align));
+        }
     }
 }
 
@@ -125,6 +181,7 @@ fn item(what: Glance, state: &State, look: &Look, fonts: &mut Fonts) -> Option<I
                 icon: None,
                 text: String::new(),
                 width: BATTERY,
+                there: true,
             });
         }
         _ => {
@@ -152,6 +209,7 @@ fn item(what: Glance, state: &State, look: &Look, fonts: &mut Fonts) -> Option<I
         icon,
         text,
         width,
+        there: true,
     })
 }
 
@@ -204,7 +262,12 @@ mod tests {
 
     fn read(state: &State) -> Glances {
         let look = Look::new(&state.settings.appearance, None, state.wishes);
-        Glances::new(state, &look, &mut Fonts::default())
+        Glances::new(state, &look, &mut Fonts::default(), &Glances::default())
+    }
+
+    fn sides(state: &State) -> (f32, f32) {
+        let glances = read(state);
+        glances.sides(glances.count())
     }
 
     fn texts(state: &State) -> Vec<String> {
@@ -238,9 +301,25 @@ mod tests {
     fn what_is_not_there_takes_no_room() {
         let mut state = state(&[Glance::Battery, Glance::Event, Glance::Gpu]);
         state.stats = Some(StatsSnapshot::default());
-        assert_eq!(read(&state).sides(), (0.0, 0.0));
+        assert_eq!(sides(&state), (0.0, 0.0));
         state.battery = Some(BatteryInfo::default());
-        assert_eq!(read(&state).sides().0, BATTERY + GAP);
+        assert_eq!(sides(&state).0, BATTERY + GAP);
+    }
+
+    #[test]
+    fn what_goes_says_what_it_said_last() {
+        let mut state = state(&[Glance::Battery, Glance::Time]);
+        state.battery = Some(BatteryInfo::default());
+        let look = Look::new(&state.settings.appearance, None, state.wishes);
+        let (mut fonts, before) = (Fonts::default(), read(&state));
+        state.battery = None;
+        let after = Glances::new(&state, &look, &mut fonts, &before);
+        let [battery, time] = &after.left[..] else {
+            panic!("{after:?}");
+        };
+        assert!(!battery.there && battery.width == BATTERY && time.there);
+        assert_eq!(after.sides((2, 0)).0, time.width + GAP);
+        assert_eq!(after.sides((1, 0)).0, 0.0);
     }
 
     #[test]
@@ -250,13 +329,13 @@ mod tests {
             let mut stats = StatsSnapshot::default();
             stats.cpu.total = total;
             state.stats = Some(stats);
-            read(&state).sides().0
+            sides(&state).0
         };
         assert_eq!(width(3.0), width(47.0));
         state.stats.as_mut().unwrap().drives = Some(Flow::default());
         state.settings.panel.closed_left = vec![Glance::DiskSpeed];
         assert_eq!(texts(&state), ["0 B/s"]);
         state.settings.stats.enabled = false;
-        assert_eq!(read(&state).sides(), (0.0, 0.0));
+        assert_eq!(sides(&state), (0.0, 0.0));
     }
 }

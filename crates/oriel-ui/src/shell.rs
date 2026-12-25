@@ -507,7 +507,8 @@ impl Shell {
         if !self.is_open() && self.panel.is_still(now) {
             self.panel.rest(state);
         }
-        let glances = Glances::new(state, &self.look, &mut self.cache.fonts);
+        let last = &self.panel.glances;
+        let glances = Glances::new(state, &self.look, &mut self.cache.fonts, last);
         if glances != self.panel.glances {
             self.panel.glances = glances;
             self.memory.dirty_all();

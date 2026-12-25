@@ -18,6 +18,12 @@ use std::f32::consts::PI;
 const LINGER: u64 = 30_000;
 /// Space at both ends of the shape.
 const END: f32 = 9.0;
+/// Space between what is at the left and at the right, without a real notch.
+const MIDDLE: f32 = 40.0;
+/// The least of that.
+const CLOSE: f32 = 8.0;
+/// The share of the screen that the shape may cover, besides a real notch.
+const MOST: f32 = 1.0 / 3.0;
 
 /// What there is to show, beside a real notch or inside of the shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -54,9 +60,10 @@ impl Content {
         *self == Self::default()
     }
 
-    /// The width of what is at the left and at the right, in a shape of some height.
-    fn sides(&self, height: f32, glances: &Glances) -> (f32, f32) {
-        let (mut left, mut right) = glances.sides();
+    /// The width of what is at the left and at the right, in a shape of some height, with
+    /// so many small things.
+    fn sides(&self, height: f32, glances: &Glances, count: (usize, usize)) -> (f32, f32) {
+        let (mut left, mut right) = glances.sides(count);
         if self.artwork {
             left += artwork_side(height) + 8.0;
         }
@@ -112,8 +119,67 @@ fn time_width(timer: Current) -> f32 {
 const VISUALIZER: f32 = 21.0;
 /// The size of what says how many files there are.
 const BADGE: (f32, f32) = (31.0, 17.0);
-/// The most a title may take beside a real notch.
-const TITLE: f32 = 96.0;
+/// The least of a title that says something, and the most that makes the shape wider.
+const TITLE: (f32, f32) = (40.0, 96.0);
+/// Space between a title and the notch.
+const BEFORE: f32 = 6.0;
+
+/// What there is room for, so that the shape does not cover too much of the screen.
+struct Fit {
+    content: Content,
+    /// How many small things are at the left and at the right.
+    glances: (usize, usize),
+    /// How wide each side is with that.
+    sides: (f32, f32),
+    /// Room for the title, if it is shown.
+    title: Option<f32>,
+}
+
+impl Fit {
+    fn new(state: &State, place: &Place, glances: &Glances) -> Self {
+        let mut content = Content::of(state);
+        let mut count = glances.count();
+        let (least, most) = TITLE;
+        let room = room(place);
+        loop {
+            let (left, right) = content.sides(place.idle.h, glances, count);
+            // Beside a notch, each side has its own room.
+            let (at_left, at_right) = match place.notch {
+                Some(_) => (room - left, room - right),
+                None => (room - left - right, room - left - right),
+            };
+            let title = (at_left - BEFORE).min(most);
+            // The artwork and the timer always stay.
+            if content.title && title < least {
+                content.title = false;
+            } else if at_right < CLOSE && count.1 > 0 {
+                count.1 -= 1;
+            } else if at_left < CLOSE && count.0 > 0 {
+                count.0 -= 1;
+            } else if at_right < CLOSE && content.files > 0 {
+                content.files = 0;
+            } else if at_right < CLOSE && content.visualizer {
+                content.visualizer = false;
+            } else {
+                return Self {
+                    title: content.title.then_some(title),
+                    sides: (left, right),
+                    glances: count,
+                    content,
+                };
+            }
+        }
+    }
+}
+
+/// The most that may be at each side of a notch, or in all of the shape without one.
+fn room(place: &Place) -> f32 {
+    let room = match place.notch {
+        Some(notch) => (place.screen.w - notch.w) * MOST / 2.0,
+        None => (place.screen.w * MOST).max(place.idle.w),
+    };
+    room.floor()
+}
 
 /// How much longer the player is shown, in milliseconds.
 fn lingers(state: &State) -> u64 {
@@ -134,9 +200,9 @@ fn artwork_side(height: f32) -> f32 {
 
 /// The size of the closed shape, and how far its middle is beside that of the empty one.
 pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> (Size, f32) {
-    let content = Content::of(state);
-    let (left, right) = content.sides(place.idle.h, glances);
-    if content.is_empty()
+    let fit = Fit::new(state, place, glances);
+    let (left, right) = fit.sides;
+    if fit.content.is_empty()
         && glances.is_clock()
         && state.settings.panel.hide_idle
         && place.notch.is_none()
@@ -147,12 +213,12 @@ pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> (Size, f3
     }
     let (w, h) = (place.idle.w, place.idle.h);
     if place.notch.is_none() {
-        let middle = if content.title { TITLE } else { 40.0 };
-        let w = w.max(left + right + middle);
+        let middle = fit.title.unwrap_or(MIDDLE);
+        let w = w.max((left + right + middle).min(room(place)));
         return (Size { w, h }, 0.0);
     }
     // Each side is as wide as what is in it. The notch hides where the middle is.
-    let left = left + if content.title { TITLE + 6.0 } else { 0.0 };
+    let left = left + fit.title.map_or(0.0, |title| title + BEFORE);
     let w = left + w + right;
     (Size { w, h }, (right - left) / 2.0)
 }
@@ -171,7 +237,8 @@ const STRIP: f32 = 4.0;
 
 /// Draws what is on the closed shape, in the upper part of `body`.
 pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
-    let content = Content::of(state);
+    let fit = Fit::new(state, &panel.place, &panel.glances);
+    let content = fit.content;
     // Everything fades when it comes or goes, and what is beside it makes room. What
     // goes says what it said last.
     let mut seen = |what: &str, there: bool| {
@@ -246,14 +313,15 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         });
         row.cut_right(8.0 * filed);
     }
-    panel.glances.draw_left(ui, &mut row, state);
-    panel.glances.draw_right(ui, &mut row, state);
+    let (left, right) = fit.glances;
+    panel.glances.draw_left(ui, &mut row, left, state, body);
+    panel.glances.draw_right(ui, &mut row, right, state, body);
     if let Some(due) = panel.glances.due(state, ui.now()) {
         ui.redraw_at(due, body);
     }
     if titled > 0.0 {
         if let Some(notch) = panel.place.notch {
-            row.w = (notch.x - 6.0 - row.x).max(0.0);
+            row.w = (notch.x - BEFORE - row.x).max(0.0);
         }
         let style = ui.look.bold(11.5);
         let (title, moves) = (&panel.played.title, state.settings.player.scroll_titles);
@@ -321,8 +389,12 @@ fn draw_timer(ui: &mut Ui, mark: Rect, time: Rect, timer: Current) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, Shell};
-    use oriel_core::{media::MediaState, settings::Settings};
+    use crate::{Look, Screen, Shell};
+    use oriel_core::{
+        media::MediaState,
+        settings::{Glance, Settings},
+    };
+    use oriel_draw::Fonts;
 
     const NOTCH: Rect = Rect::new(400.0, 0.0, 200.0, 32.0);
 
@@ -419,6 +491,74 @@ mod tests {
     }
 
     #[test]
+    fn what_matters_least_goes_first() {
+        let mut state = state(None, true);
+        state.shelf.add("/tmp/one", 1, false, 0);
+        let plan = Plan::new(&state.settings.timers);
+        let name = String::new();
+        let add = oriel_core::timers::Command::Add { name, length: 1 };
+        state.timers.obey(add, state.unix, &plan);
+        state.settings.player.closed_title = true;
+        state.settings.panel.idle_width = 40.0;
+        state.settings.panel.closed_left = vec![Glance::Time];
+        state.settings.panel.closed_right = vec![Glance::Time, Glance::Date];
+        let look = Look::new(&state.settings.appearance, None, state.wishes);
+        let (mut fonts, nothing) = (Fonts::default(), Glances::default());
+        let glances = Glances::new(&state, &look, &mut fonts, &nothing);
+        let mut last = (true, (1, 2), true, true);
+        for width in (380..1800).rev().step_by(10) {
+            state.screen.size.w = width as f32;
+            let place = Place::new(&state.screen, &state.settings);
+            let fit = Fit::new(&state, &place, &glances);
+            let Content {
+                files, visualizer, ..
+            } = fit.content;
+            assert!(fit.content.artwork && fit.content.timer.is_some());
+            let now = (fit.content.title, fit.glances, files > 0, visualizer);
+            let (title, (left, right), files, _) = last;
+            if now != last {
+                // One after the other goes, and in this order.
+                let next = [
+                    (false, (1, 2), true, true),
+                    (false, (1, 1), true, true),
+                    (false, (1, 0), true, true),
+                    (false, (0, 0), true, true),
+                    (false, (0, 0), false, true),
+                    (false, (0, 0), false, false),
+                ];
+                let gone = usize::from(!title) + 3 - left - right + usize::from(!files);
+                assert_eq!(now, next[gone], "{width}");
+            }
+            let (size, _) = size(&state, &place, &glances);
+            assert!(size.w * 3.0 <= width as f32, "{} of {width}", size.w);
+            last = now;
+        }
+        assert_eq!(last, (false, (0, 0), false, false));
+    }
+
+    #[test]
+    fn neither_side_of_a_notch_covers_the_whole_menu_bar() {
+        let mut state = state(Some(NOTCH), true);
+        state.settings.player.closed_title = true;
+        state.settings.panel.closed_right = vec![Glance::Time, Glance::Date, Glance::Date];
+        let look = Look::new(&state.settings.appearance, None, state.wishes);
+        let (mut fonts, nothing) = (Fonts::default(), Glances::default());
+        let glances = Glances::new(&state, &look, &mut fonts, &nothing);
+        let place = Place::new(&state.screen, &state.settings);
+        let shape = place.beside(size(&state, &place, &glances));
+        let (left, right) = (NOTCH.x - shape.x, shape.right() - NOTCH.right());
+        assert!(
+            left <= 400.0 / 3.0 && right <= 400.0 / 3.0,
+            "{left}, {right}"
+        );
+        // The title gets shorter, and the first of the small things is still there.
+        let fit = Fit::new(&state, &place, &glances);
+        let title = fit.title.expect("there is room for it");
+        assert!((TITLE.0..TITLE.1).contains(&title), "{title}");
+        assert!((1..3).contains(&fit.glances.1), "{:?}", fit.glances);
+    }
+
+    #[test]
     fn paused_music_goes_after_a_while() {
         let mut state = state(Some(NOTCH), false);
         assert!(width(&state) > 200.0);
@@ -431,7 +571,7 @@ mod tests {
         let mut state = state(Some(NOTCH), true);
         let before = width(&state);
         state.settings.player.closed_title = true;
-        assert!(width(&state) > before + 100.0);
+        assert!(width(&state) > before + TITLE.0);
     }
 
     #[test]
@@ -454,13 +594,14 @@ mod tests {
         let add = oriel_core::timers::Command::Add { name, length: 1 };
         state.timers.obey(add, state.unix, &plan);
         let content = Content::of(&state);
-        let (left, right) = content.sides(32.0, &Glances::default());
+        let sides = |content: Content| content.sides(32.0, &Glances::default(), (0, 0));
+        let (left, right) = sides(content);
         assert!(left > MARK && right > left);
         // Beside music, both are at the right.
         state.media.available = true;
         state.media.title = "Song".into();
         state.media.playing = true;
-        let (_, with_music) = Content::of(&state).sides(32.0, &Glances::default());
+        let (_, with_music) = sides(Content::of(&state));
         assert!(with_music > right + VISUALIZER);
         state.settings.timers.closed = false;
         assert_eq!(Content::of(&state).timer, None);

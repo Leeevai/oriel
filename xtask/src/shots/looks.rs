@@ -113,6 +113,19 @@ pub(super) const LOOKS: &[Shot] = &[
         state.settings.player.closed_title = true;
         state.shelf.clear();
     }),
+    Shot::new("closed-notch-full", 60.0, None).with(|state| {
+        notch(state);
+        state.settings.player.closed_title = true;
+        state.settings.panel.closed_left = vec![Glance::Time, Glance::Date];
+        state.settings.panel.closed_right = vec![Glance::Battery, Glance::Cpu, Glance::Memory];
+        count(state, &[("Tea", 1240, 461)]);
+    }),
+    Shot::new("closed-full", 60.0, None).with(|state| {
+        state.settings.player.closed_title = true;
+        state.settings.panel.closed_left = vec![Glance::Time, Glance::Date];
+        state.settings.panel.closed_right = vec![Glance::Battery, Glance::Cpu, Glance::Memory];
+        count(state, &[("Tea", 1240, 461)]);
+    }),
     Shot::new("closed-notch-power", 100.0, None)
         .with(|state| {
             nothing_plays(state);
