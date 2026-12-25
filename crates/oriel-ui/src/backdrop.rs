@@ -57,6 +57,10 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
             }
         }
     }
+    if appearance.opacity < 100.0 && open > 0.0 {
+        let seen = 1.0 - open * (1.0 - appearance.opacity / 100.0);
+        ui.canvas.see_through(shape, seen);
+    }
     let border = open * appearance.border / 100.0;
     if border > 0.0 {
         ui.canvas.outline(shape, 1.0, look.text.faded(border * 0.8));
@@ -149,5 +153,15 @@ mod tests {
         let red = |pixel: u32| pixel >> 16 & 0xFF;
         assert!(red(at(&state, 100, 70)) > 60);
         assert!(red(at(&state, 100, 2)) < 10);
+    }
+
+    #[test]
+    fn the_screen_shines_through() {
+        let glass = state(|settings| settings.appearance.opacity = 40.0);
+        let alpha = at(&glass, 100, 40) >> 24;
+        assert!(
+            (95..110).contains(&alpha),
+            "{alpha}: the shadow does not count"
+        );
     }
 }

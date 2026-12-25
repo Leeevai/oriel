@@ -282,6 +282,34 @@ impl<'a> Canvas<'a> {
         self.cache.cut = cut;
     }
 
+    /// Makes what was drawn inside a shape transparent again, so that only
+    /// `opacity` of it is left.
+    pub fn see_through(&mut self, shape: Shape, opacity: f32) {
+        let silhouette = self.silhouette(shape, 0);
+        let bounds = silhouette.bounds();
+        let area = bounds.intersect(self.state.clip);
+        if area.is_empty() {
+            return;
+        }
+        let lost = ((1.0 - opacity.clamp(0.0, 1.0)) * 255.0).round() as u32;
+        let mut cover = take(&mut self.cache.cover);
+        cover.resize(bounds.width(), 0);
+        let columns = (area.x0 - bounds.x0) as usize..(area.x1 - bounds.x0) as usize;
+        for y in area.y0..area.y1 {
+            let full = silhouette.row(y, &mut cover);
+            let row = &mut self.target.row_mut(y as usize)[area.x0 as usize..area.x1 as usize];
+            for (pixel, i) in row.iter_mut().zip(columns.clone()) {
+                let inside = if full.contains(&i) {
+                    255
+                } else {
+                    u32::from(cover[i])
+                };
+                *pixel = pixel::scale(*pixel, 255 - lost * inside / 255);
+            }
+        }
+        self.cache.cover = cover;
+    }
+
     /// Fills the inside of a path.
     pub fn fill_path(&mut self, path: &Path, paint: impl Into<Paint>) {
         self.draw_path(path, Style::default(), paint);
@@ -777,6 +805,17 @@ mod tests {
             cache.end_frame();
         }
         assert!(!Rc::ptr_eq(&first, &cache.scaled(&picture, 5, 5)));
+    }
+
+    #[test]
+    fn a_shape_can_be_made_see_through() {
+        let target = draw(1.0, |canvas| {
+            canvas.rect(Rect::new(0.0, 0.0, 20.0, 20.0), RED);
+            let shape = Shape::Rounded(Rect::new(5.0, 5.0, 10.0, 10.0), 0.0.into());
+            canvas.see_through(shape, 0.4);
+        });
+        assert_eq!(target.row(10)[2], 0xFFFF_0000);
+        assert_eq!(target.row(10)[10] >> 24, 102);
     }
 
     #[test]
