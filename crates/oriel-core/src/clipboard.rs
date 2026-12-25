@@ -12,7 +12,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{kind::Kind, paths::file_name};
+use crate::{
+    kind::{Group, Kind},
+    paths::file_name,
+};
 
 /// What a clipboard entry holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,13 +90,12 @@ impl ClipContent {
         }
     }
 
-    /// Whether `query` (case-insensitive) occurs in the content.
-    pub fn matches(&self, query: &str) -> bool {
-        let query = query.to_lowercase();
+    /// What can be looked for in it, in lower case.
+    fn searchable(&self) -> String {
         match self {
-            ClipContent::Text { text } => text.to_lowercase().contains(&query),
-            ClipContent::Image { .. } => "image".contains(&query),
-            ClipContent::Files { paths } => paths.iter().any(|p| p.to_lowercase().contains(&query)),
+            ClipContent::Text { text } => text.to_lowercase(),
+            ClipContent::Image { .. } => "image picture".into(),
+            ClipContent::Files { paths } => paths.join("\n").to_lowercase(),
         }
     }
 }
@@ -285,22 +287,49 @@ impl ClipboardHistory {
         out
     }
 
-    /// Entries whose content or source app matches `query`, newest first.
-    pub fn search(&self, query: &str, pinned_first: bool) -> Vec<&ClipEntry> {
-        let query = query.trim();
-        if query.is_empty() {
-            return self.entries(pinned_first);
+    /// Finds entries that have every word of `query` in their content or in the
+    /// name of the app they came from, and that belong to `group` if there is one.
+    /// Returns where they are, for [`at`](Self::at), newest first.
+    pub fn find(&self, query: &str, group: Option<Group>, pinned_first: bool) -> Vec<usize> {
+        let query = query.to_lowercase();
+        let words: Vec<&str> = query.split_whitespace().collect();
+        let has_words = |entry: &ClipEntry| {
+            if words.is_empty() {
+                return true;
+            }
+            let app = entry
+                .source_app
+                .as_deref()
+                .unwrap_or_default()
+                .to_lowercase();
+            let content = entry.content.searchable();
+            words
+                .iter()
+                .all(|word| content.contains(word) || app.contains(word))
+        };
+        let in_group = |entry: &ClipEntry| group.is_none_or(|group| entry.kind.group() == group);
+        let mut found: Vec<usize> = (0..self.entries.len())
+            .filter(|&index| in_group(&self.entries[index]) && has_words(&self.entries[index]))
+            .collect();
+        if pinned_first {
+            found.sort_by_key(|&index| !self.entries[index].pinned);
         }
-        let lowered = query.to_lowercase();
-        self.entries(pinned_first)
-            .into_iter()
-            .filter(|e| {
-                e.content.matches(query)
-                    || e.source_app
-                        .as_deref()
-                        .is_some_and(|app| app.to_lowercase().contains(&lowered))
-            })
-            .collect()
+        found
+    }
+
+    /// The entry at a place, which is only good until the history changes.
+    pub fn at(&self, index: usize) -> Option<&ClipEntry> {
+        self.entries.get(index)
+    }
+
+    /// The groups that have at least one entry.
+    pub fn groups(&self) -> Vec<Group> {
+        let has = |group: &Group| {
+            self.entries
+                .iter()
+                .any(|entry| entry.kind.group() == *group)
+        };
+        Group::ALL.into_iter().filter(has).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -503,17 +532,40 @@ mod tests {
     }
 
     #[test]
-    fn search_is_case_insensitive_and_covers_sources() {
+    fn words_are_found_in_any_order_and_case_and_in_the_name_of_the_app() {
         let mut h = ClipboardHistory::new(0);
         h.push(text("Hello World"), Some("Safari".into()), 1);
         h.push(files(&["/Users/me/Report.PDF"]), None, 2);
         h.push(image(1), None, 3);
-        assert_eq!(h.search("world", false).len(), 1);
-        assert_eq!(h.search("report", false).len(), 1);
-        assert_eq!(h.search("safari", false).len(), 1);
-        assert_eq!(h.search("IMAGE", false).len(), 1);
-        assert_eq!(h.search("nothing", false).len(), 0);
-        assert_eq!(h.search("  ", false).len(), 3);
+        for (query, found) in [
+            ("world", vec![2]),
+            ("report", vec![1]),
+            ("safari", vec![2]),
+            ("IMAGE", vec![0]),
+            ("nothing", vec![]),
+            ("  ", vec![0, 1, 2]),
+            ("world hello", vec![2]),
+            ("safari hello", vec![2]),
+            ("hello report", vec![]),
+        ] {
+            assert_eq!(h.find(query, None, false), found, "{query:?}");
+        }
+        assert_eq!(h.at(1).unwrap().id, 2);
+        assert!(h.at(3).is_none());
+    }
+
+    #[test]
+    fn one_kind_of_thing_can_be_looked_for() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("https://example.org/boats"), None, 1);
+        h.push(text("two boats"), None, 2);
+        h.push(files(&["/boats.txt"]), None, 3);
+        h.set_pinned(1, true);
+        assert_eq!(h.find("boats", Some(Group::Links), true), [2]);
+        assert_eq!(h.find("boats", Some(Group::Text), true), [1]);
+        assert_eq!(h.find("boats", None, true), [2, 0, 1], "pinned first");
+        assert!(h.find("", Some(Group::Code), true).is_empty());
+        assert_eq!(h.groups(), [Group::Text, Group::Links, Group::Files]);
     }
 
     #[test]

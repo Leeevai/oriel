@@ -7,6 +7,7 @@ use crate::{
 };
 use oriel_core::{clipboard::ClipContent, clipboard::ClipEntry, format};
 use oriel_draw::{Align, Icon, Rect};
+use std::rc::Rc;
 
 const ROW: f32 = 34.0;
 /// How many characters of a text are shown.
@@ -18,23 +19,16 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     area.cut_top(8.0);
     search(ui, top, state, panel);
     let query = panel.local.clip_search.trim().to_string();
-    let pinned_first = state.settings.clipboard.pinned_first;
-    let entries = if query.is_empty() {
-        state.clips.entries(pinned_first)
-    } else {
-        state.clips.search(&query, pinned_first)
-    };
+    let found = find(state, panel, &query);
+    let entries: Vec<&ClipEntry> = found
+        .iter()
+        .filter_map(|&index| state.clips.at(index))
+        .collect();
     if entries.is_empty() {
         empty(ui, area, state, &query);
         return;
     }
     let height = entries.len() as f32 * ROW;
-    panel
-        .thumbs
-        .keep_only(state.clips.iter().filter_map(|entry| match &entry.content {
-            ClipContent::Image { thumbnail, .. } => Some(thumbnail.clone()),
-            _ => None,
-        }));
     ui.scroll("clips", area, height, |ui, full| {
         for (index, entry) in entries.iter().enumerate() {
             let row = Rect::new(full.x, full.y + index as f32 * ROW, full.w, ROW);
@@ -43,6 +37,32 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
             }
         }
     });
+}
+
+/// What was found the last time, and for what.
+#[derive(Default)]
+pub(crate) struct Found {
+    /// The number of the history, and how it was looked through.
+    key: Option<(u64, String, bool)>,
+    rows: Rc<[usize]>,
+}
+
+/// Looks through the history, unless nothing has changed since the last time.
+fn find(state: &State, panel: &mut Panel, query: &str) -> Rc<[usize]> {
+    let pinned_first = state.settings.clipboard.pinned_first;
+    let key = (state.clips.revision(), query.to_string(), pinned_first);
+    let found = &mut panel.local.found;
+    if found.key.as_ref() != Some(&key) {
+        found.rows = state.clips.find(query, None, pinned_first).into();
+        found.key = Some(key);
+        // Pictures of entries that are gone are not needed any more.
+        let shown = state.clips.iter().filter_map(|entry| match &entry.content {
+            ClipContent::Image { thumbnail, .. } => Some(thumbnail.clone()),
+            _ => None,
+        });
+        panel.thumbs.keep_only(shown);
+    }
+    found.rows.clone()
 }
 
 /// The field to look for something with. Enter uses the first match.
@@ -66,9 +86,9 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         ui.redraw(area);
     }
     if edited.entered {
-        let query = panel.local.clip_search.trim();
-        let pinned_first = state.settings.clipboard.pinned_first;
-        if let Some(first) = state.clips.search(query, pinned_first).first() {
+        let query = panel.local.clip_search.trim().to_string();
+        let first = find(state, panel, &query).first().copied();
+        if let Some(first) = first.and_then(|index| state.clips.at(index)) {
             panel.actions.push(Action::UseClip(first.id));
         }
     }
@@ -288,8 +308,9 @@ mod tests {
             draw(ui, AREA, &state, &mut panel)
         });
         assert_eq!(panel.local.clip_search, "ban");
-        let found = state.clips.search("ban", true);
+        let found = state.clips.find("ban", None, true);
         assert_eq!(found.len(), 1);
+        let found = state.clips.at(found[0]).unwrap();
         // Enter uses the one match.
         bench.send(
             crate::Event::Key {
@@ -298,7 +319,7 @@ mod tests {
             },
             |ui| draw(ui, AREA, &state, &mut panel),
         );
-        assert_eq!(panel.actions, [Action::UseClip(found[0].id)]);
+        assert_eq!(panel.actions, [Action::UseClip(found.id)]);
     }
 
     #[test]

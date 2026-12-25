@@ -18,6 +18,8 @@ pub(crate) struct Local {
     pub seeking: Option<f32>,
     /// What is looked for in the clipboard.
     pub clip_search: String,
+    /// What was found in the clipboard.
+    pub found: clipboard::Found,
     /// Whether files are held over the panel.
     pub dropping: bool,
     /// Where the button went down on a shelf item.
