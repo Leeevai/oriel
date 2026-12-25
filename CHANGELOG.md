@@ -28,6 +28,8 @@ Versioning](https://semver.org/).
   With the menu bar and the Dock out of sight, it did.
 - On macOS, the panel moves along when displays are arranged in another way. Before, it
   stayed where its display had been, which could be nowhere.
+- The panel goes to another display as soon as you choose it in the settings. Before, that
+  took another start of Oriel.
 
 ## [0.2.2] - 2026-12-25
 

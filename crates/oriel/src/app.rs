@@ -648,6 +648,7 @@ impl App {
     /// Follows a setting that changed, where more than the drawing has to.
     fn apply_setting(&mut self, host: &mut dyn Host, key: &str) {
         match key {
+            "panel.screen" => self.choose_display(host.displays()),
             "stats.history" => {
                 let points = self.state.settings.stats.history as usize;
                 self.state.history.set_points(points);
@@ -1517,8 +1518,11 @@ mod tests {
     struct Recorder {
         asked: Vec<String>,
         clipboard: Option<Clip>,
+        displays: Vec<Display>,
         /// How often something was presented.
         frames: usize,
+        /// Which display that was on.
+        display: usize,
         /// Whether the display asks for frames.
         in_step: bool,
         time: f64,
@@ -1541,11 +1545,12 @@ mod tests {
         }
 
         fn displays(&self) -> &[Display] {
-            &[]
+            &self.displays
         }
 
         fn present(&mut self, frame: &Frame) {
             self.frames += 1;
+            self.display = frame.display;
             let sizes = frame
                 .changed
                 .iter()
@@ -2863,12 +2868,14 @@ mod tests {
                 main: false,
             },
         ];
-        let mut app = App::new(Folders::under(std::path::Path::new("/nonexistent")));
-        app.choose_display(&displays);
-        assert_eq!(app.display, 1);
+        let (mut app, mut host, folder) = start("screens");
+        host.displays = displays.into();
+        app.displays_changed(&mut host);
+        assert_eq!(host.display, 1);
         assert_eq!(app.state.screens, ["Outside", "Built-in"]);
-        app.state.settings.panel.screen = "Outside".into();
-        app.choose_display(&displays);
-        assert_eq!(app.display, 0);
+        app.perform(&mut host, Action::Set("panel.screen", "Outside".into()));
+        app.flush(&mut host);
+        assert_eq!(host.display, 0, "unless somebody wants another one");
+        fs::remove_dir_all(folder).ok();
     }
 }
