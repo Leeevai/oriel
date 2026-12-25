@@ -14,7 +14,11 @@ impl Ui<'_> {
         }
         let letters: Vec<char> = name.chars().collect();
         let with = |kept: usize| -> String {
-            let end = kept / 2;
+            let mut end = kept / 2;
+            // A dot right after the dots in the middle would look like one of them.
+            if end + 1 < kept && letters[letters.len() - end..].first() == Some(&'.') {
+                end += 1;
+            }
             let start = &letters[..kept - end];
             let end = &letters[letters.len() - end..];
             start.iter().chain(['…'].iter()).chain(end).collect()
@@ -52,6 +56,10 @@ mod tests {
             let width = ui.canvas.measure(&short, &style, f32::MAX).w;
             assert!((70.0..=90.0).contains(&width), "{width}");
             assert_eq!(ui.shortened("ab", &style, 1.0), "a…");
+            for width in 30..90 {
+                let short = ui.shortened("Night Swim.jpg", &style, width as f32);
+                assert!(!short.contains("…."), "{short}");
+            }
         });
     }
 }
