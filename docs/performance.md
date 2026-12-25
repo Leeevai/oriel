@@ -1,20 +1,91 @@
-# Performance targets
+# Performance
 
-Oriel runs all day, so staying cheap is a hard requirement. These are targets.
-The app does not exist yet, so none of them has been measured.
+Oriel runs all day, so being cheap is a hard requirement. This page says what it costs, how
+that was measured, and what keeps it low.
 
-| Resource | Collapsed | Expanded |
+## What it costs
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Closed, nothing plays | 0.04% | 0.04% | 0.00% |
+| Closed, music plays | 0.5% | 0.3% | 0.1 to 0.3% |
+| The home page, music plays | 0.5 to 1.0% | 0.7 to 0.8% | 0.2 to 0.3% |
+| The stats page | 1.6 to 2.7% | 2.0 to 2.4% | 0.9% |
+| Memory after the start | 8 to 13 MB | 9 to 13 MB | 7 to 8 MB |
+| Memory after much use | 16 to 20 MB | 9 to 14 MB | 29 MB |
+
+The shares are of one processor core, over five to ten seconds. A computer with ten cores
+has a thousand percent. Memory is what the *Activity Monitor* and the *Task Manager* show,
+and on Linux the proportional share (`Pss`), which also counts what is only read from files.
+
+These are from version 0.1.0 with its default settings: on an M4 Mac mini and in virtual
+machines with macOS 15 and 26, in virtual machines with Windows for Intel and ARM
+processors, and on Linux with Sway, GNOME, KDE Plasma and Openbox. Whenever something moves,
+the system also has a little work to bring it to the display, which is not in these numbers.
+
+## How long a frame takes
+
+The time to paint one frame, on an Apple M4 at twice the usual sharpness, 660 points wide:
+
+| Movement | On average | The slowest |
 | --- | --- | --- |
-| CPU, share of one core | under 0.5% | under 5% |
-| Memory, every process together | under 40 MB | under 60 MB |
+| The panel opens | 1.4 ms | 2.9 ms |
+| It closes | 0.4 ms | 2.8 ms |
+| Turning to another page | 1.3 to 2.3 ms | 3.7 ms |
+| Scrolling the clipboard history | 1.2 ms | 1.4 ms |
+| Another track, with new artwork | 1.1 ms | 2.2 ms |
+| Another track while it is closed | below 0.1 ms | 0.7 ms |
+| The progress of a track, on the home page | below 0.1 ms, three times a second | 0.1 ms |
 
-## How
+A display with 120 frames in a second needs a new one every 8.3 ms, one with 60 every 16.7
+ms. Every movement was also played in a window on a display with 60: all frames came in
+time, none was missed.
 
-- Media changes arrive as notifications, and the position is interpolated.
-- Statistics are only sampled while something shows them, on a thread that
-  lets its instruments go when they close. The battery is read every thirty
-  seconds, and the clipboard's change count every three quarters of one.
-- Nothing is sampled while the computer sleeps or is locked.
-- A frame is only drawn when something changed.
-- The window shrinks to the notch while collapsed, and large buffers are freed.
-- Timers allow some slack, so the system can group wakeups.
+## What keeps it low
+
+**Nothing runs without a reason.** There is no loop that draws all the time. Whatever moves
+or counts asks for its next frame, and the program sleeps until then. With nothing playing
+and the panel closed, it wakes up only to ask macOS whether something was copied, since
+nobody says so there.
+
+**Only what is different is drawn.** A page is not painted again when a second passes, only
+the digits are. The rest of the pixels stay as they are, on the way to the display too.
+
+**Slow things move in steps that nobody can see.** The progress of a track is painted when
+it has moved a quarter of a unit. That is about three times a second, not 60.
+
+**What is not seen is not measured.** Measurements, the busiest apps and temperatures are
+read while something shows them. When the panel closes, the thread that reads them lets its
+instruments go.
+
+**The system says what happens.** Tracks, positions, files, the battery, the calendar, sleep
+and the lock arrive as notifications, and nothing asks for them in between. Where a player
+only says its position when it changes, Oriel goes on counting by itself.
+
+**It rests with you.** While the display is dark, the computer sleeps or is locked, it does
+nothing at all.
+
+**Memory is given back.** The closed shape needs a small picture. The large one, laid out
+text and pictures in their sizes go when the panel closes. A long clipboard history keeps
+its pictures on the disk, not in memory.
+
+## Your part
+
+These settings cost more or less, in this order:
+
+1. *Visualizer speed*, for the moving bars while music plays. They move 12 times a second by
+   default. With *None* as the *Visualizer*, music costs next to nothing.
+2. Measurements on the closed shape, and *Interval when closed* for how often they are read.
+3. *Interval* for the pages, while they are open.
+4. *Motion*.
+
+## Measure it yourself
+
+```bash
+cargo run --release -p xtask -- frames
+cargo run --release -p xtask -- pacing
+```
+
+The first draws every movement as fast as it can and says how long its frames take. The
+second plays them in a window and says how evenly they come. For the program itself, look at
+it in the *Activity Monitor* or the *Task Manager*, or with `top`.
