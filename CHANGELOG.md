@@ -54,6 +54,8 @@ Versioning](https://semver.org/).
 - An email address in the launcher begins a mail.
 - The launcher takes angles in degrees, as in `sin(90°)`. For `sin(90)`, which can mean two
   things, it has a result in radians and one in degrees, and says which is which.
+- Very large and very small results are short, such as `1e20`, and the launcher can read them
+  as well.
 
 ### Fixed
 

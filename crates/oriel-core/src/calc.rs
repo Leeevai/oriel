@@ -62,7 +62,10 @@ fn evaluate(tokens: &[Token], in_degrees: bool) -> Option<f64> {
 pub fn show(number: f64) -> String {
     let size = number.abs();
     if size != 0.0 && !(1e-9..1e15).contains(&size) {
-        return format!("{number:.6e}");
+        let text = format!("{number:.9e}");
+        let (digits, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+        let digits = digits.trim_end_matches('0').trim_end_matches('.');
+        return format!("{digits}e{exponent}");
     }
     // Numbers have 15 digits or so that can be trusted.
     let before = if size < 1.0 {
@@ -153,7 +156,12 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
             continue;
         }
         let (token, length) = if first.is_ascii_digit() || first == '.' {
-            let (number, length) = in_base(rest).or_else(|| region.read(rest))?;
+            let decimal = || {
+                let (number, length) = region.read(rest)?;
+                let (exponent, more) = exponent(&rest[length..]);
+                Some((number * 10_f64.powi(exponent), length + more))
+            };
+            let (number, length) = in_base(rest).or_else(decimal)?;
             (Token::Number(number), length)
         } else if let Some(function) = FUNCTIONS
             .iter()
@@ -191,6 +199,18 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
         rest = &rest[length..];
     }
     Some(tokens)
+}
+
+/// Reads what comes after the 1 in `1e20`, and says how long it is.
+fn exponent(text: &str) -> (i32, usize) {
+    let digits = text.strip_prefix('e').unwrap_or_default();
+    let start = usize::from(digits.starts_with(['+', '-']));
+    let end = digits[start..].find(|c: char| !c.is_ascii_digit());
+    let end = end.map_or(digits.len(), |end| start + end);
+    match digits[..end].parse() {
+        Ok(exponent) => (exponent, 1 + end),
+        Err(_) => (0, 0),
+    }
 }
 
 /// Whether a word goes on here.
@@ -424,6 +444,10 @@ mod tests {
         check("log10(100) + log2 8", 5.0);
         check("(1 + 2", 3.0);
         check("0xff + 0b11", 258.0);
+        check("1e3 + 2.5e-1", 1000.25);
+        check("2e+3 / 2", 1000.0);
+        check("2e", 2.0 * E);
+        check("2e - 3", 2.0 * E - 3.0);
     }
 
     #[test]
@@ -513,6 +537,13 @@ mod tests {
         assert_eq!(show(-0.0), "0");
         assert_eq!(show(-0.25), "-0.25");
         assert_eq!(show(1.0 / 3.0), "0.3333333333");
-        assert_eq!(show(2e20), "2.000000e20");
+        for (number, text) in [
+            (1e20, "1e20"),
+            (-2.5e20, "-2.5e20"),
+            (1.0 / 3e9, "3.333333333e-10"),
+            (1e100, "1e100"),
+        ] {
+            assert_eq!(show(number), text);
+        }
     }
 }
