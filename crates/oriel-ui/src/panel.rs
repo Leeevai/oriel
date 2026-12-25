@@ -154,23 +154,35 @@ impl Panel {
         }
     }
 
+    /// The width of the open panel once it does not move.
+    fn open_width(&self, state: &State) -> f32 {
+        let w = closed::open_width(state, &self.place, &self.glances);
+        self.place.body(Size { w, h: 0.0 }).w
+    }
+
+    /// The width of a page then.
+    pub fn page_width(&self, state: &State) -> f32 {
+        self.open_width(state) - 2.0 * state.settings.appearance.padding
+    }
+
     fn open_size(&self, state: &State) -> Size {
         self.size_with(self.view, state)
     }
 
     /// The size of the open panel with some page.
     fn size_with(&self, view: View, state: &State) -> Size {
+        let width = self.open_width(state);
         let page = pages::height(view, state, &self.local);
         let content = page + state.settings.appearance.padding;
         Size {
-            w: closed::open_width(state, &self.place, &self.glances),
+            w: width,
             h: self.header_height(state) + content,
         }
     }
 
     /// Height of what is above the page in the open panel.
     pub fn header_height(&self, state: &State) -> f32 {
-        let w = closed::open_width(state, &self.place, &self.glances);
+        let w = self.open_width(state);
         let row = self.place.body(Size { w, h: 1.0 });
         let row = row.inset_xy(state.settings.appearance.padding, 0.0);
         header::height(row, self.place.notch, state)

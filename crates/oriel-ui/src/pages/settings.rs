@@ -25,6 +25,8 @@ const ROW: f32 = 35.0;
 const CHIPS: f32 = 29.0;
 /// Height of the name of a section among what was found.
 const TITLE: f32 = 26.0;
+/// Distance between two cards.
+const GAP: f32 = 10.0;
 /// Room for two lines about the setting under the pointer.
 const HELP: f32 = 28.0;
 /// Distance from the edge of the card to what is on it.
@@ -47,73 +49,184 @@ const LIT: f64 = 1.0;
 const FADES: f64 = 0.7;
 
 /// Settings that are shown together, with a title if they need one.
-struct Group<'a> {
+struct Group {
     title: Option<&'static str>,
     /// Whether the themes come first.
     themes: bool,
     /// Whether it begins with what this program is.
     about: bool,
-    entries: &'a [&'static Entry],
+    entries: Vec<&'static Entry>,
 }
 
-pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    ui.leave_picker();
-    let named = area.w >= NARROW;
-    let mut side = area.cut_left(if named { SIDE * ui.look.room } else { 32.0 });
-    area.cut_left(12.0);
-    let column = if named { &mut side } else { &mut area };
-    search(ui, column.cut_top(27.0), panel);
-    column.cut_top(7.0);
-    sections(ui, side, named, panel);
-    let mut help = area.cut_bottom(HELP * ui.look.room);
-    area.cut_bottom(8.0);
+/// Where the parts of the page are.
+struct Frame {
+    /// Whether the sections have names.
+    named: bool,
+    search: Rect,
+    sections: Rect,
+    list: Rect,
+    /// The height of what this program is, if that has its place below the list.
+    about: Option<f32>,
+    help: Rect,
+}
 
-    let section = &SECTIONS[panel.local.section.min(SECTIONS.len() - 1)];
-    let found = if panel.local.settings_search.is_empty() {
-        let entries = section.entries.iter().filter(|entry| entry.works_here());
-        vec![(section, entries.collect::<Vec<_>>())]
-    } else {
-        settings::search(&panel.local.settings_search)
-    };
-    let titled = found.len() > 1 || !panel.local.settings_search.is_empty();
-    // What this program is stays in sight below its general settings, unless that would
-    // leave no room for them.
-    let general = section.id == "general" && !titled;
-    let about = general.then(|| about::height(state) + 10.0);
-    let pinned = about.filter(|height| area.h - height >= 3.0 * ROW);
-    let both = area;
-    area.cut_bottom(pinned.unwrap_or_default());
-    let mut groups: Vec<Group> = found
-        .iter()
-        .map(|(section, entries)| Group {
-            title: (titled || !named).then_some(section.title),
-            themes: section.id == "appearance" && !titled,
-            about: general && pinned.is_none(),
-            entries,
-        })
-        .collect();
-    if titled && about::is_meant(&panel.local.settings_search) {
-        groups.push(Group {
-            title: Some("Oriel"),
-            themes: false,
-            about: true,
-            entries: &[],
-        });
+impl Frame {
+    /// The page does not get another order while the panel grows or shrinks, so that
+    /// follows from the size it will have.
+    fn new(area: Rect, room: f32, panel: &Panel, state: &State) -> Self {
+        let named = panel.page_width(state) >= NARROW;
+        let mut list = area;
+        let mut sections = list.cut_left(if named { SIDE * room } else { 32.0 });
+        list.cut_left(12.0);
+        let column = if named { &mut sections } else { &mut list };
+        let search = column.cut_top(27.0);
+        column.cut_top(7.0);
+        let help = list.cut_bottom(HELP * room);
+        list.cut_bottom(8.0);
+        // It stays in sight, unless that would leave no room for the general settings.
+        let about = is_general(&panel.local).then(|| about::height(state) + GAP);
+        let about = about.filter(|height| list.h - height >= 3.0 * ROW);
+        list.cut_bottom(about.unwrap_or_default());
+        Self {
+            named,
+            search,
+            sections,
+            list,
+            about,
+            help,
+        }
     }
+}
+
+/// What the list shows.
+struct List {
+    /// Its scroll position and the way it comes in belong to this.
+    id: Id,
+    /// Whether it is about something that was looked for.
+    found: bool,
+    groups: Vec<Group>,
+}
+
+impl List {
+    fn new(local: &Local, frame: &Frame) -> Self {
+        let section = section(local);
+        let looks = !local.settings_search.is_empty();
+        let found = if looks {
+            settings::search(&local.settings_search)
+        } else {
+            let entries = section.entries.iter().filter(|entry| entry.works_here());
+            vec![(section, entries.collect())]
+        };
+        let groups = found.into_iter().map(|(section, entries)| Group {
+            title: (looks || !frame.named).then_some(section.title),
+            themes: section.id == "appearance" && !looks,
+            about: is_general(local) && frame.about.is_none(),
+            entries,
+        });
+        let mut groups: Vec<Group> = groups.collect();
+        if looks && about::is_meant(&local.settings_search) {
+            groups.push(Group {
+                title: Some("Oriel"),
+                themes: false,
+                about: true,
+                entries: Vec::new(),
+            });
+        }
+        Self {
+            id: Id::new(("entries", looks, local.section, frame.about.is_some())),
+            found: looks,
+            groups,
+        }
+    }
+
+    /// Everything in it with its place, as far as that is from the top, and the height
+    /// of it all.
+    fn parts(
+        &self,
+        ui: &mut Ui,
+        values: &Values,
+        state: &State,
+        width: f32,
+    ) -> (Vec<(Rect, Part)>, f32) {
+        let mut parts = Vec::new();
+        let mut y = 0.0;
+        let mut add = |part: Part, height: f32, gap: f32| {
+            parts.push((Rect::new(0.0, y, width, height), part));
+            y += height + gap;
+        };
+        for group in &self.groups {
+            if let Some(title) = group.title {
+                add(Part::Title(title), TITLE, 0.0);
+            }
+            if group.themes {
+                add(Part::Themes, themes::height(width), GAP);
+            }
+            if group.about {
+                add(Part::About, about::height(state), GAP);
+            }
+            // The heights depend on how many lines the chips need.
+            let heights = group.entries.iter();
+            let heights = heights.map(|entry| row_height(ui, entry, values, width));
+            let heights: Vec<f32> = heights.collect();
+            if !heights.is_empty() {
+                let all: f32 = heights.iter().sum();
+                add(Part::Card, all, -all);
+                let last = heights.len() - 1;
+                for (index, (entry, height)) in group.entries.iter().zip(heights).enumerate() {
+                    let gap = if index == last { GAP } else { 0.0 };
+                    let first = index == 0;
+                    add(Part::Entry { entry, first }, height, gap);
+                }
+            }
+        }
+        (parts, (y - GAP).max(0.0))
+    }
+}
+
+/// Something in the list.
+enum Part {
+    Title(&'static str),
+    Themes,
+    /// What is behind the settings that belong together.
+    Card,
+    Entry {
+        entry: &'static Entry,
+        /// Whether it is at the top of its card.
+        first: bool,
+    },
+    About,
+}
+
+/// The section that was chosen.
+fn section(local: &Local) -> &'static Section {
+    &SECTIONS[local.section.min(SECTIONS.len() - 1)]
+}
+
+/// Whether the general settings are shown.
+fn is_general(local: &Local) -> bool {
+    section(local).id == "general" && local.settings_search.is_empty()
+}
+
+pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    ui.leave_picker();
+    let frame = Frame::new(area, ui.look.room, panel, state);
+    search(ui, frame.search, panel);
+    sections(ui, frame.sections, frame.named, panel);
+    let (area, mut help) = (frame.list, frame.help);
+    let list = List::new(&panel.local, &frame);
     let mut seen = Seen::default();
-    if groups.is_empty() {
+    if list.groups.is_empty() {
         let hint = "Try another word, such as colour.";
         super::nothing(ui, area, Icon::MagnifyingGlass, "No such setting", hint);
     } else {
         // Another section comes in gently.
-        let id = Id::new(("entries", titled, panel.local.section, pinned.is_some()));
-        let shown = ui.ease_from(id, 0.0, 1.0, 0.18, both);
+        let shown = ui.ease_from(list.id, 0.0, 1.0, 0.18, area.union(help));
         ui.faded(shown, |ui| {
-            seen = entries(ui, id, area, &groups, state, panel);
+            seen = entries(ui, area, &list, state, panel);
             // What is below stays close to a short list.
             let mut end = area.y + seen.height.min(area.h);
-            if let Some(height) = pinned {
-                let place = Rect::new(area.x, end + 10.0, area.w, height - 10.0);
+            if let Some(height) = frame.about {
+                let place = Rect::new(area.x, end + GAP, area.w, height - GAP);
                 about::draw(ui, place, state, panel);
                 end += height;
             }
@@ -137,9 +250,9 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     let about = match explained.and_then(settings::entry) {
         Some(entry) if ui.is_unclear(setting(entry)) => NO_COLOR,
         Some(entry) => entry.help,
-        None if titled => "",
-        None if general => versions.as_deref().unwrap_or(section.about),
-        None => section.about,
+        None if list.found => "",
+        None if is_general(local) => versions.as_deref().unwrap_or(section(local).about),
+        None => section(local).about,
     };
     let inside = help.inset_xy(MARGIN, 0.0);
     let shown = ui.ease_from(Id::new(("help", about)), 0.0, 1.0, 0.14, help);
@@ -286,102 +399,55 @@ struct Seen {
 }
 
 /// Cards with settings.
-fn entries(
-    ui: &mut Ui,
-    id: Id,
-    area: Rect,
-    groups: &[Group],
-    state: &State,
-    panel: &mut Panel,
-) -> Seen {
+fn entries(ui: &mut Ui, area: Rect, list: &List, state: &State, panel: &mut Panel) -> Seen {
     let look = ui.look;
     let values = state.settings.values();
-    // The heights depend on how many lines the chips need.
-    let heights: Vec<Vec<f32>> = groups
-        .iter()
-        .map(|group| {
-            let height = |entry: &&Entry| row_height(ui, entry, &values, area.w);
-            group.entries.iter().map(height).collect()
-        })
-        .collect();
-    let title = |group: &Group| {
-        let title = if group.title.is_some() { TITLE } else { 0.0 };
-        let themes = group.themes.then(|| themes::height(area.w) + 10.0);
-        let about = group.about.then(|| about::height(state) + 10.0);
-        title + themes.unwrap_or_default() + about.unwrap_or_default()
-    };
-    let cards = groups.iter().filter(|group| !group.entries.is_empty());
-    let all: f32 = groups.iter().map(title).sum::<f32>()
-        + heights.iter().flatten().sum::<f32>()
-        + 10.0 * cards.count() as f32
-        - 10.0;
+    let (parts, height) = list.parts(ui, &values, state, area.w);
     let mut seen = Seen {
-        height: all,
+        height,
         ..Seen::default()
     };
-    if let (Some(place), [group]) = (arrival(ui, panel), groups) {
-        let is_sought = |entry: &&Entry| entry.key == place;
-        if let Some(index) = group.entries.iter().position(is_sought) {
-            let above: f32 = heights[0][..index].iter().sum();
-            let middle = title(group) + above + heights[0][index] / 2.0;
-            ui.start_scrolled(id, area, middle);
+    if let Some(sought) = arrival(ui, panel) {
+        let is_sought =
+            |part: &Part| matches!(part, Part::Entry { entry, .. } if entry.key == sought);
+        if let Some((place, _)) = parts.iter().find(|(_, part)| is_sought(part)) {
+            ui.start_scrolled(list.id, area, place.center().y);
         }
     }
-    let mut picked = None;
-    let mut y = 0.0;
-    for (group, heights) in groups.iter().zip(&heights) {
-        y += title(group);
-        for (entry, height) in group.entries.iter().zip(heights) {
-            let row = Rect::new(0.0, y, area.w, *height);
-            picked = picked.or_else(|| ui.around_picker(setting(entry), row));
-            y += height;
-        }
-        y += if heights.is_empty() { 0.0 } else { 10.0 };
-    }
-    ui.scroll_around(id, area, all, picked, |ui, full| {
-        let mut y = full.y;
-        for (group, heights) in groups.iter().zip(&heights) {
-            if let Some(title) = group.title {
-                let place = Rect::new(full.x + MARGIN, y, full.w - MARGIN, TITLE - 5.0);
-                ui.heading(place, title, &look.bold(11.0));
-                y += TITLE;
-            }
-            if group.themes {
-                let place = Rect::new(full.x, y, full.w, themes::height(full.w));
-                ui.canvas.rounded(place, 12.0, look.card);
-                if ui.sees(place) {
-                    themes::draw(ui, place, state, panel);
+    let picked = parts.iter().find_map(|(place, part)| match part {
+        Part::Entry { entry, .. } => ui.around_picker(setting(entry), *place),
+        _ => None,
+    });
+    ui.scroll_around(list.id, area, height, picked, |ui, full| {
+        for (place, part) in parts {
+            let place = place.shifted(full.x, full.y);
+            match part {
+                Part::Card => ui.canvas.rounded(place, 12.0, look.card),
+                Part::Title(title) => {
+                    let mut place = place;
+                    place.cut_left(MARGIN);
+                    place.cut_bottom(5.0);
+                    ui.heading(place, title, &look.bold(11.0));
                 }
-                y += place.h + 10.0;
-            }
-            if group.about {
-                let place = Rect::new(full.x, y, full.w, about::height(state));
-                about::draw(ui, place, state, panel);
-                y += place.h + 10.0;
-            }
-            let height: f32 = heights.iter().sum();
-            if height > 0.0 {
-                let card = Rect::new(full.x, y, full.w, height);
-                ui.canvas.rounded(card, 12.0, look.card);
-            }
-            for (index, (entry, height)) in group.entries.iter().zip(heights).enumerate() {
-                let row = Rect::new(full.x, y, full.w, *height);
-                y += height;
-                if !ui.sees(row) {
-                    continue;
+                Part::Themes => {
+                    ui.canvas.rounded(place, 12.0, look.card);
+                    if ui.sees(place) {
+                        themes::draw(ui, place, state, panel);
+                    }
                 }
-                if index > 0 {
-                    let line = Rect::new(row.x + MARGIN, row.y, row.w - MARGIN, 0.5);
-                    ui.canvas.rect(line, look.line);
+                Part::About => about::draw(ui, place, state, panel),
+                Part::Entry { entry, first } if ui.sees(place) => {
+                    if !first {
+                        let line = Rect::new(place.x + MARGIN, place.y, place.w - MARGIN, 0.5);
+                        ui.canvas.rect(line, look.line);
+                    }
+                    let (pointed, keyed) = ui.named(entry.name(), entry.help, |ui| {
+                        ui.with_keys(|ui| draw_entry(ui, place, entry, &values, state, panel))
+                    });
+                    seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
+                    seen.keyed = keyed.then_some(entry.key).or(seen.keyed);
                 }
-                let (pointed, keyed) = ui.named(entry.name(), entry.help, |ui| {
-                    ui.with_keys(|ui| draw_entry(ui, row, entry, &values, state, panel))
-                });
-                seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
-                seen.keyed = keyed.then_some(entry.key).or(seen.keyed);
-            }
-            if height > 0.0 {
-                y += 10.0;
+                Part::Entry { .. } => {}
             }
         }
     });
@@ -919,11 +985,24 @@ mod tests {
 
     #[test]
     fn sections_are_icons_where_there_is_little_room() {
-        let (state, mut panel) = fresh();
+        let (mut state, mut panel) = fresh();
+        state.settings.panel.width = 400.0;
         let mut bench = Bench::new(400, 290);
         let area = Rect { w: 364.0, ..AREA };
         // The search is above the settings then, and the icons begin at the top.
         bench.click(16.0, SECTION_ROW * 2.5, |ui| {
+            draw(ui, area, &state, &mut panel)
+        });
+        assert_eq!(panel.local.section, 2);
+    }
+
+    #[test]
+    fn the_page_keeps_its_order_while_the_panel_opens() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(400, 290);
+        // The panel is not as wide yet as it will be.
+        let area = Rect { w: 300.0, ..AREA };
+        bench.click(60.0, 34.0 + SECTION_ROW * 2.5, |ui| {
             draw(ui, area, &state, &mut panel)
         });
         assert_eq!(panel.local.section, 2);
@@ -1012,8 +1091,9 @@ mod tests {
 
     #[test]
     fn every_section_fits_in_a_narrow_panel() {
-        let (state, mut panel) = fresh();
+        let (mut state, mut panel) = fresh();
         for width in [360.0, 500.0, 900.0] {
+            state.settings.panel.width = width + 36.0;
             let area = Rect { w: width, ..AREA };
             let mut bench = Bench::new(900, 290);
             for section in 0..SECTIONS.len() {

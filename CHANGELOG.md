@@ -215,6 +215,8 @@ Versioning](https://semver.org/).
 - The clipboard no longer reads pictures from the disk while it is drawn, so that it opens
   and scrolls smoothly on slow disks as well.
 - The panel also goes on while you put files on the shelf that are on a slow network drive.
+- The settings keep their order while the panel opens on them. Before, everything moved to
+  another place on the way.
 - On MacBooks with a notch, the panel stays away while an app is in full screen, as the
   setting says. Before, it came back after a moment. On every Mac, it now also hides when
   two apps share the screen, and for players such as mpv that fill it in their own way.
