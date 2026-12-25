@@ -137,6 +137,15 @@ impl Entry {
         cfg!(target_os = "macos") || !self.needs_mac()
     }
 
+    /// What it is called on this system.
+    pub fn name(&self) -> &'static str {
+        match self.key {
+            // Only Macs have a menu bar.
+            "general.tray_icon" if !cfg!(target_os = "macos") => "Tray icon",
+            _ => self.label,
+        }
+    }
+
     /// Its default.
     pub fn default(&self) -> Value {
         Settings::default().get(self.key).unwrap_or_default()
@@ -312,7 +321,7 @@ pub fn search(query: &str) -> Vec<(&'static Section, Vec<&'static Entry>)> {
     let words: Vec<&str> = query.split_whitespace().collect();
     let found = SECTIONS.iter().map(|section| {
         let matches = |entry: &&Entry| {
-            let text = format!("{} {} {}", section.title, entry.label, entry.help);
+            let text = format!("{} {} {}", section.title, entry.name(), entry.help);
             let text = text.to_lowercase();
             entry.works_here() && words.iter().all(|word| text.contains(word))
         };
@@ -1257,6 +1266,14 @@ mod tests {
         assert!(keys("Shelf").iter().all(|key| !key.is_empty()));
         assert!(keys("shelf").contains(&"shelf.limit"), "the section counts");
         assert!(keys("no such thing").is_empty());
+    }
+
+    #[test]
+    fn a_setting_is_called_what_people_know_on_their_system() {
+        let icon = entry("general.tray_icon").unwrap();
+        let mac = cfg!(target_os = "macos");
+        assert_eq!(icon.name(), if mac { "Menu bar icon" } else { "Tray icon" });
+        assert_eq!(entry("panel.width").unwrap().name(), "Width");
     }
 
     #[test]

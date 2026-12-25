@@ -311,9 +311,9 @@ fn draw_entry(
         _ => 130.0,
     };
     let style = look.text(12.5);
-    let width = ui.canvas.measure(entry.label, &style, f32::MAX).w.ceil();
+    let width = ui.canvas.measure(entry.name(), &style, f32::MAX).w.ceil();
     let name = line.cut_left(width.min(line.w - least).max(0.0));
-    ui.text(name, entry.label, &style);
+    ui.text(name, entry.name(), &style);
     line.cut_left(10.0);
 
     let changed = if let Kind::Order(options) = entry.kind {
