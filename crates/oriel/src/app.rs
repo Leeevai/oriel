@@ -149,9 +149,13 @@ pub struct App {
 
 impl App {
     pub fn new(folders: Folders) -> Self {
-        let settings_file = Kept::new(folders.settings_file());
+        let mut settings_file = Kept::new(folders.settings_file());
         let known = settings_file.read();
         let first = known.is_none();
+        if known.as_deref().is_some_and(Settings::are_all_in) {
+            // From now on, it only has what was changed.
+            settings_file.changed(0.0);
+        }
         let settings = known.map_or_else(Settings::default, |text| {
             Settings::from_json(&text).unwrap_or_else(|error| {
                 settings_file.set_aside(&error);
@@ -2735,6 +2739,28 @@ mod tests {
         fs::write(again.folders.settings_file(), "nonsense").unwrap();
         let again = App::new(Folders::under(&folder));
         assert_eq!(again.state.settings, Settings::default());
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_file_of_an_earlier_version_is_written_anew() {
+        let (app, _, folder) = start("earlier");
+        let path = app.folders.settings_file();
+        let mut settings = Settings::default();
+        settings.panel.width = 777.0;
+        let kept = |text: &str| {
+            fs::write(&path, text).unwrap();
+            let mut app = App::new(Folders::under(&folder));
+            app.save_if_due(0.0);
+            assert_eq!(app.state.settings, settings);
+            fs::read_to_string(&path).unwrap()
+        };
+        // It had everything, also what nobody had changed.
+        let whole = serde_json::to_string(&settings).unwrap();
+        assert_eq!(kept(&whole), settings.to_json());
+        // What somebody wrote by hand stays as it is.
+        let mine = r#"{ "panel": { "width": 777, "height": 100 } }"#;
+        assert_eq!(kept(mine), mine);
         fs::remove_dir_all(folder).ok();
     }
 

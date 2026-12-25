@@ -370,9 +370,7 @@ impl Settings {
     /// default, and everything else is kept. If the file as a whole makes no sense,
     /// this says where it goes wrong.
     pub fn from_json(text: &str) -> Result<Self, String> {
-        // Some editors begin a file with a mark that nobody can see.
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let file: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        let file = parse(text).map_err(|error| error.to_string())?;
         let mut all = serde_json::to_value(Self::default()).unwrap_or_default();
         for entry in entries() {
             let (section, name) = entry.key.split_once('.').unwrap_or_default();
@@ -382,11 +380,18 @@ impl Settings {
             }
         }
         let mut settings: Self = serde_json::from_value(all).map_err(|error| error.to_string())?;
-        if is_from_first_version(&file) && settings.panel.pages.len() == 10 {
-            // Whoever had all of its pages gets the one that is new, too.
+        let first = has_all(&file) && file.get("mirror").is_none();
+        if first && settings.panel.pages.len() == 10 {
+            // Version 0.1.0 had no mirror. Whoever had all of its pages gets it, too.
             settings.panel.pages.push(Page::Mirror);
         }
         Ok(settings)
+    }
+
+    /// Whether a settings file has all of them, also what nobody changed. Later versions
+    /// can have better defaults, which it would hide.
+    pub fn are_all_in(text: &str) -> bool {
+        parse(text).is_ok_and(|file| has_all(&file))
     }
 
     /// Writes a settings file, with what somebody changed and the version that wrote it.
@@ -405,13 +410,16 @@ impl Settings {
     }
 }
 
-/// Whether version 0.1.0 wrote a settings file. That one wrote every setting, also those
-/// that nobody had changed, and had no mirror.
-fn is_from_first_version(file: &Value) -> bool {
+fn parse(text: &str) -> serde_json::Result<Value> {
+    // Some editors begin a file with a mark that nobody can see.
+    serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text))
+}
+
+/// Whether a version before 0.2.1 wrote a settings file. Those wrote every setting, also
+/// the ones that nobody had changed.
+fn has_all(file: &Value) -> bool {
     // Nobody writes this one by hand, since the system decides it.
-    file.pointer("/general/launch_at_login").is_some()
-        && file.get("version").is_none()
-        && file.get("mirror").is_none()
+    file.pointer("/general/launch_at_login").is_some() && file.get("version").is_none()
 }
 
 /// Declares the options of settings that have a few.
