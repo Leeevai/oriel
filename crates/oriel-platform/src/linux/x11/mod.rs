@@ -1,5 +1,6 @@
 //! X11, piece by piece.
 
+pub(crate) mod clipboard;
 mod drag;
 mod drop;
 mod frames;
