@@ -16,6 +16,8 @@ const RADIUS: f32 = 11.0;
 /// The least width of a card, and its height.
 const WIDTH: f32 = 140.0;
 const HEIGHT: (f32, f32) = (46.0, 96.0);
+/// The least width in which its recent past says something.
+const PAST: f32 = 20.0;
 /// The distance from one app to the next.
 const ROW: f32 = 21.0;
 /// The distance from one core to the next.
@@ -79,7 +81,9 @@ fn card(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
     let value = inside.cut_left(width.max(inside.w * 0.36));
     ui.text(value, &reading.value, &style);
     inside.cut_top(3.0);
-    readings::past(ui, inside, reading, state);
+    if inside.w >= PAST {
+        readings::past(ui, inside, reading, state);
+    }
 }
 
 /// Draws the first line of a card, and returns what is left of it.

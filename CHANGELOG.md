@@ -123,6 +123,7 @@ Versioning](https://semver.org/).
   and their size stays below. Before, the ending could be alone on the second line.
 - On the home page, the time of an event that is on or begins soon has the accent colour.
 - When the camera is not allowed, the mirror says in which settings you can change that.
+- With large text in a narrow panel, the stats leave out graphs that would only be a blot.
 
 ## [0.2.2] - 2026-12-25
 
