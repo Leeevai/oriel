@@ -6,6 +6,21 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Changed
+
+- The settings file only has what you changed. When a new version comes with better
+  defaults, they reach you, too.
+
+### Fixed
+
+- The mirror is there after an update from version 0.1.0.
+- On macOS, your events are back as soon as you allow the calendar again after an update.
+  Before, that took another start of Oriel.
+- The panel stays open while macOS asks whether Oriel may see your calendar.
+- With motion turned off, pages are up to date every time the panel opens.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
@@ -60,6 +75,7 @@ Wayland or X11.
 - **Commands**, such as `oriel toggle` and `oriel timer tea 4 min`, for scripts and for the
   shortcuts of a desktop.
 
-[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Leeevai/oriel/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Leeevai/oriel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Leeevai/oriel/releases/tag/v0.1.0
