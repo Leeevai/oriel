@@ -5,14 +5,15 @@ use crate::{
     cover::{self, Covers},
     glance::Glances,
     header,
-    motion::{FRAME, Spring, Tween},
+    motion::{FRAME, Tween},
     news::{self, News},
     pages,
     thumbs::Thumbs,
+    transition::{Extent, Passage, springs},
 };
 use oriel_core::{
     media::MediaState,
-    settings::{FirstPage, Motion, Page},
+    settings::{FirstPage, Page},
 };
 use oriel_draw::{Rect, Size};
 
@@ -60,10 +61,12 @@ pub(crate) struct Panel {
     pub news: Option<News>,
     /// The small things that people put on it.
     pub glances: Glances,
-    width: Spring,
-    height: Spring,
-    /// 1 while the panel is open, 0 while it is closed.
-    shown: Tween,
+    /// The size of the closed shape, or of the notice below it.
+    small: Extent,
+    /// The size of the open panel.
+    large: Extent,
+    /// Where it is between the two.
+    passage: Passage,
     /// Everything the shape covered since it started to move.
     trail: Option<Rect>,
 }
@@ -90,19 +93,18 @@ impl Panel {
             thumbs: Thumbs::default(),
             news: None,
             glances: Glances::default(),
-            width: Spring::resting(place.idle.w),
-            height: Spring::resting(place.idle.h),
-            shown: Tween::default(),
+            small: Extent::resting(place.idle.size()),
+            large: Extent::resting(place.idle.size()),
+            passage: Passage::default(),
             trail: None,
         }
     }
 
-    /// The size the shape should have.
-    fn size(&self, state: &State) -> Size {
+    /// The size of the closed shape, with a notice if there is one.
+    fn closed_size(&self, state: &State) -> Size {
         match self.presence.stage() {
-            Stage::Closed => closed::size(state, &self.place, &self.glances),
             Stage::Peek => news::size(state, &self.place, &self.glances),
-            Stage::Open => self.open_size(state),
+            Stage::Closed | Stage::Open => closed::size(state, &self.place, &self.glances),
         }
     }
 
@@ -125,20 +127,27 @@ impl Panel {
 
     /// The shape as it is now, without the curves at its top.
     pub fn body(&self, now: f64) -> Rect {
-        let size = Size {
-            w: self.width.at(now).max(1.0),
-            h: self.height.at(now).max(1.0),
-        };
-        self.place.body(size)
+        let [small, large] = [&self.small, &self.large].map(|end| self.place.body(end.at(now)));
+        self.passage.body(small, large, now)
+    }
+
+    /// The size at the end of its way.
+    fn end(&self) -> &Extent {
+        if self.passage.opens() {
+            &self.large
+        } else {
+            &self.small
+        }
+    }
+
+    /// Where the shape is going.
+    fn goal(&self) -> Rect {
+        self.place.body(self.end().target())
     }
 
     /// Everything the shape covers, where it is and where it is going.
     pub fn reach(&self, now: f64) -> Rect {
-        let target = Size {
-            w: self.width.target(),
-            h: self.height.target(),
-        };
-        self.body(now).union(self.place.body(target))
+        self.body(now).union(self.goal())
     }
 
     /// Asks for something. When that opens a link, the panel closes too, since it would
@@ -175,48 +184,46 @@ impl Panel {
 
     /// Pulls the shape to where it should be. `pace` is 0 if nothing should move.
     pub fn aim(&mut self, state: &State, pace: f32, now: f64) {
-        let size = self.size(state);
-        let (period, damping) = match state.settings.appearance.motion {
-            Motion::Smooth => (0.34, 1.0),
-            Motion::Snappy => (0.22, 1.0),
-            Motion::Bouncy => (0.42, 0.7),
-            Motion::Off => (0.0, 1.0),
-        };
+        let springs = springs(state.settings.appearance.motion, pace);
         if self.is_still(now) {
             self.trail = None;
         }
-        if (self.width.target(), self.height.target()) != (size.w, size.h) {
-            let body = self.body(now);
-            self.trail = Some(self.trail.map_or(body, |trail| trail.union(body)));
-            self.width.pull(size.w, period * pace, damping, now);
-            self.height.pull(size.h, period * pace, damping, now);
+        let covered = self.reach(now);
+        let (open, opens) = (self.presence.is_open(), self.passage.opens());
+        // One of the ends is out of sight then, and needs no time to change.
+        let rests = self.passage.is_done(now);
+        let mut moves = opens != open;
+        if !open || !rests {
+            let (size, seen) = (self.closed_size(state), !rests || !opens);
+            moves |= self.small.aim(size, springs.filter(|_| seen), now);
         }
-        let shown = if self.presence.is_open() { 1.0 } else { 0.0 };
-        if self.shown.target() != shown {
-            let seconds = if shown == 1.0 { 0.26 } else { 0.14 };
-            self.shown.go(shown, seconds * pace, now);
+        if open || !rests {
+            let (size, seen) = (self.open_size(state), !rests || opens);
+            moves |= self.large.aim(size, springs.filter(|_| seen), now);
+        }
+        if opens != open {
+            self.passage.go(open, springs, pace, now);
+        }
+        if moves {
+            self.trail = Some(self.trail.map_or(covered, |trail| trail.union(covered)));
         }
     }
 
     /// Whether the shape stopped moving.
     pub fn is_still(&self, now: f64) -> bool {
-        self.width.is_done(now) && self.height.is_done(now) && self.shown.is_done(now)
+        self.passage.is_done(now) && self.end().is_done(now)
     }
 
     /// The part of the screen that is needed. It stays the same while the shape
     /// moves, because moving a window takes longer than drawing.
     pub fn window(&self, now: f64) -> Rect {
         let still = self.is_still(now);
-        let target = Size {
-            w: self.width.target(),
-            h: self.height.target(),
-        };
-        let target = self.place.body(target);
+        let goal = self.goal();
         let all = self
             .trail
             .filter(|_| !still)
-            .map_or(target, |trail| trail.union(target));
-        let closed = still && self.shown.target() == 0.0;
+            .map_or(goal, |trail| trail.union(goal));
+        let closed = still && !self.passage.opens();
         let margin = if closed { 1.0 } else { MARGIN };
         let sides = margin + self.place.flare;
         let top = if self.place.hangs { 0.0 } else { margin };
@@ -229,7 +236,7 @@ impl Panel {
     pub fn draw(&mut self, ui: &mut Ui, state: &State) {
         let now = ui.now();
         let (body, window) = (self.body(now), self.window(now));
-        let shown = self.shown.at(now);
+        let shown = self.passage.shown(now);
         if !self.is_still(now) || self.covers.share() < 1.0 {
             ui.redraw_at(now + FRAME, window);
         }
@@ -255,7 +262,7 @@ impl Panel {
                 Some(Event::Typed(_) | Event::Composing(_) | Event::Pasted(_) | Event::Key { .. })
             );
             // The rest comes once there is enough room for it.
-            let room = smooth((self.grown(state, body) - 0.3) / 0.6);
+            let room = smooth((self.passage.share(now) - 0.3) / 0.6);
             let seen = shown * room;
             if seen > 0.0 && (paints || open) {
                 ui.faded(seen, |ui| self.draw_open(ui, state, body));
@@ -273,24 +280,16 @@ impl Panel {
 
     /// Where the artwork is on its way between the closed shape and the home page.
     fn carried(&self, state: &State, body: Rect, now: f64) -> Option<Rect> {
-        let rests = self.shown.is_done(now) && self.width.is_done(now);
-        if rests || self.view != View::Page(Page::Home) || !state.settings.player.enabled {
+        if self.passage.is_done(now)
+            || self.view != View::Page(Page::Home)
+            || !state.settings.player.enabled
+        {
             return None;
         }
         let from = closed::artwork(body, state, &self.place)?;
         let (_, page) = self.areas(state, body);
         let to = pages::home::artwork(page);
-        Some(from.mix(to, smooth(self.grown(state, body))))
-    }
-
-    /// How far the shape has grown from closed to open, from 0 to 1.
-    fn grown(&self, state: &State, body: Rect) -> f32 {
-        let closed = closed::size(state, &self.place, &self.glances);
-        let (least, most) = (closed.w, self.open_size(state).w);
-        if (most - least).abs() < 1.0 {
-            return 1.0;
-        }
-        ((body.w - least) / (most - least)).clamp(0.0, 1.0)
+        Some(from.mix(to, smooth(self.passage.share(now))))
     }
 
     /// The row at the top of the open panel, and the page below it. Both are as
