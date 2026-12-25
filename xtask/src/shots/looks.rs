@@ -1,9 +1,10 @@
 //! The panel in situations that are easy to forget.
 
-use super::{CLIPBOARD, HOME, LAUNCHER, SETTINGS, SHELF, STATS, Shot, TIMERS};
+use super::{CLIPBOARD, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS};
 use oriel_core::{
     launcher::Uses,
     media::MediaState,
+    notes::{Note, Notes},
     settings::{Background, Gauge, Graph, Icons, Metric, Shape},
     stats::DiskInfo,
     timers::{Command, Over, Phase, Plan},
@@ -139,6 +140,42 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("launcher-menu", 310.0, LAUNCHER).then(|shell, state, now| {
         click(shell, state, (200.0, 130.0), Button::Secondary, now);
     }),
+    Shot::new("notes-empty", 310.0, NOTES).with(|state| state.notes = known_notes(&[])),
+    Shot::new("notes-new", 310.0, NOTES).then(|shell, state, now| {
+        click(shell, state, (173.0, 49.0), Button::Primary, now);
+    }),
+    Shot::new("notes-write", 310.0, NOTES).then(|shell, state, now| {
+        shell.handle(state, Some(Event::Typed(" And a torch.".into())), now);
+    }),
+    Shot::new("notes-select", 310.0, NOTES).then(|shell, state, now| {
+        move_to(shell, state, (300.0, 118.0), now);
+        for clicks in [1, 2, 3] {
+            let (button, held) = (Button::Primary, Modifiers::default());
+            let press = Event::Pressed {
+                button,
+                clicks,
+                held,
+            };
+            shell.handle(state, Some(press), now);
+            shell.handle(state, Some(Event::Released(button)), now);
+        }
+    }),
+    Shot::new("notes-other", 310.0, NOTES).then(|shell, state, now| {
+        click(shell, state, (100.0, 140.0), Button::Primary, now);
+        click(shell, state, (509.0, 261.0), Button::Primary, now);
+    }),
+    Shot::new("notes-long", 310.0, NOTES).with(|state| {
+        let line = "A longer line that goes on and on until it does not fit any more. ";
+        state.notes = known_notes(&[&line.repeat(20), "Short", &"One\n".repeat(30)]);
+    }),
+    Shot::new("notes-menu", 310.0, NOTES).then(|shell, state, now| {
+        click(shell, state, (100.0, 140.0), Button::Secondary, now);
+    }),
+    Shot::new("notes-narrow", 310.0, NOTES).with(|state| {
+        narrow(state);
+        state.settings.notes.size = 18.0;
+    }),
+    Shot::new("notes-light", 310.0, NOTES).with(light),
     Shot::new("stats-bars", 280.0, STATS).with(|state| {
         state.settings.stats.graph = Graph::Bars;
         state.settings.stats.processes = false;
@@ -263,6 +300,18 @@ pub(super) const LOOKS: &[Shot] = &[
         .then(section::<5>),
     Shot::new("settings-light", 360.0, SETTINGS).with(light),
 ];
+
+/// Notes that were read a moment ago.
+fn known_notes(texts: &[&str]) -> Notes {
+    let mut notes = Notes::default();
+    let read = texts.iter().enumerate().map(|(index, text)| Note {
+        file: format!("{index}.md"),
+        text: (*text).into(),
+        changed: 0,
+    });
+    notes.take_in(read.collect());
+    notes
+}
 
 fn nothing_plays(state: &mut State) {
     state.media = MediaState::default();

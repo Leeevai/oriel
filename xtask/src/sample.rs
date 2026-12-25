@@ -4,6 +4,7 @@ use oriel_core::{
     clipboard::ClipContent,
     launcher::App,
     media::MediaState,
+    notes::Note,
     settings::Settings,
     stats::{
         BatteryInfo, BatteryState, CpuSample, DiskInfo, GpuSample, MemorySample, NetworkSample,
@@ -107,6 +108,12 @@ pub fn state(settings: Settings, scale: f32) -> State {
         let picture = Picture::new(app_icon(*icon, *colors));
         state.icons.insert(path(name), Some(picture));
     }
+    let notes = NOTES.iter().map(|(text, minutes_ago)| Note {
+        file: format!("{minutes_ago}.md"),
+        text: (*text).into(),
+        changed: state.unix - minutes_ago * 60_000,
+    });
+    state.notes.take_in(notes.collect());
     for (name, times) in [("Browser", 9), ("Editor", 7), ("Chat", 5), ("Mail", 3)] {
         for _ in 0..times {
             state.uses.count(&path(name), state.unix);
@@ -114,6 +121,33 @@ pub fn state(settings: Settings, scale: f32) -> State {
     }
     state
 }
+
+/// The notes on that computer, and how many minutes ago they were written.
+const NOTES: &[(&str, u64)] = &[
+    (
+        "# Lantern night\n\n\
+         - [x] Ask Mira about the boat\n\
+         - [x] Forty paper lanterns\n\
+         - [ ] Matches, and a spare box\n\
+         - [ ] Blankets for the pier\n\n\
+         High tide is at 21:40, so everyone should be there by nine. \
+         Bring the small speaker, the big one does not like salt water.",
+        4,
+    ),
+    (
+        "Words for the postcard\nThe sea was loud and we were not.",
+        64,
+    ),
+    (
+        "Books to give back\nThe Lighthouse Keeper's Year\nSalt",
+        1500,
+    ),
+    (
+        "Paint for the shed\n2.5 l, the blue with the number 5011",
+        4400,
+    ),
+    ("Soup\nLeek, potato, too much pepper", 9000),
+];
 
 /// The applications of that computer, with what their icons show.
 const APPS: &[(&str, Icon, [&str; 2])] = &[
