@@ -20,6 +20,7 @@ pub struct Theme {
     opacity: f32,
     border: f32,
     glow: f32,
+    contrast: f32,
 }
 
 /// What everything looks like at first.
@@ -34,6 +35,7 @@ const FIRST: Theme = Theme {
     opacity: 100.0,
     border: 15.0,
     glow: 0.0,
+    contrast: 100.0,
 };
 
 /// A gradient with an accent colour of its own.
@@ -90,6 +92,7 @@ pub const THEMES: &[Theme] = &[
     },
     Theme {
         border: 100.0,
+        contrast: 220.0,
         ..solid("Contrast", "#000000", "#ffe14d")
     },
 ];
@@ -111,6 +114,7 @@ impl Theme {
         to.opacity = self.opacity;
         to.border = self.border;
         to.glow = self.glow;
+        to.contrast = self.contrast;
     }
 
     /// The settings that it changes, with their new values.

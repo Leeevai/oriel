@@ -54,11 +54,17 @@ impl Look {
         let moves = appearance.motion != Motion::Off && !still;
         // Dark on light is seen more easily than light on dark.
         let (fill, fill_strong) = if dark { (0.09, 0.17) } else { (0.055, 0.11) };
+        // Less important text is what is missing to black or white, and more or
+        // less of that with another contrast.
+        let less = |strength: f32| {
+            let missing = (1.0 - strength) * 100.0 / appearance.contrast;
+            text.faded(1.0 - missing)
+        };
         Self {
             background,
             text,
-            dim: text.faded(0.62),
-            faint: text.faded(0.36),
+            dim: less(0.65),
+            faint: less(if dark { 0.42 } else { 0.47 }),
             fill: text.faded(fill),
             fill_strong: text.faded(fill_strong),
             line: text.faded(0.12),
@@ -132,6 +138,18 @@ pub(crate) fn room(appearance: &Appearance) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quiet_text_stands_out_more_if_that_is_wanted() {
+        let mut appearance = Appearance::default();
+        let mut quiet = |contrast: f32| {
+            appearance.contrast = contrast;
+            let look = Look::new(&appearance, None, false);
+            assert!(look.faint.a < look.dim.a && look.dim.a < look.text.a);
+            look.faint.a
+        };
+        assert!(quiet(70.0) < quiet(100.0) && quiet(100.0) < quiet(250.0));
+    }
 
     #[test]
     fn text_can_be_read_on_any_background() {

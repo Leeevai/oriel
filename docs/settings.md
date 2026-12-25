@@ -41,6 +41,7 @@ Themes set several of these at once: Midnight, Artwork, Graphite, Snow, Paper, O
 | **Glow**<br>A glow in the accent colour around the open panel. | `appearance.glow` | 0% | 0 to 100% |
 | **Typeface**<br>The typeface. Inter comes with Oriel, others have to be installed. | `appearance.font` | Inter | an installed font family |
 | **Text size**<br>Size of all text. | `appearance.font_size` | 100% | 80 to 140% |
+| **Text contrast**<br>How clearly grey text and hints stand out. | `appearance.contrast` | 100% | 70 to 250% |
 | **Icons**<br>How icons are drawn. | `appearance.icons` | Filled | `filled` (Filled), `outlined` (Outlined) |
 | **Padding**<br>Space between the edge of the panel and what is on it. | `appearance.padding` | 18 pt | 8 to 32 pt |
 | **Motion**<br>How things move. Off also saves a little energy. | `appearance.motion` | Smooth | `smooth` (Smooth), `snappy` (Snappy), `bouncy` (Bouncy), `off` (Off) |

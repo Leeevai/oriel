@@ -716,6 +716,8 @@ settings! {
         font: String = String::new(), "Typeface", Kind::Font;
         /// Size of all text.
         font_size: f32 = 100.0, "Text size", percent(80.0, 140.0);
+        /// How clearly grey text and hints stand out.
+        contrast: f32 = 100.0, "Text contrast", percent(70.0, 250.0);
         /// How icons are drawn.
         icons: Icons = Icons::default(), "Icons", Kind::Choice(Icons::OPTIONS);
         /// Space between the edge of the panel and what is on it.
