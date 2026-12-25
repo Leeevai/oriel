@@ -63,24 +63,23 @@ fn player(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let artist_style = look.dim(12.5).align(Align::Center);
     let row = area.cut_top(24.0);
     let moves = state.settings.player.scroll_titles;
-    ui.running_text("title", row, title, &title_style, moves);
-    ui.running_text("artist", area.cut_top(18.0), artist, &artist_style, moves);
-    buttons(ui, area.cut_bottom(32.0), state, panel);
+    ui.changing_text("title", row, title, &title_style, moves);
+    ui.changing_text("artist", area.cut_top(18.0), artist, &artist_style, moves);
+    buttons(ui, area.cut_bottom(34.0), state, panel);
     position(ui, area.centered(area.w, 16.0), state, panel);
 }
 
 /// Previous, play or pause, and next.
 fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
-    let playing = state.media.playing;
-    let play = if playing {
+    let play = if state.media.playing {
         (Icon::Pause, "Pause")
     } else {
         (Icon::Play, "Play")
     };
     let mut buttons = vec![
-        (Icon::SkipBack, 19.0, "Previous", MediaCommand::Previous),
-        (play.0, 25.0, play.1, MediaCommand::Toggle),
-        (Icon::SkipForward, 19.0, "Next", MediaCommand::Next),
+        (Icon::SkipBack, 20.0, "Previous", MediaCommand::Previous),
+        (play.0, 28.0, play.1, MediaCommand::Toggle),
+        (Icon::SkipForward, 20.0, "Next", MediaCommand::Next),
     ];
     let (back, forward);
     let elapsed = state.media.elapsed_at(state.unix);
@@ -100,14 +99,25 @@ fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let row = area.centered(gap * buttons.len() as f32, area.h);
     let places = row.columns(buttons.len(), 0.0);
     for ((icon, size, name, command), place) in buttons.into_iter().zip(places) {
-        let id = Id::new(("player", name));
+        let play = command == MediaCommand::Toggle;
+        let id = Id::new(("player", if play { "play" } else { name }));
         let response = ui.tile(id, place.centered(area.h, area.h), area.h / 2.0);
-        ui.point_with(&response, Pointer::Hand);
         ui.tip(&response, place, name);
-        let size = if response.held { size * 0.9 } else { size };
+        let size = size * (1.0 - 0.14 * ui.pressed(id, &response, place));
         let color = ui.look.text;
-        ui.canvas
-            .icon(place.centered(size, size), icon, IconStyle::Filled, color);
+        if play {
+            // One grows out of the middle of the other.
+            let pause = ui.ease_bool(id.part("pause"), icon == Icon::Pause, place);
+            for (icon, share) in [(Icon::Pause, pause), (Icon::Play, 1.0 - pause)] {
+                let size = size * (0.5 + 0.5 * share);
+                let place = place.centered(size, size);
+                ui.canvas
+                    .icon(place, icon, IconStyle::Filled, color.faded(share));
+            }
+        } else {
+            ui.canvas
+                .icon(place.centered(size, size), icon, IconStyle::Filled, color);
+        }
         if response.clicked {
             panel.actions.push(Action::Media(command));
         }
@@ -160,13 +170,20 @@ fn position(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         }
     }
     let lit = ui.ease_bool(id, hovered, bar);
-    progress(ui, bar.centered(bar.w, 5.0 + 2.0 * lit), share, state);
+    let bar = ui.canvas.snapped(bar);
+    progress(ui, bar.centered(bar.w, 5.0 + 3.0 * lit), share, state);
     if media.playing {
-        // Paint again when the number of seconds changes.
+        // Paint again when the number of seconds changes, and before the bar has
+        // moved so far that it can be seen to jump.
         let rate = if media.rate > 0.0 { media.rate } else { 1.0 };
-        ui.redraw_at(ui.now() + (1.0 - elapsed.fract()) / rate + 0.005, area);
+        let second = (1.0 - elapsed.fract()) / rate + 0.005;
+        let step = duration / f64::from(bar.w * ui.canvas.scale()) * STEP / rate;
+        ui.redraw_at(ui.now() + second.min(step.max(1.0 / 30.0)), area);
     }
 }
+
+/// The part of a pixel that the bar may move at once.
+const STEP: f64 = 0.25;
 
 /// Draws how much of the track has been played.
 fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {
@@ -186,15 +203,17 @@ fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {
         Progress::Bar => {
             ui.canvas.rounded(area, area.h / 2.0, track);
             if share > 0.0 {
-                ui.canvas.rounded(played, area.h / 2.0, paint(area));
+                ui.exactly(|ui| ui.canvas.rounded(played, area.h / 2.0, paint(area)));
             }
         }
         Progress::Line => {
             let thin = |area: Rect| area.centered(area.w, area.h * 0.4);
             ui.canvas.rounded(thin(area), 1.0, track);
-            ui.canvas.rounded(thin(played), 1.0, paint(area));
             let at = Point::new(area.x + area.w * share, area.center().y);
-            ui.canvas.circle(at, area.h * 0.75, paint(area));
+            ui.exactly(|ui| {
+                ui.canvas.rounded(thin(played), 1.0, paint(area));
+                ui.canvas.circle(at, area.h * 0.75, paint(area));
+            });
         }
         Progress::Wave => {
             let middle = area.center().y;
@@ -230,7 +249,7 @@ fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {
                         w: block.w * filled,
                         ..block
                     };
-                    ui.canvas.rounded(part, 1.5, paint(area));
+                    ui.exactly(|ui| ui.canvas.rounded(part, 1.5, paint(area)));
                 }
             }
         }
