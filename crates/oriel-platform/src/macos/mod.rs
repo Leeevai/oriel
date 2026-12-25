@@ -9,6 +9,7 @@ mod keys;
 mod layout;
 mod login;
 mod media;
+mod pasteboard;
 mod pictures;
 mod power;
 mod present;

@@ -34,6 +34,8 @@ when the count is different is anything read.
   while *Skip passwords* is on.
 - Files win over text, and text over pictures, when a copy has several.
 - Pictures are kept as PNG files, named by their content, with a small copy for the list.
+- They are read with the older functions below AppKit, which would keep a large one in
+  memory until something else is copied.
 - Formatted text is kept with its formatting, up to half a megabyte for each format.
 
 The history is in `~/Library/Application Support/Oriel/clipboard/`, in a file named after

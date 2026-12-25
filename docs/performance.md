@@ -73,7 +73,8 @@ nothing at all.
 text and pictures in their sizes go when the panel closes. A long clipboard history keeps
 its pictures on the disk, not in memory. An allocator likes to keep large blocks for whoever
 needs one next, which can be 200 MB after somebody copied a picture. So those come straight
-from the system, and go back to it at once.
+from the system, and go back to it at once. On Windows, the system keeps a copied bitmap in
+every program that read it, until something else is copied.
 
 ## Your part
 

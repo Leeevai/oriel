@@ -1,5 +1,6 @@
 //! The pasteboard: what was copied, and what Oriel puts there.
 
+use super::pasteboard;
 use crate::{Clip, Message, Proxy, Text};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -28,9 +29,14 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// What was found on the pasteboard.
 enum Found {
     Clip(Clip),
-    /// A picture, as a file of any kind.
-    Picture(Vec<u8>),
+    Picture(File),
 }
+
+/// A file of a picture that was on the pasteboard, of any kind.
+struct File(Retained<NSData>);
+
+// SAFETY: nobody changes what came from the pasteboard, and one thread has it at a time.
+unsafe impl Send for File {}
 
 /// Watches the pasteboard, and tells the program what comes on it.
 pub(crate) struct Watcher {
@@ -99,7 +105,7 @@ fn look(pasteboard: &NSPasteboard) -> Option<(Found, bool)> {
         .or_else(|| styled(pasteboard).map(Clip::Text));
     let found = match clip {
         Some(clip) => Found::Clip(clip),
-        None => Found::Picture(picture(pasteboard)?),
+        None => Found::Picture(picture(pasteboard, &types)?),
     };
     Some((found, concealed))
 }
@@ -146,11 +152,13 @@ fn styled(pasteboard: &NSPasteboard) -> Option<Text> {
     Some(text)
 }
 
-/// The picture on the pasteboard, as a file, if there is one.
-fn picture(pasteboard: &NSPasteboard) -> Option<Vec<u8>> {
+/// The picture on the pasteboard, if there is one. `types` is what it has.
+fn picture(pasteboard: &NSPasteboard, types: &NSArray<NSString>) -> Option<File> {
     let kinds = unsafe { [NSPasteboardTypePNG, NSPasteboardTypeTIFF] };
-    let data = kinds.iter().find_map(|kind| pasteboard.dataForType(kind))?;
-    Some(data.to_vec())
+    let kind = kinds.into_iter().find(|kind| types.containsObject(kind))?;
+    pasteboard::read(&pasteboard.name(), kind)
+        .or_else(|| pasteboard.dataForType(kind))
+        .map(File)
 }
 
 impl Found {
@@ -158,17 +166,18 @@ impl Found {
     fn clip(self) -> Option<Clip> {
         match self {
             Self::Clip(clip) => Some(clip),
-            Self::Picture(file) => autoreleasepool(|_| image(file)),
+            Self::Picture(file) => autoreleasepool(|_| image(&file.0)),
         }
     }
 }
 
 /// Makes a PNG file of a picture, unless it is one.
-fn image(file: Vec<u8>) -> Option<Clip> {
-    let picture = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(&file))?;
+fn image(file: &NSData) -> Option<Clip> {
+    let picture = NSBitmapImageRep::imageRepWithData(file)?;
     let (width, height) = (picture.pixelsWide() as u32, picture.pixelsHigh() as u32);
-    let png = if file.starts_with(PNG) {
-        file
+    // SAFETY: nobody changes the file.
+    let png = if unsafe { file.as_bytes_unchecked() }.starts_with(PNG) {
+        file.to_vec()
     } else {
         let kind = NSBitmapImageFileType::PNG;
         let nothing = NSDictionary::new();
@@ -250,7 +259,8 @@ mod tests {
                 assert_eq!(read.pixels().pixels(), dots().pixels());
             });
         }
-        assert!(Found::Picture(b"nothing".to_vec()).clip().is_none());
+        let nothing = File(NSData::with_bytes(b"nothing"));
+        assert!(Found::Picture(nothing).clip().is_none());
     }
 
     #[test]
