@@ -1,6 +1,6 @@
 //! The events of the Calendar app, which the person has to allow first.
 
-use crate::{Message, Proxy, offset_at};
+use crate::{Message, Proxy, camera::lock, offset_at};
 use block2::RcBlock;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use objc2::{
@@ -21,7 +21,10 @@ use oriel_core::calendar::{self, Access, Event};
 use std::{
     ops::Range,
     ptr::NonNull,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Mutex,
+        mpsc::{Receiver, Sender, channel},
+    },
     thread,
     time::Duration,
 };
@@ -30,13 +33,30 @@ use std::{
 /// how long to wait for the others.
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// Whether the calendar can be read, as far as the system knows.
+/// What became of the question since Oriel runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Question {
+    Unasked,
+    /// It was answered, with yes or no.
+    Answered(bool),
+}
+
+static QUESTION: Mutex<Question> = Mutex::new(Question::Unasked);
+
+/// Whether the calendar can be read.
 fn access() -> Access {
     let status = unsafe { EKEventStore::authorizationStatusForEntityType(EKEntityType::Event) };
-    match status {
-        EKAuthorizationStatus::FullAccess => Access::Granted,
-        EKAuthorizationStatus::NotDetermined if can_ask() => Access::Unasked,
-        EKAuthorizationStatus::NotDetermined => Access::Missing,
+    judge(status, *lock(&QUESTION), can_ask())
+}
+
+fn judge(status: EKAuthorizationStatus, question: Question, can_ask: bool) -> Access {
+    match (status, question) {
+        (EKAuthorizationStatus::FullAccess, _) => Access::Granted,
+        // After an update, the system asks once more. Until the next start it goes on
+        // saying that it did not, so the answer has to be remembered.
+        (EKAuthorizationStatus::NotDetermined, Question::Answered(true)) => Access::Granted,
+        (EKAuthorizationStatus::NotDetermined, Question::Unasked) if can_ask => Access::Unasked,
+        (EKAuthorizationStatus::NotDetermined, Question::Unasked) => Access::Missing,
         _ => Access::Denied,
     }
 }
@@ -54,21 +74,34 @@ fn can_ask() -> bool {
 pub(crate) fn check(proxy: Proxy) {
     thread::Builder::new()
         .name("calendar access".into())
-        .spawn(move || proxy.send(Message::CalendarAccess(access())))
+        .spawn(move || {
+            if matches!(*lock(&QUESTION), Question::Answered(_)) {
+                // They may have changed their mind in the settings of the system. It
+                // says so without asking them again.
+                request(proxy);
+            } else {
+                proxy.send(Message::CalendarAccess(access()));
+            }
+        })
         .ok();
 }
 
 /// Asks the person whether the calendar can be read, unless they have said so before.
 pub(crate) fn ask(proxy: Proxy) {
-    if !can_ask() {
+    if can_ask() {
+        request(proxy);
+    } else {
         proxy.send(Message::CalendarAccess(access()));
-        return;
     }
+}
+
+fn request(proxy: Proxy) {
     let store = unsafe { EKEventStore::new() };
     let asking = store.clone();
-    let done = RcBlock::new(move |_granted: Bool, _error: *mut NSError| {
+    let done = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
         // It has to be there until they have answered.
         let _ = &asking;
+        *lock(&QUESTION) = Question::Answered(granted.as_bool());
         proxy.send(Message::CalendarAccess(access()));
     });
     unsafe { store.requestFullAccessToEventsWithCompletion(RcBlock::as_ptr(&done)) };
@@ -257,6 +290,23 @@ fn color(event: &EKEvent) -> Option<[u8; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_counts_even_if_the_system_forgets_it() {
+        let unasked = EKAuthorizationStatus::NotDetermined;
+        assert_eq!(judge(unasked, Question::Unasked, true), Access::Unasked);
+        assert_eq!(judge(unasked, Question::Unasked, false), Access::Missing);
+        let (yes, no) = (Question::Answered(true), Question::Answered(false));
+        assert_eq!(judge(unasked, yes, true), Access::Granted);
+        assert_eq!(judge(unasked, no, true), Access::Denied);
+        let granted = EKAuthorizationStatus::FullAccess;
+        assert_eq!(judge(granted, Question::Unasked, true), Access::Granted);
+        // They can take it back in the settings of the system.
+        let denied = EKAuthorizationStatus::Denied;
+        assert_eq!(judge(denied, yes, true), Access::Denied);
+        let write_only = EKAuthorizationStatus::WriteOnly;
+        assert_eq!(judge(write_only, yes, true), Access::Denied);
+    }
 
     fn time(day: u32, hour: u32, minute: u32, second: u32) -> NaiveDateTime {
         let day = NaiveDate::from_ymd_opt(2026, 12, day).unwrap();

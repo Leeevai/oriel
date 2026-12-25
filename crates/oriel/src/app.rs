@@ -689,14 +689,18 @@ impl App {
 
     /// Takes in whether the calendar of the system can be read.
     fn calendar_access(&mut self, host: &dyn Host, access: Access) {
-        self.state.access = access;
+        let before = std::mem::replace(&mut self.state.access, access);
         let answers = std::mem::take(&mut self.asks_calendar);
         if access != Access::Granted {
             self.state.agenda.remove(SYSTEM_CALENDAR);
             self.look_ahead();
-        } else if answers {
+            return;
+        }
+        if answers {
             self.state.settings.calendar.system = true;
             self.settings_file.changed(host.now() + SAVE_DELAY);
+        }
+        if answers || !matches!(before, Access::Missing | Access::Granted) {
             // Whoever watches already has not seen anything yet.
             self.watching.calendar = None;
         }
@@ -2038,10 +2042,14 @@ mod tests {
         app.wake(&mut host);
         assert!(asks(&host, "calendar true"));
 
-        // The person can take it back in the settings of the system, and here.
+        // The person can take it back in the settings of the system, and allow it there.
         app.message(&mut host, Message::CalendarAccess(Access::Denied));
         assert!(!app.state.agenda.is_known());
+        host.asked.clear();
+        app.message(&mut host, Message::CalendarAccess(Access::Granted));
+        assert!(asks(&host, "calendar true"));
         app.message(&mut host, Message::Calendar(Vec::new()));
+        assert!(app.state.agenda.is_known());
         app.perform(&mut host, Action::Set("calendar.system", false.into()));
         app.wake(&mut host);
         assert_eq!(host.asked.last().unwrap(), "calendar false");

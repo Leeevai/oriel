@@ -77,6 +77,10 @@ Events come from EventKit. macOS asks you first, when you click on the button fo
 calendar page. Oriel only reads them, and reads them again when the system says that
 something changed.
 
+After an update, macOS asks again, and until the next start it goes on saying that nobody
+was asked. So Oriel remembers the answer. When you come back to the page, it asks the system
+once more, which shows no second question but knows whether you changed your mind.
+
 ## The mirror
 
 Pictures come from an `AVCaptureSession`, in the smallest size that is large enough. A
