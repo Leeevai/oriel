@@ -430,10 +430,6 @@ impl Fonts {
             layout.height = run.line_top + run.line_height;
             layout.lines.push(line);
         }
-        let missing = |line: &Line| line.spots.iter().any(|spot| spot.glyph == 0);
-        if layout.lines.iter().any(missing) {
-            self.load_installed();
-        }
         layout
     }
 
@@ -490,11 +486,20 @@ impl Fonts {
             line.set_attrs_list(list);
         }
         buffer.shape_until_scroll(&mut self.system, false);
+        let mut glyphs = buffer.layout_runs().flat_map(|run| run.glyphs);
+        if glyphs.any(|glyph| glyph.glyph_id == 0) {
+            // Another font may have the letters that Inter lacks.
+            self.load_installed();
+        }
         buffer
     }
 
     /// The picture of a glyph. Spaces have none.
     pub(crate) fn glyph(&mut self, key: CacheKey) -> Option<Rc<Glyph>> {
+        if key.glyph_id == 0 && self.is_loading() {
+            // Better nothing for a moment than a box that turns into a letter.
+            return None;
+        }
         if let Some(glyph) = self.glyphs.get(&key) {
             return glyph.clone();
         }
@@ -741,6 +746,12 @@ mod tests {
             fonts.end_frame();
         }
         assert!(matches!(fonts.installed, Installed::Ready));
+        let mut fonts = Fonts::default();
+        let paragraph = Paragraph::new(&mut fonts, "夜に駆ける", &[], &STYLE, None, 1.0);
+        assert!(fonts.is_loading(), "fields need them as well");
+        let spot = paragraph.rows().next().and_then(|row| row.spots().next());
+        let (key, ..) = spot.unwrap().1.place(0.0, 0.0);
+        assert!(fonts.glyph(key).is_none(), "nothing is better than a box");
         assert_eq!(
             fonts.layout("still here", &STYLE, 500.0, 1.0).lines.len(),
             1

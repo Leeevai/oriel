@@ -114,6 +114,10 @@ fn picture(shot: &Shot) -> Pixmap {
             shell.paint(&state, &mut panel, *now);
             *now += 1.0 / 60.0;
         }
+        // Some letters are only there once the installed fonts are.
+        while shell.is_loading() || shell.next_wake() == Some(0.0) {
+            shell.paint(&state, &mut panel, *now);
+        }
     };
     rest(&mut shell, &mut now);
     (shot.act)(&mut shell, &state, now);

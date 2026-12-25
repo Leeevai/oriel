@@ -24,6 +24,8 @@ pub struct Shell {
     opened_for_files: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// When to see whether the installed fonts have been found.
+    fonts_due: Option<f64>,
 }
 
 impl Shell {
@@ -37,6 +39,7 @@ impl Shell {
             nowhere: Pixmap::new(0, 0),
             opened_for_files: false,
             hidden: false,
+            fonts_due: None,
         }
     }
 
@@ -247,7 +250,14 @@ impl Shell {
         let wakes = self.memory.wakes.iter().map(|(time, _)| *time);
         wakes
             .chain(self.panel.presence.due())
+            .chain(self.fonts_due)
             .min_by(f64::total_cmp)
+    }
+
+    /// Whether it is still looking for the installed fonts. Until it has them, some
+    /// letters are missing.
+    pub fn is_loading(&self) -> bool {
+        self.cache.fonts.is_loading()
     }
 
     /// The window that is needed now, in logical units of the screen. It is
@@ -287,7 +297,12 @@ impl Shell {
             self.panel.draw(&mut ui, state);
             ui.finish();
         }
+        let loading = self.is_loading();
         self.cache.end_frame();
+        self.fonts_due = self.is_loading().then_some(now + 0.05);
+        if loading && !self.is_loading() {
+            self.memory.dirty_all();
+        }
         areas
     }
 
@@ -391,7 +406,7 @@ fn size(area: PxRect) -> usize {
 mod tests {
     use super::*;
     use crate::{Button, Modifiers, Screen};
-    use oriel_core::settings::Settings;
+    use oriel_core::{media::MediaState, settings::Settings};
     use oriel_draw::{Point, Size};
 
     /// A shell on a screen of 1000 by 600 with one pixel for each unit.
@@ -492,6 +507,30 @@ mod tests {
             None,
             "nothing happens while it is closed"
         );
+    }
+
+    #[test]
+    fn letters_that_inter_lacks_come_by_themselves() {
+        let mut desk = Desk::new(Settings::default());
+        desk.state.media = MediaState {
+            available: true,
+            title: "夜に駆ける".into(),
+            ..MediaState::default()
+        };
+        let home = View::Page(Page::Home);
+        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.paint();
+        assert!(desk.shell.is_loading());
+        while desk.shell.is_loading() {
+            let due = desk.shell.next_wake().unwrap();
+            assert!(due <= desk.now + 0.06, "it looks again soon");
+            desk.now = desk.now.max(due);
+            std::thread::yield_now();
+            desk.paint();
+        }
+        assert_eq!(desk.shell.next_wake(), Some(0.0), "now it can draw them");
+        let whole = desk.target.bounds();
+        assert_eq!(desk.paint(), [whole]);
     }
 
     #[test]
