@@ -1,6 +1,7 @@
 //! Windows: a program that is only in its one window.
 
 mod apps;
+mod camera;
 mod clipboard;
 mod com;
 mod counters;
@@ -28,7 +29,7 @@ mod tray;
 mod window;
 
 use crate::{
-    Clip, Display, Frame, Handler, Host, Message, Preferences, Proxy, Request, Wanted,
+    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock,
     runtime::{self, Runtime},
     sampler::Sampler,
@@ -137,6 +138,7 @@ pub(crate) struct WinHost {
     pictures: pictures::Pictures,
     share: share::Share,
     media: Option<media::Media>,
+    camera: Option<camera::Camera>,
     tray: Option<tray::Tray>,
     shortcuts: keys::Shortcuts,
     observer: power::Observer,
@@ -176,6 +178,7 @@ impl WinHost {
             pictures: pictures::Pictures::new(proxy.clone()),
             share: share::Share::new(handle, proxy.clone()),
             media: None,
+            camera: None,
             tray: None,
             shortcuts: keys::Shortcuts::new(handle),
             observer: power::Observer::start(handle),
@@ -532,6 +535,16 @@ impl Host for WinHost {
     fn ask_calendar(&mut self) {}
 
     fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
+
+    fn watch_camera(&mut self, lens: Option<&Lens>) {
+        let same = |lens| self.camera.as_ref().is_some_and(|on| on.change(lens));
+        if lens.is_some_and(same) {
+            return;
+        }
+        // One has to be off before another one goes on.
+        self.camera = None;
+        self.camera = lens.map(|lens| camera::Camera::start(lens, self.proxy()));
+    }
 
     fn boot_id(&self) -> String {
         session::name()
