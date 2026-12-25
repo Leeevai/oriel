@@ -282,6 +282,8 @@ Versioning](https://semver.org/).
 - On a Mac, Oriel does everything that it does otherwise when it was started through a
   link, such as one in `/usr/local/bin`. Before, that one never knew what plays, and could
   neither translate nor ask for your calendar or the camera.
+- The pages about building Oriel name the Rust that it takes, which is 1.95. An older one
+  was said to be enough, and was not.
 - `oriel set` refuses a number that a setting cannot have, and says from where to where it
   goes. Before, it stored the nearest one without a word.
 - `oriel get mirror.zoom` says 1.3 when that is what you set. Before, it was

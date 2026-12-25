@@ -19,3 +19,15 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
+
+  # Whether everything builds with the oldest Rust that Cargo.toml promises, for every system.
+  oldest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          rust="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          grep "Rust $rust or newer" CONTRIBUTING.md
+          grep "Rust $rust or newer" docs/install.md
+          rustup toolchain install "$rust" --profile minimal --no-self-update --target aarch64-apple-darwin,x86_64-pc-windows-msvc
+          cargo "+$rust" check --workspace --locked --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin --target x86_64-pc-windows-msvc

@@ -6,8 +6,9 @@ nothing.
 
 ## Build it
 
-You need stable Rust from [rustup](https://rustup.rs). On macOS, also install the Command
-Line Tools with `xcode-select --install`. Linux and Windows need nothing else.
+You need Rust 1.95 or newer from [rustup](https://rustup.rs). `rustup update stable` brings
+the one that you have up to date. On macOS, also install the Command Line Tools with
+`xcode-select --install`. Linux and Windows need nothing else.
 
 ```bash
 cargo run -p oriel
@@ -38,7 +39,8 @@ frames`.
 
 ## Before you send a change
 
-CI runs these on all three systems:
+CI runs these on all three systems, and checks that the oldest Rust that `Cargo.toml` names
+is new enough:
 
 ```bash
 cargo fmt --all --check

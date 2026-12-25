@@ -90,8 +90,8 @@ To remove it, switch that off again, click on *Quit* below, and delete the folde
 
 ## Build it yourself
 
-You need stable Rust from [rustup](https://rustup.rs), and on a Mac the Command Line Tools
-from `xcode-select --install`.
+You need Rust 1.95 or newer from [rustup](https://rustup.rs), which `rustup update stable`
+brings up to date, and on a Mac the Command Line Tools from `xcode-select --install`.
 
 | System | Command | What you get |
 | --- | --- | --- |
