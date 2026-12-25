@@ -57,7 +57,7 @@ impl Shell {
             Some(Event::Pressed { .. }) => (self.memory.pointer, true),
             _ => (self.memory.pointer, false),
         };
-        let inside = pointer.is_some_and(|at| self.panel.body(now).contains(at));
+        let inside = pointer.is_some_and(|at| self.panel.reach(now).contains(at));
         let busy = self.is_busy();
         self.panel
             .presence

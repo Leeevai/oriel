@@ -96,6 +96,15 @@ impl Panel {
         self.place.body(size)
     }
 
+    /// Everything the shape covers, where it is and where it is going.
+    pub fn reach(&self, now: f64) -> Rect {
+        let target = Size {
+            w: self.width.target(),
+            h: self.height.target(),
+        };
+        self.body(now).union(self.place.body(target))
+    }
+
     /// Pulls the shape to where it should be. `pace` is 0 if nothing should move.
     pub fn aim(&mut self, state: &State, pace: f32, now: f64) {
         let size = self.size(state);
