@@ -85,7 +85,7 @@ fn leads_somewhere(link: &str) -> bool {
         && !["file", "shell"].contains(&scheme.to_ascii_lowercase().as_str())
 }
 
-fn execute(what: &str, folder: Option<&HSTRING>) -> Result<()> {
+pub(crate) fn execute(what: &str, folder: Option<&HSTRING>) -> Result<()> {
     let what = HSTRING::from(what);
     let mut wish = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -101,7 +101,7 @@ fn execute(what: &str, folder: Option<&HSTRING>) -> Result<()> {
 
 /// Does something for which the system may take a while, without keeping the panel
 /// waiting.
-fn on_the_side(job: impl FnOnce() -> Result<()> + Send + 'static) {
+pub(crate) fn on_the_side(job: impl FnOnce() -> Result<()> + Send + 'static) {
     // The person clicked in the panel, so what opens now may come to the front.
     unsafe { AllowSetForegroundWindow(ASFW_ANY) }.ok();
     let work = move || {

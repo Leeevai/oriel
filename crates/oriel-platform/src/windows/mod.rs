@@ -1,5 +1,6 @@
 //! Windows: a program that is only in its one window.
 
+mod apps;
 mod clipboard;
 mod com;
 mod events;
@@ -341,13 +342,17 @@ impl Host for WinHost {
 
     fn media(&mut self, _command: MediaCommand) {}
 
-    fn find_apps(&mut self) {}
-
-    fn app_name(&self, id: &str) -> String {
-        id.to_owned()
+    fn find_apps(&mut self) {
+        apps::find(self.proxy());
     }
 
-    fn show_app(&mut self, _id: &str) {}
+    fn app_name(&self, id: &str) -> String {
+        apps::name(id)
+    }
+
+    fn show_app(&mut self, id: &str) {
+        apps::show(id);
+    }
 
     fn quit(&mut self) {
         self.window.close();

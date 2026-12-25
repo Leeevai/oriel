@@ -1,14 +1,20 @@
 //! The programs that run, and what people call them.
 
-use super::com;
+use super::{com, screens};
 use std::path::Path;
 use windows::{
     Win32::{
         Foundation::HWND,
         Storage::EnhancedStorage::PKEY_FileDescription,
-        System::Threading::{
-            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW,
+        System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
+            Threading::{
+                OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+                QueryFullProcessImageNameW,
+            },
         },
         UI::{
             Shell::{IShellItem2, SHCreateItemFromParsingName},
@@ -25,6 +31,30 @@ pub(crate) fn behind(window: HWND) -> Option<String> {
         unsafe { FindWindowExW(Some(window), None, w!("Windows.UI.Core.CoreWindow"), None) };
     let mut process = 0;
     unsafe { GetWindowThreadProcessId(inside.unwrap_or(window), Some(&mut process)) };
+    path(process)
+}
+
+/// The file of a program that runs, from only the name of that file.
+pub(crate) fn running(name: &str) -> Option<String> {
+    let all = unsafe { Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?) };
+    let mut one = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut there = unsafe { Process32FirstW(*all, &mut one) };
+    while there.is_ok() {
+        if screens::text(&one.szExeFile).eq_ignore_ascii_case(name)
+            && let Some(path) = path(one.th32ProcessID)
+        {
+            return Some(path);
+        }
+        there = unsafe { Process32NextW(*all, &mut one) };
+    }
+    None
+}
+
+/// The file of a process.
+fn path(process: u32) -> Option<String> {
     let wish = PROCESS_QUERY_LIMITED_INFORMATION;
     let process = unsafe { Owned::new(OpenProcess(wish, false, process).ok()?) };
     let mut path = vec![0_u16; 32_768];
@@ -63,5 +93,17 @@ mod tests {
         let explorer = Path::new(&windows).join("explorer.exe");
         assert_eq!(name(explorer.to_str().unwrap()), "Windows Explorer");
         assert_eq!(name(r"C:\Nowhere\Some Player.exe"), "Some Player");
+    }
+
+    #[test]
+    fn a_running_program_is_found_by_its_name() {
+        let here = std::env::current_exe().unwrap();
+        let name = here.file_name().unwrap().to_str().unwrap();
+        let found = running(&name.to_uppercase()).unwrap();
+        assert!(
+            found.eq_ignore_ascii_case(here.to_str().unwrap()),
+            "{found}"
+        );
+        assert_eq!(running("nothing.exe"), None);
     }
 }
