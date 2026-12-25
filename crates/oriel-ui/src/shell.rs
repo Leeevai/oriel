@@ -84,7 +84,7 @@ impl Shell {
                 ..
             })
         );
-        let event = self.files(state, event);
+        let event = self.files(state, event, now);
         self.panel.aim(state, self.look.pace, now);
         let used = self.update(state, event, now);
         while std::mem::take(&mut self.memory.again) {
@@ -99,7 +99,7 @@ impl Shell {
     }
 
     /// Files that are dropped go on the shelf. Nothing else is done with the event.
-    fn files(&mut self, state: &State, event: Option<Event>) -> Option<Event> {
+    fn files(&mut self, state: &State, event: Option<Event>, now: f64) -> Option<Event> {
         match event {
             Some(Event::FilesDropped(paths)) => {
                 let target = std::mem::take(&mut self.panel.local.target);
@@ -110,7 +110,7 @@ impl Shell {
                         Target::Shelf => Action::Shelve(paths),
                         Target::Send => Action::Share(paths),
                     });
-                    self.panel.view = View::Page(Page::Shelf);
+                    self.go_to(state, View::Page(Page::Shelf), now);
                 }
                 self.memory.dirty_all();
                 None
@@ -125,7 +125,7 @@ impl Shell {
                     if !self.is_open() {
                         self.opened_for_files = true;
                     }
-                    self.panel.view = View::Page(Page::Shelf);
+                    self.go_to(state, View::Page(Page::Shelf), now);
                     self.panel.presence.open(true);
                 }
                 if came {
@@ -146,15 +146,24 @@ impl Shell {
         }
     }
 
+    /// Goes to a view, whatever was going on in the last one.
+    fn go_to(&mut self, state: &State, view: View, now: f64) {
+        if view == self.panel.view {
+            return;
+        }
+        self.memory.close_all();
+        if self.is_open() {
+            self.panel.turn_at(now, self.look.pace, state, view);
+        } else {
+            self.panel.view = view;
+        }
+    }
+
     /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.
     pub fn open(&mut self, state: &State, view: Option<View>, stays: bool, now: f64) {
         self.sync(state, now);
         if let Some(view) = view {
-            if self.is_open() {
-                self.panel.turn_at(now, self.look.pace, state, view);
-            } else {
-                self.panel.view = view;
-            }
+            self.go_to(state, view, now);
         } else if !self.is_open() && state.settings.panel.first_page == FirstPage::First {
             self.panel.view = View::first(state);
         }
@@ -475,6 +484,11 @@ mod tests {
             self.send(Event::Moved(Point::new(x, y)));
         }
 
+        fn show(&mut self, page: Page) {
+            let view = Some(View::Page(page));
+            self.shell.open(&self.state, view, true, self.now);
+        }
+
         fn click(&mut self, x: f32, y: f32) {
             self.point(x, y);
             let (button, held) = (Button::Primary, Modifiers::default());
@@ -510,6 +524,26 @@ mod tests {
                 return 0;
             }
             self.target.row((y - window.y) as usize)[(x - window.x) as usize] >> 24
+        }
+    }
+
+    #[test]
+    fn a_menu_does_not_stay_when_another_page_comes() {
+        let mut desk = Desk::new(Settings::default());
+        let files: fn(&mut Desk) = |desk| desk.send(Event::FilesOver(Point::new(500.0, 80.0)));
+        let command: fn(&mut Desk) = |desk| desk.show(Page::Stats);
+        for (comes, page) in [(command, Page::Stats), (files, Page::Shelf)] {
+            desk.show(Page::Translate);
+            desk.wait(1.0);
+            let body = desk.shell.body(desk.now);
+            // The language that it is translated from.
+            desk.click(body.x + 40.0, 58.0);
+            assert!(desk.shell.memory.menu.is_some());
+            desk.show(Page::Translate);
+            assert!(desk.shell.memory.menu.is_some(), "nothing else came");
+            comes(&mut desk);
+            assert!(desk.shell.memory.menu.is_none());
+            assert_eq!(desk.shell.view(), View::Page(page));
         }
     }
 
