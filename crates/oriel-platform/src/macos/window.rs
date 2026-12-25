@@ -173,6 +173,11 @@ define_class!(
         fn mouse_exited(&self, _event: &NSEvent) {
             self.send(oriel_ui::Event::Left);
         }
+
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            self.send(events::scrolled(event));
+        }
     }
 );
 

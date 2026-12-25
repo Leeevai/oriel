@@ -15,3 +15,11 @@ fn modifiers(event: &NSEvent) -> Modifiers {
     let _ = event;
     Modifiers::default()
 }
+
+pub(crate) fn scrolled(event: &NSEvent) -> Event {
+    Event::Scrolled {
+        dx: event.scrollingDeltaX() as f32,
+        dy: event.scrollingDeltaY() as f32,
+        exact: event.hasPreciseScrollingDeltas(),
+    }
+}
