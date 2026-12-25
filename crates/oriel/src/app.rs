@@ -19,7 +19,7 @@ use oriel_core::{
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
-    Clip, Display, Event, Folders, Handler, Host, Message, Request, SystemEvent, Wanted,
+    Clip, Display, Event, Folders, Frame, Handler, Host, Message, Request, SystemEvent, Wanted,
 };
 use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
 use std::{
@@ -239,7 +239,13 @@ impl App {
             if window.is_empty() {
                 host.hide();
             } else {
-                host.present(self.display, window, &self.pixels, &changed);
+                host.present(&Frame {
+                    display: self.display,
+                    area: window,
+                    body: self.shell.body(now),
+                    pixels: &self.pixels,
+                    changed: &changed,
+                });
             }
             // What came into sight may need something, such as an icon.
             for action in self.shell.take_actions() {
@@ -1220,7 +1226,7 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
 mod tests {
     use super::*;
     use oriel_core::{counters, translate::Question};
-    use oriel_draw::{Picture, Point, PxRect, Rect};
+    use oriel_draw::{Picture, Point};
     use oriel_platform::{Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
 
@@ -1252,9 +1258,12 @@ mod tests {
             &[]
         }
 
-        fn present(&mut self, _: usize, _: Rect, _: &Pixmap, changed: &[PxRect]) {
+        fn present(&mut self, frame: &Frame) {
             self.frames += 1;
-            let sizes = changed.iter().map(|area| area.width() * area.height());
+            let sizes = frame
+                .changed
+                .iter()
+                .map(|area| area.width() * area.height());
             self.changed = sizes.sum();
         }
 

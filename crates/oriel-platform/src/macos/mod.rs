@@ -17,7 +17,7 @@ mod tray;
 mod window;
 
 use crate::{
-    Clip, Display, Handler, Host, Message, Preferences, Proxy, Request, Wanted,
+    Clip, Display, Frame, Handler, Host, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock,
     runtime::{self, Runtime, with},
     sampler::Sampler,
@@ -41,7 +41,7 @@ use objc2_foundation::{
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
 use oriel_core::media::MediaCommand;
-use oriel_draw::{Pixmap, PxRect, Rect};
+use oriel_draw::Rect;
 use oriel_ui::{Keyboard, Pointer};
 use std::{
     cell::{Cell, RefCell},
@@ -227,9 +227,11 @@ impl Host for MacHost {
         &self.displays
     }
 
-    fn present(&mut self, display: usize, area: Rect, pixels: &Pixmap, changed: &[PxRect]) {
+    fn present(&mut self, frame: &Frame) {
+        // The system looks at the pixels to find out what clicks are for.
+        let &Frame { display, area, .. } = frame;
         let moved = self.placed != Some((display, area));
-        if !moved && changed.is_empty() {
+        if !moved && frame.changed.is_empty() {
             return;
         }
         let Some(on) = self.displays.get(display) else {
@@ -238,12 +240,13 @@ impl Host for MacHost {
         CATransaction::begin();
         // Everything moves by itself. The system would add slow fades to that.
         CATransaction::setDisableActions(true);
-        if moved && let Some(frame) = screens::frame(self.mtm, display) {
-            self.window.place(frame, area);
+        if moved && let Some(screen) = screens::frame(self.mtm, display) {
+            self.window.place(screen, area);
             self.placed = Some((display, area));
         }
-        if !changed.is_empty() {
-            self.window.show(pixels, changed, on.screen.scale);
+        if !frame.changed.is_empty() {
+            self.window
+                .show(frame.pixels, frame.changed, on.screen.scale);
         }
         CATransaction::commit();
         if std::mem::take(&mut self.hidden) {

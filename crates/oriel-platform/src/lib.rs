@@ -235,6 +235,21 @@ pub trait Handler: 'static {
     fn stop(&mut self, host: &mut dyn Host);
 }
 
+/// What the window looks like now, and where it is.
+pub struct Frame<'a> {
+    /// The display it is on.
+    pub display: usize,
+    /// Where it is, in logical units from the top left of the display.
+    pub area: Rect,
+    /// The part of the display where the panel itself is. The rest of the window
+    /// is a shadow, and clicks there are for whatever is behind it.
+    pub body: Rect,
+    /// Everything in the window.
+    pub pixels: &'a Pixmap,
+    /// Which pixels are different from the last time.
+    pub changed: &'a [PxRect],
+}
+
 /// The window system, as the program sees it.
 pub trait Host {
     /// Seconds since the program started. During [`Handler::wake`], this is the
@@ -244,10 +259,9 @@ pub trait Host {
     fn preferences(&self) -> Preferences;
     /// The screens, with the main one first.
     fn displays(&self) -> &[Display];
-    /// Puts the window at `area` on a display, in logical units from its top
-    /// left, and shows the pixels that belong there. `changed` says which of them
-    /// are different from the last time. All of it happens at the same moment.
-    fn present(&mut self, display: usize, area: Rect, pixels: &Pixmap, changed: &[PxRect]);
+    /// Moves the window to where it belongs and shows its pixels, all of it at
+    /// the same moment.
+    fn present(&mut self, frame: &Frame);
     /// Takes the window off the screen, until something is presented again.
     fn hide(&mut self);
     /// Whether [`Handler::wake`] is about to come for the next frame anyway, so

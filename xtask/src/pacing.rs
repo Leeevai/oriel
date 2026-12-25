@@ -5,7 +5,7 @@ use crate::{
     sample,
 };
 use oriel_core::settings::Settings;
-use oriel_platform::{Event, Handler, Host, Message};
+use oriel_platform::{Event, Frame, Handler, Host, Message};
 use std::time::{Duration, Instant};
 
 /// Seconds between two movements, to let everything come to rest.
@@ -67,7 +67,13 @@ impl Pacing {
         let desk = &mut self.desk;
         let window = desk.shell.window(&desk.state, desk.now);
         let changed = desk.shell.paint(&desk.state, &mut desk.target, desk.now);
-        host.present(0, window, &desk.target, &changed);
+        host.present(&Frame {
+            display: 0,
+            area: window,
+            body: desk.shell.body(desk.now),
+            pixels: &desk.target,
+            changed: &changed,
+        });
     }
 }
 
