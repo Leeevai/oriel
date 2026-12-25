@@ -1,22 +1,46 @@
-# Security policy
+# Security
 
-## Supported versions
+## Report a problem
 
-Only the latest release receives security fixes.
+Please do not open a public issue for security problems. Use [private vulnerability
+reporting](https://github.com/Leeevai/oriel/security/advisories/new) instead. You will get
+an answer within a few days, and a fix as soon as possible. Only the latest release gets
+fixes.
 
-## Reporting a vulnerability
+## What Oriel stores
 
-Please do not open a public issue for security problems. Use GitHub's
-private vulnerability reporting on the repository ("Security" tab,
-"Report a vulnerability"). You will get an acknowledgement within a few
-days and a fix or mitigation as soon as possible.
+Everything is in [folders of your own](docs/guide.md#where-your-things-are) that other users
+of the computer cannot open. Nothing is encrypted, so any program that runs as you can read
+it, like most of your files.
 
-## Scope notes
+- **What you copied**, until the computer restarts. *Keep* in the settings changes that to
+  *Until Oriel quits*, which writes nothing, or to *Until deleted*.
+- What password managers mark as secret is not kept. *Ignored apps* are never looked at. A
+  password that is not marked, such as one copied from a text file, is kept like any other
+  text. Delete it with <kbd>⌘</kbd><kbd>⌫</kbd>, or <kbd>Ctrl</kbd><kbd>⌫</kbd> elsewhere.
+- Settings, notes, timers, counters, the list of files on the shelf, and which apps you
+  start often.
 
-- Oriel reads the system clipboard to build its history. The history is
-  kept in memory and, optionally, on disk in the user's application data
-  folder. It never leaves the machine.
-- On macOS, Oriel talks to the private MediaRemote framework through a
-  small helper loaded by `/usr/bin/perl`. The helper only reads
-  now-playing metadata and sends transport commands.
-- Oriel makes no network requests of its own.
+## What Oriel loads
+
+Oriel has no server, counts nothing, reports nothing and does not look for updates. It
+connects to others only for these things, and always through `curl`, or `wget` for artwork:
+
+| What | When |
+| --- | --- |
+| Calendar links | You added one. It is read again every 30 minutes |
+| A translation server | You entered its address. It gets the texts that you translate |
+| Artwork | On Linux, when a player gives a link instead of a picture |
+
+Websites, searches and calls open in your browser. On macOS, the system may load languages
+when you ask it to.
+
+## What Oriel can do
+
+- It runs as you, never needs an administrator, and asks macOS for nothing but the calendar.
+- On macOS, a helper inside `/usr/bin/perl` reads what plays. [The
+  architecture](docs/architecture.md#now-playing-on-macos) says why. It can read titles and
+  artwork, and tell players to go on, pause or seek.
+- [Commands](docs/command-line.md) reach a running Oriel through a socket or a named pipe
+  that only you can open. They can change settings, control players and put files on the
+  shelf, but not read what you copied.
