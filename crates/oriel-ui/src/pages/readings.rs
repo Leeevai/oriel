@@ -127,6 +127,11 @@ pub(crate) fn degrees(celsius: f32, unit: Temperature) -> String {
     }
 }
 
+/// Moves to a new measurement without a hurry.
+fn settle(ui: &mut Ui, id: (&str, &str), share: f32, area: Rect) -> f32 {
+    ui.ease_from(crate::Id::new(id), share, share, 0.6, area)
+}
+
 /// Draws a few measurements in a narrow column.
 pub(crate) fn column(ui: &mut Ui, area: Rect, metrics: &[Metric], state: &State) {
     let read = |metric: &Metric| read(*metric, state, ui.look);
@@ -167,7 +172,7 @@ fn bars(ui: &mut Ui, area: Rect, readings: &[Reading]) {
         caption(ui, row.cut_top(16.0), reading);
         row.cut_top(3.0);
         if let Some(share) = reading.share {
-            let share = ui.ease(crate::Id::new(("bar", reading.name)), share, row);
+            let share = settle(ui, ("bar", reading.name), share, row);
             ui.meter(row.cut_top(5.0), share, reading.color);
         }
     }
@@ -189,7 +194,7 @@ fn ring(ui: &mut Ui, area: Rect, reading: &Reading) {
     let side = area.w.min(area.h - 4.0);
     let place = area.centered(side, side);
     if let Some(share) = reading.share {
-        let share = ui.ease(crate::Id::new(("ring", reading.name)), share, place);
+        let share = settle(ui, ("ring", reading.name), share, place);
         ui.ring(place, 4.5, share, reading.color);
     }
     let middle = place.center();
