@@ -99,7 +99,7 @@ pub fn state(settings: Settings, scale: f32) -> State {
 fn measurement(step: f64) -> StatsSnapshot {
     let wave = |speed: f64, apart: f64| 0.5 + 0.5 * (step * speed + apart).sin();
     let mix = |one: f64, other: f64| (0.6 * wave(one, 0.0) + 0.4 * wave(other, 2.0)) as f32;
-    let cores = |core: usize| (14.0 + 70.0 * wave(0.21, core as f64 * 1.7) * wave(0.6, 1.0)) as f32;
+    let cores = |core: usize| (6.0 + 70.0 * wave(0.21, core as f64 * 1.7).powi(2)) as f32;
     StatsSnapshot {
         cpu: CpuSample {
             total: 8.0 + 34.0 * mix(0.31, 1.7),
@@ -126,7 +126,7 @@ fn measurement(step: f64) -> StatsSnapshot {
             ..DiskInfo::default()
         }],
         gpus: vec![GpuSample {
-            name: "GPU".into(),
+            name: "Apple M4".into(),
             utilization: Some(6.0 + 30.0 * mix(0.17, 0.9)),
             ..GpuSample::default()
         }],
@@ -134,7 +134,11 @@ fn measurement(step: f64) -> StatsSnapshot {
             ("Safari", 14.2),
             ("Music", 6.1),
             ("Zed", 3.8),
+            ("Window Server", 2.9),
+            ("Messages", 1.7),
             ("Finder", 0.9),
+            ("Notes", 0.4),
+            ("Calendar", 0.2),
         ]
         .iter()
         .enumerate()
@@ -142,7 +146,7 @@ fn measurement(step: f64) -> StatsSnapshot {
             pid: 100 + index as u32,
             name: (*name).to_string(),
             cpu: *cpu,
-            memory: (300 - 60 * index as u64) << 20,
+            memory: (900 - 100 * index as u64) << 20,
         })
         .collect(),
         temperatures: vec![Temperature {

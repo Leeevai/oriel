@@ -3,22 +3,62 @@
 use crate::{Id, Look, State, Ui, widgets::Series};
 use oriel_core::{
     format,
-    settings::{Gauge, Metric, Temperature},
+    settings::{Gauge, Graph, Metric, Temperature},
     stats::{BatteryState, DiskInfo},
 };
-use oriel_draw::{Align, Color, Rect, TextStyle};
+use oriel_draw::{Align, Color, Icon, Rect, TextStyle};
+use std::hash::Hash;
 
 /// A measurement, ready to be drawn.
 pub(crate) struct Reading {
-    pub name: &'static str,
+    pub name: String,
+    pub icon: Icon,
     pub value: String,
+    /// What the value is about, in a few words. It may be empty.
+    pub detail: String,
+    /// The same for every part, such as the cores of a processor.
+    pub parts: Vec<f32>,
     /// How much of the whole it is, if there is a whole.
     pub share: Option<f32>,
     pub color: Color,
     /// Earlier values.
     pub history: Vec<f32>,
+    /// What goes the other way, such as what is sent.
+    pub opposite: Vec<f32>,
     /// The highest value that a graph of them shows.
     pub top: f32,
+}
+
+/// Reads several measurements. Every disk is one of its own.
+pub(crate) fn all(metrics: &[Metric], state: &State, look: &Look) -> Vec<Reading> {
+    let disks = state.stats.as_ref().map_or(&[][..], |stats| &stats.disks);
+    let mut found = Vec::new();
+    for metric in metrics {
+        let Some(reading) = read(*metric, state, look) else {
+            continue;
+        };
+        if *metric != Metric::Disk || disks.len() < 2 {
+            found.push(reading);
+            continue;
+        }
+        found.extend(disks.iter().map(|disk| Reading {
+            name: if disk.name.is_empty() {
+                disk.mount.clone()
+            } else {
+                disk.name.clone()
+            },
+            icon: reading.icon,
+            value: format::percent(disk.percent().into()),
+            detail: free(disk),
+            parts: Vec::new(),
+            share: Some(disk.percent() / 100.0),
+            color: reading.color,
+            history: Vec::new(),
+            opposite: Vec::new(),
+            top: 1.0,
+        }));
+    }
+    found
 }
 
 /// Reads one measurement. There is none if the computer does not have what it is about.
@@ -37,10 +77,7 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
             None => waiting(),
         },
         Metric::Network => match stats {
-            Some(stats) => (
-                format::rate(stats.network.rx_bps + stats.network.tx_bps),
-                None,
-            ),
+            Some(stats) => (format!("↓ {}", format::rate(stats.network.rx_bps)), None),
             None => (waiting().0, None),
         },
         Metric::Gpu => match stats {
@@ -88,13 +125,14 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
         Metric::Cpu => view.cpu,
         Metric::Memory => view.memory,
         Metric::Gpu => view.gpu,
-        Metric::Network => {
-            let sums = view.net_rx.iter().zip(&view.net_tx);
-            sums.map(|(rx, tx)| rx + tx).collect()
-        }
+        Metric::Network => view.net_rx,
         _ => Vec::new(),
     };
-    let highest = history.iter().copied().fold(0.0, f32::max);
+    let opposite = match metric {
+        Metric::Network => view.net_tx,
+        _ => Vec::new(),
+    };
+    let highest = history.iter().chain(&opposite).copied().fold(0.0, f32::max);
     let top = if metric == Metric::Network {
         // There is no whole, so the highest value takes its place.
         highest.max(10_000.0)
@@ -104,14 +142,83 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
         let fits = |top: &f32| highest < top * 0.95;
         steps.into_iter().find(fits).unwrap_or(100.0)
     };
+    let parts = match (metric, stats) {
+        (Metric::Cpu, Some(stats)) => stats.cpu.per_core.iter().map(|part| part / 100.0).collect(),
+        _ => Vec::new(),
+    };
     Some(Reading {
-        name: metric.label(),
+        name: metric.label().into(),
+        icon: icon(metric),
         value,
+        detail: detail(metric, state).unwrap_or_default(),
+        parts,
         share,
         color: if alarming { look.bad } else { color },
         history,
+        opposite,
         top,
     })
+}
+
+fn icon(metric: Metric) -> Icon {
+    match metric {
+        Metric::Cpu => Icon::Cpu,
+        Metric::Memory => Icon::Memory,
+        Metric::Disk => Icon::HardDrive,
+        Metric::Network => Icon::ArrowsDownUp,
+        Metric::Gpu => Icon::GraphicsCard,
+        Metric::Battery => Icon::BatteryHigh,
+        Metric::Temperature => Icon::ThermometerSimple,
+        Metric::Swap => Icon::Swap,
+    }
+}
+
+/// What there is to say besides the value.
+fn detail(metric: Metric, state: &State) -> Option<String> {
+    let of = |used, total| {
+        let (used, total) = (format::bytes(used), format::bytes(total));
+        // One unit is enough if both have the same.
+        let unit = total.rsplit(' ').next().unwrap_or_default();
+        let used = used.strip_suffix(unit).map_or(used.as_str(), str::trim_end);
+        format!("{used} of {total}")
+    };
+    if metric == Metric::Battery {
+        let battery = state.battery.as_ref()?;
+        let left = |time: Option<u64>| time.map(format::span);
+        return Some(match battery.state {
+            BatteryState::Full => String::from("Full"),
+            BatteryState::Charging => match left(battery.time_to_full) {
+                Some(left) => format!("Full in {left}"),
+                None => String::from("Charging"),
+            },
+            _ => format!("{} left", left(battery.time_to_empty)?),
+        });
+    }
+    let stats = state.stats.as_ref()?;
+    let memory = &stats.memory;
+    Some(match metric {
+        Metric::Cpu => match stats.cpu.per_core.len() {
+            0 => return None,
+            1 => String::from("1 core"),
+            count => format!("{count} cores"),
+        },
+        Metric::Memory => of(memory.used, memory.total),
+        Metric::Swap => of(memory.swap_used, memory.swap_total),
+        Metric::Disk => free(main_disk(&stats.disks)?),
+        Metric::Network => format!("↑ {}", format::rate(stats.network.tx_bps)),
+        Metric::Gpu => stats
+            .gpus
+            .iter()
+            .find(|gpu| gpu.utilization.is_some())?
+            .name
+            .clone(),
+        Metric::Temperature => String::from("Hottest part"),
+        Metric::Battery => return None,
+    })
+}
+
+fn free(disk: &DiskInfo) -> String {
+    format!("{} free", format::file_size(disk.available))
 }
 
 /// The disk that people mean by "the disk".
@@ -134,7 +241,7 @@ pub(crate) fn degrees(celsius: f32, unit: Temperature) -> String {
 }
 
 /// Moves to a new measurement without a hurry.
-fn settle(ui: &mut Ui, id: (&str, &str), share: f32, area: Rect) -> f32 {
+pub(crate) fn settle(ui: &mut Ui, id: impl Hash, share: f32, area: Rect) -> f32 {
     ui.ease_from(Id::new(id), share, share, 0.6, area)
 }
 
@@ -143,11 +250,11 @@ pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
     let settings = &state.settings.stats;
     if reading.history.is_empty() {
         let share = reading.share.unwrap_or(0.0);
-        let share = settle(ui, ("past", reading.name), share, area);
+        let share = settle(ui, ("past", &reading.name), share, area);
         ui.meter(area.centered(area.w, 5.0), share, reading.color);
         return;
     }
-    let id = Id::new(("top", reading.name));
+    let id = Id::new(("top", &reading.name));
     let top = ui.ease_from(id, reading.top, reading.top, 0.4, area);
     let series = Series {
         values: &reading.history,
@@ -157,6 +264,15 @@ pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
         style: settings.graph,
         color: reading.color,
     };
+    if matches!(settings.graph, Graph::Area | Graph::Line) {
+        let opposite = Series {
+            values: &reading.opposite,
+            style: Graph::Line,
+            color: reading.color.faded(0.45),
+            ..series
+        };
+        ui.graph(area, &opposite);
+    }
     ui.graph(area, &series);
 }
 
@@ -164,9 +280,6 @@ pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
 pub(crate) fn column(ui: &mut Ui, area: Rect, metrics: &[Metric], state: &State) {
     let read = |metric: &Metric| read(*metric, state, ui.look);
     let readings: Vec<_> = metrics.iter().filter_map(read).collect();
-    if readings.is_empty() {
-        return;
-    }
     match state.settings.stats.home_style {
         Gauge::Bars => bars(ui, area, &readings),
         Gauge::Rings => cells(ui, area, &readings, ring),
@@ -191,7 +304,7 @@ fn caption(ui: &mut Ui, area: Rect, reading: &Reading) {
         &reading.value,
         &look.bold(11.5).digits().align(Align::Right),
     );
-    ui.text(area, reading.name, &look.dim(11.5));
+    ui.text(area, &reading.name, &look.dim(11.5));
 }
 
 fn bars(ui: &mut Ui, area: Rect, readings: &[Reading]) {
@@ -200,7 +313,7 @@ fn bars(ui: &mut Ui, area: Rect, readings: &[Reading]) {
         caption(ui, row.cut_top(16.0), reading);
         row.cut_top(3.0);
         if let Some(share) = reading.share {
-            let share = settle(ui, ("bar", reading.name), share, row);
+            let share = settle(ui, ("bar", &reading.name), share, row);
             ui.meter(row.cut_top(5.0), share, reading.color);
         }
     }
@@ -222,7 +335,7 @@ fn ring(ui: &mut Ui, area: Rect, reading: &Reading) {
     let side = area.w.min(area.h - 4.0);
     let place = area.centered(side, side);
     if let Some(share) = reading.share {
-        let share = settle(ui, ("ring", reading.name), share, place);
+        let share = settle(ui, ("ring", &reading.name), share, place);
         ui.ring(place, 4.5, share, reading.color);
     }
     let middle = place.center();
@@ -235,7 +348,7 @@ fn ring(ui: &mut Ui, area: Rect, reading: &Reading) {
     );
     ui.text(
         line(1.0, 9.0),
-        reading.name,
+        &reading.name,
         &look.dim(7.5).align(Align::Center),
     );
 }
@@ -248,7 +361,7 @@ fn number(ui: &mut Ui, area: Rect, reading: &Reading) {
         ..look.bold(18.0)
     };
     ui.text(area.cut_top(24.0), &reading.value, &style.digits());
-    ui.text(area, reading.name, &look.dim(10.5));
+    ui.text(area, &reading.name, &look.dim(10.5));
 }
 
 fn graphs(ui: &mut Ui, area: Rect, readings: &[Reading], state: &State) {
@@ -303,6 +416,32 @@ mod tests {
     }
 
     #[test]
+    fn details_say_what_a_value_is_about() {
+        let (mut state, look) = (state(), look());
+        assert_eq!(read(Metric::Memory, &state, &look).unwrap().detail, "");
+        let mut stats = StatsSnapshot::default();
+        stats.cpu.per_core = vec![1.0; 8];
+        stats.memory.used = 12 << 30;
+        stats.memory.total = 16 << 30;
+        stats.memory.swap_used = 512 << 20;
+        stats.memory.swap_total = 2 << 30;
+        state.stats = Some(stats);
+        state.battery = Some(BatteryInfo {
+            state: BatteryState::Discharging,
+            time_to_empty: Some(5400),
+            ..BatteryInfo::default()
+        });
+        for (metric, detail) in [
+            (Metric::Cpu, "8 cores"),
+            (Metric::Memory, "12 of 16 GB"),
+            (Metric::Swap, "512 MB of 2 GB"),
+            (Metric::Battery, "1 h 30 min left"),
+        ] {
+            assert_eq!(read(metric, &state, &look).unwrap().detail, detail);
+        }
+    }
+
+    #[test]
     fn high_values_are_alarming_and_low_batteries_too() {
         let (mut state, look) = (state(), look());
         let cpu = |total| StatsSnapshot {
@@ -334,6 +473,28 @@ mod tests {
             read(Metric::Battery, &state, &look).unwrap().color,
             look.good
         );
+    }
+
+    #[test]
+    fn several_disks_are_told_apart_by_their_names() {
+        let (mut state, look) = (state(), look());
+        let mut stats = StatsSnapshot {
+            disks: vec![disk("/", 1000)],
+            ..StatsSnapshot::default()
+        };
+        state.stats = Some(stats.clone());
+        let names = |state: &State| -> Vec<_> {
+            let found = all(&[Metric::Disk, Metric::Cpu], state, &look);
+            found.into_iter().map(|reading| reading.name).collect()
+        };
+        assert_eq!(names(&state), ["Disk", "CPU"]);
+        let named = DiskInfo {
+            name: "Backup".into(),
+            ..disk("/Volumes/Backup", 4000)
+        };
+        stats.disks.push(named);
+        state.stats = Some(stats);
+        assert_eq!(names(&state), ["/", "Backup", "CPU"]);
     }
 
     #[test]

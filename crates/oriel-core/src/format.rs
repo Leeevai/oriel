@@ -19,6 +19,17 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
+/// A length of time in words, such as `4 h 25 min`.
+pub fn span(seconds: u64) -> String {
+    let minutes = seconds / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => String::from("under a minute"),
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
 /// Formats a time of day as `15:05`, or as `3:05 PM` with `twelve` hours.
 pub fn clock(hour: u32, minute: u32, twelve: bool) -> String {
     if !twelve {
@@ -114,6 +125,14 @@ mod tests {
         assert_eq!(file_size(995_000_000_000), disk);
         assert_eq!(file_size(2_418_000), photo);
         assert_eq!(file_size(12), "12 B");
+    }
+
+    #[test]
+    fn spans_are_in_hours_and_minutes() {
+        assert_eq!(span(59), "under a minute");
+        assert_eq!(span(60), "1 min");
+        assert_eq!(span(3600), "1 h");
+        assert_eq!(span(4 * 3600 + 25 * 60 + 9), "4 h 25 min");
     }
 
     #[test]
