@@ -509,7 +509,9 @@ impl Fonts {
         buffer.set_size(limit, None);
         let mut features = FontFeatures::new();
         if style.digits {
+            // All equally wide, and all as high as capital letters.
             features.enable(FeatureTag::new(b"tnum"));
+            features.enable(FeatureTag::new(b"lnum"));
         }
         let family = Family::Name(self.family.as_deref().unwrap_or(INTER_NAME));
         let attrs = Attrs::new()
