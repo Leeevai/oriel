@@ -22,6 +22,8 @@ pub struct Field<'a> {
     pub marks: bool,
     /// Whether the text can only be read and copied.
     pub fixed: bool,
+    /// Whether it is on something that is drawn already, and only the text is shown.
+    pub bare: bool,
     /// Size of the text.
     pub size: f32,
 }
@@ -34,6 +36,7 @@ impl Default for Field<'_> {
             lines: false,
             marks: false,
             fixed: false,
+            bare: false,
             size: 12.5,
         }
     }
@@ -125,6 +128,14 @@ impl Ui<'_> {
         });
     }
 
+    /// The same with all of the text selected, so that typing begins with another.
+    pub fn edit_all(&mut self, id: impl Hash, text: &str) {
+        self.edit(id, text);
+        if let Some(editing) = &mut self.memory.editing {
+            editing.editor.select(0..text.len());
+        }
+    }
+
     /// A field for text. The text itself is kept by whoever calls this.
     pub fn field(&mut self, id: impl Hash, area: Rect, text: &str, field: Field) -> Edited {
         let id = Id::new(id);
@@ -146,10 +157,12 @@ impl Ui<'_> {
 
         let look = self.look;
         let radius = (area.h / 2.0).min(9.0);
-        let lit = self.ease_bool(id, response.hovered || editing.is_some(), area);
-        self.canvas
-            .rounded(area, radius, look.fill.mix(look.fill_strong, lit * 0.6));
-        if editing.is_some() && !field.fixed {
+        if !field.bare {
+            let lit = self.ease_bool(id, response.hovered || editing.is_some(), area);
+            let color = look.fill.mix(look.fill_strong, lit * 0.6);
+            self.canvas.rounded(area, radius, color);
+        }
+        if editing.is_some() && !field.fixed && !field.bare {
             let shape = Shape::Rounded(area, radius.into());
             self.canvas.outline(shape, 1.0, look.accent.faded(0.8));
         }
