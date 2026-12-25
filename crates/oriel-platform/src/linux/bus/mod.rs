@@ -3,6 +3,7 @@
 mod media;
 mod portal;
 mod session;
+mod tray;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
