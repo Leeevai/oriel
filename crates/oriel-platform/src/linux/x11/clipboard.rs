@@ -244,11 +244,18 @@ impl<'a> Keeper<'a> {
     fn read(&mut self, best: Best, time: Timestamp) -> Option<(Clip, bool)> {
         let offered = self.offered(time)?;
         let names: Vec<&str> = offered.iter().map(|(_, name)| name.as_str()).collect();
+        let mut fetch = |kind: &str| {
+            let (number, _) = offered.iter().find(|(_, name)| name == kind)?;
+            self.ask(*number, time)
+        };
         let kind = best(&names)?;
-        let secret = formats::is_secret(&names);
-        let (number, _) = offered.iter().find(|(_, name)| name == kind)?;
-        let bytes = self.ask(*number, time)?;
-        Some((formats::read(kind, bytes)?, secret))
+        let mut clip = formats::read(kind, fetch(kind)?)?;
+        if let Clip::Text(text) = &mut clip {
+            for kind in formats::styles(&names) {
+                text.add_styles(kind, fetch(kind).unwrap_or_default());
+            }
+        }
+        Some((clip, formats::is_secret(&names)))
     }
 
     /// Tells the program what was copied.
@@ -270,7 +277,7 @@ impl<'a> Keeper<'a> {
             None => self.read(formats::best_text, x11rb::CURRENT_TIME)?.0,
         };
         match clip {
-            Clip::Text(text) => Some(text),
+            Clip::Text(text) => Some(text.plain),
             Clip::Files(paths) => Some(paths.join("\n")),
             Clip::Image { .. } => None,
         }

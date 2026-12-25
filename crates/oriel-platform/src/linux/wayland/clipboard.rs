@@ -8,7 +8,7 @@ use super::{
     hear,
 };
 use crate::{
-    Clip, Message, Proxy,
+    Clip, MOST_STYLES, Message, Proxy,
     linux::{
         clipboard::{MOST, Order},
         entries, formats,
@@ -172,7 +172,7 @@ impl Keeper {
             None => self.read(conn, formats::best_text)?.0,
         };
         match clip {
-            Clip::Text(text) => Some(text),
+            Clip::Text(text) => Some(text.plain),
             Clip::Files(paths) => Some(paths.join("\n")),
             Clip::Image { .. } => None,
         }
@@ -186,12 +186,21 @@ impl Keeper {
     ) -> Option<(Clip, bool)> {
         let (offer, kinds) = self.offers.last()?;
         let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+        let fetch = |kind: &str, most: usize| {
+            let (from, to) = pipe()?;
+            offer.receive(kind, &to.into());
+            conn.flush().ok()?;
+            read(from, most, PATIENCE)
+        };
         let kind = best(&kinds)?;
-        let (from, to) = pipe()?;
-        offer.receive(kind, &to.into());
-        conn.flush().ok()?;
-        let bytes = read(from, MOST, PATIENCE)?;
-        Some((formats::read(kind, bytes)?, formats::is_secret(&kinds)))
+        let mut clip = formats::read(kind, fetch(kind, MOST)?)?;
+        if let Clip::Text(text) = &mut clip {
+            for kind in formats::styles(&kinds) {
+                let bytes = fetch(kind, MOST_STYLES).unwrap_or_default();
+                text.add_styles(kind, bytes);
+            }
+        }
+        Some((clip, formats::is_secret(&kinds)))
     }
 
     /// Something else is on the clipboard, or nothing is.

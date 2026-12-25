@@ -1,7 +1,7 @@
 //! The pasteboard: what was copied, and what Oriel puts there.
 
 use super::with;
-use crate::{Clip, Message};
+use crate::{Clip, Message, Text};
 use block2::RcBlock;
 use objc2::{
     ClassType,
@@ -9,9 +9,9 @@ use objc2::{
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypePNG,
-    NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardURLReadingFileURLsOnlyKey,
-    NSPasteboardWriting, NSWorkspace,
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeHTML,
+    NSPasteboardTypePNG, NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+    NSPasteboardURLReadingFileURLsOnlyKey, NSPasteboardWriting, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSTimer, NSURL};
 use std::{cell::Cell, ptr::NonNull, rc::Rc};
@@ -75,7 +75,7 @@ fn read(pasteboard: &NSPasteboard) -> Option<Message> {
     let concealed = has(CONCEALED);
     let clip = files(pasteboard)
         .map(Clip::Files)
-        .or_else(|| text(pasteboard).map(Clip::Text))
+        .or_else(|| styled(pasteboard).map(Clip::Text))
         .or_else(|| image(pasteboard))?;
     let app = NSWorkspace::sharedWorkspace()
         .frontmostApplication()
@@ -113,6 +113,17 @@ pub(crate) fn text(pasteboard: &NSPasteboard) -> Option<String> {
         .map(|text| text.to_string())
 }
 
+/// The text on the pasteboard, with its formatting.
+fn styled(pasteboard: &NSPasteboard) -> Option<Text> {
+    let mut text = Text::from(text(pasteboard)?);
+    for kind in unsafe { [NSPasteboardTypeRTF, NSPasteboardTypeHTML] } {
+        if let Some(data) = pasteboard.dataForType(kind) {
+            text.add_styles(&kind.to_string(), data.to_vec());
+        }
+    }
+    Some(text)
+}
+
 /// The picture on the pasteboard, as PNG, if there is one.
 fn image(pasteboard: &NSPasteboard) -> Option<Clip> {
     let png = pasteboard.dataForType(unsafe { NSPasteboardTypePNG });
@@ -143,8 +154,12 @@ pub(crate) fn write(clip: &Clip) {
     pasteboard.clearContents();
     match clip {
         Clip::Text(text) => {
-            pasteboard
-                .setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+            for (kind, bytes) in &text.styled {
+                let data = NSData::with_bytes(bytes);
+                pasteboard.setData_forType(Some(&data), &NSString::from_str(kind));
+            }
+            let plain = NSString::from_str(&text.plain);
+            pasteboard.setString_forType(&plain, unsafe { NSPasteboardTypeString });
         }
         Clip::Image { png, .. } => {
             pasteboard.setData_forType(Some(&NSData::with_bytes(png)), unsafe {

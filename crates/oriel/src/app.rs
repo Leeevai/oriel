@@ -466,8 +466,9 @@ impl App {
             }
             Action::ShowPlayer => host.show_app(&self.state.media.app_id.clone()),
             Action::Copy(text) => {
-                host.copy(&Clip::Text(text.clone()));
-                self.copied(host, Clip::Text(text), None, false);
+                let clip = Clip::Text(text.into());
+                host.copy(&clip);
+                self.copied(host, clip, None, false);
             }
             Action::Paste => {
                 if let Some(text) = host.paste() {
@@ -799,7 +800,7 @@ impl App {
             return;
         }
         let content = match clip {
-            Clip::Text(text) => ClipContent::plain(text),
+            Clip::Text(text) => ClipContent::plain(text.plain),
             Clip::Image { png, width, height } => {
                 if !settings.images {
                     return;
@@ -1415,7 +1416,7 @@ mod tests {
 
         fn paste(&mut self) -> Option<String> {
             match &self.clipboard {
-                Some(Clip::Text(text)) => Some(text.clone()),
+                Some(Clip::Text(text)) => Some(text.plain.clone()),
                 _ => None,
             }
         }

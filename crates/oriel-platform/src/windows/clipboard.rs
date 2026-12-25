@@ -4,7 +4,7 @@
 //! what they only promised. So a thread of its own reads and writes it.
 
 use super::{com::Com, programs};
-use crate::{Clip, Message, Proxy};
+use crate::{Clip, MOST_STYLES, Message, Proxy, Text};
 use oriel_draw::{Picture, pixel};
 use std::{
     sync::mpsc::{Receiver, Sender, channel},
@@ -31,7 +31,7 @@ use windows::{
             WindowsAndMessaging::GetForegroundWindow,
         },
     },
-    core::{PCWSTR, w},
+    core::{HSTRING, PCWSTR, Param, w},
 };
 
 /// How long to leave the clipboard alone after something was copied. Many programs
@@ -43,6 +43,9 @@ const PAUSE: Duration = Duration::from_millis(10);
 /// How often that is tried when nobody waits for it, and when the panel does.
 const PATIENT: u32 = 100;
 const HURRIED: u32 = 5;
+
+/// The formats that have the formatting of text.
+const STYLES: [&str; 2] = ["Rich Text Format", "HTML Format"];
 
 /// What to do with the clipboard.
 enum Job {
@@ -141,7 +144,7 @@ fn read(window: HWND) -> Option<Message> {
     let concealed = open.is_secret();
     let files = || open.files().map(Clip::Files);
     let known = files()
-        .or_else(|| open.text().map(Clip::Text))
+        .or_else(|| open.styled().map(Clip::Text))
         .or_else(|| open.png());
     let bitmap = if known.is_none() { open.bitmap() } else { None };
     // Others can have it while the rest is done.
@@ -177,7 +180,7 @@ fn write(window: HWND, clip: &Clip) {
 }
 
 /// The number of a format that has a name.
-fn named(name: PCWSTR) -> u32 {
+fn named(name: impl Param<PCWSTR>) -> u32 {
     unsafe { RegisterClipboardFormatW(name) }
 }
 
@@ -247,6 +250,18 @@ impl Open {
             let units: Vec<u16> = units.take_while(|unit| *unit != 0).collect();
             (!units.is_empty()).then(|| String::from_utf16_lossy(&units))
         })
+    }
+
+    /// The text with its formatting.
+    fn styled(&self) -> Option<Text> {
+        let mut text = Text::from(self.text()?);
+        for kind in STYLES {
+            let bytes = self.get(named(&HSTRING::from(kind)), |bytes| {
+                (bytes.len() <= MOST_STYLES).then(|| bytes.to_vec())
+            });
+            text.add_styles(kind, bytes.unwrap_or_default());
+        }
+        Some(text)
     }
 
     fn files(&self) -> Option<Vec<String>> {
@@ -351,7 +366,13 @@ fn bitmap_file(copied: &[u8]) -> Option<Vec<u8>> {
 /// What goes on the clipboard, in the formats that programs look for.
 fn formats(clip: &Clip) -> Vec<(u32, Vec<u8>)> {
     match clip {
-        Clip::Text(text) => vec![(CF_UNICODETEXT.0.into(), wide(text))],
+        Clip::Text(text) => {
+            let styles = text.styled.iter();
+            let styles = styles.map(|(kind, bytes)| (named(&HSTRING::from(kind)), bytes.clone()));
+            // Those with more in them come first.
+            let plain = (CF_UNICODETEXT.0.into(), wide(&text.plain));
+            styles.chain([plain]).collect()
+        }
         Clip::Image { png, .. } => {
             let mut formats = vec![(named(w!("PNG")), png.clone())];
             formats.extend(pixels(png).map(|pixels| (CF_DIBV5.0.into(), pixels)));
@@ -495,8 +516,14 @@ mod tests {
         if Open::new(nobody, PATIENT).is_none() {
             return;
         }
-        write(nobody, &Clip::Text("line\nñ🎵".into()));
+        let mut words = Text::from("line\nñ🎵");
+        words.add_styles(STYLES[1], b"Version:0.9\r\n<b>line</b>".to_vec());
+        write(nobody, &Clip::Text(words.clone()));
         assert_eq!(text(nobody).as_deref(), Some("line\nñ🎵"));
+        let read = Open::new(nobody, PATIENT).unwrap().styled().unwrap();
+        // The system may add zeros at the end.
+        assert_eq!(read.plain, words.plain);
+        assert!(read.styled[0].1.starts_with(&words.styled[0].1));
         let png = picture().to_png();
         let (width, height) = (2, 2);
         let image = Clip::Image { png, width, height };

@@ -79,11 +79,48 @@ impl Default for Preferences {
     }
 }
 
+/// Text that was copied, and what it looks like.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Text {
+    /// The text alone.
+    pub plain: String,
+    /// The same with its formatting, in the types that this system has for that: the
+    /// name of each, and its bytes.
+    pub styled: Vec<(String, Vec<u8>)>,
+}
+
+/// Formatting with more bytes than this is not worth keeping.
+const MOST_STYLES: usize = 512 << 10;
+
+impl Text {
+    /// Adds the bytes of a type with formatting, unless there are too many.
+    fn add_styles(&mut self, kind: &str, bytes: Vec<u8>) {
+        if (1..=MOST_STYLES).contains(&bytes.len()) {
+            self.styled.push((kind.into(), bytes));
+        }
+    }
+}
+
+impl From<String> for Text {
+    fn from(plain: String) -> Self {
+        Self {
+            plain,
+            styled: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for Text {
+    fn from(plain: &str) -> Self {
+        plain.to_owned().into()
+    }
+}
+
 /// Something that can be on the clipboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Clip {
-    /// Plain text.
-    Text(String),
+    /// Text, with or without formatting.
+    Text(Text),
     /// A picture.
     Image {
         /// The picture as a PNG file.

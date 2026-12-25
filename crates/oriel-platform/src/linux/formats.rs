@@ -1,6 +1,6 @@
 //! What is copied or dragged, in the types that programs on Linux agreed on.
 
-use crate::Clip;
+use crate::{Clip, Text};
 use oriel_draw::Picture;
 use std::{
     borrow::Cow,
@@ -22,6 +22,8 @@ const TEXTS: [&str; 5] = [
     "STRING",
     "TEXT",
 ];
+/// Text with its formatting.
+const STYLES: [&str; 3] = ["text/html", "text/rtf", "application/rtf"];
 /// Pictures, from the best type to the worst.
 const PICTURES: [&str; 5] = [
     "image/png",
@@ -40,6 +42,11 @@ pub(crate) fn best(offered: &[&str]) -> Option<&'static str> {
 /// The best type for text, of those that are offered.
 pub(crate) fn best_text(offered: &[&str]) -> Option<&'static str> {
     TEXTS.iter().find(|kind| has(offered, kind)).copied()
+}
+
+/// The types with formatting, of those that are offered.
+pub(crate) fn styles(offered: &[&str]) -> impl Iterator<Item = &'static str> {
+    STYLES.into_iter().filter(|kind| has(offered, kind))
 }
 
 /// Whether what is offered is meant to be kept secret.
@@ -61,7 +68,7 @@ pub(crate) fn read(kind: &str, bytes: Vec<u8>) -> Option<Clip> {
         }
         // Browsers offer links this way.
         let link = links(&list).next()?.to_owned();
-        return Some(Clip::Text(link));
+        return Some(Clip::Text(link.into()));
     }
     if kind.starts_with("image/") {
         return picture(kind, bytes);
@@ -73,7 +80,7 @@ pub(crate) fn read(kind: &str, bytes: Vec<u8>) -> Option<Clip> {
         String::from_utf8_lossy(&bytes).into_owned()
     };
     let text = text.trim_end_matches('\0');
-    (!text.is_empty()).then(|| Clip::Text(text.to_owned()))
+    (!text.is_empty()).then(|| Clip::Text(text.into()))
 }
 
 fn picture(kind: &str, bytes: Vec<u8>) -> Option<Clip> {
@@ -106,9 +113,12 @@ fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// The types that something is offered in.
-pub(crate) fn offered(clip: &Clip) -> Vec<&'static str> {
+pub(crate) fn offered(clip: &Clip) -> Vec<&str> {
     match clip {
-        Clip::Text(_) => TEXTS.to_vec(),
+        Clip::Text(Text { styled, .. }) => {
+            let styles = styled.iter().map(|(kind, _)| kind.as_str());
+            styles.chain(TEXTS).collect()
+        }
         Clip::Image { .. } => vec!["image/png"],
         Clip::Files(_) => [FILES, COPIED_FILES].into_iter().chain(TEXTS).collect(),
     }
@@ -128,11 +138,15 @@ pub(crate) fn write<'a>(clip: &'a Clip, kind: &str) -> Option<Cow<'a, [u8]>> {
             text(format!("copy\n{}", uris(paths, "\n").trim_end()))
         }
         Clip::Files(paths) if TEXTS.contains(&kind) => text(paths.join("\n")),
-        Clip::Text(words) if kind == "STRING" => {
-            let bytes = words.chars().map(|c| u8::try_from(c).unwrap_or(b'?'));
+        Clip::Text(Text { plain, .. }) if kind == "STRING" => {
+            let bytes = plain.chars().map(|c| u8::try_from(c).unwrap_or(b'?'));
             Some(bytes.collect::<Vec<_>>().into())
         }
-        Clip::Text(words) if TEXTS.contains(&kind) => Some(words.as_bytes().into()),
+        Clip::Text(Text { plain, .. }) if TEXTS.contains(&kind) => Some(plain.as_bytes().into()),
+        Clip::Text(Text { styled, .. }) => {
+            let (_, bytes) = styled.iter().find(|(name, _)| name == kind)?;
+            Some(bytes.into())
+        }
         _ => None,
     }
 }
@@ -236,6 +250,8 @@ mod tests {
         assert_eq!(best(&["text/plain", FILES]), Some(FILES));
         assert_eq!(best(&["text/html"]), None);
         assert_eq!(best_text(&["image/png"]), None);
+        let styles: Vec<_> = styles(&["text/plain", "text/rtf", "text/html"]).collect();
+        assert_eq!(styles, ["text/html", "text/rtf"]);
         assert!(is_secret(&["text/plain", "x-kde-passwordManagerHint"]));
         assert!(!is_secret(&offered));
     }
@@ -272,6 +288,15 @@ mod tests {
             let bytes = write(&clip, best).unwrap().into_owned();
             assert_eq!(read(best, bytes), Some(clip));
         }
+        let mut text = Text::from("words");
+        text.add_styles("text/html", b"<b>words</b>".to_vec());
+        text.add_styles("text/rtf", Vec::new());
+        let styled = Clip::Text(text);
+        assert_eq!(offered(&styled)[..2], ["text/html", TEXTS[0]]);
+        let html = write(&styled, "text/html").unwrap();
+        assert_eq!(html.as_ref(), b"<b>words</b>");
+        assert_eq!(write(&styled, TEXTS[0]).unwrap().as_ref(), b"words");
+        assert!(write(&styled, "text/rtf").is_none());
         let files = Clip::Files(vec!["/a b".into(), "/c".into()]);
         let copied = write(&files, COPIED_FILES).unwrap();
         assert_eq!(copied.as_ref(), b"copy\nfile:///a%20b\nfile:///c");
