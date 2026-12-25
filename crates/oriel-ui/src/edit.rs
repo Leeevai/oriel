@@ -147,7 +147,9 @@ impl Editor {
         let Some(change) = self.past.pop() else {
             return false;
         };
-        text.replace_range(change.at..change.at + change.added.len(), &change.removed);
+        if !swap(text, change.at, &change.added, &change.removed) {
+            return self.forget();
+        }
         self.select(change.at..change.at + change.removed.len());
         self.future.push(change);
         true
@@ -158,10 +160,19 @@ impl Editor {
         let Some(change) = self.future.pop() else {
             return false;
         };
-        text.replace_range(change.at..change.at + change.removed.len(), &change.added);
+        if !swap(text, change.at, &change.removed, &change.added) {
+            return self.forget();
+        }
         self.place(change.at + change.added.len(), false);
         self.past.push(change);
         true
+    }
+
+    /// Forgets all changes, because the text is another one now.
+    fn forget(&mut self) -> bool {
+        self.past.clear();
+        self.future.clear();
+        false
     }
 
     fn remember(&mut self, change: Change) {
@@ -181,6 +192,17 @@ impl Editor {
         }
         self.past.push(change);
     }
+}
+
+/// Puts `new` in the place of `old`. Returns whether `old` was there: something
+/// else may have changed the text.
+fn swap(text: &mut String, at: usize, old: &str, new: &str) -> bool {
+    let range = at..at + old.len();
+    let there = text.get(range.clone()) == Some(old);
+    if there {
+        text.replace_range(range, new);
+    }
+    there
 }
 
 /// Where a motion leads from a position.
@@ -329,6 +351,24 @@ mod tests {
         assert!(editor.redo(&mut text) && editor.redo(&mut text));
         assert_eq!(show(&editor, &text), "hi you|");
         assert!(!editor.redo(&mut text));
+    }
+
+    #[test]
+    fn changes_of_another_text_are_forgotten() {
+        let mut editor = Editor::default();
+        let mut text = String::new();
+        editor.insert(&mut text, "searching");
+        // Escape empties the field without the editor.
+        text.clear();
+        editor.fit(&text);
+        assert!(!editor.undo(&mut text) && !editor.redo(&mut text));
+        assert_eq!(show(&editor, &text), "|");
+        editor.insert(&mut text, "é");
+        editor.undo(&mut text);
+        text.push('ü');
+        editor.fit(&text);
+        assert!(editor.redo(&mut text), "it still fits in");
+        assert_eq!(text, "éü");
     }
 
     #[test]
