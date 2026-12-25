@@ -1,0 +1,13 @@
+[package]
+name = "oriel-platform"
+description = "What the window system does for Oriel, on every system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+oriel-core = { workspace = true }
+oriel-draw = { workspace = true }
+oriel-ui = { workspace = true }

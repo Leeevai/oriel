@@ -26,8 +26,8 @@ Low memory is a hard requirement, so the interface is drawn natively.
 | --- | --- | --- |
 | `oriel-core` | Models and logic, no I/O | written |
 | `oriel-draw` | Canvas, text, icons and effects | written |
-| `oriel-ui` | Widgets and panels, a pure function of state and input | planned |
-| `oriel-platform` | Window, media, clipboard, stats and sharing per system | planned |
+| `oriel-ui` | Widgets and panels, a pure function of state and input | written |
+| `oriel-platform` | Window, media, clipboard, stats and sharing per system | started |
 | `oriel-nowplaying` | macOS library that reads now-playing data | planned |
 | `oriel` | The program that ties them together | planned |
 

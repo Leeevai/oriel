@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/oriel-core", "crates/oriel-draw", "crates/oriel-ui", "xtask"]
+members = [
+    "crates/oriel-core",
+    "crates/oriel-draw",
+    "crates/oriel-platform",
+    "crates/oriel-ui",
+    "xtask",
+]
 
 [workspace.package]
 version = "0.1.0"
