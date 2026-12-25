@@ -76,6 +76,45 @@ impl Path {
         self
     }
 
+    /// Draws a smooth curve through `points`, from left to right. Between two
+    /// points it never goes above or below them, so a graph does not show
+    /// values that were not there.
+    pub fn smooth_through(&mut self, points: &[Point]) -> &mut Self {
+        let Some(&first) = points.first() else {
+            return self;
+        };
+        if self.commands.is_empty() {
+            self.move_to(first)
+        } else {
+            self.line_to(first)
+        };
+        let slope = |a: Point, b: Point| (b.y - a.y) / (b.x - a.x).max(f32::EPSILON);
+        // The direction at each point: flat at peaks, the mean slope elsewhere.
+        let tangent = |i: usize| {
+            let before = (i > 0).then(|| slope(points[i - 1], points[i]));
+            let after = points.get(i + 1).map(|&next| slope(points[i], next));
+            match (before, after) {
+                (Some(a), Some(b)) if a * b > 0.0 => 2.0 * a * b / (a + b),
+                (Some(_), Some(_)) => 0.0,
+                (Some(only), None) | (None, Some(only)) => only,
+                (None, None) => 0.0,
+            }
+        };
+        let mut leaving = tangent(0);
+        for (i, pair) in points.windows(2).enumerate() {
+            let (from, to) = (pair[0], pair[1]);
+            let third = (to.x - from.x) / 3.0;
+            let arriving = tangent(i + 1);
+            self.curve_to(
+                Point::new(from.x + third, from.y + leaving * third),
+                Point::new(to.x - third, to.y - arriving * third),
+                to,
+            );
+            leaving = arriving;
+        }
+        self
+    }
+
     /// Writes how much of every pixel is covered to `mask`, for the pixels the
     /// path shares with `clip`, and returns which pixels those are.
     pub(crate) fn cover(
@@ -161,5 +200,43 @@ mod tests {
         let (place, covered) = area(&path, Style::default(), PAGE);
         assert_eq!(place, PxRect::new(50, 20, 80, 50));
         assert!((covered - 706.9).abs() < 4.0, "{covered}");
+    }
+
+    #[test]
+    fn smooth_curves_stay_between_their_points() {
+        let heights = [90.0, 90.0, 10.0, 10.0, 60.0, 90.0];
+        let points: Vec<_> = heights
+            .iter()
+            .enumerate()
+            .map(|(i, &y)| Point::new(i as f32 * 20.0, y))
+            .collect();
+        let mut path = Path::new();
+        path.smooth_through(&points);
+        assert_eq!(path.commands.len(), points.len());
+        for (command, pair) in path.commands[1..].iter().zip(points.windows(2)) {
+            let Command::CurveTo(first, second, end) = command else {
+                panic!("{command:?}")
+            };
+            let (low, high) = (pair[0].y.min(pair[1].y), pair[0].y.max(pair[1].y));
+            assert_eq!((end.x, end.y), (pair[1].x, pair[1].y));
+            for y in [first.y, second.y] {
+                assert!(
+                    (low - 0.01..=high + 0.01).contains(&y),
+                    "{y} between {low} and {high}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn smooth_curves_need_no_points() {
+        assert!(Path::new().smooth_through(&[]).commands.is_empty());
+        assert_eq!(
+            Path::new()
+                .smooth_through(&[Point::new(1.0, 2.0)])
+                .commands
+                .len(),
+            1
+        );
     }
 }
