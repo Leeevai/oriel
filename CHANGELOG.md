@@ -6,6 +6,40 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
+### Changed
+
+- Dates and times are worked out by [jiff](https://github.com/BurntSushi/jiff), since the
+  authors of chrono have given it up. How far clocks are ahead of UTC comes from the system.
+- On macOS, what you copied last is in the clipboard history as soon as you open it. Before,
+  that could take a second.
+- On macOS, copies that a program makes by itself are not kept, and neither are those with
+  the marks that 1Password, KeeWeb, TextExpander, TypeIt4Me and Typinator have of their own.
+- Apple has announced that macOS will ask before programs read what others copied. When it
+  does, Oriel reads every copy once, so that there is one question and not several.
+- On macOS, documents on the shelf look like pages, as in the Finder. Before, they were
+  white squares, which had no edge with light themes.
+- Pictures in the clipboard history and on the shelf have an edge that is hardly to be seen,
+  so that a white screenshot can be told from a white panel.
+
+### Fixed
+
+- Counters read years with two digits as they are meant. `Trip 14.2.27` waited for the year
+  27, which is long over.
+- The numbers of weeks are the same as in other calendars where weeks begin on Sunday or
+  Saturday. In 2026, they were one too low.
+- On macOS, the clipboard history no longer misses a copy that takes a program a moment, as
+  a large picture can. A password that is only marked as one a moment later is skipped, too.
+- On macOS, the time is right as soon as you are in another time zone. That could take half
+  a minute.
+- On Windows and Linux, the keys on the welcome page fit in their place, and the settings
+  say tray icon instead of menu bar icon.
+- The mark for keys that something else has no longer covers long combinations.
+- After an update from version 0.1.0 or 0.2.0, the settings file only has what you changed
+  right away. Before, that took the first change.
+- The command that installs Oriel tries again when a download fails.
+
 ## [0.2.1] - 2026-12-25
 
 ### Changed
@@ -75,7 +109,8 @@ Wayland or X11.
 - **Commands**, such as `oriel toggle` and `oriel timer tea 4 min`, for scripts and for the
   shortcuts of a desktop.
 
-[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Leeevai/oriel/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Leeevai/oriel/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Leeevai/oriel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Leeevai/oriel/releases/tag/v0.1.0
