@@ -102,6 +102,10 @@ impl Choice<'_> {
             }
         }
         let link = is_link(text).then(|| Hit::Link(with_scheme(text)));
+        let (link, file) = match is_file(text) {
+            true => (None, link),
+            false => (link, None),
+        };
         hits.extend(link);
         if kind::is_email(text) {
             hits.push(Hit::Mail(text.trim_start_matches("mailto:").into()));
@@ -113,6 +117,7 @@ impl Choice<'_> {
         }
         hits.truncate(MOST - 2);
         hits.extend(search(self.settings.engine, text));
+        hits.extend(file);
         hits.extend(translate.map(|words| Hit::Translate(words.into())));
         hits
     }
@@ -279,10 +284,32 @@ fn search(engine: Engine, words: &str) -> Option<Hit> {
 /// Whether a browser can open this. A host alone is enough here, as it is in the
 /// address bar of a browser.
 fn is_link(text: &str) -> bool {
+    // No website has a name that ends like this.
+    const FILES: &[&str] = &[
+        "avi", "bak", "bat", "conf", "cpp", "css", "csv", "dll", "dmg", "doc", "docx", "epub",
+        "exe", "gif", "gz", "html", "ini", "iso", "jpeg", "jpg", "js", "json", "jsx", "key",
+        "lock", "log", "mkv", "pdf", "php", "plist", "png", "ppt", "pptx", "rar", "rtf", "sql",
+        "svg", "swift", "tar", "toml", "ts", "tsx", "txt", "xls", "xlsx", "yaml",
+    ];
     let host = host(text);
+    let ending = host.rsplit('.').next().unwrap_or_default().to_lowercase();
+    if FILES.contains(&&*ending) {
+        return false;
+    }
     let own = host == "localhost" && text != host || is_address(host);
     let bare = !text.contains(char::is_whitespace) && (kind::is_host(host) || own);
     bare || Kind::of_text(text) == Kind::Link
+}
+
+/// Whether this is the name of a file, and hardly ever a website: `main.rs` is, but
+/// `www.example.rs` is not.
+fn is_file(text: &str) -> bool {
+    // These are the endings of websites, too.
+    const FILES: [&str; 6] = ["md", "mov", "py", "rs", "sh", "zip"];
+    let ending = text
+        .split_once('.')
+        .map(|(_, ending)| ending.to_lowercase());
+    ending.is_some_and(|ending| FILES.contains(&&*ending))
 }
 
 /// The name of the computer that a link without a scheme begins with.
@@ -503,6 +530,19 @@ mod tests {
         }
         for text in ["192.168.1", "1.2.3.400", "1.2.3.4.5"] {
             assert!(plain(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn names_of_files_are_no_websites() {
+        for name in ["main.rs", "README.md", "install.sh"] {
+            let found = found(name, |_, _| ());
+            assert!(found[0].starts_with("Google"), "{name}");
+            assert_eq!(found[1..], [format!("https://{name}")], "it could be one");
+        }
+        assert!(plain("photo.png").is_empty() && plain("jquery.min.js").is_empty());
+        for site in ["www.example.rs", "example.rs/a", "example.org"] {
+            assert_eq!(plain(site), [format!("https://{site}")]);
         }
     }
 

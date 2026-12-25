@@ -131,6 +131,8 @@ Versioning](https://semver.org/).
 - On the home page, the time of an event that is on or begins soon has the accent colour.
 - When the camera is not allowed, the mirror says in which settings you can change that.
 - With large text in a narrow panel, the stats leave out graphs that would only be a blot.
+- Names of files such as `main.rs` and `photo.png` start a search in the launcher. Before,
+  <kbd>Enter</kbd> led to a website that is not there.
 
 ## [0.2.2] - 2026-12-25
 
