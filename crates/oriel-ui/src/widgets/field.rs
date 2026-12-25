@@ -44,6 +44,8 @@ pub struct Edited {
 pub(crate) struct Editing {
     id: Id,
     editor: Editor,
+    /// What is being composed at the cursor.
+    composing: String,
     /// How far a single line is moved to the left.
     scrolled: f32,
     /// Where the cursor wants to be when it moves up and down.
@@ -59,11 +61,18 @@ impl Editing {
         Self {
             id,
             editor: Editor::at_end(text),
+            composing: String::new(),
             scrolled: 0.0,
             column: None,
             touched: now,
             laid_out: None,
         }
+    }
+
+    /// The text with what is being composed in it.
+    fn shown(&self, text: &str) -> String {
+        let (before, after) = text.split_at(self.editor.cursor());
+        [before, &self.composing, after].concat()
     }
 
     /// Lays out the text, or takes it from the last time.
@@ -75,6 +84,8 @@ impl Editing {
         width: Option<f32>,
     ) -> (Id, Paragraph) {
         let scale = ui.canvas.scale();
+        let shown = self.shown(text);
+        let text = shown.as_str();
         let key = Id::new((
             text,
             [style.size, width.unwrap_or(-1.0), scale].map(f32::to_bits),
@@ -90,7 +101,7 @@ impl Editing {
 
     /// Where the cursor is drawn in the laid out text.
     fn cursor(&self, paragraph: &Paragraph) -> Rect {
-        paragraph.cursor(self.editor.cursor())
+        paragraph.cursor(self.editor.cursor() + self.composing.len())
     }
 }
 
@@ -143,6 +154,10 @@ impl Ui<'_> {
         }
         let style = look.text(field.size).lines(if field.lines { 0 } else { 1 });
         let empty = text.is_empty();
+        let empty = empty
+            && editing
+                .as_ref()
+                .is_none_or(|editing| editing.composing.is_empty());
         if empty {
             let hint = TextStyle {
                 color: look.faint,
@@ -317,7 +332,12 @@ impl Ui<'_> {
                     new.replace(char::is_control, " ")
                 };
                 editing.editor.insert(&mut changed, &new);
+                editing.composing.clear();
                 editing.column = None;
+                true
+            }
+            Event::Composing(new) => {
+                editing.composing.clone_from(new);
                 true
             }
             Event::Key {
@@ -384,6 +404,16 @@ impl Ui<'_> {
         for mark in paragraph.marks(selection) {
             self.canvas
                 .rect(mark.shifted(origin.x, origin.y), look.accent.faded(0.38));
+        }
+        let start = editing.editor.cursor();
+        for mark in paragraph.marks(start..start + editing.composing.len()) {
+            let line = Rect {
+                y: mark.bottom() - 1.0,
+                h: 1.0,
+                ..mark
+            };
+            self.canvas
+                .rect(line.shifted(origin.x, origin.y), look.text);
         }
         self.canvas.paragraph(origin, paragraph, look.text);
         let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
@@ -556,5 +586,16 @@ mod tests {
         assert!(bench.memory.editing.as_ref().unwrap().scrolled > 100.0);
         let (_, bench) = after(false, long, vec![key(Key::End), key(Key::Home)]);
         assert_eq!(bench.memory.editing.as_ref().unwrap().scrolled, 0.0);
+    }
+
+    #[test]
+    fn composed_text_is_shown_but_not_part_of_the_text() {
+        let (text, bench) = after(false, "ab", vec![Event::Composing("ni".into())]);
+        assert_eq!(text, "ab");
+        assert_eq!(bench.memory.editing.as_ref().unwrap().shown("ab"), "abni");
+        let events = vec![Event::Composing("ni".into()), Event::Typed("你".into())];
+        let (text, bench) = after(false, "ab", events);
+        assert_eq!(text, "ab你");
+        assert_eq!(bench.memory.editing.as_ref().unwrap().shown(&text), "ab你");
     }
 }
