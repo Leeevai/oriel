@@ -336,28 +336,26 @@ impl Shell {
         areas
     }
 
-    /// The areas to paint, in pixels of the window.
+    /// The areas to paint, in pixels of the window. What is on them does not have to
+    /// be painted again until it asks for that.
     fn damage(&mut self, bounds: PxRect, window: Rect, scale: f32, now: f64) -> Vec<PxRect> {
-        // Frames may come a little early.
-        let due = self
-            .memory
-            .wakes
-            .iter()
-            .filter(|(time, _)| *time <= now + 0.004);
-        let areas = due
-            .map(|(_, area)| *area)
-            .chain(self.memory.dirty.drain(..));
-        let mut merged: Vec<PxRect> = Vec::new();
-        for area in areas {
+        let pixels = |area: Rect| {
             let area = area.shifted(-window.x, -window.y);
             let edge = |at: f32| (at * scale).clamp(-1e6, 1e6);
-            let mut area = PxRect::new(
+            PxRect::new(
                 edge(area.x).floor() as i32,
                 edge(area.y).floor() as i32,
                 edge(area.right()).ceil() as i32,
                 edge(area.bottom()).ceil() as i32,
             )
-            .intersect(bounds);
+            .intersect(bounds)
+        };
+        let Memory { wakes, dirty, .. } = &mut self.memory;
+        // Frames may come a little early.
+        let due = wakes.iter().filter(|(time, _)| *time <= now + 0.004);
+        let areas = due.map(|(_, area)| *area).chain(dirty.drain(..));
+        let mut merged: Vec<PxRect> = Vec::new();
+        for mut area in areas.map(pixels) {
             if area.is_empty() {
                 continue;
             }
@@ -370,6 +368,12 @@ impl Shell {
             }
             merged.push(area);
         }
+        // Something else may be painted before the time of the others comes. They still
+        // have to be in time, unless nobody can see them.
+        wakes.retain(|(_, area)| {
+            let area = pixels(*area);
+            !area.is_empty() && !merged.iter().any(|painted| painted.intersect(area) == area)
+        });
         merged
     }
 
@@ -569,6 +573,91 @@ mod tests {
             };
             self.state.cover = color.map(cover);
             self.shell.handle(&self.state, None, self.now);
+        }
+    }
+
+    /// Two desks on which the same happens. On the second one, everything is painted
+    /// for every frame.
+    struct Pair([Desk; 2]);
+
+    impl Pair {
+        fn new(prepare: fn(&mut Desk)) -> Self {
+            Self([0; 2].map(|_| {
+                let mut desk = Desk::new(Settings::default());
+                prepare(&mut desk);
+                desk
+            }))
+        }
+
+        /// Lets a tenth of a second pass while the pointer moves from side to side at
+        /// `y`. Returns how many pixels were not up to date at most.
+        fn pass(&mut self, y: f32) -> usize {
+            let mut most = 0;
+            for step in 0..6_u8 {
+                for desk in &mut self.0 {
+                    let after = 1.0 / 60.0;
+                    desk.now += after;
+                    let unix = 1_790_000_000_000 + (desk.now * 1000.0) as u64;
+                    desk.state.set_time(unix, 0);
+                    desk.point(500.0 + f32::from(step), y);
+                }
+                let [usual, whole] = &mut self.0;
+                if usual.shell.next_wake().is_some_and(|at| at <= usual.now) {
+                    usual.paint();
+                }
+                whole.target = Pixmap::new(0, 0);
+                whole.paint();
+                assert_eq!(usual.target.bounds(), whole.target.bounds());
+                let far = |(one, other): (&u32, &u32)| {
+                    let parts = |color: &u32| color.to_le_bytes();
+                    let pairs = parts(one).into_iter().zip(parts(other));
+                    pairs.map(|(a, b)| a.abs_diff(b)).max() > Some(100)
+                };
+                let pixels = usual.target.pixels().iter().zip(whole.target.pixels());
+                most = most.max(pixels.filter(|pair| far(*pair)).count());
+            }
+            most
+        }
+    }
+
+    #[test]
+    fn events_do_not_tear_the_panel_while_it_moves() {
+        let mut pair = Pair::new(|desk| {
+            desk.play(Some(0xFFFF_0000));
+            desk.show(Page::Home);
+        });
+        for step in 0..6 {
+            let stale = pair.pass(12.0);
+            assert!(stale < 20, "{stale} pixels, step {step}");
+        }
+    }
+
+    #[test]
+    fn a_timer_goes_on_while_other_things_move() {
+        let mut pair = Pair::new(|desk| {
+            desk.play(Some(0xFFFF_0000));
+            desk.state.media.playing = true;
+            desk.state.set_time(1_790_000_050_000, 0);
+            let (name, length) = (String::new(), 5_000);
+            let add = oriel_core::timers::Command::Add { name, length };
+            let plan = oriel_core::timers::Plan::new(&desk.state.settings.timers);
+            let unix = desk.state.unix;
+            desk.state.timers.obey(add, unix, &plan);
+        });
+        pair.pass(300.0);
+        for step in 0..25 {
+            let stale = pair.pass(300.0);
+            assert!(
+                stale < 5,
+                "{stale} pixels beside the screen's edge, step {step}"
+            );
+        }
+        for desk in &mut pair.0 {
+            desk.show(Page::Timers);
+        }
+        for step in 0..15 {
+            let stale = pair.pass(120.0);
+            assert!(stale < 20, "{stale} pixels on the page, step {step}");
         }
     }
 

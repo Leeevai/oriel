@@ -52,7 +52,8 @@ pub struct Memory {
     pub(crate) light: backdrop::Kept,
     /// The last text with several lines that was shown without a cursor.
     pub(crate) marked: Option<Marked>,
-    /// Areas that have to be painted again at some time.
+    /// Areas that have to be painted again at some time. They stay until that has
+    /// happened, whatever else is painted or takes place before.
     pub(crate) wakes: Vec<(f64, Rect)>,
     pub(crate) pointer: Option<Point>,
     /// The shape the pointer should have.
@@ -182,7 +183,6 @@ impl<'a> Ui<'a> {
             Some(Event::Left) => memory.pointer = None,
             _ => {}
         }
-        memory.wakes.clear();
         memory.shape = Pointer::Arrow;
         memory.tip = None;
         if !painting {
@@ -232,14 +232,20 @@ impl<'a> Ui<'a> {
         self.memory.dirty_all();
     }
 
-    /// Asks for an area to be painted again at some time. Every pass has to ask
-    /// for all of these. So if something repeats, take the next one of fixed
-    /// times: counted from now, it would never come while events do.
+    /// Asks for an area to be painted again at some time. Whatever is painted has to
+    /// ask again.
     pub fn redraw_at(&mut self, time: f64, area: Rect) {
         // One that is over, if only by a rounding error, would be over again and
         // again.
         let time = time.max(self.now + 0.001);
-        self.memory.wakes.push((time, area.inset(-3.0)));
+        let area = area.inset(-3.0);
+        // Every event leads here once more. What was asked for first still counts.
+        let wakes = &mut self.memory.wakes;
+        let known = |(at, other): &(f64, Rect)| *at <= time && other.encloses(area);
+        if !wakes.iter().any(known) {
+            wakes.retain(|(at, other)| *at < time || !area.encloses(*other));
+            wakes.push((time, area));
+        }
     }
 
     /// Runs `content` so that nothing of it shows outside `area`.
@@ -554,6 +560,25 @@ mod tests {
         });
         let now = bench.now;
         assert!(bench.memory.wakes.iter().all(|(time, _)| *time > now));
+    }
+
+    #[test]
+    fn what_is_painted_earlier_anyway_is_not_asked_for_twice() {
+        let mut bench = Bench::new(100, 40);
+        let now = bench.now;
+        let inner = LEFT.inset(5.0);
+        bench.paint(|ui| {
+            for (time, area) in [(3.0, inner), (2.0, LEFT), (4.0, inner), (1.0, inner)] {
+                ui.redraw_at(now + time, area);
+            }
+        });
+        let times = |bench: &Bench| {
+            let wakes = bench.memory.wakes.iter();
+            wakes.map(|(time, _)| time - now).collect::<Vec<_>>()
+        };
+        assert_eq!(times(&bench), [2.0, 1.0]);
+        bench.send(Event::Left, |ui| ui.redraw_at(now + 9.0, LEFT));
+        assert_eq!(times(&bench), [2.0, 1.0], "an event puts nothing off");
     }
 
     #[test]
