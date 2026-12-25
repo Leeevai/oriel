@@ -64,13 +64,9 @@ impl Ui<'_> {
             left * left * (3.0 - 2.0 * left)
         };
         if late(self.now()) > 0.0 {
-            if self.is_painting() {
-                let way = series.way(area);
-                let next = next_frame(self.now(), series.since + seconds, |now| late(now) * way);
-                self.redraw_at(next, area);
-            } else {
-                self.redraw(area);
-            }
+            let way = series.way(area);
+            let next = next_frame(self.now(), series.since + seconds, |now| late(now) * way);
+            self.redraw_at(next, area);
         }
         let late = late(self.now());
         match series.style {

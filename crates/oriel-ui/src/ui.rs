@@ -376,8 +376,8 @@ impl<'a> Ui<'a> {
         let known = self.memory.tweens.get(&id).map(|(tween, _)| *tween);
         let mut tween = known.unwrap_or(Tween::resting(start));
         if !self.painting {
-            // Moving starts, or goes on, with the next frame.
-            if tween.target() != target || !tween.is_done(now) {
+            // Moving starts with the next frame. Once it has, it asks for the others.
+            if tween.target() != target {
                 self.redraw(area);
             }
             return tween.at(now);
