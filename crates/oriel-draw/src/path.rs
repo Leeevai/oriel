@@ -10,8 +10,17 @@ pub struct Path {
     commands: Vec<Command>,
 }
 
+/// The rasterizer counts in small whole numbers, which overflow far outside of
+/// any screen, or with a number that is none.
 fn vector(point: Point) -> Vector {
-    Vector::new(point.x, point.y)
+    let safe = |value: f32| {
+        if value.is_nan() {
+            0.0
+        } else {
+            value.clamp(-1e5, 1e5)
+        }
+    };
+    Vector::new(safe(point.x), safe(point.y))
 }
 
 impl Path {
@@ -181,6 +190,18 @@ mod tests {
     }
 
     const PAGE: PxRect = PxRect::new(0, 0, 100, 100);
+
+    #[test]
+    fn impossible_points_are_harmless() {
+        for far in [f32::NAN, f32::INFINITY, -1e30] {
+            let mut path = Path::new();
+            path.smooth_through(&[Point::new(0.0, 5.0), Point::new(9.0, far)])
+                .line_to(Point::new(far, far))
+                .close();
+            area(&path, Style::default(), PAGE);
+            area(&path, Style::Stroke(zeno::Stroke::new(2.0)), PAGE);
+        }
+    }
 
     fn triangle() -> Path {
         let mut path = Path::new();
