@@ -31,24 +31,32 @@ pub fn clock(hour: u32, minute: u32, twelve: bool) -> String {
 
 const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
 
-/// Formats a byte count with a binary unit, e.g. `1.5 GB`.
-///
-/// Values under one kilobyte show no decimals; larger values show one
-/// decimal unless the number is three digits or more.
+/// Formats an amount of memory, where 1 GB is 1024 MB, e.g. `1.5 GB`.
 pub fn bytes(count: u64) -> String {
+    size(count, 1024.0)
+}
+
+/// Formats the size of a file or a disk the way the file manager of this system
+/// does. On Windows 1 GB is 1024 MB, and 1000 MB elsewhere.
+pub fn file_size(count: u64) -> String {
+    size(count, if cfg!(windows) { 1024.0 } else { 1000.0 })
+}
+
+/// Numbers with less than three digits get a decimal, unless it would be zero.
+fn size(count: u64, step: f64) -> String {
     let mut value = count as f64;
     let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
+    while value >= step && unit < UNITS.len() - 1 {
+        value /= step;
         unit += 1;
     }
-    if unit == 0 {
-        format!("{count} B")
-    } else if value >= 100.0 {
-        format!("{value:.0} {}", UNITS[unit])
+    let digits = if value >= 100.0 {
+        format!("{value:.0}")
     } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
+        format!("{value:.1}")
+    };
+    let digits = digits.strip_suffix(".0").unwrap_or(&digits);
+    format!("{digits} {}", UNITS[unit])
 }
 
 /// Formats a transfer rate in bytes per second, e.g. `2.3 MB/s`.
@@ -97,6 +105,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn files_have_the_size_the_file_manager_says() {
+        let (disk, photo) = if cfg!(windows) {
+            ("927 GB", "2.3 MB")
+        } else {
+            ("995 GB", "2.4 MB")
+        };
+        assert_eq!(file_size(995_000_000_000), disk);
+        assert_eq!(file_size(2_418_000), photo);
+        assert_eq!(file_size(12), "12 B");
+    }
+
+    #[test]
     fn ago_is_said_the_way_people_say_it() {
         let now = 10_000_000_000;
         assert_eq!(ago(now - 10_000, now), "now");
@@ -142,11 +162,12 @@ mod tests {
     fn bytes_picks_the_right_unit() {
         assert_eq!(bytes(0), "0 B");
         assert_eq!(bytes(1023), "1023 B");
-        assert_eq!(bytes(1024), "1.0 KB");
+        assert_eq!(bytes(1024), "1 KB");
         assert_eq!(bytes(1536), "1.5 KB");
-        assert_eq!(bytes(5 * 1024 * 1024), "5.0 MB");
+        assert_eq!(bytes(5 * 1024 * 1024), "5 MB");
         assert_eq!(bytes(570 * 1024 * 1024 * 1024), "570 GB");
-        assert_eq!(bytes(2 * 1024 * 1024 * 1024 * 1024), "2.0 TB");
+        assert_eq!(bytes(2 * 1024 * 1024 * 1024 * 1024), "2 TB");
+        assert_eq!(bytes(u64::MAX), "16384 PB");
     }
 
     #[test]

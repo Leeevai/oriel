@@ -166,7 +166,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     let size = if item.is_dir {
         String::from("Folder")
     } else {
-        format::bytes(item.size)
+        format::file_size(item.size)
     };
     ui.text(inside, &size, &look.dim(10.0).align(Align::Center));
     if response.hovered {

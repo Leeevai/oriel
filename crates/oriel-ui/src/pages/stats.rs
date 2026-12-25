@@ -101,8 +101,8 @@ fn disks(ui: &mut Ui, area: Rect, disks: &[DiskInfo]) {
         ui.text(label, name, &look.text(11.5));
         let free = format!(
             "{} free of {}",
-            format::bytes(disk.available),
-            format::bytes(disk.total)
+            format::file_size(disk.available),
+            format::file_size(disk.total)
         );
         let style = look.dim(10.5).digits().align(Align::Right);
         let width = ui.canvas.measure(&free, &style, 220.0).w + 4.0;
