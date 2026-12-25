@@ -1,5 +1,7 @@
 //! The buffer everything is drawn into.
 
+use image::ImageEncoder as _;
+
 use crate::PxRect;
 
 /// Premultiplied `0xAARRGGBB` pixels, row by row from the top.
@@ -79,6 +81,21 @@ impl Pixmap {
         self.pixels.clear();
         self.pixels.resize(width * height, 0);
     }
+
+    /// Encodes the buffer as a PNG image.
+    pub fn to_png(&self) -> Vec<u8> {
+        let mut rgba = Vec::with_capacity(self.pixels.len() * 4);
+        for &pixel in &self.pixels {
+            let color = crate::pixel::unpack(pixel);
+            rgba.extend([color.r, color.g, color.b, color.a]);
+        }
+        let mut png = Vec::new();
+        let (width, height) = (self.width as u32, self.height as u32);
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(&rgba, width, height, image::ExtendedColorType::Rgba8)
+            .expect("a vector accepts every write");
+        png
+    }
 }
 
 #[cfg(test)]
@@ -111,5 +128,13 @@ mod tests {
     #[should_panic(expected = "a 2 by 2 buffer")]
     fn refuses_the_wrong_number_of_pixels() {
         Pixmap::from_pixels(2, 2, vec![0; 3]);
+    }
+
+    #[test]
+    fn png_has_straight_alpha() {
+        let map = Pixmap::from_pixels(2, 1, vec![0xFF01_0203, 0x8080_0000]);
+        let decoded = image::load_from_memory(&map.to_png()).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (2, 1));
+        assert_eq!(decoded.into_raw(), [1, 2, 3, 255, 255, 0, 0, 128]);
     }
 }
