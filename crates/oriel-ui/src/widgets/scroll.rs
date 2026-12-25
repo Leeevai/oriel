@@ -1,11 +1,13 @@
 //! Content that is larger than its area.
 
-use crate::{Event, Id, Ui, motion::FRAME};
+use crate::{Event, Id, Key, Modifiers, Ui, motion::FRAME};
 use oriel_draw::{Edges, Point, Rect};
 use std::hash::Hash;
 
 /// How much is shown next to what the keyboard went to. Any row is less than that.
 const NEXT: f32 = 48.0;
+/// How far an arrow key scrolls.
+const LINE: f32 = 44.0;
 /// How far content fades at an edge where it goes on. That is about a row, so that also
 /// one that ends right there says so.
 const FADE: f32 = 36.0;
@@ -24,6 +26,16 @@ pub(crate) struct Scroll {
     moved: f64,
     /// Where the bar was grabbed, from its top.
     grab: Option<f32>,
+}
+
+/// What a key would scroll.
+pub(crate) struct Offer {
+    id: Id,
+    area: Rect,
+    by: f32,
+    furthest: f32,
+    /// Whether the keyboard acts on something in it.
+    keyed: bool,
 }
 
 /// Which way content goes on.
@@ -120,11 +132,13 @@ impl Ui<'_> {
         // The keyboard can be ahead of what is on its way into sight.
         let ahead = NEXT + (scroll.target - scroll.offset).abs();
         let reach = std::mem::replace(&mut self.reach, ahead);
-        let result = self.clipped(area, |ui| {
-            if furthest > 0.0 {
-                ui.canvas.fade_edges(area, edges);
-            }
-            content(ui, whole)
+        let (result, keyed) = self.with_keys(|ui| {
+            ui.clipped(area, |ui| {
+                if furthest > 0.0 {
+                    ui.canvas.fade_edges(area, edges);
+                }
+                content(ui, whole)
+            })
         });
         self.reach = reach;
         if let (false, Some(at)) = (known, self.memory.arrival) {
@@ -167,6 +181,7 @@ impl Ui<'_> {
             }
         }
         if furthest > 0.0 {
+            self.offer_keys(way, id, area, furthest, keyed);
             self.scroll_bar(way, id, area, length, &mut scroll);
         }
         self.memory.scrolls.insert(id, scroll);
@@ -232,6 +247,60 @@ impl Ui<'_> {
             };
             let color = self.look.text.faded(0.38 * seen);
             self.canvas.rounded(bar, width / 2.0, color);
+        }
+    }
+
+    /// Notes what the arrow keys and their neighbours would scroll, if nothing else
+    /// wants them. `keyed` is whether the keyboard acts on something in it.
+    fn offer_keys(&mut self, way: Way, id: Id, area: Rect, furthest: f32, keyed: bool) {
+        let Some(Event::Key { key, held }) = self.event else {
+            return;
+        };
+        if held != Modifiers::default() {
+            return;
+        }
+        let room = match way {
+            Way::Down => area.h,
+            Way::Across => area.w,
+        };
+        // Some of what was seen before stays there.
+        let page = (room - 2.0 * fade(room)).max(LINE);
+        let by = match (key, way) {
+            (Key::Up, Way::Down) | (Key::Left, Way::Across) => -LINE,
+            (Key::Down, Way::Down) | (Key::Right, Way::Across) => LINE,
+            (Key::PageUp, _) => -page,
+            (Key::PageDown, _) => page,
+            (Key::Home, _) => -furthest,
+            (Key::End, _) => furthest,
+            _ => return,
+        };
+        // What the keyboard is in comes first, and otherwise what is largest.
+        let better = self.offer.as_ref().is_none_or(|other| {
+            let larger = area.w * area.h > other.area.w * other.area.h;
+            !other.keyed && (keyed || larger)
+        });
+        if better {
+            self.offer = Some(Offer {
+                id,
+                area,
+                by,
+                furthest,
+                keyed,
+            });
+        }
+    }
+
+    /// Scrolls with a key that nothing on the page took.
+    pub(crate) fn scroll_with_keys(&mut self) {
+        let Some(to) = self.offer.take().filter(|_| self.event.is_some()) else {
+            return;
+        };
+        let now = self.now();
+        if let Some(scroll) = self.memory.scrolls.get_mut(&to.id) {
+            scroll.target = (scroll.target + to.by).clamp(0.0, to.furthest);
+            scroll.moved = now;
+            self.event = None;
+            self.redraw(to.area);
         }
     }
 
@@ -389,11 +458,11 @@ mod tests {
                     order.reverse();
                 }
                 for n in order {
-                    let held = crate::Modifiers {
+                    let held = Modifiers {
                         shift,
                         ..Default::default()
                     };
-                    let key = crate::Key::Tab;
+                    let key = Key::Tab;
                     bench.send(Event::Key { key, held }, rows);
                     while std::mem::take(&mut bench.memory.again) {
                         bench.send(Event::FilesLeft, rows);
@@ -409,6 +478,65 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn press(key: Key) -> Event {
+        let held = Modifiers::default();
+        Event::Key { key, held }
+    }
+
+    #[test]
+    fn keys_scroll_what_has_no_list() {
+        let mut bench = Bench::new(50, 40);
+        bench.look.pace = 0.0;
+        let row = |ui: &mut Ui| ui.scroll_across("row", AREA, 200.0, |_, whole| whole.x);
+        for (key, down, across) in [
+            (Key::Down, -LINE, 0.0),
+            (Key::Right, -LINE, -LINE),
+            (Key::Up, 0.0, -LINE),
+            (Key::End, -60.0, -150.0),
+            (Key::Left, -60.0, LINE - 150.0),
+            (Key::PageUp, LINE - 60.0, 2.0 * LINE - 150.0),
+            (Key::Home, 0.0, 0.0),
+        ] {
+            bench.send(press(key), list);
+            bench.send(press(key), row);
+            assert_eq!(bench.paint(list), down, "{key:?}");
+            assert_eq!(bench.paint(row), across, "{key:?}");
+        }
+        let taken = |ui: &mut Ui| {
+            ui.event = None;
+            list(ui)
+        };
+        bench.send(press(Key::Down), taken);
+        assert_eq!(bench.paint(list), 0.0, "somebody else used it");
+    }
+
+    #[test]
+    fn keys_scroll_where_the_keyboard_is() {
+        const SMALL: Rect = Rect::new(60.0, 0.0, 30.0, 40.0);
+        let mut bench = Bench::new(100, 40);
+        bench.look.pace = 0.0;
+        let both = |ui: &mut Ui| {
+            let large = list(ui);
+            let small = ui.scroll("small", SMALL, 190.0, |ui, whole| {
+                let row = Rect { h: 20.0, ..whole };
+                let mut response = ui.interact(Id::new("button"), row);
+                ui.focusable(Id::new("button"), row, &mut response);
+                whole.y
+            });
+            [large, small]
+        };
+        bench.send(press(Key::Down), both);
+        assert_eq!(bench.paint(both), [-LINE, 0.0], "the largest one");
+        bench.send(press(Key::Tab), both);
+        bench.settle(|ui| {
+            both(ui);
+        });
+        bench.send(press(Key::Down), both);
+        // The button came into sight with what follows it.
+        let came = 20.0 + NEXT - 40.0;
+        assert_eq!(bench.paint(both), [-LINE, -came - LINE]);
     }
 
     #[test]
@@ -495,7 +623,7 @@ mod tests {
 
     #[test]
     fn the_bar_can_be_dragged() {
-        use crate::{Button, Modifiers};
+        use crate::Button;
         let mut bench = Bench::new(50, 40);
         let (button, held) = (Button::Primary, Modifiers::default());
         bench.send(Event::Moved(Point::new(48.0, 6.0)), list);

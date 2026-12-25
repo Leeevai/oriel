@@ -307,19 +307,10 @@ pub(super) const LOOKS: &[Shot] = &[
         plain_cover(state, 0xFF20_FF40);
     }),
     Shot::new("shelf-light", 200.0, SHELF).with(light),
-    Shot::new("shelf-names", 200.0, SHELF).with(|state| {
-        state.shelf.clear();
-        for name in [
-            "Screenshot 2026-09-04 at 21.14.08.png",
-            "how-lanterns-are-made-from-paper-and-wire.pdf",
-            "IMG_4711.heic",
-            "Einverständniserklärung.docx",
-            "a.txt",
-            "Everything we packed for the lake.zip",
-        ] {
-            state.shelf.add(&format!("/tmp/{name}"), 48_210, false, 0);
-        }
-    }),
+    Shot::new("shelf-names", 200.0, SHELF).with(long_names),
+    Shot::new("shelf-bar", 200.0, SHELF)
+        .with(long_names)
+        .then(|shell, state, now| move_to(shell, state, (300.0, 160.0), now)),
     Shot::new("clipboard-menu", 300.0, CLIPBOARD).then(|shell, state, now| {
         click(shell, state, (240.0, 130.0), Button::Secondary, now);
     }),
@@ -478,6 +469,9 @@ pub(super) const LOOKS: &[Shot] = &[
         state.settings.stats.graph = Graph::Dots;
         state.settings.appearance.icons = Icons::Outlined;
     }),
+    Shot::new("stats-bar", 280.0, STATS)
+        .with(|state| state.settings.stats.processes = false)
+        .then(|shell, state, now| move_to(shell, state, (522.0, 100.0), now)),
     Shot::new("stats-few", 280.0, STATS).with(|state| {
         state.settings.stats.page = vec![Metric::Cpu, Metric::Network, Metric::Memory];
     }),
@@ -760,7 +754,16 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("settings-contrast", 360.0, SETTINGS).with(contrast),
     Shot::new("keys-header", 200.0, HOME).then(|shell, state, now| tab(shell, state, 3, now)),
     Shot::new("keys-home", 200.0, HOME).then(|shell, state, now| tab(shell, state, 14, now)),
-    Shot::new("keys-shelf", 200.0, SHELF).then(|shell, state, now| tab(shell, state, 12, now)),
+    Shot::new("keys-shelf", 200.0, SHELF).then(|shell, state, now| tab(shell, state, 15, now)),
+    Shot::new("keys-shelf-end", 200.0, SHELF)
+        .with(long_names)
+        .then(|shell, state, now| {
+            press(shell, state, Key::Right, now);
+            press(shell, state, Key::End, now);
+        }),
+    Shot::new("keys-stats", 280.0, STATS).then(|shell, state, now| {
+        press(shell, state, Key::End, now);
+    }),
     Shot::new("keys-timers", 240.0, TIMERS).then(|shell, state, now| tab(shell, state, 15, now)),
     Shot::new("keys-calendar", 290.0, CALENDAR)
         .then(|shell, state, now| tab(shell, state, 14, now)),
@@ -917,6 +920,21 @@ fn count(state: &mut State, countdowns: &[(&str, u64, u64)]) {
     }
     let plan = Plan::new(&state.settings.timers);
     state.timers.tick(state.unix, &plan);
+}
+
+/// Files with longer names than there is room for.
+fn long_names(state: &mut State) {
+    state.shelf.clear();
+    for name in [
+        "Screenshot 2026-09-04 at 21.14.08.png",
+        "how-lanterns-are-made-from-paper-and-wire.pdf",
+        "IMG_4711.heic",
+        "Einverständniserklärung.docx",
+        "a.txt",
+        "Everything we packed for the lake.zip",
+    ] {
+        state.shelf.add(&format!("/tmp/{name}"), 48_210, false, 0);
+    }
 }
 
 /// Runs the stopwatch for a while, with a few laps.

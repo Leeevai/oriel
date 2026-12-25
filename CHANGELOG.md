@@ -40,6 +40,10 @@ Versioning](https://semver.org/).
 - *Quit*, below the general settings. Before, only the menu of the icon had it.
 - Colours can be written like `#ff9f0a`, `fa0`, `rgb(255, 159, 10)` or `orange`, in the
   settings and with `oriel set`.
+- The arrow keys go along the files on the shelf, and <kbd>⌘</kbd><kbd>⌫</kbd>, or
+  <kbd>Ctrl</kbd><kbd>⌫</kbd>, takes one off. Pages without a list, such as the stats and the
+  settings, scroll with the arrow keys, <kbd>Page Up</kbd>, <kbd>Page Down</kbd>,
+  <kbd>Home</kbd> and <kbd>End</kbd>.
 
 ### Fixed
 

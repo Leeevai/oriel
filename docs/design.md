@@ -65,5 +65,6 @@ better than watching it.
 ## The keyboard
 
 Everything can be reached without a pointer: <kbd>Tab</kbd> goes to every button and row,
-lists follow it, and a ring shows where it is. Menus open at what is chosen, and typing
-finds an option. Letters go to the page that is open, or to the launcher.
+lists follow it, and a ring shows where it is. Without a list, the arrow keys scroll. Menus
+open at what is chosen, and typing finds an option. Letters go to the page that is open, or
+to the launcher.

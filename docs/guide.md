@@ -229,12 +229,12 @@ These work while the panel has the keyboard:
 | <kbd>⌃</kbd><kbd>Tab</kbd> | <kbd>Ctrl</kbd><kbd>Tab</kbd> | The next page, or with <kbd>⇧</kbd> the one before |
 | <kbd>⌘</kbd><kbd>1</kbd> to <kbd>9</kbd> | <kbd>Ctrl</kbd><kbd>1</kbd> to <kbd>9</kbd> | The page with this number |
 | <kbd>Tab</kbd> | <kbd>Tab</kbd> | The next button, then <kbd>Space</kbd> to press it |
-| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | Choose something in a list, and use it |
-| <kbd>←</kbd> <kbd>→</kbd> | <kbd>←</kbd> <kbd>→</kbd> | Move a slider, or the position in the track |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | Choose something in a list, and use it. A page without a list scrolls, also with <kbd>Page Up</kbd>, <kbd>Page Down</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> |
+| <kbd>←</kbd> <kbd>→</kbd> | <kbd>←</kbd> <kbd>→</kbd> | Move a slider or the position in the track, or go along the files on the shelf |
 | <kbd>⌃</kbd><kbd>Enter</kbd> | <kbd>Menu</kbd> or <kbd>Shift</kbd><kbd>F10</kbd> | Everything a right-click offers for it |
 | <kbd>⇧</kbd><kbd>Enter</kbd> | <kbd>Shift</kbd><kbd>Enter</kbd> | Copy from the history without formatting |
 | <kbd>⌘</kbd><kbd>P</kbd> | <kbd>Ctrl</kbd><kbd>P</kbd> | Pin what is chosen in the history |
-| <kbd>⌘</kbd><kbd>⌫</kbd> | <kbd>Ctrl</kbd><kbd>⌫</kbd> | Delete it from the history |
+| <kbd>⌘</kbd><kbd>⌫</kbd> | <kbd>Ctrl</kbd><kbd>⌫</kbd> | Delete it from the history, or take a file off the shelf |
 | <kbd>⌘</kbd><kbd>N</kbd> | <kbd>Ctrl</kbd><kbd>N</kbd> | A new note |
 | <kbd>⌘</kbd><kbd>F</kbd> | <kbd>Ctrl</kbd><kbd>F</kbd> | Search the settings |
 | <kbd>Esc</kbd> | <kbd>Esc</kbd> | Clear a search, then close the panel |

@@ -1,7 +1,7 @@
 //! Files put aside for a moment, to be dragged, shared or opened.
 
 use super::{files, nothing};
-use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::each};
+use crate::{Action, Event, Id, Key, Modifiers, Pointer, State, Ui, panel::Panel, widgets::each};
 use oriel_core::{format, shelf::ShelfItem};
 use oriel_draw::{Align, Icon, Picture, Rect, Shape, TextStyle};
 
@@ -132,12 +132,15 @@ fn shelf_zone(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     row.cut_left(6.0);
     let wide = tile_width(items.len(), row.w);
     let width = items.len() as f32 * (wide + GAP) - GAP;
+    press_keys(ui, row, wide, items, panel);
+    let tabbed = ui.memory.tabbed();
     ui.scroll_across("shelf", row, width, |ui, whole| {
         let w = ui.ease_from(Id::new("shelf-tiles"), wide, wide, 0.22, whole);
         for (index, item) in items.iter().enumerate() {
             let left = index as f32 * (wide + GAP);
             let tile = Rect::new(whole.x + left, whole.y, wide, whole.h);
-            if ui.sees(tile) {
+            // The keyboard can be ahead of what is in sight.
+            if ui.sees(tile) || tabbed == Some(tile_id(item)) {
                 // The others close the gap when one is taken off.
                 let id = Id::new(("shelf-place", item.id));
                 let x = whole.x + ui.ease_from(id, left, left, 0.22, whole);
@@ -152,9 +155,48 @@ fn tile_width(files: usize, room: f32) -> f32 {
     each(files, room, GAP, TILE).floor()
 }
 
+fn tile_id(item: &ShelfItem) -> Id {
+    Id::new(("shelf", item.id))
+}
+
+/// Goes along the files with the keyboard, or takes one of them off.
+fn press_keys(ui: &mut Ui, row: Rect, wide: f32, items: &[ShelfItem], panel: &mut Panel) {
+    let Some(Event::Key { key, held }) = ui.event else {
+        return;
+    };
+    let tabbed = ui.memory.tabbed();
+    let at = items.iter().position(|item| tabbed == Some(tile_id(item)));
+    let last = items.len() - 1;
+    let next = match (key, at) {
+        (Key::Backspace | Key::Delete, Some(at)) if held.shortcut() => {
+            panel.actions.push(Action::Unshelve(items[at].id));
+            // The one behind it takes its place.
+            if at < last {
+                at + 1
+            } else {
+                at.saturating_sub(1)
+            }
+        }
+        _ if held != Modifiers::default() => return,
+        (Key::Right | Key::Down, None) | (Key::Home, Some(_)) => 0,
+        (Key::Right | Key::Down, Some(at)) => (at + 1).min(last),
+        (Key::Left | Key::Up, Some(at)) => at.saturating_sub(1),
+        (Key::End, Some(_)) => last,
+        _ => return,
+    };
+    ui.memory.focus = Some(tile_id(&items[next]));
+    ui.event = None;
+    let left = next as f32 * (wide + GAP);
+    ui.scroll_across_to("shelf", row, left, left + wide);
+    if at.is_none() {
+        // The ring leaves something else.
+        ui.redraw_everything();
+    }
+}
+
 fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &mut Panel) {
     let look = ui.look;
-    let id = Id::new(("shelf", item.id));
+    let id = tile_id(item);
     let response = ui.tile(id, tile, 10.0);
     ui.point_with(&response, Pointer::Hand);
     let details = if item.is_dir {
@@ -323,6 +365,56 @@ mod tests {
         let tile = LEFT + tile_width(2, ROOM) / 2.0;
         bench.click(tile, 55.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.actions, [], "a click only takes hold of it");
+    }
+
+    #[test]
+    fn arrows_go_along_the_files_and_take_one_off() {
+        let names: Vec<String> = (0..12).map(|index| format!("{index}.txt")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (mut state, mut panel) = with_files(&names);
+        let mut bench = Bench::new(500, 110);
+        let mut press = |key, held, state: &State, panel: &mut Panel| {
+            bench.send(Event::Key { key, held }, |ui| draw(ui, AREA, state, panel));
+            for _ in 0..40 {
+                bench.now += 0.02;
+                bench.paint(|ui| draw(ui, AREA, state, panel));
+            }
+            let at = |item| bench.memory.focus == Some(tile_id(item));
+            state.shelf.items().iter().position(at)
+        };
+        let none = Modifiers::default();
+        for (key, at) in [
+            (Key::Right, 0),
+            (Key::Left, 0),
+            (Key::Right, 1),
+            (Key::Down, 2),
+            (Key::Up, 1),
+            (Key::End, 11),
+            (Key::Right, 11),
+            (Key::Left, 10),
+            (Key::Home, 0),
+            (Key::End, 11),
+        ] {
+            assert_eq!(press(key, none, &state, &mut panel), Some(at), "{key:?}");
+        }
+        assert_eq!(press(Key::Backspace, none, &state, &mut panel), Some(11));
+        assert_eq!(panel.actions, [], "that alone does nothing");
+        let mac = cfg!(target_os = "macos");
+        let held = Modifiers {
+            command: mac,
+            control: !mac,
+            ..none
+        };
+        let id = state.shelf.items()[11].id;
+        assert_eq!(press(Key::Backspace, held, &state, &mut panel), Some(10));
+        assert_eq!(panel.actions, [Action::Unshelve(id)]);
+        state.shelf.remove(id);
+        panel.actions.clear();
+        press(Key::Home, none, &state, &mut panel);
+        assert_eq!(press(Key::Delete, held, &state, &mut panel), Some(1));
+        press(Key::Enter, none, &state, &mut panel);
+        let open = Action::Open(state.shelf.items()[1].path.clone());
+        assert_eq!(panel.actions[1..], [open], "the next one has the keyboard");
     }
 
     #[test]

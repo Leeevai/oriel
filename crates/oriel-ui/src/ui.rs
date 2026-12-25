@@ -10,7 +10,7 @@ use crate::{
     Button, Event, Key, Look, Pointer, backdrop,
     motion::{FRAME, Tween, next_frame},
     spoken::{FAR, Kind, Listing, Spoken, Wish},
-    widgets::{Changing, Editing, Marked, Menu, Recording, Scroll, Tip},
+    widgets::{Changing, Editing, Marked, Menu, Offer, Recording, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Paint, Picture, Point, Rect, Shape, TextStyle};
 use std::{
@@ -198,6 +198,8 @@ pub struct Ui<'a> {
     pub(crate) listing: Option<Box<Listing>>,
     /// Whether this is about a screen reader, which may be ahead of what can be seen.
     far: bool,
+    /// What a key scrolls if nothing else uses it.
+    pub(crate) offer: Option<Offer>,
 }
 
 impl<'a> Ui<'a> {
@@ -249,6 +251,7 @@ impl<'a> Ui<'a> {
             tended: false,
             listing,
             far,
+            offer: None,
         }
     }
 
@@ -646,6 +649,7 @@ impl<'a> Ui<'a> {
     /// Ends the pass.
     pub fn finish(mut self) {
         self.memory.arrival = None;
+        self.scroll_with_keys();
         self.move_focus();
         if !self.painting {
             // What the Tab key went to may be gone.
