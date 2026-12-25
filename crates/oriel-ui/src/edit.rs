@@ -36,6 +36,9 @@ struct Change {
     at: usize,
     removed: String,
     added: String,
+    /// How much of both the person sees to. What comes after that only follows from it,
+    /// such as the numbers of the next items in a list.
+    own: [usize; 2],
 }
 
 /// Changes to remember for undoing.
@@ -129,8 +132,9 @@ impl Editor {
         (self.cursor, self.anchor) = (cursor, anchor);
     }
 
-    /// Starts a new line. In a list or a quote, it begins with the same mark as this one.
-    /// After an item that says nothing, the list ends instead.
+    /// Starts a new line. In a list or a quote, it begins with the same mark as this one,
+    /// and the numbers of the items below go up. After an item that says nothing, the list
+    /// ends instead.
     pub fn new_line(&mut self, text: &mut String) {
         let selection = self.selection();
         let start = target(text, selection.start, Motion::LineStart);
@@ -140,9 +144,24 @@ impl Editor {
             Some(mark) if mark.length == line.len() && rest.trim().is_empty() => {
                 self.replace(text, start + mark.rest..end, "");
             }
-            Some(mark) => self.insert(text, &format!("\n{}", mark.next)),
+            Some(mark) => self.go_on(text, end, &mark.next),
             None => self.insert(text, "\n"),
         }
+    }
+
+    /// Starts a new item with a `mark` in a list, on a line that ends at `end`.
+    fn go_on(&mut self, text: &mut String, end: usize, mark: &str) {
+        let selection = self.selection();
+        let below = text.len().min(end + 1);
+        let numbers = marks::numbers_after(mark, &text[below..]);
+        let last = numbers.last().map_or(0, |(range, _)| below + range.end);
+        let end = last.max(selection.end);
+        let mut follows = text[selection.end..end].to_owned();
+        let before = below - selection.end;
+        for (range, number) in numbers.iter().rev() {
+            follows.replace_range(before + range.start..before + range.end, number);
+        }
+        self.replace_along(text, selection, &format!("\n{mark}"), end, &follows);
     }
 
     /// Deletes the mark of a list or a quote if the cursor is right behind it. Returns
@@ -160,13 +179,28 @@ impl Editor {
     }
 
     fn replace(&mut self, text: &mut String, range: Range<usize>, new: &str) {
-        let removed = text[range.clone()].to_owned();
+        let end = range.end;
+        self.replace_along(text, range, new, end, "");
+    }
+
+    /// The same, but what comes after that, up to `end`, becomes what `follows`.
+    fn replace_along(
+        &mut self,
+        text: &mut String,
+        range: Range<usize>,
+        new: &str,
+        end: usize,
+        follows: &str,
+    ) {
+        let added = [new, follows].concat();
+        let removed = text[range.start..end].to_owned();
+        text.replace_range(range.start..end, &added);
         self.remember(Change {
             at: range.start,
             removed,
-            added: new.to_owned(),
+            added,
+            own: [range.len(), new.len()],
         });
-        text.replace_range(range.clone(), new);
         self.place(range.start + new.len(), false);
     }
 
@@ -194,7 +228,7 @@ impl Editor {
         if !swap(text, change.at, &change.added, &change.removed) {
             return self.forget();
         }
-        self.select(change.at..change.at + change.removed.len());
+        self.select(change.at..change.at + change.own[0]);
         self.future.push(change);
         true
     }
@@ -207,7 +241,7 @@ impl Editor {
         if !swap(text, change.at, &change.removed, &change.added) {
             return self.forget();
         }
-        self.place(change.at + change.added.len(), false);
+        self.place(change.at + change.own[1], false);
         self.past.push(change);
         true
     }
@@ -223,11 +257,13 @@ impl Editor {
         self.future.clear();
         // Letters typed one after another are taken back together, word by word.
         if let Some(last) = self.past.last_mut() {
-            let follows = last.at + last.added.len() == change.at && change.removed.is_empty();
+            let is_all = last.own[1] == last.added.len();
+            let follows = is_all && last.at + last.own[1] == change.at && change.removed.is_empty();
             let letter = change.added.chars().count() == 1 && !change.added.contains('\n');
             let new_word = last.added.ends_with(' ') && change.added != " ";
             if follows && letter && !new_word && !last.added.is_empty() {
                 last.added += &change.added;
+                last.own[1] = last.added.len();
                 return;
             }
         }
@@ -418,6 +454,37 @@ mod tests {
         assert_eq!(after("> |", new_line), "|");
         assert_eq!(after("---|", new_line), "---\n|", "a line is no list");
         assert_eq!(after("```\n- a|", new_line), "```\n- a\n|", "it is code");
+    }
+
+    #[test]
+    fn numbers_go_up_below_a_new_item() {
+        let new_line = Editor::new_line;
+        assert_eq!(
+            after("1. a|\n2. b\n   c\n3. d\n\n4. e", new_line),
+            "1. a\n2. |\n3. b\n   c\n4. d\n\n4. e"
+        );
+        assert_eq!(
+            after("8. ^a| b\n9. é\n10. c", new_line),
+            "8. \n9. | b\n10. é\n11. c"
+        );
+        let other = "1. a|\n1. b";
+        assert_eq!(after(other, new_line), "1. a\n2. |\n1. b");
+
+        // All of that is taken back in one step, with the cursor where it was.
+        let mut text = String::from("9. ab\n10. c\nd");
+        let mut editor = Editor::selecting(4, 4);
+        editor.new_line(&mut text);
+        assert_eq!(show(&editor, &text), "9. a\n10. |b\n11. c\nd");
+        assert!(editor.undo(&mut text));
+        assert_eq!(show(&editor, &text), "9. a|b\n10. c\nd");
+        assert!(editor.redo(&mut text));
+        assert_eq!(show(&editor, &text), "9. a\n10. |b\n11. c\nd");
+        // What is typed after the last number is a step of its own.
+        editor.place(text.len() - "11. c\nd".len() + 2, false);
+        editor.insert(&mut text, "0");
+        assert_eq!(text, "9. a\n10. b\n110. c\nd");
+        assert!(editor.undo(&mut text));
+        assert_eq!(show(&editor, &text), "9. a\n10. b\n11|. c\nd");
     }
 
     #[test]
