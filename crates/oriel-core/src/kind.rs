@@ -200,7 +200,7 @@ fn is_link(text: &str) -> bool {
 }
 
 /// Whether this could be the name of a computer on the internet.
-fn is_host(host: &str) -> bool {
+pub(crate) fn is_host(host: &str) -> bool {
     let labels: Vec<&str> = host.split('.').collect();
     let good = |label: &&str| {
         !label.is_empty()

@@ -229,14 +229,22 @@ fn search(engine: Engine, words: &str) -> Option<Hit> {
     })
 }
 
+/// Whether a browser can open this. A host alone is enough here, as it is in the
+/// address bar of a browser.
 fn is_link(text: &str) -> bool {
-    Kind::of_text(text) == Kind::Link
+    let host = text.split(['/', ':', '?']).next().unwrap_or_default();
+    let own = host == "localhost" && text != host;
+    let bare = !text.contains(char::is_whitespace) && (kind::is_host(host) || own);
+    bare || Kind::of_text(text) == Kind::Link
 }
 
 /// A link that a browser takes. People also write links like `www.example.org`.
 pub fn with_scheme(link: &str) -> String {
     if link.contains("://") {
         link.into()
+    } else if link.starts_with("localhost") {
+        // What runs on this computer is hardly ever encrypted.
+        format!("http://{link}")
     } else {
         format!("https://{link}")
     }
@@ -373,6 +381,8 @@ mod tests {
         let last = found("saf", |_, _| ()).pop().unwrap();
         assert!(last.starts_with("Google"));
         assert_eq!(plain("example.org/a"), ["https://example.org/a"]);
+        assert_eq!(plain("example.org"), ["https://example.org"]);
+        assert_eq!(plain("localhost:3000"), ["http://localhost:3000"]);
     }
 
     #[test]
