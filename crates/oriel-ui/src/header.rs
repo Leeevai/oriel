@@ -24,20 +24,6 @@ pub(crate) fn draw(
     let mut picked = None;
     // The settings are apart, at the other end.
     let corner = right.cut_right(PILL.0);
-    let lit = ui.ease_bool(Id::new("settings lit"), current == *settings, corner);
-    if lit > 0.0 {
-        let color = ui.look.text.faded(0.14 * lit);
-        ui.canvas
-            .rounded(corner.centered(PILL.0, PILL.1), 9.0, color);
-    }
-    if tab(ui, corner, *settings, current) {
-        // The same icon leads back.
-        picked = Some(if current == *settings {
-            views[0]
-        } else {
-            *settings
-        });
-    }
     right.cut_right(6.0);
     if let Some(info) = state
         .battery
@@ -94,6 +80,21 @@ pub(crate) fn draw(
             ui.open_menu(id, place.centered(TAB, 24.0), &names, chosen);
         }
         picked = ui.picked(id).map(|at| hidden[at]).or(picked);
+    }
+    // Last, because Tab goes from one to the next as they are drawn.
+    let lit = ui.ease_bool(Id::new("settings lit"), current == *settings, corner);
+    if lit > 0.0 {
+        let color = ui.look.text.faded(0.14 * lit);
+        ui.canvas
+            .rounded(corner.centered(PILL.0, PILL.1), 9.0, color);
+    }
+    if tab(ui, corner, *settings, current) {
+        // The same icon leads back.
+        picked = Some(if current == *settings {
+            views[0]
+        } else {
+            *settings
+        });
     }
     picked
 }
@@ -217,7 +218,7 @@ pub(crate) fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Event, Key, Screen, bench::Bench};
+    use crate::{Event, Key, Modifiers, Screen, bench::Bench};
     use oriel_core::settings::{Page, Settings};
     use oriel_draw::Size;
 
@@ -251,6 +252,21 @@ mod tests {
             "and back"
         );
         assert_eq!(click(180.0, home), None);
+    }
+
+    #[test]
+    fn the_keyboard_goes_from_left_to_right() {
+        let (state, mut bench) = (state(), Bench::new(440, 60));
+        let held = Modifiers::default();
+        for expected in View::all(&state) {
+            let mut send = |key| {
+                bench.send(Event::Key { key, held }, |ui| {
+                    draw(ui, ROW, None, &state, View::default())
+                })
+            };
+            assert_eq!(send(Key::Tab), None);
+            assert_eq!(send(Key::Enter), Some(expected));
+        }
     }
 
     #[test]

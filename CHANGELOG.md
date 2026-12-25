@@ -50,7 +50,8 @@ Versioning](https://semver.org/).
   after <kbd>Tab</kbd> now.
 - <kbd>Tab</kbd> also reaches the artwork, the position in the track, which the arrow keys
   then move, the button that swaps languages, the boxes in a note, events with a link, and
-  the settings where you choose several things.
+  the settings where you choose several things. It goes through the icons at the top from
+  left to right.
 
 ## [0.2.2] - 2026-12-25
 
