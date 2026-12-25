@@ -104,6 +104,11 @@ Versioning](https://semver.org/).
   it opens the file, and did nothing before.
 - Red, orange and green are dark enough to read on light themes, and light enough where the
   artwork colours the panel. The second click that deletes something is on solid red.
+- Colours in the settings can be typed letter by letter. Before, every letter that you took
+  away or added was undone at once, and only pasting a whole code worked.
+- A comma, and a space between two words, can be typed in the settings. Before, both were
+  gone right away, and there was no way to add a second name to *Ignored apps* or
+  *Bookmarks*.
 
 ## [0.2.2] - 2026-12-25
 

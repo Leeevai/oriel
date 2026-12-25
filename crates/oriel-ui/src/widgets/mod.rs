@@ -2,6 +2,7 @@
 
 mod buttons;
 mod changing;
+mod draft;
 mod field;
 mod graph;
 mod marked;
@@ -19,6 +20,7 @@ mod visualizer;
 
 pub use buttons::Tone;
 pub(crate) use changing::Changing;
+pub(crate) use draft::{Draft, Meaning};
 pub(crate) use field::Editing;
 pub use field::Field;
 pub use graph::Series;

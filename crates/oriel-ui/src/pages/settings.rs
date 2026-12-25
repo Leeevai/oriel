@@ -2,7 +2,10 @@
 
 use super::{Local, about, themes};
 use crate::{
-    Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, spoken, widgets::Field,
+    Action, Event, Id, Key, Pointer, Response, State, Ui,
+    panel::Panel,
+    spoken,
+    widgets::{Field, Meaning},
 };
 use oriel_core::settings::{
     self, Entry, Kind, SECTIONS, Section, Settings, Values, WORKED_ON, WORKED_ON_NAME,
@@ -26,6 +29,9 @@ const MARGIN: f32 = 12.0;
 /// The most room for something that changes a setting.
 const CONTROL: f32 = 160.0;
 const SEARCH: &str = "settings-search";
+/// What is said about a text that is no colour.
+const NO_COLOR: &str =
+    "This is no colour yet. Write one like #ff9f0a, fa0, rgb(255, 159, 10) or orange.";
 
 /// Settings that are shown together, with a title if they need one.
 struct Group<'a> {
@@ -98,6 +104,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     }
     let explained = local.pointed.or(local.keyed);
     let about = match explained.and_then(settings::entry) {
+        Some(entry) if ui.is_unclear(setting(entry)) => NO_COLOR,
         Some(entry) => entry.help,
         None if titled => "",
         None => section.about,
@@ -309,6 +316,10 @@ fn row_height(ui: &mut Ui, entry: &Entry, values: &Values, width: f32) -> f32 {
     ROW - 4.0 + lines * CHIPS + 6.0
 }
 
+fn setting(entry: &Entry) -> Id {
+    Id::new(("setting", entry.key))
+}
+
 /// One setting and what changes it. Returns whether the pointer is at it.
 fn draw_entry(
     ui: &mut Ui,
@@ -319,7 +330,7 @@ fn draw_entry(
     panel: &mut Panel,
 ) -> bool {
     let look = ui.look;
-    let id = Id::new(("setting", entry.key));
+    let id = setting(entry);
     let value = values.get(entry.key).unwrap_or(&Value::Null);
     let response = ui.interact(id.part("row"), row);
     let lit = ui.ease_bool(id.part("row"), response.hovered, row);
@@ -435,12 +446,12 @@ fn control(
             ui.shortcut(id, place.centered(place.w, 25.0), keys, taken)
                 .map(Value::String)
         }
-        Kind::Color => color(ui, id, line.cut_right(112.0), value),
+        Kind::Color => color(ui, id, line.cut_right(112.0), entry, value),
         Kind::Order(_) => None,
         Kind::Font => typeface(ui, id, line, value),
-        Kind::Text(_) | Kind::List(_) => {
+        Kind::Text(hint) | Kind::List(hint) => {
             let place = line.cut_right(CONTROL);
-            written(ui, id, place.centered(place.w, 25.0), entry, value)
+            written(ui, id, place.centered(place.w, 25.0), entry, value, hint)
         }
     }
 }
@@ -492,40 +503,50 @@ fn typeface(ui: &mut Ui, id: Id, line: &mut Rect, value: &Value) -> Option<Value
     }))
 }
 
-/// A setting that is typed.
-fn written(ui: &mut Ui, id: Id, area: Rect, entry: &Entry, value: &Value) -> Option<Value> {
-    let text = match value {
+/// A field for a setting that is typed. It takes on whatever makes sense in it.
+fn written(
+    ui: &mut Ui,
+    id: Id,
+    area: Rect,
+    entry: &Entry,
+    value: &Value,
+    hint: &str,
+) -> Option<Value> {
+    let read = |text: &str| {
+        let code = text.trim().trim_start_matches('#');
+        Some(Meaning {
+            text: as_typed(&entry.parse(text)?),
+            // A colour of three digits has six in most cases, once it is complete.
+            early: entry.kind == Kind::Color && code.len() < 4,
+        })
+    };
+    let field = Field {
+        hint,
+        ..Field::default()
+    };
+    let text = ui.draft(id, area, &as_typed(value), field, read)?;
+    entry.parse(&text)
+}
+
+/// The value of a setting as people type it.
+fn as_typed(value: &Value) -> String {
+    match value {
         Value::Array(items) => {
             let names: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
             names.join(", ")
         }
         Value::String(text) => text.clone(),
         _ => String::new(),
-    };
-    let hint = match entry.kind {
-        Kind::Text(hint) | Kind::List(hint) => hint,
-        _ => "",
-    };
-    let field = Field {
-        hint,
-        ..Field::default()
-    };
-    let text = ui.field(id, area, &text, field).text?;
-    Some(if matches!(entry.kind, Kind::List(_)) {
-        let names = text.split(',').map(str::trim);
-        json!(names.filter(|name| !name.is_empty()).collect::<Vec<_>>())
-    } else {
-        Value::String(text.trim().to_string())
-    })
+    }
 }
 
 /// A swatch and the hex code, which can be typed.
-fn color(ui: &mut Ui, id: Id, mut area: Rect, value: &Value) -> Option<Value> {
-    let hex = value.as_str().unwrap_or("#000000");
+fn color(ui: &mut Ui, id: Id, mut area: Rect, entry: &Entry, value: &Value) -> Option<Value> {
     let swatch = area.cut_right(26.0);
     area.cut_right(6.0);
     let look = ui.look;
-    let shown = Color::from_hex(hex).unwrap_or(look.accent);
+    let shown = value.as_str().and_then(Color::from_hex);
+    let shown = shown.unwrap_or(look.accent);
     ui.canvas.rounded(swatch.centered(22.0, 22.0), 6.0, shown);
     ui.canvas.outline(
         oriel_draw::Shape::Rounded(swatch.centered(22.0, 22.0), 6.0.into()),
@@ -533,10 +554,7 @@ fn color(ui: &mut Ui, id: Id, mut area: Rect, value: &Value) -> Option<Value> {
         look.line,
     );
     let field = area.cut_right(80.0).centered(80.0, 25.0);
-    let edited = ui.field(id, field, hex, Field::default());
-    let text = edited.text?;
-    let text = text.trim();
-    Color::from_hex(text).map(|_| Value::String(text.to_lowercase()))
+    written(ui, id, field, entry, value, "")
 }
 
 /// One of the options that can be turned on and put in an order.
@@ -870,6 +888,199 @@ mod tests {
         // Inter comes first, whatever its name is. It is what an empty text means.
         let picked = bench.send(Event::Left, page);
         assert_eq!(picked, Some(json!(first.unwrap_or_default())));
+    }
+
+    /// The row of one setting, with somebody who types into it.
+    struct Row {
+        bench: Bench,
+        state: State,
+        panel: Panel,
+        entry: &'static Entry,
+    }
+
+    impl Row {
+        /// Puts the cursor into the field.
+        fn new(key: &str) -> Self {
+            let (state, panel) = fresh();
+            let mut row = Self {
+                bench: Bench::new(500, 90),
+                state,
+                panel,
+                entry: settings::entry(key).unwrap(),
+            };
+            // Behind the end of any text.
+            row.click(450.0, ROW / 2.0);
+            row
+        }
+
+        fn click(&mut self, x: f32, y: f32) {
+            let (button, held) = (Button::Primary, Modifiers::default());
+            self.send(Event::Moved(Point::new(x, y)));
+            self.send(Event::Pressed {
+                button,
+                clicks: 1,
+                held,
+            });
+            self.send(Event::Released(button));
+        }
+
+        /// Does what the program does after an event: it stores what was changed, looks at
+        /// everything again and paints it.
+        fn send(&mut self, event: Event) {
+            let Self {
+                bench,
+                state,
+                panel,
+                entry,
+            } = self;
+            // Something else can be typed into below.
+            let below = Rect::new(0.0, 50.0, 500.0, 30.0);
+            let mut page = |ui: &mut Ui, state: &State| {
+                let row = Rect::new(0.0, 0.0, 500.0, ROW);
+                draw_entry(ui, row, entry, &state.settings.values(), state, panel);
+                ui.field("below", below, "", Field::default());
+            };
+            bench.send(event, |ui| page(ui, state));
+            bench.settle(|ui| page(ui, state));
+            bench.paint(|ui| page(ui, state));
+            for action in std::mem::take(&mut panel.actions) {
+                let Action::Set(key, value) = action else {
+                    panic!("{action:?}");
+                };
+                assert!(state.settings.set(key, &value), "{key}: {value}");
+            }
+        }
+
+        fn key(&mut self, key: Key) {
+            let held = Modifiers::default();
+            self.send(Event::Key { key, held });
+        }
+
+        /// Types letter by letter, where `<` is the Backspace key.
+        fn types(&mut self, text: &str) {
+            for letter in text.chars() {
+                match letter {
+                    '<' => self.key(Key::Backspace),
+                    letter => self.send(Event::Typed(letter.into())),
+                }
+            }
+        }
+
+        fn select_all(&mut self) {
+            let held = Modifiers {
+                command: cfg!(target_os = "macos"),
+                control: !cfg!(target_os = "macos"),
+                ..Modifiers::default()
+            };
+            let key = Key::Character('a');
+            self.send(Event::Key { key, held });
+        }
+
+        fn value(&self) -> Value {
+            self.state.settings.get(self.entry.key).unwrap()
+        }
+
+        fn is_unclear(&mut self) -> bool {
+            let id = setting(self.entry);
+            self.bench.paint(|ui| ui.is_unclear(id))
+        }
+    }
+
+    #[test]
+    fn a_colour_can_be_typed_letter_by_letter() {
+        let mut row = Row::new("appearance.accent");
+        assert_eq!(row.value(), "#7c9cff");
+        row.types("<");
+        assert!(row.is_unclear());
+        assert_eq!(row.value(), "#7c9cff", "the last one stays");
+        row.types("0");
+        assert_eq!((row.value(), row.is_unclear()), (json!("#7c9cf0"), false));
+        row.types("<<<<<<<#30d158");
+        assert_eq!(row.value(), "#30d158");
+        for (text, color) in [
+            ("orange", "#ff9f0a"),
+            ("rgb(255, 170, 0)", "#ffaa00"),
+            ("FA1", "#ffaa11"),
+        ] {
+            row.select_all();
+            row.types(text);
+            assert_eq!(row.value(), color, "{text}");
+        }
+        row.select_all();
+        row.send(Event::Pasted(" #123456\n".into()));
+        assert_eq!(row.value(), "#123456");
+    }
+
+    #[test]
+    fn whoever_stops_halfway_keeps_the_last_colour() {
+        let leave: [fn(&mut Row); 3] = [
+            |row| row.key(Key::Escape),
+            |row| row.key(Key::Tab),
+            |row| row.click(100.0, 65.0),
+        ];
+        for leave in leave {
+            let mut row = Row::new("appearance.accent");
+            row.types("<<");
+            assert_eq!(row.value(), "#7c9cff");
+            // On the way, there are three digits, which is a colour, too.
+            row.types("<");
+            assert_eq!(row.value(), "#77cc99", "it may be meant");
+            row.types("<");
+            assert_eq!(row.value(), "#7c9cff", "it was not");
+            leave(&mut row);
+            assert!(!row.is_unclear());
+            // The next letter comes after what is stored.
+            row.click(450.0, ROW / 2.0);
+            row.types("<e");
+            assert_eq!(row.value(), "#7c9cfe");
+        }
+    }
+
+    #[test]
+    fn a_colour_that_is_set_elsewhere_takes_the_place_of_what_is_typed() {
+        let mut row = Row::new("appearance.accent");
+        row.types("<<");
+        assert!(row.state.settings.set(row.entry.key, &json!("#112233")));
+        row.send(Event::Left);
+        assert!(!row.is_unclear());
+        row.key(Key::End);
+        row.types("<4");
+        assert_eq!(row.value(), "#112234");
+        // Also if it is the one from before.
+        row.send(Event::Left);
+        assert!(row.state.settings.set(row.entry.key, &json!("#112233")));
+        row.types("<5");
+        assert_eq!(row.value(), "#112235");
+    }
+
+    #[test]
+    fn a_short_colour_is_written_out_after_the_enter_key() {
+        let mut row = Row::new("appearance.accent");
+        row.select_all();
+        row.types("fa");
+        row.key(Key::Enter);
+        assert!(row.is_unclear(), "it can still be finished");
+        row.types("0");
+        row.key(Key::Enter);
+        row.types("<1");
+        assert_eq!(row.value(), "#ffaa01");
+    }
+
+    #[test]
+    fn a_second_name_and_a_space_can_be_typed() {
+        let mut row = Row::new("player.ignore_apps");
+        row.types("Safari, Music Box,");
+        assert_eq!(row.value(), json!(["Safari", "Music Box"]));
+        row.types("<<<<Cards, X");
+        assert_eq!(row.value(), json!(["Safari", "Music Cards", "X"]));
+        let mut row = Row::new("notes.folder");
+        row.types("~/My Notes ");
+        assert_eq!(row.value(), "~/My Notes");
+        row.types("2");
+        assert_eq!(row.value(), "~/My Notes 2");
+        row.select_all();
+        row.types("<");
+        assert_eq!(row.value(), "");
     }
 
     const OPTIONS: &[(&str, &str)] = &[("a", "Ape"), ("b", "Bee"), ("c", "Cat")];

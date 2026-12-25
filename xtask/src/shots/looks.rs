@@ -736,6 +736,13 @@ pub(super) const LOOKS: &[Shot] = &[
         click(shell, state, (90.0, 49.0), Button::Primary, now);
         shell.handle(state, Some(Event::Typed("zebra".into())), now);
     }),
+    Shot::new("settings-colour-typed", 360.0, SETTINGS).then(|shell, state, now| {
+        type_in(shell, state, "accent colour", now);
+        click(shell, state, (470.0, 119.0), Button::Primary, now);
+        for _ in 0..2 {
+            press(shell, state, Key::Backspace, now);
+        }
+    }),
     Shot::new("settings-keys", 360.0, SETTINGS)
         .with(|state| {
             state.settings.shortcuts.hide = "Ctrl+Alt+Up".into();

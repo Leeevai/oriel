@@ -1,6 +1,6 @@
 //! Fields for text.
 
-use super::{Marked, marked::Boxes};
+use super::{Draft, Marked, marked::Boxes};
 use crate::{
     Editor, Event, Id, Key, Modifiers, Motion, Pointer, Response, Ui,
     spoken::{Kind, Wish},
@@ -29,6 +29,8 @@ pub struct Field<'a> {
     pub fixed: bool,
     /// Whether it is on something that is drawn already, and only the text is shown.
     pub bare: bool,
+    /// Whether the text means nothing yet.
+    pub unclear: bool,
     /// Size of the text.
     pub size: f32,
 }
@@ -42,6 +44,7 @@ impl Default for Field<'_> {
             marks: false,
             fixed: false,
             bare: false,
+            unclear: false,
             size: 12.5,
         }
     }
@@ -72,6 +75,8 @@ pub(crate) struct Editing {
     laid_out: Option<Marked>,
     /// Whether the cursor came by itself, and nothing was typed since.
     pub(crate) quiet: bool,
+    /// The text, where what is kept is not the text itself.
+    pub(crate) draft: Option<Draft>,
 }
 
 impl Editing {
@@ -85,6 +90,7 @@ impl Editing {
             touched: now,
             laid_out: None,
             quiet: false,
+            draft: None,
         }
     }
 
@@ -209,7 +215,12 @@ impl Ui<'_> {
         }
         if editing.is_some() && !field.fixed && !field.bare {
             let shape = Shape::Rounded(area, radius.into());
-            self.canvas.outline(shape, 1.0, look.accent.faded(0.8));
+            let color = if field.unclear {
+                look.warning
+            } else {
+                look.accent
+            };
+            self.canvas.outline(shape, 1.0, color.faded(0.8));
         }
         let mut inside = area.inset_xy(10.0, if field.lines { 8.0 } else { 0.0 });
         if let Some(icon) = field.icon {
