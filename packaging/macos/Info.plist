@@ -4,15 +4,17 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Oriel</string>
     <key>CFBundleExecutable</key>
     <string>oriel</string>
+    <key>CFBundleIconFile</key>
+    <string>oriel</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.leeevai.oriel</string>
+    <string>io.github.leeevai.Oriel</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Oriel</string>
-    <key>CFBundleDisplayName</key>
     <string>Oriel</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
@@ -20,10 +22,14 @@
     <string>VERSION</string>
     <key>CFBundleVersion</key>
     <string>VERSION</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Oriel shows your next events in its panel. It never changes them.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>

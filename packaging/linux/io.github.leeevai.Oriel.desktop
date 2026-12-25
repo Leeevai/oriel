@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Oriel
+Comment=A panel for music, files, copies and more at the top of the screen
+Exec=oriel
+Icon=io.github.leeevai.Oriel
+Categories=Utility;
+Keywords=notch;island;clipboard;music;shelf;
+Actions=toggle;settings;quit;
+
+[Desktop Action toggle]
+Name=Open or Close the Panel
+Exec=oriel toggle
+
+[Desktop Action settings]
+Name=Settings
+Exec=oriel show settings
+
+[Desktop Action quit]
+Name=Quit
+Exec=oriel quit
