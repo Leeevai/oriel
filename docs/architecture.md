@@ -105,6 +105,8 @@ which sleeps while there is nothing to do, and answers with a `Message`:
 - what plays, and decoding its artwork
 - the clipboard on Windows and Linux, where another program may take its time to hand
   something over
+- copied pictures: they are written to files there, with a small copy for the list, and
+  whatever was copied after one waits for it
 - the calendar, calendar links, translations, notes, pictures of files, the list of
   applications
 - the camera, only while somebody looks into the mirror

@@ -20,11 +20,12 @@ use oriel_core::{
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
-    Clip, Display, Event, Folders, Frame, Handler, Host, Lens, Line, Message, Request, Said, Sight,
-    SystemEvent, Text, Wanted,
+    Clip, Display, Event, Folders, Frame, Handler, Host, Lens, Line, Message, Proxy, Request, Said,
+    Sight, SystemEvent, Text, Wanted,
 };
 use oriel_ui::{Action, Camera, Cover, Keyboard, News, Screen, Shell, State, View, Wishes};
 use std::{
+    collections::VecDeque,
     fs,
     ops::Range,
     path::PathBuf,
@@ -114,6 +115,10 @@ pub struct App {
     store: Store,
     /// When the clipboard history is to be written, if it changed.
     clips_save_at: Option<f64>,
+    /// What was copied and is not in the history yet, with the application in front.
+    copies: VecDeque<(Clip, Option<String>)>,
+    /// Whether a copied picture is written to files right now, on another thread.
+    keeps_picture: bool,
     notes_folder: PathBuf,
     /// When notes are to be written, if some have changed.
     notes_save_at: Option<f64>,
@@ -190,6 +195,8 @@ impl App {
             charging: None,
             store: Store::nowhere(),
             clips_save_at: None,
+            copies: VecDeque::new(),
+            keeps_picture: false,
             resting: false,
             fullscreen: false,
             hidden: false,
@@ -836,7 +843,12 @@ impl App {
     /// Takes in what was copied, unless the settings say to leave it.
     fn copied(&mut self, host: &mut dyn Host, clip: Clip, app: Option<String>, concealed: bool) {
         let settings = &self.state.settings.clipboard;
-        if !settings.enabled || (concealed && settings.skip_secrets) {
+        let wanted = match clip {
+            Clip::Text(_) => true,
+            Clip::Image { .. } => settings.images,
+            Clip::Files(_) => settings.files,
+        };
+        if !settings.enabled || !wanted || (concealed && settings.skip_secrets) {
             return;
         }
         let ignored = app.as_ref().is_some_and(|app| {
@@ -848,27 +860,32 @@ impl App {
         if ignored {
             return;
         }
-        let content = match clip {
-            Clip::Text(text) => self.store.add_text(text),
-            Clip::Image { png, width, height } => {
-                if !settings.images {
-                    return;
+        self.copies.push_back((clip, app));
+        self.keep_copies(host);
+    }
+
+    /// Takes everything that was copied into the history, in the order in which that
+    /// happened. A picture can be large, so what comes after it waits.
+    fn keep_copies(&mut self, host: &mut dyn Host) {
+        while !self.keeps_picture
+            && let Some((clip, app)) = self.copies.pop_front()
+        {
+            let content = match clip {
+                Clip::Text(text) => self.store.add_text(text),
+                Clip::Files(paths) => ClipContent::Files { paths },
+                Clip::Image { png, width, height } => {
+                    let store = self.store.clone();
+                    self.keeps_picture =
+                        keep_picture(store, png, (width, height), app, host.proxy());
+                    continue;
                 }
-                match self.store.add_image(&png, width, height) {
-                    Ok(content) => content,
-                    Err(error) => {
-                        eprintln!("oriel: could not keep a copied picture: {error}");
-                        return;
-                    }
-                }
-            }
-            Clip::Files(paths) => {
-                if !settings.files {
-                    return;
-                }
-                ClipContent::Files { paths }
-            }
-        };
+            };
+            self.keep(host, content, app);
+        }
+    }
+
+    /// Puts something that was copied into the history, and says so.
+    fn keep(&mut self, host: &mut dyn Host, content: ClipContent, app: Option<String>) {
         let preview = content.preview(PREVIEW_CHARS);
         if self.state.clips.push(content, app, self.state.unix) == Push::Ignored {
             return;
@@ -1412,6 +1429,13 @@ impl Handler for App {
                 app,
                 concealed,
             } => self.copied(host, clip, app, concealed),
+            Message::Kept { content, app } => {
+                self.keeps_picture = false;
+                if let Some(content) = content {
+                    self.keep(host, content, app);
+                }
+                self.keep_copies(host);
+            }
             Message::Asked(request) => self.asked(host, request),
             Message::Words { words, answer } => answer.give(self.told(host, &words)),
             Message::System(event) => self.system(host, event),
@@ -1455,7 +1479,7 @@ impl Handler for App {
 }
 
 /// Decodes artwork on another thread, and sends the cover back.
-fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
+fn decode(bytes: Arc<[u8]>, proxy: Proxy) {
     std::thread::Builder::new()
         .name("artwork".into())
         .spawn(move || {
@@ -1465,15 +1489,39 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
         .ok();
 }
 
+/// Writes a copied picture to files on another thread, and sends back what the history
+/// has to know. Returns whether that thread works.
+fn keep_picture(
+    store: Store,
+    png: Vec<u8>,
+    (width, height): (u32, u32),
+    app: Option<String>,
+    proxy: Proxy,
+) -> bool {
+    let thread = std::thread::Builder::new().name("copied picture".into());
+    let work = move || {
+        let content = store.add_image(&png, width, height);
+        let content = content
+            .inspect_err(|error| eprintln!("oriel: could not keep a copied picture: {error}"))
+            .ok();
+        proxy.send(Message::Kept { content, app });
+    };
+    thread.spawn(work).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::files;
     use oriel_core::{counters, translate::Question};
     use oriel_draw::{Picture, Point};
-    use oriel_platform::{Answer, Preferences, Proxy};
+    use oriel_platform::{Answer, Preferences};
     use oriel_ui::{Button, Key, Modifiers};
-    use std::path::Path;
+    use std::{
+        path::Path,
+        sync::mpsc::{Receiver, Sender, channel},
+        time::Duration,
+    };
 
     /// A window system that remembers what it was asked.
     #[derive(Default)]
@@ -1490,6 +1538,8 @@ mod tests {
         alone: bool,
         /// How many pixels were different in the last frame.
         changed: usize,
+        /// Where messages of other threads go, if a test waits for them.
+        post: Option<Sender<Message>>,
     }
 
     impl Host for Recorder {
@@ -1529,7 +1579,12 @@ mod tests {
         fn take_keys(&mut self, _needed: Keyboard) {}
 
         fn proxy(&self) -> Proxy {
-            Proxy::new(|_| {})
+            let post = self.post.clone();
+            Proxy::new(move |message| {
+                if let Some(post) = &post {
+                    post.send(message).ok();
+                }
+            })
         }
 
         fn watch_media(&mut self, _on: bool, _trace: bool) {}
@@ -2298,6 +2353,78 @@ mod tests {
         assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
         assert!(!app.shell.is_open());
         fs::remove_dir_all(&folder).ok();
+    }
+
+    /// Has something copied, one after the other, and returns what other threads send.
+    fn copy_all(app: &mut App, host: &mut Recorder, clips: Vec<Clip>) -> Receiver<Message> {
+        let (post, sent) = channel();
+        host.post = Some(post);
+        for clip in clips {
+            let copied = Message::Clipboard {
+                clip,
+                app: None,
+                concealed: false,
+            };
+            app.message(host, copied);
+        }
+        sent
+    }
+
+    /// Hands on the next message about a picture that was written to files.
+    fn keep_next(app: &mut App, host: &mut Recorder, sent: &Receiver<Message>) {
+        let mut next = || sent.recv_timeout(Duration::from_secs(20)).unwrap();
+        let kept =
+            std::iter::repeat_with(&mut next).find(|sent| matches!(sent, Message::Kept { .. }));
+        app.message(host, kept.unwrap());
+    }
+
+    #[test]
+    fn copies_stay_in_order_while_pictures_are_written() {
+        let (mut app, mut host, folder) = start("copied-pictures");
+        let picture = |side: usize| Clip::Image {
+            png: Pixmap::new(side, side).to_png(),
+            width: side as u32,
+            height: side as u32,
+        };
+        let (first, last) = (Clip::Text("first".into()), Clip::Text("last".into()));
+        let between = Clip::Text("between".into());
+        let clips = vec![first, picture(2), between, picture(3), last];
+        let sent = copy_all(&mut app, &mut host, clips);
+        assert_eq!(app.state.clips.len(), 1, "the rest waits for the picture");
+        keep_next(&mut app, &mut host, &sent);
+        assert_eq!(app.state.clips.len(), 3, "until the next one");
+        keep_next(&mut app, &mut host, &sent);
+        let all: Vec<_> = app.state.clips.iter().map(|entry| &entry.content).collect();
+        let texts = all.iter().filter_map(|content| match content {
+            ClipContent::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        });
+        assert_eq!(texts.collect::<Vec<_>>(), ["last", "between", "first"]);
+        let ClipContent::Image {
+            width, thumbnail, ..
+        } = all[1]
+        else {
+            panic!("the last picture was copied before the last text");
+        };
+        assert_eq!(*width, 3);
+        assert!(Path::new(thumbnail).exists());
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_picture_that_makes_no_sense_holds_nothing_up() {
+        let (mut app, mut host, folder) = start("copied-nonsense");
+        let nonsense = Clip::Image {
+            png: b"nothing".to_vec(),
+            width: 1,
+            height: 1,
+        };
+        let clips = vec![nonsense, Clip::Text("fine".into())];
+        let sent = copy_all(&mut app, &mut host, clips);
+        assert_eq!(app.state.clips.len(), 0);
+        keep_next(&mut app, &mut host, &sent);
+        assert_eq!(app.state.clips.len(), 1, "only the text is kept");
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]

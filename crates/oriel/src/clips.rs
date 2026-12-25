@@ -22,6 +22,7 @@ use std::{
 const THUMB_SIDE: usize = 100;
 
 /// Where the history and its pictures are kept.
+#[derive(Clone)]
 pub struct Store {
     folder: PathBuf,
     /// The file of the history, or none when it is not kept past this run.

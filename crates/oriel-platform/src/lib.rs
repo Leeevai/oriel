@@ -39,6 +39,7 @@ pub use zone::offset_at;
 use chrono::{NaiveDate, Weekday};
 use oriel_core::{
     calendar::{self, Access},
+    clipboard::ClipContent,
     launcher::App,
     media::{MediaCommand, MediaState},
     stats::{BatteryInfo, StatsSnapshot},
@@ -245,6 +246,13 @@ pub enum Message {
         app: Option<String>,
         /// Whether the application marked it as secret.
         concealed: bool,
+    },
+    /// A copied picture was written to files, or could not be.
+    Kept {
+        /// What the clipboard history has to say about it.
+        content: Option<ClipContent>,
+        /// The application in front when it was copied, if known.
+        app: Option<String>,
     },
     /// Files that were dragged to another program, or sent to somebody.
     Taken(Vec<String>),
