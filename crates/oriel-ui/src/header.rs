@@ -182,19 +182,28 @@ fn sides(area: Rect, notch: Option<Rect>) -> (Rect, Rect) {
 /// Where icons fit, up to a `count`. If there is something in the middle, they go
 /// on at its right side, where they are next to what is there already.
 fn places(left: Rect, right: Option<Rect>, count: usize) -> Vec<Rect> {
-    let fitting = |side: Rect| (side.w / TAB) as usize;
-    // The first one is in line with everything below.
-    let left = Rect {
-        x: left.x - (TAB - PILL.0) / 2.0,
-        ..left
+    // They get a little closer where that makes room for one more.
+    let fitting = |side: Rect| (side.w / PILL.0) as usize;
+    let apart = |side: Rect, count: usize| match count {
+        0 | 1 => TAB,
+        _ => ((side.w - PILL.0) / (count - 1) as f32).min(TAB),
     };
-    let tab = |x: f32| Rect { x, w: TAB, ..left };
     let first = fitting(left).min(count);
-    let mut places: Vec<_> = (0..first).map(|at| tab(left.x + at as f32 * TAB)).collect();
+    let wide = apart(left, first);
+    let row = |x: f32, wide: f32, count: usize| {
+        let place = move |at: usize| Rect {
+            x: x + at as f32 * wide,
+            w: wide,
+            ..left
+        };
+        (0..count).map(place)
+    };
+    // The first one is in line with everything below.
+    let mut places: Vec<_> = row(left.x - (wide - PILL.0) / 2.0, wide, first).collect();
     if let Some(right) = right {
         let others = fitting(right).min(count - first);
-        let start = right.right() - others as f32 * TAB;
-        places.extend((0..others).map(|at| tab(start + at as f32 * TAB)));
+        let wide = apart(right, others).min(wide);
+        places.extend(row(right.right() - others as f32 * wide, wide, others));
     }
     places
 }
@@ -208,10 +217,10 @@ fn pill(ui: &mut Ui, row: Rect, at: Option<Rect>) {
     let Some(at) = at else {
         return;
     };
-    let to = at.x - row.x;
+    let to = at.center().x - row.x;
     let x = ui.ease_from(id.part("place"), to, to, 0.26, area);
     let light = Rect {
-        x: row.x + x + (TAB - PILL.0) / 2.0,
+        x: row.x + x - PILL.0 / 2.0,
         w: PILL.0,
         ..area
     };
@@ -397,6 +406,23 @@ mod tests {
         let (left, right) = sides(ROW, Some(notch));
         assert!(left.right() < notch.x && right.x > notch.right());
         assert_eq!(right.right(), ROW.right());
+    }
+
+    #[test]
+    fn icons_get_closer_to_make_room_for_one_more() {
+        // What a notch leaves of the usual width.
+        let left = Rect::new(18.0, 0.0, 153.5, 37.0);
+        let right = Rect::new(368.5, 0.0, 76.5, 37.0);
+        let row = places(left, Some(right), 11);
+        assert_eq!(row.len(), 5 + 2);
+        let pill = |at: usize| row[at].centered(PILL.0, PILL.1);
+        assert_eq!(pill(0).x, left.x, "in line with everything below");
+        assert!((pill(4).right() - left.right()).abs() < 0.01);
+        assert!(pill(5).x >= right.x && row[6].right() == right.right());
+        assert!(row.iter().all(|place| place.w >= PILL.0));
+        // Where there is enough room, nothing gets closer.
+        let row = places(left, Some(right), 4);
+        assert!(row.iter().all(|place| place.w == TAB));
     }
 
     #[test]
