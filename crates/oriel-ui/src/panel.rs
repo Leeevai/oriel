@@ -287,7 +287,9 @@ impl Panel {
                         | Event::Wished(..)
                 )
             );
-            let typed = typed || ui.describes();
+            // The keyboard lets go of what is not there.
+            let holds = !paints && ui.event.is_none() && ui.memory.focus.is_some();
+            let typed = typed || holds || ui.describes();
             // The rest comes once there is enough room for it.
             let room = smooth((self.passage.share(now) - 0.3) / 0.6);
             let seen = shown * room;
@@ -511,6 +513,11 @@ impl Panel {
         if let Some(view) = view {
             self.local.starts_search = true;
             self.turn_to(ui, state, view);
+            // The ring goes along if it is on one of the icons.
+            let is_on = |view: &View| ui.memory.focus == Some(header::id(*view));
+            if View::all(state).iter().any(is_on) {
+                ui.memory.focus = Some(header::id(view));
+            }
         }
     }
 }

@@ -103,6 +103,10 @@ Versioning](https://semver.org/).
 - On a narrow panel, there is one of the two at a time: the note, or the list of all notes.
   *Notes*, above the note, leads to the list. Before, they were beside each other, and the
   note had room for a word or two.
+- The ring that shows where the keyboard is goes along when
+  <kbd>Ctrl</kbd><kbd>Tab</kbd> turns the page. Before, it stayed on the icon of the last
+  one. It is not lost any more for somebody who presses <kbd>Tab</kbd> while the panel is
+  still opening.
 - The arrow keys go from one note in the list to the next, once <kbd>Tab</kbd> has gone to
   one. The two lines of a note there do not touch any more when the text is large.
 - On a narrow panel, the two texts of a translation are one below the other. Before, the

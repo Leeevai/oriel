@@ -64,7 +64,7 @@ pub(crate) fn draw(
             if tab(ui, *place, *view, current) {
                 picked = Some(*view);
             }
-            dot(ui, *place, Id::new(("tab", view)), view.calls(state));
+            dot(ui, *place, id(*view), view.calls(state));
         });
     }
     // What was in the last place before fades into what is there now.
@@ -189,15 +189,18 @@ fn pill(ui: &mut Ui, row: Rect, at: Option<Rect>) {
     ui.exactly(|ui| ui.canvas.rounded(light, 9.0, color));
 }
 
+/// The icon of a view.
+pub(crate) fn id(view: View) -> Id {
+    Id::new(("tab", view))
+}
+
 /// Draws the icon of a view. Returns whether it was clicked.
 fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> bool {
     let place = area.centered(area.w, 26.0);
     let response = ui.icon_button(("tab", view), place, view.icon(), 16.0, view == current);
     ui.tip(&response, place, view.name());
     let open = Some(view == current);
-    ui.about(Id::new(("tab", view)), |part| {
-        (part.kind, part.on) = (Kind::Tab, open)
-    });
+    ui.about(id(view), |part| (part.kind, part.on) = (Kind::Tab, open));
     response.clicked
 }
 

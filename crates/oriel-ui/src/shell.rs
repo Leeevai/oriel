@@ -1505,6 +1505,34 @@ mod tests {
     }
 
     #[test]
+    fn the_ring_goes_along_with_the_page() {
+        let mut desk = Desk::new(Settings::default());
+        desk.show(Page::Home);
+        let tab = |desk: &mut Desk, control| {
+            let held = Modifiers {
+                control,
+                ..Modifiers::default()
+            };
+            let key = Key::Tab;
+            desk.send(Event::Key { key, held });
+        };
+        // Somebody is quicker than the shape, which has no room for the icons yet.
+        tab(&mut desk, false);
+        let home = crate::header::id(View::Page(Page::Home));
+        assert_eq!(desk.shell.memory.focus, Some(home));
+        tab(&mut desk, true);
+        let view = View::Page(Page::Shelf);
+        assert_eq!(desk.shell.view(), view);
+        assert_eq!(desk.shell.memory.focus, Some(crate::header::id(view)));
+        let spoken = desk.hear().expect("the page has changed");
+        let part = spoken
+            .parts
+            .iter()
+            .find(|part| Some(part.id) == spoken.focus);
+        assert_eq!(part.expect("it is there").name, view.name());
+    }
+
+    #[test]
     fn a_screen_reader_turns_the_pages() {
         let mut desk = Desk::new(Settings::default());
         desk.show(Page::Home);
