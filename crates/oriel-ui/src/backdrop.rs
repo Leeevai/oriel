@@ -1,7 +1,7 @@
 //! What is behind the content: the shape itself, its shadow and its edge.
 
 use crate::{Look, State, Ui};
-use oriel_core::settings::Background;
+use oriel_core::settings::{Appearance, Background};
 use oriel_draw::{Color, Paint, Picture, Point, Rect, Shape};
 
 /// Pixels of the light behind the content, before it is stretched.
@@ -27,24 +27,8 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
         look.background
     };
     let plain = closed.mix(look.background, open);
-    let strength = open * appearance.artwork_strength / 100.0;
-    let lit = |light: Picture| Paint::Stretch {
-        picture: light,
-        area: body,
-    };
-    // Everything is mixed before it is drawn, to fill the shape only once.
-    let paint = match (appearance.background, &state.cover) {
-        _ if open == 0.0 => plain.into(),
-        (Background::Aurora, _) => lit(aurora(plain, lights(state, look), strength)),
-        (Background::Artwork, Some(cover)) => lit(blurred(plain, &cover.ambient, strength)),
-        (Background::Gradient, _) => {
-            let second = Color::from_hex(&appearance.gradient_color).unwrap_or(plain);
-            let colors = [plain, plain.mix(second, open)];
-            slanted(body, appearance.gradient_angle, &colors)
-        }
-        _ => plain.into(),
-    };
-    ui.canvas.fill(shape, paint);
+    ui.canvas
+        .fill(shape, paint(plain, body, open, look, appearance, state));
     if appearance.opacity < 100.0 && open > 0.0 {
         let seen = 1.0 - open * (1.0 - appearance.opacity / 100.0);
         ui.canvas.see_through(shape, seen);
@@ -55,9 +39,41 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
     }
 }
 
+/// What an area is filled with. While it is not quite `open`, there is more of a
+/// `plain` colour in it.
+fn paint(
+    plain: Color,
+    body: Rect,
+    open: f32,
+    look: &Look,
+    appearance: &Appearance,
+    state: &State,
+) -> Paint {
+    let strength = open * appearance.artwork_strength / 100.0;
+    let lit = |light: Picture| Paint::Stretch {
+        picture: light,
+        area: body,
+    };
+    // Everything is mixed before it is drawn, to fill the shape only once.
+    match (appearance.background, &state.cover) {
+        _ if open == 0.0 => plain.into(),
+        (Background::Aurora, _) => {
+            let colors = lights(state, look, &appearance.gradient_color);
+            lit(aurora(plain, colors, strength))
+        }
+        (Background::Artwork, Some(cover)) => lit(blurred(plain, &cover.ambient, strength)),
+        (Background::Gradient, _) => {
+            let second = Color::from_hex(&appearance.gradient_color).unwrap_or(plain);
+            let colors = [plain, plain.mix(second, open)];
+            slanted(body, appearance.gradient_angle, &colors)
+        }
+        _ => plain.into(),
+    }
+}
+
 /// The two colours that light up the panel: those of the artwork, or those of
 /// the settings while nothing plays.
-fn lights(state: &State, look: &Look) -> [Color; 2] {
+fn lights(state: &State, look: &Look, second: &str) -> [Color; 2] {
     let found = state.cover.as_ref().map(|cover| cover.accents.as_slice());
     let colors = match found.unwrap_or_default() {
         [first, second, ..] => [*first, *second],
@@ -67,10 +83,7 @@ fn lights(state: &State, look: &Look) -> [Color; 2] {
             let next = Color::from_hsl((hue + 330.0) % 360.0, saturation, lightness);
             [*only, next]
         }
-        [] => {
-            let second = &state.settings.appearance.gradient_color;
-            [look.accent, Color::from_hex(second).unwrap_or(look.accent)]
-        }
+        [] => [look.accent, Color::from_hex(second).unwrap_or(look.accent)],
     };
     let (low, high) = if look.text == Color::WHITE {
         (0.36, 0.56)
