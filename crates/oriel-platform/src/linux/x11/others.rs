@@ -47,7 +47,9 @@ impl Others {
     fn find_front(&mut self, link: &Link) -> bool {
         let front = link.numbers(link.root, link.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW);
         let front = front.first().copied().unwrap_or_default();
-        if front == self.front {
+        // Something of this program is only in front while the panel is typed in.
+        // To listen to it here as well would end the news about its keys.
+        if front == self.front || link.made(front) {
             return false;
         }
         if self.front != x11rb::NONE {

@@ -84,6 +84,12 @@ impl Link {
         self.conn.generate_id().unwrap_or_default()
     }
 
+    /// Whether a window belongs to this program.
+    pub fn made(&self, window: Window) -> bool {
+        let setup = self.conn.setup();
+        window & !setup.resource_id_mask == setup.resource_id_base
+    }
+
     /// Gives a window some words about itself.
     pub fn describe(&self, window: Window, property: Atom, kind: impl Into<Atom>, words: &[u32]) {
         self.conn
