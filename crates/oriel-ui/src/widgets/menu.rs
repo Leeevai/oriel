@@ -22,6 +22,8 @@ pub(crate) struct Menu {
     icons: Vec<Icon>,
     /// The option that is chosen at the moment, if it is about a choice.
     chosen: Option<usize>,
+    /// After how many options there is a line.
+    line: Option<usize>,
     /// The option that the pointer or the keyboard is at.
     at: Option<usize>,
     /// Whether the pointer was used last. One that only lies there is no reason to
@@ -58,6 +60,15 @@ impl Ui<'_> {
         chosen: usize,
     ) -> Option<usize> {
         let id = Id::new(id);
+        let response = self.choice(id, area, labels.get(chosen).unwrap_or(&""));
+        if response.clicked {
+            self.open_menu(id, area, labels, Some(chosen));
+        }
+        self.picked(id).filter(|picked| *picked != chosen)
+    }
+
+    /// What a menu opens from: text with an arrow.
+    pub fn choice(&mut self, id: Id, area: Rect, text: &str) -> Response {
         let look = self.look;
         let radius = (area.h / 2.0).min(9.0);
         self.canvas.rounded(area, radius, look.fill);
@@ -68,11 +79,15 @@ impl Ui<'_> {
         self.canvas
             .icon(arrow, Icon::CaretDown, look.icons, look.dim);
         inside.cut_right(5.0);
-        self.text(inside, labels.get(chosen).unwrap_or(&""), &look.text(12.0));
-        if response.clicked {
-            self.open_menu(id, area, labels, Some(chosen));
+        self.changing_text(id.part("text"), inside, text, &look.text(12.0), false);
+        response
+    }
+
+    /// Draws a line after the first options of the menu that has just opened.
+    pub fn part_menu(&mut self, after: usize) {
+        if let Some(menu) = &mut self.memory.menu {
+            menu.line = Some(after);
         }
-        self.picked(id).filter(|picked| *picked != chosen)
     }
 
     /// Opens a menu for a widget, below or above `anchor`.
@@ -84,6 +99,7 @@ impl Ui<'_> {
             labels,
             icons: Vec::new(),
             chosen,
+            line: None,
             at: None,
             by_pointer: true,
             fresh: true,
@@ -111,6 +127,7 @@ impl Ui<'_> {
                 labels: list.iter().map(|(_, label, _)| (*label).into()).collect(),
                 icons: list.iter().map(|(icon, _, _)| *icon).collect(),
                 chosen: None,
+                line: None,
                 at: None,
                 by_pointer: true,
                 fresh: true,
@@ -242,6 +259,11 @@ impl Ui<'_> {
             if response.clicked {
                 picked = Some(index);
             }
+        }
+        if let Some(after) = menu.line {
+            let y = whole.y + after as f32 * ROW - 0.25;
+            let line = Rect::new(whole.x + 8.0, y, whole.w - 16.0, 0.5);
+            self.canvas.rect(line, look.line);
         }
         // The light slides to the option that the pointer or the keyboard is at.
         if let Some(at) = menu.at {
