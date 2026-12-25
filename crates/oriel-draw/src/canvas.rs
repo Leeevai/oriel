@@ -354,6 +354,30 @@ impl<'a> Canvas<'a> {
         self.draw_path(path, Style::default(), paint);
     }
 
+    /// Fills what is inside both a path and a shape.
+    pub fn fill_path_within(&mut self, path: &Path, shape: Shape, paint: impl Into<Paint>) {
+        let shader = self.shader(paint);
+        let silhouette = self.silhouette(shape, 0);
+        let bounds = silhouette.bounds();
+        let clip = self.state.clip.intersect(bounds);
+        let mut mask = take(&mut self.cache.mask);
+        let mut cover = take(&mut self.cache.cover);
+        cover.resize(bounds.width(), 0);
+        let area = path.cover(Style::default(), self.mapping(), clip, &mut mask);
+        let rows = mask.chunks_exact_mut(area.width().max(1));
+        for (row, y) in rows.zip(area.y0..area.y1) {
+            let full = silhouette.row(y, &mut cover);
+            for (part, at) in row.iter_mut().zip((area.x0 - bounds.x0) as usize..) {
+                if !full.contains(&at) {
+                    *part = (u32::from(*part) * u32::from(cover[at]) / 255) as u8;
+                }
+            }
+            self.blend(area.x0, y, Cover::Mask(row), &shader);
+        }
+        self.cache.mask = mask;
+        self.cache.cover = cover;
+    }
+
     /// Draws along a path with a round pen that is `width` wide.
     pub fn stroke_path(&mut self, path: &Path, width: f32, paint: impl Into<Paint>) {
         let mut pen = Stroke::new(width);
@@ -496,15 +520,18 @@ impl<'a> Canvas<'a> {
 
     fn draw_path(&mut self, path: &Path, style: Style, paint: impl Into<Paint>) {
         let shader = self.shader(paint);
-        let (scale, shift) = (self.scale, self.state.shift);
-        let mapping =
-            Transform::scale(scale, scale).then_translate(shift.x * scale, shift.y * scale);
         let mut mask = take(&mut self.cache.mask);
-        let area = path.cover(style, mapping, self.state.clip, &mut mask);
+        let area = path.cover(style, self.mapping(), self.state.clip, &mut mask);
         for (row, y) in mask.chunks_exact(area.width().max(1)).zip(area.y0..area.y1) {
             self.blend(area.x0, y, Cover::Mask(row), &shader);
         }
         self.cache.mask = mask;
+    }
+
+    /// Where the points of a path are, in device pixels.
+    fn mapping(&self) -> Transform {
+        let (scale, shift) = (self.scale, self.state.shift);
+        Transform::scale(scale, scale).then_translate(shift.x * scale, shift.y * scale)
     }
 
     fn shader(&self, paint: impl Into<Paint>) -> Shader {
@@ -714,6 +741,25 @@ mod tests {
             }
         }
         area
+    }
+
+    #[test]
+    fn a_path_can_be_kept_inside_a_shape() {
+        let map = draw(1.0, |canvas| {
+            let mut path = Path::new();
+            path.move_to(Point::new(-5.0, 10.0))
+                .line_to(Point::new(40.0, 10.0))
+                .line_to(Point::new(40.0, 40.0))
+                .line_to(Point::new(-5.0, 40.0))
+                .close();
+            let shape = Shape::Rounded(Rect::new(2.0, 2.0, 16.0, 16.0), 6.0.into());
+            canvas.fill_path_within(&path, shape, RED);
+        });
+        assert_eq!(drawn(&map), PxRect::new(2, 10, 18, 18));
+        let alpha = |x: usize, y: usize| map.row(y)[x] >> 24;
+        assert_eq!((alpha(2, 10), alpha(10, 17)), (255, 255));
+        assert_eq!(alpha(2, 17), 0, "the corner is round");
+        assert!((1..255).contains(&alpha(3, 16)) || (1..255).contains(&alpha(4, 17)));
     }
 
     #[test]
