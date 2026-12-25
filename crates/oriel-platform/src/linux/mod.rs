@@ -16,3 +16,4 @@ mod login;
 mod mail;
 mod memory;
 mod pictures;
+mod x11;
