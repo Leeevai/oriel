@@ -10,6 +10,7 @@
 
 mod clock;
 mod gpu;
+mod line;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -19,10 +20,13 @@ mod paths;
 #[cfg(any(target_os = "macos", windows))]
 mod runtime;
 mod sampler;
+#[cfg(unix)]
+mod socket;
 #[cfg(windows)]
 mod windows;
 mod zone;
 
+pub use line::{Answer, Line, Said, ask};
 pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
 pub use zone::offset_at;
@@ -198,6 +202,13 @@ pub enum Message {
     Battery(Option<BatteryInfo>),
     /// The person asked for something from outside the window.
     Asked(Request),
+    /// Another Oriel was started with these words, and waits for an answer.
+    Words {
+        /// What stood behind the name of the program.
+        words: Vec<String>,
+        /// Takes the answer back.
+        answer: Answer,
+    },
     /// The computer did something by itself.
     System(SystemEvent),
 }

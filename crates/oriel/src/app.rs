@@ -1179,6 +1179,7 @@ impl Handler for App {
                 concealed,
             } => self.copied(host, clip, app, concealed),
             Message::Asked(request) => self.asked(host, request),
+            Message::Words { answer, .. } => answer.give(Err("it knows no commands yet".into())),
             Message::System(event) => self.system(host, event),
         }
         self.shell.handle(&self.state, None, host.now());

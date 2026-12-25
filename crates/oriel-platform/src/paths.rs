@@ -11,6 +11,8 @@ pub struct Folders {
     pub data: PathBuf,
     /// What can be lost without harm.
     pub cache: PathBuf,
+    /// What is only there while the program runs.
+    pub runtime: PathBuf,
 }
 
 impl Folders {
@@ -31,18 +33,21 @@ impl Folders {
                 settings: support.clone(),
                 data: support,
                 cache: under("", &["Library", "Caches"]).join("Oriel"),
+                runtime: under("", &["Library", "Caches"]).join("Oriel"),
             }
         } else if cfg!(windows) {
             Self {
                 settings: under("APPDATA", &["AppData", "Roaming"]).join("Oriel"),
                 data: under("LOCALAPPDATA", &["AppData", "Local"]).join("Oriel"),
                 cache: under("LOCALAPPDATA", &["AppData", "Local"]).join("Oriel/cache"),
+                runtime: under("LOCALAPPDATA", &["AppData", "Local"]).join("Oriel/cache"),
             }
         } else {
             Self {
                 settings: under("XDG_CONFIG_HOME", &[".config"]).join("oriel"),
                 data: under("XDG_DATA_HOME", &[".local", "share"]).join("oriel"),
                 cache: under("XDG_CACHE_HOME", &[".cache"]).join("oriel"),
+                runtime: under("XDG_RUNTIME_DIR", &[".cache", "oriel"]),
             }
         }
     }
@@ -53,6 +58,7 @@ impl Folders {
             settings: root.join("settings"),
             data: root.join("data"),
             cache: root.join("cache"),
+            runtime: root.join("runtime"),
         }
     }
 
