@@ -8,19 +8,19 @@
 
 #![warn(missing_docs)]
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 mod clock;
 mod gpu;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 mod menu;
 mod paths;
 #[cfg(target_os = "macos")]
 mod runtime;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 mod sampler;
 mod zone;
 
@@ -350,7 +350,11 @@ pub fn run(handler: impl Handler) -> Result<(), String> {
     {
         macos::run(Box::new(handler))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::run(Box::new(handler))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = handler;
         Err("there is no window for this system yet".into())

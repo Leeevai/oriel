@@ -23,6 +23,7 @@ md5 = { workspace = true }
 resvg = { workspace = true }
 rustix = { workspace = true }
 serde = { workspace = true }
+signal-hook = { workspace = true }
 wayland-client = { workspace = true }
 wayland-cursor = { workspace = true }
 wayland-protocols = { workspace = true }
