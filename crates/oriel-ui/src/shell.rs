@@ -205,7 +205,8 @@ impl Shell {
     /// Whether something goes on that should not be interrupted.
     fn is_busy(&self) -> bool {
         let memory = &self.memory;
-        let typing = memory.editing.is_some() || memory.recording.is_some();
+        let editing = memory.editing.as_ref();
+        let typing = editing.is_some_and(|editing| !editing.quiet) || memory.recording.is_some();
         memory.held.is_some() || memory.menu.is_some() || typing
     }
 
@@ -336,6 +337,9 @@ impl Shell {
         let before = self.panel.presence.stage();
         if self.panel.presence.tick(now) {
             self.opened_from(before, state);
+            if !self.is_open() {
+                self.memory.close_all();
+            }
             self.memory.dirty_all();
         }
         self.panel.listens &= self.is_open();
@@ -504,6 +508,26 @@ mod tests {
         desk.wait(2.0);
         assert!(desk.shell.is_open());
         assert_eq!(desk.shell.keyboard(), Keyboard::Nothing);
+    }
+
+    #[test]
+    fn a_field_holds_the_panel_open_once_something_was_typed() {
+        let mut desk = Desk::new(Settings::default());
+        for typed in [false, true] {
+            let clipboard = View::Page(Page::Clipboard);
+            desk.shell
+                .open(&desk.state, Some(clipboard), true, desk.now);
+            desk.shell.listen(&desk.state, desk.now);
+            if typed {
+                desk.send(Event::Typed("text".into()));
+            }
+            desk.point(500.0, 10.0);
+            desk.point(20.0, 500.0);
+            desk.wait(2.0);
+            assert_eq!(desk.shell.is_open(), typed);
+            let keyboard = [Keyboard::Nothing, Keyboard::Typing][usize::from(typed)];
+            assert_eq!(desk.shell.keyboard(), keyboard);
+        }
     }
 
     #[test]

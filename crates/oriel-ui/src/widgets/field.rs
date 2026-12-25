@@ -54,6 +54,8 @@ pub(crate) struct Editing {
     touched: f64,
     /// The text as it was last laid out.
     laid_out: Option<(Id, Paragraph)>,
+    /// Whether the cursor came by itself, and nothing was typed since.
+    pub(crate) quiet: bool,
 }
 
 impl Editing {
@@ -66,6 +68,7 @@ impl Editing {
             column: None,
             touched: now,
             laid_out: None,
+            quiet: false,
         }
     }
 
@@ -117,7 +120,10 @@ impl Ui<'_> {
 
     /// Puts the cursor into a field, at the end of its text.
     pub fn edit(&mut self, id: impl Hash, text: &str) {
-        self.memory.editing = Some(Editing::new(Id::new(id), text, self.now()));
+        self.memory.editing = Some(Editing {
+            quiet: true,
+            ..Editing::new(Id::new(id), text, self.now())
+        });
     }
 
     /// A field for text. The text itself is kept by whoever calls this.
@@ -368,6 +374,7 @@ impl Ui<'_> {
             editing.touched = self.now();
             self.redraw(area.inset(-10.0));
             edited.text = (changed != text).then_some(changed);
+            editing.quiet &= edited.text.is_none();
         } else {
             self.event = Some(event);
         }
