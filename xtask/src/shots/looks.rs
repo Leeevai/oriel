@@ -21,6 +21,7 @@ use oriel_core::{
     themes::THEMES,
     timers::{Command, Over, Phase, Plan},
     translate::{Answer, Problem, Question, Translated},
+    versions::Search,
 };
 use oriel_draw::{Color, Picture, Pixmap, Point, Rect};
 use oriel_ui::{
@@ -92,6 +93,7 @@ pub(super) const LIMITED: &[&str] = &[
     "counters-days",
     "settings-panel",
     "settings-colour",
+    "settings-newer",
     "welcome",
     "translate-old",
     "notes-list",
@@ -1010,6 +1012,17 @@ pub(super) const LOOKS: &[Shot] = &[
             shell.handle(state, Some(Event::Typed("meas".into())), now);
             move_to(shell, state, (300.0, 140.0), now);
         }),
+    Shot::new("settings-newer", 360.0, SETTINGS).with(|state| newer(state, Some(INSTALLER))),
+    Shot::new("settings-newer-light", 360.0, SETTINGS).with(|state| {
+        light(state);
+        notch(state);
+        newer(state, Some(INSTALLER));
+    }),
+    Shot::new("settings-newer-package", 360.0, SETTINGS).with(|state| newer(state, None)),
+    Shot::new("settings-no-answer", 360.0, SETTINGS).with(|state| {
+        let reason = "Could not resolve host: github.com";
+        state.versions.search = Search::Failed(reason.into());
+    }),
     Shot::new("settings-nothing", 360.0, SETTINGS).then(|shell, state, now| {
         click(shell, state, (90.0, 49.0), Button::Primary, now);
         shell.handle(state, Some(Event::Typed("zebra".into())), now);
@@ -1201,6 +1214,16 @@ fn theme(state: &mut State, name: &str) {
 pub(crate) fn notch(state: &mut State) {
     let width = state.screen.size.w;
     state.screen.notch = Some(Rect::new((width - 186.0) / 2.0, 0.0, 186.0, 32.0));
+}
+
+/// What brings Oriel up to date on a Mac.
+const INSTALLER: &str =
+    "curl -fsSL https://raw.githubusercontent.com/Leeevai/oriel/main/packaging/install.sh | sh";
+
+/// There is a newer version, and perhaps a command to get it.
+fn newer(state: &mut State, command: Option<&'static str>) {
+    state.versions.newer = Some("1.10.0".into());
+    state.versions.command = command;
 }
 
 fn narrow(state: &mut State) {

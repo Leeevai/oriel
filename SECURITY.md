@@ -23,14 +23,22 @@ it, like most of your files.
 
 ## What Oriel loads
 
-Oriel has no server, counts nothing, reports nothing and does not look for updates. It
-connects to others only for these things, and always through `curl`, or `wget` for artwork:
+Oriel has no server, counts nothing and reports nothing. It does not look for new versions
+unless you want that. It connects to others only for these things, and always through
+`curl`, or `wget` for artwork:
 
 | What | When |
 | --- | --- |
 | Calendar links | You added one. It is read again every 30 minutes |
 | A translation server | You entered its address. It gets the texts that you translate |
 | Artwork | On Linux, when a player gives a link instead of a picture |
+| The number of the newest version | You clicked on *Look now*, or switched *Look for new versions* on. That is off at first, and asks once a day |
+
+To find the newest version, it asks GitHub where [this
+link](https://github.com/Leeevai/oriel/releases/latest) leads. The question is the same from
+everybody. It says that Oriel asks, and nothing about you, your computer or the version that
+you have. As every website does, GitHub sees the internet address that the question comes
+from. Oriel reads the number in the answer. It downloads and installs nothing.
 
 Websites, searches and calls open in your browser. On macOS, the system may load languages
 when you ask it to.

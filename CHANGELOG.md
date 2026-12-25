@@ -139,6 +139,10 @@ Versioning](https://semver.org/).
   while you type, and what is wrong with `31 Feb`.
 - Counters understand `Trip 2/14/2027`, in the order that your system has, `Trip tomorrow`
   and `Trip next Friday`.
+- *Look now*, below the general settings, asks GitHub whether there is a newer Oriel. *Look
+  for new versions* does so once a day, and is off at first. A new version puts a dot on the
+  gear, and the settings then have the command that updates Oriel. Nothing about you is
+  sent, and nothing is downloaded.
 - On a Mac, installing Oriel with one command also makes `oriel` a command for the terminal,
   without an administrator, and says where it is. Another program of that name stays.
 

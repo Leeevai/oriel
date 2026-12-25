@@ -8,6 +8,7 @@ use crate::{
     notes,
     peeks::Peeks,
     translator::{self, Means, Translator},
+    updates::{self, Updates},
     work::Work,
 };
 use jiff::{
@@ -23,6 +24,7 @@ use oriel_core::{
     sound::{self, Sound},
     stats::{BatteryInfo, BatteryState, LowBattery},
     timers::Plan,
+    versions::Search,
     when,
 };
 use oriel_draw::{Pixmap, Size};
@@ -139,6 +141,7 @@ pub struct App {
     /// What was opened with the launcher.
     uses_file: Kept,
     shelf_file: Kept,
+    updates: Updates,
     /// Whether to say on the error output what happens.
     pub trace: bool,
     /// Where other Oriels ask for something.
@@ -229,6 +232,7 @@ impl App {
             counters_file: Kept::new(folders.data.join("counters.json")),
             uses_file: Kept::new(folders.data.join("launcher.json")),
             shelf_file: Kept::new(folders.data.join("shelf.json")),
+            updates: Updates::new(folders.cache.join("newest")),
             notes_folder: folders.notes(&state.settings.notes.folder),
             notes_save_at: None,
             feeds: Feeds::new(folders.cache.join("calendars")),
@@ -353,6 +357,9 @@ impl App {
         if !self.shell.is_open() {
             // Something may have changed when somebody comes back.
             self.state.unsent = None;
+            if self.state.versions.search != Search::Running {
+                self.state.versions.search = Search::Never;
+            }
         }
         if !self.shell.previews() {
             self.state.peek = None;
@@ -518,6 +525,30 @@ impl App {
         self.watching = wanted;
         self.sync_camera(host);
         self.sync_feeds(host);
+        self.sync_updates(host);
+    }
+
+    /// Asks for the newest version once a day, if the settings say so.
+    fn sync_updates(&mut self, host: &dyn Host) {
+        let (unix, versions) = (self.state.unix, &mut self.state.versions);
+        let daily = self.state.settings.general.look_for_updates;
+        if self.updates.want(daily, unix) {
+            if let Some(newest) = self.updates.known() {
+                versions.learn(newest);
+            } else if !daily {
+                (versions.newer, versions.search) = (None, Search::Never);
+            }
+            self.shell.handle(&self.state, None, host.now());
+        }
+        if !self.resting && self.updates.due().is_some_and(|due| due <= unix) {
+            self.look_for_updates(host);
+            self.shell.handle(&self.state, None, host.now());
+        }
+    }
+
+    fn look_for_updates(&mut self, host: &dyn Host) {
+        self.state.versions.search = Search::Running;
+        self.updates.ask(host.proxy());
     }
 
     /// Who translates, as the settings say.
@@ -774,6 +805,7 @@ impl App {
             }
             Action::Close => self.shell.close(&self.state, host.now()),
             Action::Hide => self.asked(host, Request::Hide),
+            Action::LookForUpdates => self.look_for_updates(host),
             Action::Quit => host.quit(),
             Action::Drag(paths) => host.drag(&paths),
             Action::Tap => {
@@ -1379,6 +1411,7 @@ impl App {
             self.camera_due,
             self.read_at.filter(|_| self.shell.has_untold()),
             self.feeds.due().filter(|_| !self.resting).map(at),
+            self.updates.due().filter(|_| !self.resting).map(at),
             self.reminder().map(|due| {
                 let left = due.duration_since(self.state.time);
                 now + left.as_secs_f64().max(0.0)
@@ -1579,6 +1612,7 @@ impl Handler for App {
             }
             self.settings_file.changed(host.now() + SAVE_DELAY);
         }
+        self.state.versions.command = updates::command();
         self.state.languages = translator::own_languages();
         self.state.translation.nobody = self.translates() == Means::Nobody;
         self.choose_display(host);
@@ -1696,6 +1730,11 @@ impl Handler for App {
             Message::Feed { link, events, kept } => self.feed(&link, events, kept),
             Message::Translated { question, answer } => {
                 self.state.translation.hear(question, answer);
+            }
+            Message::Newest(newest) => {
+                if self.updates.heard(&newest, self.state.unix) {
+                    self.state.versions.hear(newest);
+                }
             }
             Message::Languages(languages) => self.state.translation.languages = languages,
             Message::Clipboard {
@@ -2803,6 +2842,54 @@ mod tests {
         assert_eq!(app.feeds.due(), None);
         feed(&mut app, &mut host);
         assert!(!app.state.agenda.is_known(), "it comes too late");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn newer_versions_are_only_looked_for_when_somebody_wants_that() {
+        let (mut app, mut host, folder) = start("versions");
+        let answer = || Message::Newest(Ok("999.0.0".into()));
+        app.wake(&mut host);
+        assert_eq!(app.updates.due(), None);
+        app.message(&mut host, answer());
+        let newer = |app: &App| app.state.versions.newer.clone();
+        assert_eq!(newer(&app), None, "nobody asked");
+
+        let set = |app: &mut App, host: &mut Recorder, on: bool| {
+            app.perform(host, Action::Set("general.look_for_updates", on.into()));
+            // Then it is also written.
+            host.time += 5.0;
+            app.wake(host);
+        };
+        set(&mut app, &mut host, true);
+        assert!(app.updates.due().is_some());
+        assert!(app.next_wake(host.time).unwrap() < host.time + 5.0);
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert_eq!(app.next_wake(host.time), None, "not in its sleep");
+        // From here on, it waits for an answer, so nothing connects to anybody.
+        app.updates.begin();
+        app.message(&mut host, Message::System(SystemEvent::Active));
+        assert_eq!(app.next_wake(host.time), None);
+        app.message(&mut host, answer());
+        assert_eq!(newer(&app).as_deref(), Some("999.0.0"));
+        let tomorrow = app.next_wake(host.time).unwrap() - host.time;
+        assert!((80_000.0..90_000.0).contains(&tomorrow), "{tomorrow}");
+        app.stop(&mut host);
+
+        let mut again = App::new(Folders::under(&folder));
+        again.start(&mut host);
+        assert_eq!(newer(&again).as_deref(), Some("999.0.0"), "it is known");
+        assert!(again.updates.due().unwrap() > again.state.unix + 80_000_000);
+        set(&mut again, &mut host, false);
+        assert_eq!((newer(&again), again.updates.due()), (None, None));
+        assert!(!folder.join("cache/newest").exists());
+
+        // What somebody found by a click stays when it is looked for every day.
+        again.updates.begin();
+        again.message(&mut host, answer());
+        set(&mut again, &mut host, true);
+        assert_eq!(newer(&again).as_deref(), Some("999.0.0"));
+        assert!(again.updates.due().unwrap() > again.state.unix + 80_000_000);
         fs::remove_dir_all(folder).ok();
     }
 

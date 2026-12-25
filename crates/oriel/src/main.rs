@@ -11,6 +11,7 @@ mod files;
 mod notes;
 mod peeks;
 mod translator;
+mod updates;
 mod web;
 mod work;
 

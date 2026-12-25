@@ -134,6 +134,12 @@ pub(crate) fn draw(
             *settings
         });
     }
+    if state.versions.newer.is_some() {
+        let id = Id::new(("tab", settings));
+        ui.about(id, |part| part.more = "There is a new version".into());
+        let at = Point::new(corner.center().x + 8.0, corner.center().y - 7.0);
+        ui.canvas.circle(at, 2.75, ui.look.accent);
+    }
     ui.leave(entered);
     picked
 }

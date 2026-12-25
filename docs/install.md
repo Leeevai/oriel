@@ -3,6 +3,7 @@
 - [macOS](#macos)
 - [Linux](#linux)
 - [Windows](#windows)
+- [New versions](#new-versions)
 - [Build it yourself](#build-it-yourself)
 - [Checksums](#checksums)
 
@@ -90,6 +91,18 @@ Oriel needs Windows 11, or Windows 10 from version 1809 on.
 3. Switch on *Open at login* in the settings if you want to have it every day.
 
 To remove it, switch that off again, click on *Quit* below, and delete the folder.
+
+## New versions
+
+Oriel does not look for new versions by itself. There are two ways to hear of them:
+
+- *Look now*, below the general settings, asks GitHub once.
+- *Look for new versions*, one of these settings, asks once a day. It is off at first.
+
+When there is one, a dot is on the gear at the top of the panel, and the settings have a
+link to what is new. Where one command installs Oriel, that is there to be copied, since it
+also updates. For packages, and on Windows, get the new file from the link. [What GitHub
+learns from this](../SECURITY.md#what-oriel-loads) is on the page about security.
 
 ## Build it yourself
 

@@ -21,6 +21,7 @@ use oriel_core::{
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
     timers::{self, Timers},
     translate::Translation,
+    versions::Versions,
     when::{End, Here, Wanted},
 };
 use oriel_draw::{Color, Picture};
@@ -86,6 +87,8 @@ pub struct State {
     /// The languages of the person, the most important one first.
     pub languages: Vec<&'static str>,
     pub translation: Translation,
+    /// Whether there is a newer Oriel, for those who asked.
+    pub versions: Versions,
     pub camera: Camera,
     /// The names of all cameras, once one was turned on.
     pub cameras: Vec<String>,
@@ -169,6 +172,7 @@ impl State {
             first_day: Weekday::Monday,
             languages: vec!["en"],
             translation: Translation::default(),
+            versions: Versions::default(),
             camera: Camera::default(),
             cameras: Vec::new(),
             used: String::new(),

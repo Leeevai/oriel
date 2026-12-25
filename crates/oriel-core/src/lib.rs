@@ -28,6 +28,7 @@ pub mod themes;
 pub mod timers;
 pub mod translate;
 pub mod units;
+pub mod versions;
 pub mod when;
 
 /// The crate version, used by the app to report what it is running.

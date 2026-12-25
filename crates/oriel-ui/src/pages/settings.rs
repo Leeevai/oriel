@@ -51,7 +51,7 @@ struct Group<'a> {
     title: Option<&'static str>,
     /// Whether the themes come first.
     themes: bool,
-    /// Whether it ends with what this program is.
+    /// Whether it begins with what this program is.
     about: bool,
     entries: &'a [&'static Entry],
 }
@@ -76,12 +76,19 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         settings::search(&panel.local.settings_search)
     };
     let titled = found.len() > 1 || !panel.local.settings_search.is_empty();
+    // What this program is stays in sight below its general settings, unless that would
+    // leave no room for them.
+    let general = section.id == "general" && !titled;
+    let about = general.then(|| about::height(state) + 10.0);
+    let pinned = about.filter(|height| area.h - height >= 3.0 * ROW);
+    let both = area;
+    area.cut_bottom(pinned.unwrap_or_default());
     let mut groups: Vec<Group> = found
         .iter()
         .map(|(section, entries)| Group {
             title: (titled || !named).then_some(section.title),
             themes: section.id == "appearance" && !titled,
-            about: section.id == "general" && !titled,
+            about: general && pinned.is_none(),
             entries,
         })
         .collect();
@@ -99,12 +106,18 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         super::nothing(ui, area, Icon::MagnifyingGlass, "No such setting", hint);
     } else {
         // Another section comes in gently.
-        let id = Id::new(("entries", titled, panel.local.section));
-        let shown = ui.ease_from(id, 0.0, 1.0, 0.18, area);
+        let id = Id::new(("entries", titled, panel.local.section, pinned.is_some()));
+        let shown = ui.ease_from(id, 0.0, 1.0, 0.18, both);
         ui.faded(shown, |ui| {
             seen = entries(ui, id, area, &groups, state, panel);
-            // The words stay close to a short list.
-            help.y = help.y.min(area.y + seen.height + 8.0);
+            // What is below stays close to a short list.
+            let mut end = area.y + seen.height.min(area.h);
+            if let Some(height) = pinned {
+                let place = Rect::new(area.x, end + 10.0, area.w, height - 10.0);
+                about::draw(ui, place, state, panel);
+                end += height;
+            }
+            help.y = help.y.min(end + 8.0);
         });
     }
     if ui.is_painting() && sought(ui, panel).is_some_and(|(_, age)| age >= LIT + FADES) {
@@ -120,10 +133,12 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         ui.redraw(help);
     }
     let explained = local.pointed.or(local.keyed);
+    let versions = about::explanation(state);
     let about = match explained.and_then(settings::entry) {
         Some(entry) if ui.is_unclear(setting(entry)) => NO_COLOR,
         Some(entry) => entry.help,
         None if titled => "",
+        None if general => versions.as_deref().unwrap_or(section.about),
         None => section.about,
     };
     let inside = help.inset_xy(MARGIN, 0.0);
@@ -292,7 +307,7 @@ fn entries(
     let title = |group: &Group| {
         let title = if group.title.is_some() { TITLE } else { 0.0 };
         let themes = group.themes.then(|| themes::height(area.w) + 10.0);
-        let about = group.about.then_some(about::HEIGHT + 10.0);
+        let about = group.about.then(|| about::height(state) + 10.0);
         title + themes.unwrap_or_default() + about.unwrap_or_default()
     };
     let cards = groups.iter().filter(|group| !group.entries.is_empty());
@@ -339,6 +354,11 @@ fn entries(
                 }
                 y += place.h + 10.0;
             }
+            if group.about {
+                let place = Rect::new(full.x, y, full.w, about::height(state));
+                about::draw(ui, place, state, panel);
+                y += place.h + 10.0;
+            }
             let height: f32 = heights.iter().sum();
             if height > 0.0 {
                 let card = Rect::new(full.x, y, full.w, height);
@@ -362,10 +382,6 @@ fn entries(
             }
             if height > 0.0 {
                 y += 10.0;
-            }
-            if group.about {
-                about::draw(ui, Rect::new(full.x, y, full.w, about::HEIGHT), panel);
-                y += about::HEIGHT + 10.0;
             }
         }
     });
@@ -838,16 +854,54 @@ mod tests {
         bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
         let rows = SECTIONS[0].entries.iter();
         let rows = rows.filter(|entry| entry.works_here()).count() as f32;
-        let middle = ROW * rows + 10.0 + about::HEIGHT / 2.0;
+        // It stays below the list, which can be scrolled.
+        let high = about::height(&state);
+        let list = (ROW * rows).min(AREA.h - HELP - 8.0 - high - 10.0);
+        let middle = list + 10.0 + high / 2.0;
         // The button to end it is at the right end, and the one to complain beside it.
-        for x in [40.0, 100.0] {
+        for x in [40.0, 80.0] {
             bench.click(500.0 - x, middle, |ui| {
                 draw(ui, AREA, &state, &mut panel);
             });
         }
         let place = "https://github.com/Leeevai/oriel";
         let complain = Action::OpenLink(format!("{place}/issues/new/choose"));
-        assert_eq!(panel.actions, [Action::Quit, complain]);
+        assert_eq!(panel.actions, [Action::Quit, complain, Action::Close]);
+    }
+
+    #[test]
+    fn a_newer_version_comes_with_a_way_to_get_it() {
+        let (mut state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 290);
+        panel.local.settings_search = "version".into();
+        let top = |state: &State| TITLE + about::height(state);
+        let area = |state: &State| {
+            let entries = settings::search("version");
+            let titles = entries.len() as f32 * TITLE;
+            let rows = entries
+                .iter()
+                .map(|(_, entries)| entries.len())
+                .sum::<usize>();
+            titles + rows as f32 * (ROW) + entries.len() as f32 * 10.0 + top(state)
+        };
+        let row = |state: &State, above: f32| area(state) - 5.0 - 31.0 * (above + 0.5);
+        let y = row(&state, 0.0);
+        bench.click(500.0 - 140.0, y, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::LookForUpdates]);
+        panel.actions.clear();
+
+        state.versions.newer = Some("999.0.0".into());
+        state.versions.command = Some("command");
+        let y = [row(&state, 1.0), row(&state, 0.0)];
+        for y in y {
+            bench.click(500.0 - 34.0, y, |ui| draw(ui, AREA, &state, &mut panel));
+        }
+        let news = "https://github.com/Leeevai/oriel/releases/tag/v999.0.0";
+        let copy = Action::Copy("command".into());
+        assert_eq!(
+            panel.actions,
+            [Action::OpenLink(news.into()), Action::Close, copy]
+        );
     }
 
     #[test]
@@ -855,7 +909,7 @@ mod tests {
         let (state, mut panel) = fresh();
         let mut bench = Bench::new(500, 290);
         panel.local.settings_search = "Quit".into();
-        let middle = TITLE + about::HEIGHT / 2.0;
+        let middle = TITLE + about::height(&state) / 2.0;
         bench.click(500.0 - 40.0, middle, |ui| {
             draw(ui, AREA, &state, &mut panel);
         });

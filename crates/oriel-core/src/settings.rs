@@ -947,6 +947,8 @@ settings! {
         numbers: Numbers = Numbers::default(), "Numbers", Kind::Choice(Numbers::OPTIONS);
         /// Give a light tap on trackpads that can when the panel opens.
         haptics: bool = true, "Haptic feedback", Kind::Toggle;
+        /// Ask GitHub once a day for a newer Oriel, which puts a dot on the settings. Nothing about you is sent, and nothing is downloaded.
+        look_for_updates: bool = false, "Look for new versions", Kind::Toggle;
     }
 
     /// Colours, shapes, type and motion.

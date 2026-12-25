@@ -56,6 +56,7 @@ use oriel_core::{
     sound::Sound,
     stats::{BatteryInfo, StatsSnapshot},
     translate,
+    versions::Lost,
 };
 use oriel_draw::{Picture, Pixmap, PxRect, Rect};
 use oriel_ui::{
@@ -257,6 +258,8 @@ pub enum Message {
     },
     /// What the camera does, while it is watched.
     Camera(Sight),
+    /// The newest version of Oriel, or why nobody knows.
+    Newest(Result<String, Lost>),
     /// The languages that can be translated.
     Languages(Vec<&'static str>),
     /// The notes that were found in their folder.

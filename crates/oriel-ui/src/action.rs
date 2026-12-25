@@ -78,6 +78,8 @@ pub enum Action {
     OpenNote(String),
     /// Show the file of a note in the file manager.
     RevealNote(String),
+    /// Find out whether there is a newer Oriel.
+    LookForUpdates,
     /// Close the panel.
     Close,
     /// End the program.

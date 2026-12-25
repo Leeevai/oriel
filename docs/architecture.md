@@ -141,7 +141,7 @@ which sleeps while there is nothing to do, and answers with a `Message`:
 - copied pictures: they are written to files there, with a small copy for the list, and
   whatever was copied after one waits for it
 - the calendar, calendar links, translations, notes, pictures of files, the list of
-  applications
+  applications, the question for the newest version
 - the camera, only while somebody looks into the mirror
 
 ## Now playing on macOS
