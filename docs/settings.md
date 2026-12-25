@@ -13,7 +13,7 @@ Starting Oriel, and what is the same everywhere.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Open at login**<br>Start Oriel when you log in. | `general.launch_at_login` | Off | `on`, `off` |
-| **Menu bar icon**<br>Show an icon in the menu bar or system tray. | `general.tray_icon` | On | `on`, `off` |
+| **Menu bar icon**<br>Show an icon with a menu in the menu bar or system tray. Without it, Oriel runs hidden. | `general.tray_icon` | Off | `on`, `off` |
 | **Clock**<br>How times are written. | `general.clock` | Like the system | `auto` (Like the system), `24` (24 hours), `12` (12 hours) |
 | **Haptic feedback**<br>Give a light tap on trackpads that can when the panel opens. Only on macOS. | `general.haptics` | On | `on`, `off` |
 

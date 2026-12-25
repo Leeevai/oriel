@@ -47,8 +47,8 @@ else stays as it was, also what you copied.
 
 ### Remove it
 
-Switch *Open at login* off in the settings, quit Oriel, and move it to the trash. Your notes
-and settings are in `~/Library/Application Support/Oriel`.
+Switch *Open at login* off in the settings, click on *Quit* below, and move Oriel to the
+trash. Your notes and settings are in `~/Library/Application Support/Oriel`.
 
 ## Linux
 
@@ -86,8 +86,7 @@ Oriel needs Windows 11, or Windows 10 from version 1809 on.
    *More info*, then on *Run anyway*.
 3. Switch on *Open at login* in the settings if you want to have it every day.
 
-To remove it, switch that off again, quit Oriel from its icon in the taskbar, and delete the
-folder.
+To remove it, switch that off again, click on *Quit* below, and delete the folder.
 
 ## Build it yourself
 

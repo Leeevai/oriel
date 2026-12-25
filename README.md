@@ -16,7 +16,8 @@ Free, open source, and written in Rust. For macOS, Linux and Windows.
 </div>
 
 On a Mac with a notch, Oriel sits in the notch. Everywhere else it draws one, or an island
-if you like that better. Point at it and it opens. Move away and it is gone.
+if you like that better. Point at it and it opens. Move away and it is gone. Apart from
+that, it runs hidden: there is no icon in the Dock, the taskbar or the menu bar.
 
 ## What it does
 

@@ -97,7 +97,7 @@ be in the group `video`. Another program that uses the camera keeps it for itsel
 ## The rest
 
 - Applications are the `.desktop` files, and their icons come from the icon theme.
-- The tray icon uses `StatusNotifierItem`. GNOME needs an extension to show it.
+- *Tray icon* uses `StatusNotifierItem`. GNOME needs an extension to show it.
 - *Open at login* is a file in `~/.config/autostart`.
 - Files that are deleted go into the trash of the desktop.
 - Oriel rests while the computer sleeps or its screen is locked, which `logind` and the

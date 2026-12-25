@@ -8,6 +8,12 @@ Versioning](https://semver.org/).
 
 ## [0.3.0] - 2026-12-25
 
+### Changed
+
+- Oriel runs hidden. There is no icon in the menu bar or the system tray any more, and there
+  never was one in the Dock or the taskbar. *Menu bar icon* in the settings, or *Tray icon*
+  on Windows and Linux, brings it back.
+
 ### Added
 
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
@@ -17,7 +23,7 @@ Versioning](https://semver.org/).
   <kbd>Shift</kbd><kbd>F10</kbd> elsewhere. It is for what <kbd>Tab</kbd> or the arrow keys
   went to.
 - The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.
-- *Quit*, below the general settings. Before, only the menu of the icon had that.
+- *Quit*, below the general settings. Before, only the menu of the icon had it.
 
 ### Fixed
 

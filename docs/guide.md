@@ -25,6 +25,11 @@ at it.
 If you would rather click than point, change *Open with* in the settings of the panel. The
 shape can also be [an island](settings.md#panel) with some distance to the edge.
 
+Oriel has no icon in the Dock, the taskbar or the menu bar. The gear in the panel leads to
+the settings, and *Quit* is below the general ones. If you start Oriel once more while it
+runs, the panel opens. Would you like an icon with a menu after all? Switch on *Menu bar
+icon*, or *Tray icon* on Windows and Linux.
+
 ## The closed shape
 
 ![What the closed shape can show](images/closed-shapes.webp)

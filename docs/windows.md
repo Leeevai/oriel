@@ -78,8 +78,8 @@ switch *Let desktop apps access your camera* on in the privacy settings.
 
 ## The rest
 
-- The icon is in the notification area. Windows hides new ones behind an arrow until they
-  are dragged out of there.
+- *Tray icon* adds one to the notification area. Windows hides new ones behind an arrow
+  until they are dragged out of there.
 - Shortcuts are registered with `RegisterHotKey`. The settings say if another program has
   one already.
 - *Open at login* is an entry below `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
@@ -88,7 +88,7 @@ switch *Let desktop apps access your camera* on in the privacy settings.
 - The battery is read every thirty seconds, and at once when Windows says that the charger
   came or went.
 - The taskbar says when an application takes a whole screen. The panel hides while *Hide in
-  full screen* is on, and comes back for a shortcut or the icon.
+  full screen* is on, and comes back for a shortcut.
 - A click elsewhere is seen with raw input, only while the panel is open. Touching the
   screen elsewhere does not close it.
 - `oriel.exe` has no console, so a terminal does not wait for what it says. `oriel.cmd` in

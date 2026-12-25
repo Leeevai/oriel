@@ -2683,10 +2683,22 @@ mod tests {
     }
 
     #[test]
+    fn there_is_no_icon_unless_somebody_wants_one() {
+        let (mut app, mut host, folder) = start("icon");
+        let asks = |host: &Recorder, what: &str| host.asked.iter().any(|asked| asked == what);
+        assert!(!asks(&host, "tray true"));
+        for on in [true, false] {
+            host.asked.clear();
+            app.perform(&mut host, Action::Set("general.tray_icon", on.into()));
+            assert!(asks(&host, &format!("tray {on}")));
+        }
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
     fn a_request_from_outside_opens_the_panel() {
         let (mut app, mut host, folder) = start("asked");
         let asks = |host: &Recorder, what: &str| host.asked.iter().any(|asked| asked == what);
-        assert!(asks(&host, "tray true"));
         app.message(&mut host, Message::Asked(Request::Toggle));
         assert!(app.shell.is_open());
         app.message(&mut host, Message::Asked(Request::Show(View::Settings)));

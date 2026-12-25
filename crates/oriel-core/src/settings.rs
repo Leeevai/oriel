@@ -380,10 +380,13 @@ impl Settings {
             }
         }
         let mut settings: Self = serde_json::from_value(all).map_err(|error| error.to_string())?;
-        let first = has_all(&file) && file.get("mirror").is_none();
-        if first && settings.panel.pages.len() == 10 {
+        if has_all(&file) {
+            // The icon was there for everybody, so that it was on says nothing.
+            settings.general.tray_icon = false;
             // Version 0.1.0 had no mirror. Whoever had all of its pages gets it, too.
-            settings.panel.pages.push(Page::Mirror);
+            if file.get("mirror").is_none() && settings.panel.pages.len() == 10 {
+                settings.panel.pages.push(Page::Mirror);
+            }
         }
         Ok(settings)
     }
@@ -764,8 +767,8 @@ settings! {
     general: General, "General", "gear-six" {
         /// Start Oriel when you log in.
         launch_at_login: bool = false, "Open at login", Kind::Toggle;
-        /// Show an icon in the menu bar or system tray.
-        tray_icon: bool = true, "Menu bar icon", Kind::Toggle;
+        /// Show an icon with a menu in the menu bar or system tray. Without it, Oriel runs hidden.
+        tray_icon: bool = false, "Menu bar icon", Kind::Toggle;
         /// How times are written.
         clock: Clock = Clock::default(), "Clock", Kind::Choice(Clock::OPTIONS);
         /// Give a light tap on trackpads that can when the panel opens.
@@ -1415,6 +1418,20 @@ mod tests {
         settings.panel.width = Settings::default().panel.width;
         settings.shortcuts.next.clear();
         assert_eq!(read(&settings), json!({ "version": version }));
+    }
+
+    #[test]
+    fn the_icon_is_only_there_for_those_who_want_it() {
+        let icon = |file: &Value| {
+            let settings = Settings::from_json(&file.to_string());
+            settings.unwrap().general.tray_icon
+        };
+        assert!(!icon(&json!({})));
+        assert!(icon(&json!({ "general": { "tray_icon": true } })));
+        // The first versions wrote that it is on, though nobody had asked for it.
+        let mut file = serde_json::to_value(Settings::default()).unwrap();
+        file["general"]["tray_icon"] = json!(true);
+        assert!(!icon(&file));
     }
 
     #[test]

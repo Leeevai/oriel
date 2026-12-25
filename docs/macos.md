@@ -111,7 +111,9 @@ it out.
 
 ## The rest
 
-- The menu bar icon is an `NSStatusItem` with a template image, so it has the colours of the
+- Oriel is an application without an icon in the Dock, and <kbd>⌘</kbd><kbd>Tab</kbd> goes
+  past it. Opening it once more, such as from Spotlight, opens the panel.
+- *Menu bar icon* adds an `NSStatusItem` with a template image, so it has the colours of the
   menu bar.
 - Shortcuts are registered with Carbon's hot keys, which need no permission. They go by the
   letter on the key, also on French and German keyboards.
@@ -121,7 +123,7 @@ it out.
   by the black window that the system puts behind it. Beside a notch, its own window is
   smaller than the screen. Some players, such as mpv and VLC, fill the screen by themselves,
   and hide the menu bar and the Dock for that, which the system tells. The panel hides while
-  *Hide in full screen* is on, and comes back for a shortcut or the menu bar.
+  *Hide in full screen* is on, and comes back for a shortcut.
 - Clicks somewhere else, which close the panel, are seen by a global monitor for mouse
   buttons. That needs no permission.
 - Haptic feedback comes from `NSHapticFeedbackManager`, which only trackpads answer.
