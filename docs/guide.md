@@ -147,7 +147,8 @@ above the text leads to the list.
 ![The stats page](images/stats.webp)
 
 Processor, memory, disks, network, graphics, battery, power, temperature and the busiest
-apps. Choose which ones you see, their colours, and how graphs are drawn. Nothing is
+apps. Choose which ones you see, their colours, and how graphs are drawn. For the network and
+the disks, ↓ is what comes in or is read, and ↑ what goes out or is written. Nothing is
 measured while nothing shows it.
 
 ### Timers

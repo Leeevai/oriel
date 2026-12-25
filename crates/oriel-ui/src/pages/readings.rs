@@ -100,7 +100,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             None => (waiting().0, None),
         },
         Metric::DiskSpeed => match stats {
-            Some(stats) => (format!("R {}", rate(stats.drives?.incoming)), None),
+            Some(stats) => (format!("↓ {}", rate(stats.drives?.incoming)), None),
             None => (waiting().0, None),
         },
         Metric::Gpu => match stats {
@@ -263,7 +263,7 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::Swap => of(memory.swap_used, memory.swap_total),
         Metric::Disk => free(main_disk(&stats.disks)?, state),
         Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing, region)),
-        Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing, region)),
+        Metric::DiskSpeed => format!("↑ {}", format::rate(stats.drives?.outgoing, region)),
         Metric::Traffic => {
             let outgoing = format::file_size(stats.traffic.outgoing as u64, region);
             format!("↑ {outgoing}")
@@ -612,7 +612,7 @@ mod tests {
     }
 
     #[test]
-    fn drives_have_letters_for_reading_and_writing() {
+    fn drives_have_arrows_for_reading_and_writing() {
         let (mut state, look) = (state(), look());
         state.stats = Some(StatsSnapshot::default());
         let drives = read(Metric::DiskSpeed, &state, &look);
@@ -627,7 +627,7 @@ mod tests {
         let drives = read(Metric::DiskSpeed, &state, &look).unwrap();
         assert_eq!(
             (&*drives.value, &*drives.detail),
-            ("R 2.5 MB/s", "W 300 B/s")
+            ("↓ 2.5 MB/s", "↑ 300 B/s")
         );
         assert_eq!(drives.top, 1_000_000.0, "a few files are not much");
     }

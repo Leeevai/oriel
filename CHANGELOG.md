@@ -118,6 +118,7 @@ Versioning](https://semver.org/).
   seen for a second when a page opens, and files on the shelf and rows of the stats are cut
   in the middle. Before, a page could end between two rows, as the sections of the settings
   did.
+- The speed of disks has the same arrows as that of the network, instead of *R* and *W*.
 
 ## [0.2.2] - 2026-12-25
 

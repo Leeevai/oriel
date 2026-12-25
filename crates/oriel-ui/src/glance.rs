@@ -139,8 +139,7 @@ fn item(what: Glance, state: &State, look: &Look, fonts: &mut Fonts) -> Option<I
                 _ => "99%",
             };
             // There is only room for one of both ways, and the icon says what it is about.
-            let value = reading.value.trim_start_matches("↓ ");
-            let value = value.trim_start_matches("R ").to_owned();
+            let value = reading.value.trim_start_matches("↓ ").to_owned();
             (Some((reading.icon, reading.color)), value)
         }
     };
