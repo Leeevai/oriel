@@ -2,7 +2,8 @@
 //!
 //! The history goes in a file named after the way it is kept: one for this
 //! boot of the computer, or one for ever. Pictures go next to it, named by
-//! what they contain, so the same picture is only kept once.
+//! what they contain, so the same picture is only kept once. So does the
+//! formatting of text, named by the text.
 
 use crate::files;
 use oriel_core::{
@@ -10,6 +11,7 @@ use oriel_core::{
     settings::Keep,
 };
 use oriel_draw::Picture;
+use oriel_platform::Text;
 use std::{
     collections::HashSet,
     fs, io,
@@ -96,6 +98,46 @@ impl Store {
         }
     }
 
+    /// Keeps the formatting of text as a file, if it has any.
+    pub fn add_text(&self, text: Text) -> ClipContent {
+        let path = self.folder.join(format!(
+            "{:016x}.styles",
+            files::digest(text.plain.as_bytes())
+        ));
+        let styles = if text.styled.is_empty() {
+            // There may be some from an earlier copy.
+            fs::remove_file(&path).ok();
+            None
+        } else {
+            let written = write_styles(&path, &text.styled);
+            written
+                .inspect_err(|error| eprintln!("oriel: could not keep the formatting: {error}"))
+                .is_ok()
+                .then(|| path.to_string_lossy().into_owned())
+        };
+        ClipContent::Text {
+            text: text.plain,
+            styles,
+        }
+    }
+
+    /// The formatting that a file has, in each of its types.
+    pub fn styles(&self, path: &str) -> Vec<(String, Vec<u8>)> {
+        let read = fs::read(path).and_then(|file| {
+            let styles: Vec<(String, String)> = serde_json::from_slice(&file)?;
+            Ok(styles)
+        });
+        let styles = read.unwrap_or_else(|error| {
+            eprintln!("oriel: could not read the formatting: {error}");
+            Vec::new()
+        });
+        let bytes = |text: String| text.chars().map(|c| c as u8).collect();
+        styles
+            .into_iter()
+            .map(|(kind, text)| (kind, bytes(text)))
+            .collect()
+    }
+
     /// Keeps a picture, and a small copy of it, as files.
     pub fn add_image(&self, png: &[u8], width: u32, height: u32) -> io::Result<ClipContent> {
         files::make_folder(&self.folder)?;
@@ -129,6 +171,17 @@ impl Store {
             }
         }
     }
+}
+
+/// Writes formatting to a file. Each of its bytes becomes the character with that
+/// number, since not all of it is text.
+fn write_styles(path: &Path, styles: &[(String, Vec<u8>)]) -> io::Result<()> {
+    let text = |bytes: &[u8]| bytes.iter().map(|&byte| char::from(byte)).collect();
+    let styles: Vec<(&str, String)> = styles
+        .iter()
+        .map(|(kind, bytes)| (kind.as_str(), text(bytes)))
+        .collect();
+    files::write(path, &serde_json::to_string(&styles)?)
 }
 
 /// Letters, digits, dots and dashes only, so it can name a file.

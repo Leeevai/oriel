@@ -21,7 +21,7 @@ use oriel_core::{
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
     Clip, Display, Event, Folders, Frame, Handler, Host, Line, Message, Request, Said, SystemEvent,
-    Wanted,
+    Text, Wanted,
 };
 use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
 use std::{
@@ -800,7 +800,7 @@ impl App {
             return;
         }
         let content = match clip {
-            Clip::Text(text) => ClipContent::plain(text.plain),
+            Clip::Text(text) => self.store.add_text(text),
             Clip::Image { png, width, height } => {
                 if !settings.images {
                     return;
@@ -841,7 +841,16 @@ impl App {
             return;
         };
         let clip = match &entry.content {
-            ClipContent::Text { text, .. } => Clip::Text(text.as_str().into()),
+            ClipContent::Text { text, styles } => {
+                let plain = self.state.settings.clipboard.plain_text;
+                let styles = styles.as_ref().filter(|_| !plain);
+                Clip::Text(Text {
+                    plain: text.clone(),
+                    styled: styles
+                        .map(|path| self.store.styles(path))
+                        .unwrap_or_default(),
+                })
+            }
             ClipContent::Files { paths } => Clip::Files(paths.clone()),
             ClipContent::Image {
                 path,
@@ -1965,6 +1974,40 @@ mod tests {
         app.perform(&mut host, Action::UseClip(id));
         assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
         assert!(!app.shell.is_open());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn text_keeps_its_formatting_unless_nobody_wants_it() {
+        let (mut app, mut host, folder) = start("styled");
+        let text = Text {
+            plain: "hello".into(),
+            styled: vec![("text/html".into(), b"<b>hello</b> \xE9\0".to_vec())],
+        };
+        let message = |text: &Text| Message::Clipboard {
+            clip: Clip::Text(text.clone()),
+            app: None,
+            concealed: false,
+        };
+        app.message(&mut host, message(&text));
+        let id = app.state.clips.iter().next().unwrap().id;
+        app.perform(&mut host, Action::UseClip(id));
+        assert_eq!(host.clipboard, Some(Clip::Text(text.clone())));
+        app.state.settings.clipboard.plain_text = true;
+        host.clipboard = None;
+        app.perform(&mut host, Action::UseClip(id));
+        assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
+        // It goes with the entry, or when the same text comes without it.
+        let files = || fs::read_dir(folder.join("data/clipboard")).unwrap();
+        let styles =
+            || files().any(|file| file.unwrap().path().extension() == Some("styles".as_ref()));
+        assert!(styles());
+        app.message(&mut host, message(&"hello".into()));
+        assert!(!styles());
+        app.message(&mut host, message(&text));
+        assert!(styles());
+        app.perform(&mut host, Action::ForgetClip(id));
+        assert!(!styles());
         fs::remove_dir_all(&folder).ok();
     }
 
