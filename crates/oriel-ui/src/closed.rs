@@ -132,8 +132,8 @@ fn artwork_side(height: f32) -> f32 {
     (height - 9.0).clamp(10.0, 40.0)
 }
 
-/// The size of the closed shape.
-pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> Size {
+/// The size of the closed shape, and how far its middle is beside that of the empty one.
+pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> (Size, f32) {
     let content = Content::of(state);
     let (left, right) = content.sides(place.idle.h, glances);
     if content.is_empty()
@@ -142,23 +142,19 @@ pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> Size {
         && place.notch.is_none()
     {
         // A strip stays, to have something to point at.
-        return Size {
-            w: place.idle.w,
-            h: STRIP,
-        };
+        let (w, h) = (place.idle.w, STRIP);
+        return (Size { w, h }, 0.0);
     }
-    let w = match place.notch {
-        // Both sides are equally wide, so that the notch stays in the middle.
-        Some(_) => {
-            let title = if content.title { TITLE + 6.0 } else { 0.0 };
-            place.idle.w + 2.0 * (left + title).max(right)
-        }
-        None => place
-            .idle
-            .w
-            .max(left + right + if content.title { TITLE } else { 40.0 }),
-    };
-    Size { w, h: place.idle.h }
+    let (w, h) = (place.idle.w, place.idle.h);
+    if place.notch.is_none() {
+        let middle = if content.title { TITLE } else { 40.0 };
+        let w = w.max(left + right + middle);
+        return (Size { w, h }, 0.0);
+    }
+    // Each side is as wide as what is in it. The notch hides where the middle is.
+    let left = left + if content.title { TITLE + 6.0 } else { 0.0 };
+    let w = left + w + right;
+    (Size { w, h }, (right - left) / 2.0)
 }
 
 /// Where the artwork is on a closed shape, if it is shown there.
@@ -325,7 +321,7 @@ fn draw_timer(ui: &mut Ui, mark: Rect, time: Rect, timer: Current) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Screen;
+    use crate::{Screen, Shell};
     use oriel_core::{media::MediaState, settings::Settings};
 
     const NOTCH: Rect = Rect::new(400.0, 0.0, 200.0, 32.0);
@@ -357,6 +353,7 @@ mod tests {
             &Place::new(&state.screen, &state.settings),
             &Glances::default(),
         )
+        .0
         .w
     }
 
@@ -367,6 +364,58 @@ mod tests {
         let mut nothing = playing;
         nothing.media = MediaState::default();
         assert_eq!(width(&nothing), 200.0);
+    }
+
+    #[test]
+    fn each_side_is_as_wide_as_what_is_in_it() {
+        let mut state = state(Some(NOTCH), true);
+        let body = |state: &State| {
+            let place = Place::new(&state.screen, &state.settings);
+            place.beside(size(state, &place, &Glances::default()))
+        };
+        state.shelf.add("/tmp/one", 1, false, 0);
+        let both = body(&state);
+        let (left, right) = (NOTCH.x - both.x, both.right() - NOTCH.right());
+        assert!(left > 30.0 && right > left + 30.0, "{left}, {right}");
+        state.media = MediaState::default();
+        let files = body(&state);
+        assert_eq!(files.x, NOTCH.x, "there is nothing at the left");
+        assert!(files.right() > NOTCH.right() + 30.0);
+        // Without a real notch, it stays in the middle.
+        state.screen.notch = None;
+        state.settings.panel.idle_width = 80.0;
+        let shape = body(&state);
+        assert!(shape.w > 80.0 && shape.center().x == 500.0);
+    }
+
+    #[test]
+    fn the_panel_opens_from_there_without_a_jump() {
+        let mut state = state(Some(NOTCH), false);
+        state.media = MediaState::default();
+        state.shelf.add("/tmp/one", 1, false, 0);
+        let mut shell = Shell::new(&state);
+        let mut target = oriel_draw::Pixmap::new(0, 0);
+        let mut now = 5.0;
+        let mut pass = |shell: &mut Shell, seconds: f64| {
+            for _ in 0..(seconds * 60.0) as usize {
+                now += 1.0 / 60.0;
+                shell.paint(&state, &mut target, now);
+            }
+            (shell.body(now), now)
+        };
+        let (closed, now) = pass(&mut shell, 2.0);
+        assert_eq!(closed.x, NOTCH.x);
+        shell.open(&state, None, now);
+        assert_eq!(shell.body(now), closed);
+        let mut last = closed;
+        for _ in 0..60 {
+            let (body, _) = pass(&mut shell, 0.017);
+            let edges = (last.x - body.x, body.right() - last.right());
+            assert!(edges.0 >= -0.01 && edges.1 >= -0.01, "{last:?}, {body:?}");
+            assert!(edges.0 < 60.0 && edges.1 < 60.0, "{last:?}, {body:?}");
+            last = body;
+        }
+        assert_eq!(last.center().x, NOTCH.center().x);
     }
 
     #[test]
@@ -423,7 +472,7 @@ mod tests {
         state.settings.panel.hide_idle = true;
         let height = |state: &State| {
             let place = Place::new(&state.screen, &state.settings);
-            size(state, &place, &Glances::default()).h
+            size(state, &place, &Glances::default()).0.h
         };
         assert_eq!(height(&state), 30.0, "there is still a song");
         state.media = MediaState::default();

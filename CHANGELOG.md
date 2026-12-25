@@ -22,6 +22,9 @@ Versioning](https://semver.org/).
   all of these. You can type them in any way. What could mean two things, such as 1.234,
   means what it does where you live.
 
+- Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
+  emptier side was as wide as the full one, and covered menus with plain black.
+
 ### Added
 
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or

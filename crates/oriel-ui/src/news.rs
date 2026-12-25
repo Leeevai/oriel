@@ -61,14 +61,20 @@ impl News {
 }
 
 const HEIGHT: f32 = 32.0;
+const WIDTH: f32 = 280.0;
 
-/// The size of the closed shape with a notice below.
-pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> Size {
-    let closed = closed::size(state, place, glances);
-    Size {
-        w: closed.w.max(280.0),
+/// The size of the closed shape with a notice below, and how far its middle is beside that
+/// of an empty one.
+pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> (Size, f32) {
+    let (closed, aside) = closed::size(state, place, glances);
+    // Each side only grows as far as the notice needs it.
+    let left = (closed.w / 2.0 - aside).max(WIDTH / 2.0);
+    let right = (closed.w / 2.0 + aside).max(WIDTH / 2.0);
+    let size = Size {
+        w: left + right,
         h: closed.h.max(place.idle.h) + HEIGHT,
-    }
+    };
+    (size, (right - left) / 2.0)
 }
 
 /// Draws the notice in the lower part of `body`, which grows to show it.

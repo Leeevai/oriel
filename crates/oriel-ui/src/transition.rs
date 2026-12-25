@@ -22,47 +22,55 @@ pub(crate) fn springs(motion: Motion, pace: f32) -> Option<Springs> {
     (pace > 0.0).then_some((period * pace, damping))
 }
 
-/// A size that is pulled to another one by springs.
+/// A size that is pulled to another one by springs, and how far its middle is beside the
+/// usual one.
 pub(crate) struct Extent {
     width: Spring,
     height: Spring,
+    aside: Spring,
 }
 
 impl Extent {
-    pub fn resting(size: Size) -> Self {
+    pub fn resting(size: Size, aside: f32) -> Self {
         Self {
             width: Spring::resting(size.w),
             height: Spring::resting(size.h),
+            aside: Spring::resting(aside),
         }
     }
 
-    pub fn at(&self, now: f64) -> Size {
-        Size {
+    pub fn at(&self, now: f64) -> (Size, f32) {
+        let size = Size {
             w: self.width.at(now).max(1.0),
             h: self.height.at(now).max(1.0),
-        }
+        };
+        (size, self.aside.at(now))
     }
 
-    pub fn target(&self) -> Size {
-        Size {
+    pub fn target(&self) -> (Size, f32) {
+        let size = Size {
             w: self.width.target(),
             h: self.height.target(),
-        }
+        };
+        (size, self.aside.target())
     }
 
     /// Goes to another size, without springs at once. Returns whether that can be seen.
-    pub fn aim(&mut self, size: Size, springs: Option<Springs>, now: f64) -> bool {
-        if self.target() == size {
+    pub fn aim(&mut self, to: (Size, f32), springs: Option<Springs>, now: f64) -> bool {
+        if self.target() == to {
             return false;
         }
+        let (size, aside) = to;
         let (period, damping) = springs.unwrap_or((0.0, 1.0));
         self.width.pull(size.w, period, damping, now);
         self.height.pull(size.h, period, damping, now);
+        self.aside.pull(aside, period, damping, now);
         springs.is_some()
     }
 
     pub fn is_done(&self, now: f64) -> bool {
-        self.width.is_done(now) && self.height.is_done(now)
+        let springs = [&self.width, &self.height, &self.aside];
+        springs.iter().all(|spring| spring.is_done(now))
     }
 }
 

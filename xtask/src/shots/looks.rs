@@ -100,6 +100,27 @@ pub(super) const LOOKS: &[Shot] = &[
         state.settings.panel.closed_right = vec![Glance::Network, Glance::Power];
     }),
     Shot::new("closed-notch", 60.0, None).with(notch),
+    Shot::new("closed-notch-files", 60.0, None).with(|state| {
+        nothing_plays(state);
+        notch(state);
+    }),
+    Shot::new("closed-notch-timer", 60.0, None).with(|state| {
+        notch(state);
+        count(state, &[("Tea", 1240, 461)]);
+    }),
+    Shot::new("closed-notch-title", 60.0, None).with(|state| {
+        notch(state);
+        state.settings.player.closed_title = true;
+        state.shelf.clear();
+    }),
+    Shot::new("closed-notch-power", 100.0, None)
+        .with(|state| {
+            nothing_plays(state);
+            notch(state);
+        })
+        .then(|shell, state, now| {
+            shell.tell(state, News::Power, 60.0, now);
+        }),
     Shot::new("closed-notch-track", 100.0, None)
         .with(notch)
         .then(|shell, state, now| {

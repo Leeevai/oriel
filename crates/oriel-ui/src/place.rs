@@ -72,13 +72,19 @@ impl Place {
         place
     }
 
-    /// Where a panel of some size is, without the curves at its top. It is
-    /// centred like the closed shape, but always inside the screen.
+    /// Where a panel of some size is, without the curves at its top. It is centred
+    /// around a notch or like the closed shape, but always inside the screen.
     pub fn body(&self, size: Size) -> Rect {
+        self.beside((size, 0.0))
+    }
+
+    /// The same with its middle that far to the right, or to the left if it is less than 0.
+    pub fn beside(&self, (size, aside): (Size, f32)) -> Rect {
         let w = size.w.min(self.screen.w - 2.0 * self.flare);
         let h = size.h.min(self.screen.h - self.idle.y);
         let (least, most) = (self.flare, self.screen.w - w - self.flare);
-        let x = (self.idle.center().x - w / 2.0).max(least).min(most);
+        let x = self.idle.center().x + aside - w / 2.0;
+        let x = x.max(least).min(most);
         Rect::new(x, self.idle.y, w, h)
     }
 

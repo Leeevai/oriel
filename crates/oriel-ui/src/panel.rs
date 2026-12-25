@@ -100,15 +100,16 @@ impl Panel {
             news: None,
             told: None,
             glances: Glances::default(),
-            small: Extent::resting(place.idle.size()),
-            large: Extent::resting(place.idle.size()),
+            small: Extent::resting(place.idle.size(), 0.0),
+            large: Extent::resting(place.idle.size(), 0.0),
             passage: Passage::default(),
             trail: None,
         }
     }
 
-    /// The size of the closed shape, with a notice if there is one.
-    fn closed_size(&self, state: &State) -> Size {
+    /// The size of the closed shape, with a notice if there is one, and how far its middle
+    /// is beside that of an empty one.
+    fn closed_size(&self, state: &State) -> (Size, f32) {
         match self.presence.stage() {
             Stage::Peek => news::size(state, &self.place, &self.glances),
             Stage::Closed | Stage::Open => closed::size(state, &self.place, &self.glances),
@@ -134,7 +135,7 @@ impl Panel {
 
     /// The shape as it is now, without the curves at its top.
     pub fn body(&self, now: f64) -> Rect {
-        let [small, large] = [&self.small, &self.large].map(|end| self.place.body(end.at(now)));
+        let [small, large] = [&self.small, &self.large].map(|end| self.place.beside(end.at(now)));
         self.passage.body(small, large, now)
     }
 
@@ -149,7 +150,7 @@ impl Panel {
 
     /// Where the shape is going.
     fn goal(&self) -> Rect {
-        self.place.body(self.end().target())
+        self.place.beside(self.end().target())
     }
 
     /// Everything the shape covers, where it is and where it is going.
@@ -205,7 +206,7 @@ impl Panel {
             moves |= self.small.aim(size, springs.filter(|_| seen), now);
         }
         if open || !rests {
-            let (size, seen) = (self.open_size(state), !rests || opens);
+            let (size, seen) = ((self.open_size(state), 0.0), !rests || opens);
             moves |= self.large.aim(size, springs.filter(|_| seen), now);
         }
         if opens != open {
@@ -218,8 +219,9 @@ impl Panel {
 
     /// Starts over from the edge of the screen.
     pub fn arrive(&mut self) {
-        let width = self.small.target().w;
-        (self.small, self.trail) = (Extent::resting(Size { w: width, h: 0.0 }), None);
+        let (size, aside) = self.small.target();
+        let edge = Extent::resting(Size { h: 0.0, ..size }, aside);
+        (self.small, self.trail) = (edge, None);
     }
 
     /// Whether the shape stopped moving.
