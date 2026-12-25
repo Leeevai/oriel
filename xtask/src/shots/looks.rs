@@ -325,6 +325,20 @@ pub(super) const LOOKS: &[Shot] = &[
             press(shell, state, Key::Enter, now);
         }),
     Shot::new("translate-notch", 280.0, TRANSLATE).with(notch),
+    Shot::new("home-notch-narrow", 220.0, HOME).with(|state| {
+        notch(state);
+        narrow(state);
+        state.settings.panel.show_clock = true;
+    }),
+    Shot::new("home-notch-clock", 220.0, HOME).with(|state| {
+        notch(state);
+        state.settings.panel.show_clock = true;
+    }),
+    Shot::new("home-narrowest-clock", 220.0, HOME).with(|state| {
+        state.settings.panel.width = NARROWEST;
+        state.settings.panel.show_clock = true;
+        state.settings.appearance.font_size = 140.0;
+    }),
     Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
     Shot::new("home-idle-calm", 200.0, HOME).with(|state| {
         nothing_plays(state);
@@ -1201,7 +1215,7 @@ fn pick_color(shell: &mut Shell, state: &State, now: f64) {
     let swatch = parts.find(|part| part.name == "Pick a colour");
     let swatch = swatch.expect("there is a colour").area.center();
     let body = shell.body(now);
-    let at = (swatch.x - body.x, swatch.y - body.y);
+    let at = (swatch.x - body.x, swatch.y - body.y - lower(shell, state));
     click(shell, state, at, Button::Primary, now);
 }
 
@@ -1293,7 +1307,6 @@ fn counters(state: &mut State, texts: &[(&str, usize)]) {
     }
 }
 
-/// Moves the pointer to a place in the panel.
 /// Puts something on the clipboard, and nothing before it.
 fn copied(state: &mut State, content: ClipContent) {
     for id in state
@@ -1364,9 +1377,17 @@ fn lamps(width: usize, height: usize) -> Picture {
     })
 }
 
+/// How much lower everything is than usual, because the icons have no room beside the notch.
+fn lower(shell: &Shell, state: &State) -> f32 {
+    let usual = 37.0;
+    let height = shell.is_open().then(|| shell.header_height(state));
+    height.map_or(0.0, |height| (height - usual).max(0.0))
+}
+
+/// Moves the pointer to a place in the panel.
 fn move_to(shell: &mut Shell, state: &State, (x, y): (f32, f32), now: f64) {
     let body = shell.body(now);
-    let at = Point::new(body.x + x, body.y + y);
+    let at = Point::new(body.x + x, body.y + y + lower(shell, state));
     shell.handle(state, Some(Event::Moved(at)), now);
 }
 

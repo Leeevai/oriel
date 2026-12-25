@@ -40,6 +40,9 @@ Versioning](https://semver.org/).
   covers more than a third of the menu bar, and what matters least gives way first.
 - The page that is open always has its icon at the top. Where not all of them fit, it takes
   the last place before “…”. Icons get a little closer where that makes room for one more.
+- Beside a notch, a narrow panel has the row with the icons below it, where they all have
+  room. Before, they were gone, and so was the way to the settings. While the panel opens,
+  the icons stay where they belong.
 - The menu of “…” shows the icons of the pages and the keys that lead to them. *Choose
   pages…* opens the setting for which there are, and in which order.
 - A narrow *Closed width* brings what is in the closed shape closer together.

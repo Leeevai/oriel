@@ -5,75 +5,100 @@ use crate::{
     pages::{self, Local},
     spoken::Kind,
 };
-use oriel_core::{keys::Chord, stats::BatteryInfo};
+use oriel_core::{keys::Chord, settings::Settings, stats::BatteryInfo};
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 
 /// Width of an icon with the space around it.
 const TAB: f32 = 32.0;
 /// The size of the light behind the icon of the current page.
 const PILL: (f32, f32) = (30.0, 24.0);
+/// Width of the battery.
+const BATTERY: f32 = 29.0;
 
 /// What a screen reader says about the dot.
 pub(crate) const WAITS: &str = "Something is over";
+/// Height of the row without a notch.
+const ROW: f32 = 36.0;
+/// So many icons should fit before others go into the menu.
+const ENOUGH: usize = 3;
 
-/// Draws the row around the real notch, if there is one. Returns what to show
-/// instead of `current`.
+/// The height of all of it. `row` is as wide as it will be, and may be of any height.
+pub(crate) fn height(row: Rect, notch: Option<Rect>, state: &State) -> f32 {
+    match notch {
+        Some(notch) if fits_beside(row, notch, state) => notch.h.max(30.0) + 5.0,
+        Some(notch) => notch.h + ROW,
+        None => ROW,
+    }
+}
+
+/// Whether there is room for the row beside a notch. If not, it is below.
+fn fits_beside(row: Rect, notch: Rect, state: &State) -> bool {
+    let (_, right) = sides(row, notch);
+    let count = View::all(state).len() - 1;
+    let ends = Ends::of(state);
+    let places = Row::new(row, Some(notch), count, ends).places;
+    right.w >= ends.width() && places.len() >= ENOUGH.min(count)
+}
+
+/// Draws the row around the real notch, or below it. `area` is where it is now, and `whole`
+/// where it will be once the panel is open. Returns what to show instead of `current`.
 pub(crate) fn draw(
     ui: &mut Ui,
-    area: Rect,
+    (mut area, mut whole): (Rect, Rect),
     notch: Option<Rect>,
     state: &State,
     current: View,
     local: &mut Local,
 ) -> Option<View> {
-    let (mut left, mut right) = sides(area, notch);
+    let beside = notch.filter(|notch| fits_beside(whole, *notch, state));
+    if let Some(notch) = notch.filter(|_| beside.is_none()) {
+        area.cut_top(notch.h);
+        whole.cut_top(notch.h);
+    }
     let views = View::all(state);
     let (settings, others) = views.split_last()?;
-    let mut picked = None;
-    // The settings are apart, at the other end.
-    let corner = right.cut_right(PILL.0);
-    right.cut_right(6.0);
-    if let Some(info) = state
-        .battery
-        .as_ref()
-        .filter(|_| state.settings.panel.show_battery)
-    {
-        let place = right.cut_right(29.0).centered(29.0, 14.0);
-        battery(ui, place, info);
-        right.cut_right(9.0);
+    let time = state.clock();
+    let style = ui.look.bold(12.0).digits().align(Align::Right);
+    let mut ends = Ends::of(state);
+    if ends.clock > 0.0 {
+        let width = ui.canvas.measure(&time, &style, whole.w).w + 2.0;
+        ends.clock = ends.clock.max(width);
     }
-    if state.settings.panel.show_clock {
-        let time = state.clock();
-        let style = ui.look.bold(12.0).digits();
-        let width = ui.canvas.measure(&time, &style, right.w).w + 2.0;
-        ui.text(right.cut_right(width), &time, &style);
+    // While the panel opens, everything stays at the end where it belongs.
+    let (left, right) = (area.x - whole.x, area.right() - whole.right());
+    let row = Row::fitting(whole, beside, others.len(), ends).moved(left, right);
+    let windows = row.windows(area, beside);
+    let side = |at: usize| usize::from(at >= row.first);
+    if let Some((place, info)) = row.battery.zip(state.battery.as_ref()) {
+        battery(ui, place.centered(BATTERY, 14.0), info);
+    }
+    if let Some(place) = row.clock {
+        ui.text(place, &time, &style);
         // Paint again when the minute is over.
         let left = 60.0 - f64::from(state.time.second());
         ui.redraw_at(ui.now() + left, area);
     }
-    if notch.is_none() {
-        // The icons may take all that the other side does not need.
-        left.w = (right.right() - 8.0 - left.x).max(0.0);
-    }
-    right.cut_right(3.0);
-    let places = places(left, notch.map(|_| right), others.len());
-    let (shown, hidden) = split(others, places.len(), current);
+    let (shown, hidden) = split(others, row.places.len(), current);
     let chosen = hidden.iter().position(|view| *view == current);
     let at = shown.iter().position(|view| *view == current);
     let at = at.or(chosen.map(|_| shown.len()));
-    pill(ui, area, at.and_then(|at| places.get(at)).copied());
+    let lit = at.and_then(|at| Some((*row.places.get(at)?, [left, right][side(at)])));
+    pill(ui, area, lit);
+    let mut picked = None;
     let entered = ui.enter(Id::new("pages"), Kind::Tabs, "Pages", area);
-    for (view, place) in shown.iter().zip(&places) {
+    for (at, (view, place)) in shown.iter().zip(&row.places).enumerate() {
         let there = ui.ease_bool(seen(*view), true, *place);
-        ui.faded(there, |ui| {
-            if tab(ui, *place, *view, current) {
-                picked = Some(*view);
-            }
-            dot(ui, *place, id(*view), view.calls(state));
+        ui.clipped(windows[side(at)], |ui| {
+            ui.faded(there, |ui| {
+                if tab(ui, *place, *view, current) {
+                    picked = Some(*view);
+                }
+                dot(ui, *place, id(*view), view.calls(state));
+            });
         });
     }
     // What was in the last place before fades into what is there now.
-    if let Some(place) = shown.len().checked_sub(1).map(|last| places[last]) {
+    if let Some(place) = shown.len().checked_sub(1).map(|last| row.places[last]) {
         for view in &hidden {
             let there = ui.ease_bool(seen(*view), false, place);
             if there > 0.0 {
@@ -83,32 +108,10 @@ pub(crate) fn draw(
             }
         }
     }
-    if let Some(place) = places.last().filter(|_| !hidden.is_empty()) {
-        let id = Id::new("more pages");
-        let place = place.centered(place.w, 26.0);
-        let calls = hidden
-            .iter()
-            .enumerate()
-            .filter(|(_, view)| view.calls(state));
-        let calling: Vec<_> = calls.map(|(at, _)| at).collect();
-        let on = chosen.is_some();
-        let response = ui.icon_button(id, place, Icon::DotsThree, 16.0, on);
-        ui.tip(&response, place, "More pages");
-        if response.clicked {
-            let mut names: Vec<_> = hidden.iter().map(|view| view.name()).collect();
-            let mut icons: Vec<_> = hidden.iter().map(|view| view.icon()).collect();
-            let keys = hidden.iter().map(|view| keys(&views, *view));
-            names.push("Choose pages…");
-            icons.push(Icon::SlidersHorizontal);
-            // Close to the icon, because there is not much room below a low page.
-            ui.open_menu(id, place.centered(TAB, 18.0), &names, chosen)
-                .with_icons(icons)
-                .with_keys(keys.collect())
-                .with_dots(calling.clone())
-                .line_after(hidden.len());
-        }
-        dot(ui, place, Id::new(id), !calling.is_empty());
-        if let Some(at) = ui.picked(id) {
+    if let Some(place) = row.places.last().filter(|_| !hidden.is_empty()) {
+        let window = windows[side(shown.len())];
+        let from_menu = ui.clipped(window, |ui| more(ui, *place, state, &hidden, chosen));
+        if let Some(at) = from_menu {
             picked = hidden.get(at).copied().or_else(|| {
                 pages::settings::show(local, "panel.pages");
                 Some(*settings)
@@ -116,6 +119,7 @@ pub(crate) fn draw(
         }
     }
     // Last, because Tab goes from one to the next as they are drawn.
+    let corner = row.settings;
     let lit = ui.ease_bool(Id::new("settings lit"), current == *settings, corner);
     if lit > 0.0 {
         let color = ui.look.text.faded(0.14 * lit);
@@ -132,6 +136,152 @@ pub(crate) fn draw(
     }
     ui.leave(entered);
     picked
+}
+
+/// What is at the right end, besides the settings.
+#[derive(Clone, Copy)]
+struct Ends {
+    /// Room for the time, or 0 without it.
+    clock: f32,
+    battery: bool,
+}
+
+impl Ends {
+    fn of(state: &State) -> Self {
+        let Settings {
+            panel, appearance, ..
+        } = &state.settings;
+        // As much as any time needs, so that nothing moves at ten o'clock.
+        let clock = if state.clock().len() > 5 { 58.0 } else { 37.0 };
+        let shown = f32::from(u8::from(panel.show_clock));
+        Self {
+            clock: shown * clock * appearance.font_size / 100.0,
+            battery: panel.show_battery && state.battery.is_some(),
+        }
+    }
+
+    /// The room they need together with the settings.
+    fn width(self) -> f32 {
+        let battery = if self.battery { BATTERY + 9.0 } else { 0.0 };
+        PILL.0 + 6.0 + battery + self.clock + 3.0
+    }
+}
+
+/// Where everything in the row is.
+struct Row {
+    /// For the pages. The last one is for the menu if not all of them fit.
+    places: Vec<Rect>,
+    /// How many of them are at the left of a notch.
+    first: usize,
+    clock: Option<Rect>,
+    battery: Option<Rect>,
+    settings: Rect,
+}
+
+impl Row {
+    fn new(area: Rect, notch: Option<Rect>, count: usize, ends: Ends) -> Self {
+        let (mut left, mut right) = notch.map_or((area, area), |notch| sides(area, notch));
+        // The settings are apart, at the other end.
+        let settings = right.cut_right(PILL.0);
+        right.cut_right(6.0);
+        let battery = ends.battery.then(|| {
+            let place = right.cut_right(BATTERY);
+            right.cut_right(9.0);
+            place
+        });
+        let clock = (ends.clock > 0.0).then(|| right.cut_right(ends.clock));
+        if notch.is_none() {
+            // The icons may take all that the other side does not need.
+            left.w = (right.right() - 8.0 - left.x).max(0.0);
+        }
+        right.cut_right(3.0);
+        let places = places(left, notch.map(|_| right), count);
+        let at_left = |place: &&Rect| notch.is_none_or(|notch| place.x < notch.x);
+        Self {
+            first: places.iter().filter(at_left).count(),
+            places,
+            clock,
+            battery,
+            settings,
+        }
+    }
+
+    /// The same without the time, and then without the battery, if few icons would fit.
+    fn fitting(area: Rect, notch: Option<Rect>, count: usize, ends: Ends) -> Self {
+        let mut row = Self::new(area, notch, count, ends);
+        for battery in [ends.battery, false] {
+            if row.places.len() < ENOUGH.min(count) {
+                let clock = 0.0;
+                row = Self::new(area, notch, count, Ends { clock, battery });
+            }
+        }
+        row
+    }
+
+    /// Moves what is at the left and what is at the right.
+    fn moved(mut self, left: f32, right: f32) -> Self {
+        let (at_left, at_right) = self.places.split_at_mut(self.first);
+        for place in at_left {
+            place.x += left;
+        }
+        let ends = self.clock.iter_mut().chain(&mut self.battery);
+        for place in ends.chain(at_right).chain([&mut self.settings]) {
+            place.x += right;
+        }
+        self
+    }
+
+    /// Where icons can be seen at the left and at the right. While the panel is narrower
+    /// than it will be, a notch or what is at the right covers some of them.
+    fn windows(&self, area: Rect, notch: Option<Rect>) -> [Rect; 2] {
+        let ends = self.clock.or(self.battery).unwrap_or(self.settings);
+        let (end, start) = notch.map_or((ends.x, ends.x), |notch| (notch.x, notch.right()));
+        let area = area.inset_xy(-8.0, 0.0);
+        let left = Rect {
+            w: (end - area.x).max(0.0),
+            ..area
+        };
+        let right = Rect {
+            x: start,
+            w: (area.right() - start).max(0.0),
+            ..area
+        };
+        [left, right]
+    }
+}
+
+/// Draws “…”, which opens a menu of the `hidden` pages. Returns what was picked from it: one
+/// of them, or what is after the last one.
+fn more(
+    ui: &mut Ui,
+    place: Rect,
+    state: &State,
+    hidden: &[View],
+    chosen: Option<usize>,
+) -> Option<usize> {
+    let id = Id::new("more pages");
+    let place = place.centered(place.w, 26.0);
+    let calls = hidden.iter().enumerate();
+    let calls = calls.filter(|(_, view)| view.calls(state));
+    let calling: Vec<_> = calls.map(|(at, _)| at).collect();
+    let response = ui.icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some());
+    ui.tip(&response, place, "More pages");
+    dot(ui, place, Id::new(id), !calling.is_empty());
+    if response.clicked {
+        let mut names: Vec<_> = hidden.iter().map(|view| view.name()).collect();
+        let mut icons: Vec<_> = hidden.iter().map(|view| view.icon()).collect();
+        let views = View::all(state);
+        let keys = hidden.iter().map(|view| keys(&views, *view));
+        names.push("Choose pages…");
+        icons.push(Icon::SlidersHorizontal);
+        // Close to the icon, because there is not much room below a low page.
+        ui.open_menu(id, place.centered(TAB, 18.0), &names, chosen)
+            .with_icons(icons)
+            .with_keys(keys.collect())
+            .with_dots(calling)
+            .line_after(hidden.len());
+    }
+    ui.picked(id)
 }
 
 /// The pages that have an icon in a row with so many places, and those in the menu. The
@@ -165,12 +315,9 @@ fn seen(view: View) -> Id {
     Id::new(("seen in the row", view))
 }
 
-/// The parts of the row that nothing hides.
-fn sides(area: Rect, notch: Option<Rect>) -> (Rect, Rect) {
-    let (left, right) = match notch {
-        Some(notch) => (notch.x - 6.0, notch.right() + 6.0),
-        None => (area.center().x, area.center().x),
-    };
+/// The parts of the row that a notch does not hide.
+fn sides(area: Rect, notch: Rect) -> (Rect, Rect) {
+    let (left, right) = (notch.x - 6.0, notch.right() + 6.0);
     let mut one = area;
     let mut other = area;
     one.w = (left - area.x).max(0.0);
@@ -209,18 +356,19 @@ fn places(left: Rect, right: Option<Rect>, count: usize) -> Vec<Rect> {
 }
 
 /// Draws the light behind the current page, which slides from one to the next.
-/// `at` is where the page is in the row, if it is there.
-fn pill(ui: &mut Ui, row: Rect, at: Option<Rect>) {
+/// `at` is where the page is in the row, if it is there, and how far that is from where it
+/// will be once the panel is open.
+fn pill(ui: &mut Ui, row: Rect, at: Option<(Rect, f32)>) {
     let area = row.centered(row.w, PILL.1);
     let id = Id::new("pill");
     let lit = ui.ease_bool(id, at.is_some(), area);
-    let Some(at) = at else {
+    let Some((at, shift)) = at else {
         return;
     };
-    let to = at.center().x - row.x;
+    let to = at.center().x - shift;
     let x = ui.ease_from(id.part("place"), to, to, 0.26, area);
     let light = Rect {
-        x: row.x + x - PILL.0 / 2.0,
+        x: x + shift - PILL.0 / 2.0,
         w: PILL.0,
         ..area
     };
@@ -326,12 +474,14 @@ mod tests {
     use super::*;
     use crate::{Event, Key, Modifiers, Screen, bench::Bench};
     use oriel_core::{
-        settings::{Page, Settings},
+        settings::Page,
         timers::{Command, Plan},
     };
     use oriel_draw::Size;
 
-    const ROW: Rect = Rect::new(20.0, 0.0, 400.0, 36.0);
+    const AREA: Rect = Rect::new(20.0, 0.0, 400.0, 36.0);
+    /// A row with room for only two icons and the settings.
+    const SHORT: Rect = Rect::new(20.0, 0.0, 130.0, 36.0);
 
     fn state() -> State {
         let size = Size { w: 440.0, h: 300.0 };
@@ -354,7 +504,7 @@ mod tests {
         state: &State,
         current: View,
     ) -> Option<View> {
-        draw(ui, row, notch, state, current, &mut Local::default())
+        draw(ui, (row, row), notch, state, current, &mut Local::default())
     }
 
     #[test]
@@ -362,11 +512,11 @@ mod tests {
         let (state, mut bench) = (state(), Bench::new(440, 60));
         let home = View::Page(Page::Home);
         let mut click =
-            |x: f32, current| bench.click(x, 18.0, |ui| show(ui, ROW, None, &state, current));
+            |x: f32, current| bench.click(x, 18.0, |ui| show(ui, AREA, None, &state, current));
         assert_eq!(click(22.0 + TAB, home), Some(View::Page(Page::Shelf)));
-        assert_eq!(click(ROW.right() - 8.0, home), Some(View::Settings));
+        assert_eq!(click(AREA.right() - 8.0, home), Some(View::Settings));
         assert_eq!(
-            click(ROW.right() - 8.0, View::Settings),
+            click(AREA.right() - 8.0, View::Settings),
             Some(home),
             "and back"
         );
@@ -380,7 +530,7 @@ mod tests {
         for expected in View::all(&state) {
             let mut send = |key| {
                 bench.send(Event::Key { key, held }, |ui| {
-                    show(ui, ROW, None, &state, View::default())
+                    show(ui, AREA, None, &state, View::default())
                 })
             };
             assert_eq!(send(Key::Tab), None);
@@ -393,9 +543,9 @@ mod tests {
         let (mut state, mut bench) = (state(), Bench::new(440, 60));
         state.settings.panel.pages = Page::ALL.to_vec();
         let count = View::all(&state).len() - 1;
-        let last = ROW.x + TAB * (count as f32 - 0.5);
-        assert!(last > ROW.center().x || count < 7);
-        let page = |ui: &mut Ui| show(ui, ROW, None, &state, View::default());
+        let last = AREA.x + TAB * (count as f32 - 0.5);
+        assert!(last > AREA.center().x || count < 7);
+        let page = |ui: &mut Ui| show(ui, AREA, None, &state, View::default());
         let expected = View::all(&state)[count - 1];
         assert_eq!(bench.click(last, 18.0, page), Some(expected));
     }
@@ -403,9 +553,9 @@ mod tests {
     #[test]
     fn nothing_is_behind_the_notch() {
         let notch = Rect::new(120.0, 0.0, 200.0, 32.0);
-        let (left, right) = sides(ROW, Some(notch));
+        let (left, right) = sides(AREA, notch);
         assert!(left.right() < notch.x && right.x > notch.right());
-        assert_eq!(right.right(), ROW.right());
+        assert_eq!(right.right(), AREA.right());
     }
 
     #[test]
@@ -425,14 +575,82 @@ mod tests {
         assert!(row.iter().all(|place| place.w == TAB));
     }
 
+    /// The row of a panel of some width, on a screen with a notch in the middle of it.
+    fn across(width: f32) -> (Rect, Rect) {
+        let row = Rect::new(18.0, 0.0, width - 36.0, 37.0);
+        (row, Rect::new((width - 185.0) / 2.0, 0.0, 185.0, 32.0))
+    }
+
+    #[test]
+    fn a_narrow_panel_has_the_row_below_the_notch() {
+        let (state, mut bench) = (state(), Bench::new(280, 80));
+        for (width, beside) in [(280.0, false), (340.0, false), (400.0, true), (900.0, true)] {
+            let (row, notch) = across(width);
+            assert_eq!(fits_beside(row, notch, &state), beside, "{width}");
+            let expected = if beside { 37.0 } else { 32.0 + ROW };
+            assert_eq!(height(row, Some(notch), &state), expected);
+        }
+        let (row, notch) = across(280.0);
+        let row = Rect {
+            h: 32.0 + ROW,
+            ..row
+        };
+        let mut click = |y: f32| {
+            let page = |ui: &mut Ui| show(ui, row, Some(notch), &state, View::default());
+            bench.click(18.0 + 1.5 * TAB, y, page)
+        };
+        assert_eq!(click(16.0), None, "that is beside the notch");
+        assert_eq!(click(32.0 + 18.0), Some(View::Page(Page::Shelf)));
+    }
+
+    #[test]
+    fn the_time_and_the_battery_give_way_to_icons() {
+        let ends = Ends {
+            clock: 52.0,
+            battery: true,
+        };
+        let row = |width: f32| {
+            let area = Rect::new(32.0, 0.0, width - 64.0, ROW);
+            let row = Row::fitting(area, None, 11, ends);
+            assert!(row.places.len() >= ENOUGH, "{width}");
+            let last = row.places.last().unwrap().right();
+            let next = row.clock.or(row.battery).unwrap_or(row.settings);
+            assert!(last < next.x, "{width}");
+            (row.clock.is_some(), row.battery.is_some())
+        };
+        assert_eq!(row(540.0), (true, true));
+        assert_eq!(row(280.0), (false, true));
+        assert_eq!(row(230.0), (false, false));
+    }
+
+    #[test]
+    fn everything_stays_at_its_end_while_the_panel_opens() {
+        let (whole, notch) = across(540.0);
+        let ends = Ends {
+            clock: 0.0,
+            battery: true,
+        };
+        let open = Row::fitting(whole, Some(notch), 11, ends);
+        let (first, count) = (open.places[0].x - whole.x, open.places.len());
+        let area = whole.inset_xy(100.0, 0.0);
+        let opens = open.moved(100.0, -100.0);
+        assert_eq!(opens.places.len(), count);
+        assert_eq!(opens.places[0].x - area.x, first);
+        assert_eq!(opens.settings.right(), area.right());
+        // What does not fit yet is covered by the notch, and not on the other side of it.
+        let [left, right] = opens.windows(area, Some(notch));
+        assert!(opens.places[opens.first - 1].right() > notch.x);
+        assert_eq!((left.right(), right.x), (notch.x, notch.right()));
+    }
+
     #[test]
     fn icons_go_on_beside_a_notch() {
         let (state, mut bench) = (state(), Bench::new(440, 60));
         let notch = Some(Rect::new(90.0, 0.0, 200.0, 32.0));
-        let page = |ui: &mut Ui| show(ui, ROW, notch, &state, View::default());
+        let page = |ui: &mut Ui| show(ui, AREA, notch, &state, View::default());
         let stats = Some(View::Page(Page::Stats));
         // The last one is next to the settings.
-        let last = ROW.right() - PILL.0 - 9.0 - TAB / 2.0;
+        let last = AREA.right() - PILL.0 - 9.0 - TAB / 2.0;
         assert_eq!(bench.click(last, 18.0, page), stats);
         let clipboard = Some(View::Page(Page::Clipboard));
         assert_eq!(bench.click(last - TAB, 18.0, page), clipboard);
@@ -463,10 +681,16 @@ mod tests {
     #[test]
     fn the_menu_leads_to_the_choice_of_pages() {
         let (state, mut bench) = (state(), Bench::new(440, 200));
-        let notch = Some(Rect::new(100.0, 0.0, 280.0, 32.0));
         let mut local = Local::default();
         let mut page = |ui: &mut Ui| {
-            let picked = draw(ui, ROW, notch, &state, View::default(), &mut local);
+            let picked = draw(
+                ui,
+                (SHORT, SHORT),
+                None,
+                &state,
+                View::default(),
+                &mut local,
+            );
             ui.overlays(Rect::new(0.0, 0.0, 440.0, 200.0));
             picked
         };
@@ -530,9 +754,8 @@ mod tests {
     #[test]
     fn pages_that_do_not_fit_are_in_a_menu() {
         let (state, mut bench) = (state(), Bench::new(440, 200));
-        let notch = Some(Rect::new(100.0, 0.0, 280.0, 32.0));
         let page = |ui: &mut Ui| {
-            let picked = show(ui, ROW, notch, &state, View::default());
+            let picked = show(ui, SHORT, None, &state, View::default());
             ui.overlays(Rect::new(0.0, 0.0, 440.0, 200.0));
             picked
         };

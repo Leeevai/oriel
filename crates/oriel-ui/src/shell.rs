@@ -431,6 +431,11 @@ impl Shell {
         self.panel.window(now)
     }
 
+    /// Height of what is above the open page. It is more where the icons are below a notch.
+    pub fn header_height(&self, state: &State) -> f32 {
+        self.panel.header_height(state)
+    }
+
     /// The part of the window that belongs to the panel, without its shadow.
     pub fn body(&self, now: f64) -> Rect {
         self.panel.body(now)

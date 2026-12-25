@@ -140,15 +140,16 @@ impl Panel {
         let content = page + state.settings.appearance.padding;
         Size {
             w: width,
-            h: self.header_height() + content,
+            h: self.header_height(state) + content,
         }
     }
 
-    /// Height of the row at the top of the open panel.
-    fn header_height(&self) -> f32 {
-        self.place
-            .notch
-            .map_or(36.0, |notch| notch.h.max(30.0) + 5.0)
+    /// Height of what is above the page in the open panel.
+    pub fn header_height(&self, state: &State) -> f32 {
+        let w = state.settings.panel.width.max(self.place.idle.w);
+        let row = self.place.body(Size { w, h: 1.0 });
+        let row = row.inset_xy(state.settings.appearance.padding, 0.0);
+        header::height(row, self.place.notch, state)
     }
 
     /// What can be seen now.
@@ -529,7 +530,7 @@ impl Panel {
             ..body
         };
         let mut area = open.inset_xy(padding, 0.0);
-        let row = area.cut_top(self.header_height());
+        let row = area.cut_top(self.header_height(state));
         area.cut_bottom(padding);
         (row, area)
     }
@@ -542,8 +543,9 @@ impl Panel {
         }
         let open = self.place.body(self.open_size(state));
         let (row, _) = self.areas(self.view, state, body);
+        let rows = (row, self.areas(self.view, state, open).0);
         let (notch, view) = (self.place.notch, self.view);
-        if let Some(view) = header::draw(ui, row, notch, state, view, &mut self.local) {
+        if let Some(view) = header::draw(ui, rows, notch, state, view, &mut self.local) {
             // Whoever clicks on the launcher wants to type.
             self.local.starts_search = view == View::Page(Page::Launcher);
             self.turn_to(ui, state, view);
