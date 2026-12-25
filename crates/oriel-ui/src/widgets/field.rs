@@ -1,0 +1,560 @@
+//! Fields for text.
+
+use crate::{Editor, Event, Id, Key, Modifiers, Motion, Pointer, Response, Ui};
+use oriel_draw::{Icon, Paragraph, Point, Rect, Shape, TextStyle};
+use std::hash::Hash;
+
+/// How long the cursor is shown, and then hidden, in seconds.
+const BLINK: f64 = 0.55;
+
+/// How a text field looks.
+#[derive(Clone, Copy, Debug)]
+pub struct Field<'a> {
+    /// Shown while there is no text.
+    pub hint: &'a str,
+    /// Drawn at the left.
+    pub icon: Option<Icon>,
+    /// Whether the text can have several lines.
+    pub lines: bool,
+    /// Size of the text.
+    pub size: f32,
+}
+
+impl Default for Field<'_> {
+    fn default() -> Self {
+        Self {
+            hint: "",
+            icon: None,
+            lines: false,
+            size: 12.5,
+        }
+    }
+}
+
+/// What was done with a text field.
+#[derive(Clone, Debug, Default)]
+pub struct Edited {
+    /// The new text, if it was changed.
+    pub text: Option<String>,
+    /// Whether the Enter key was pressed in a field with one line.
+    pub entered: bool,
+}
+
+/// The text field that has the cursor.
+pub(crate) struct Editing {
+    id: Id,
+    editor: Editor,
+    /// How far a single line is moved to the left.
+    scrolled: f32,
+    /// Where the cursor wants to be when it moves up and down.
+    column: Option<f32>,
+    /// When something last happened. The cursor starts blinking from then.
+    touched: f64,
+    /// The text as it was last laid out.
+    laid_out: Option<(Id, Paragraph)>,
+}
+
+impl Editing {
+    fn new(id: Id, text: &str, now: f64) -> Self {
+        Self {
+            id,
+            editor: Editor::at_end(text),
+            scrolled: 0.0,
+            column: None,
+            touched: now,
+            laid_out: None,
+        }
+    }
+
+    /// Lays out the text, or takes it from the last time.
+    fn lay_out(
+        &mut self,
+        ui: &mut Ui,
+        text: &str,
+        style: &TextStyle,
+        width: Option<f32>,
+    ) -> (Id, Paragraph) {
+        let scale = ui.canvas.scale();
+        let key = Id::new((
+            text,
+            [style.size, width.unwrap_or(-1.0), scale].map(f32::to_bits),
+        ));
+        let known = self.laid_out.take().filter(|(known, _)| *known == key);
+        known.unwrap_or_else(|| {
+            (
+                key,
+                Paragraph::new(ui.canvas.fonts(), text, style, width, scale),
+            )
+        })
+    }
+
+    /// Where the cursor is drawn in the laid out text.
+    fn cursor(&self, paragraph: &Paragraph) -> Rect {
+        paragraph.cursor(self.editor.cursor())
+    }
+}
+
+impl Ui<'_> {
+    /// Whether a field has the cursor.
+    pub fn is_editing(&self, id: impl Hash) -> bool {
+        let id = Id::new(id);
+        self.memory
+            .editing
+            .as_ref()
+            .is_some_and(|editing| editing.id == id)
+    }
+
+    /// Puts the cursor into a field, at the end of its text.
+    pub fn edit(&mut self, id: impl Hash, text: &str) {
+        self.memory.editing = Some(Editing::new(Id::new(id), text, self.now()));
+    }
+
+    /// A field for text. The text itself is kept by whoever calls this.
+    pub fn field(&mut self, id: impl Hash, area: Rect, text: &str, field: Field) -> Edited {
+        let id = Id::new(id);
+        let response = self.interact(id, area);
+        self.point_with(&response, Pointer::Text);
+        let wanted = response.pressed.is_some();
+        let has_cursor = self
+            .memory
+            .editing
+            .as_ref()
+            .is_some_and(|editing| editing.id == id);
+        if wanted && !has_cursor {
+            self.memory.editing = Some(Editing::new(id, text, self.now()));
+            self.redraw(area);
+        }
+        let editing = self.memory.editing.take_if(|editing| editing.id == id);
+
+        let look = self.look;
+        let radius = (area.h / 2.0).min(9.0);
+        let lit = self.ease_bool(id, response.hovered || editing.is_some(), area);
+        self.canvas
+            .rounded(area, radius, look.fill.mix(look.fill_strong, lit * 0.6));
+        if editing.is_some() {
+            let shape = Shape::Rounded(area, radius.into());
+            self.canvas.outline(shape, 1.0, look.accent.faded(0.8));
+        }
+        let mut inside = area.inset_xy(10.0, if field.lines { 8.0 } else { 0.0 });
+        if let Some(icon) = field.icon {
+            let place = inside.cut_left(15.0).centered(14.0, 14.0);
+            self.canvas.icon(place, icon, look.icons, look.dim);
+            inside.cut_left(6.0);
+        }
+        let style = look.text(field.size).lines(if field.lines { 0 } else { 1 });
+        let empty = text.is_empty();
+        if empty {
+            let hint = TextStyle {
+                color: look.faint,
+                ..style.lines(1)
+            };
+            let line = Rect {
+                h: style.size * style.leading,
+                ..inside
+            };
+            self.text(if field.lines { line } else { inside }, field.hint, &hint);
+        }
+
+        let Some(mut editing) = editing else {
+            if field.lines {
+                let height = self.canvas.measure(text, &style, inside.w).h;
+                self.scroll(id.part("lines"), inside, height, |ui, whole| {
+                    ui.text(whole, text, &style);
+                });
+            } else {
+                self.text(inside, text, &style);
+            }
+            return Edited::default();
+        };
+        editing.editor.fit(text);
+        let edited = if field.lines {
+            self.edit_lines(
+                &mut editing,
+                id.part("lines"),
+                inside,
+                text,
+                &style,
+                &response,
+            )
+        } else {
+            self.edit_line(&mut editing, inside, text, &style, &response)
+        };
+        // Escape leaves the field, and so does a click somewhere else.
+        let escape = matches!(
+            self.event,
+            Some(Event::Key {
+                key: Key::Escape,
+                ..
+            })
+        );
+        let click = matches!(self.event, Some(Event::Pressed { .. }));
+        if escape || click && response.pressed.is_none() {
+            if escape {
+                self.event = None;
+            }
+            self.redraw(area);
+        } else {
+            self.memory.editing = Some(editing);
+        }
+        edited
+    }
+
+    fn edit_line(
+        &mut self,
+        editing: &mut Editing,
+        area: Rect,
+        text: &str,
+        style: &TextStyle,
+        response: &Response,
+    ) -> Edited {
+        let laid_out = editing.lay_out(self, text, style, None);
+        let paragraph = &laid_out.1;
+        // Keep the cursor in sight.
+        let cursor = editing.cursor(paragraph);
+        let furthest = (paragraph.size().w - area.w + 2.0).max(0.0);
+        let least = cursor.x - area.w + 2.0;
+        editing.scrolled = editing
+            .scrolled
+            .max(least)
+            .min(cursor.x)
+            .clamp(0.0, furthest);
+        let origin = Point::new(
+            area.x - editing.scrolled,
+            area.y + (area.h - cursor.h) / 2.0,
+        );
+
+        self.point_at_text(editing, paragraph, text, origin, response);
+        let edited = self.change_text(editing, paragraph, text, false, area);
+        self.clipped(
+            Rect {
+                w: area.w + 2.0,
+                ..area
+            },
+            |ui| {
+                ui.draw_text(editing, paragraph, origin);
+            },
+        );
+        editing.laid_out = Some(laid_out);
+        edited
+    }
+
+    fn edit_lines(
+        &mut self,
+        editing: &mut Editing,
+        id: Id,
+        area: Rect,
+        text: &str,
+        style: &TextStyle,
+        response: &Response,
+    ) -> Edited {
+        let laid_out = editing.lay_out(self, text, style, Some(area.w));
+        let paragraph = &laid_out.1;
+        let before = editing.editor.cursor();
+        let edited = self.scroll(id, area, paragraph.size().h, |ui, whole| {
+            let origin = Point::new(whole.x, whole.y);
+            ui.point_at_text(editing, paragraph, text, origin, response);
+            let edited = ui.change_text(editing, paragraph, text, true, area);
+            ui.draw_text(editing, paragraph, origin);
+            edited
+        });
+        editing.laid_out = Some(laid_out);
+        if edited.text.is_some() || editing.editor.cursor() != before {
+            let text = edited.text.as_deref().unwrap_or(text);
+            let laid_out = editing.lay_out(self, text, style, Some(area.w));
+            let cursor = editing.cursor(&laid_out.1);
+            self.scroll_to(id, area, cursor.y, cursor.bottom());
+            editing.laid_out = Some(laid_out);
+        }
+        edited
+    }
+
+    /// Places the cursor and selects text with the pointer.
+    fn point_at_text(
+        &mut self,
+        editing: &mut Editing,
+        paragraph: &Paragraph,
+        text: &str,
+        origin: Point,
+        response: &Response,
+    ) {
+        let Some(at) = response.drag else {
+            return;
+        };
+        let at = paragraph
+            .offset_at(Point::new(at.x - origin.x, at.y - origin.y))
+            .min(text.len());
+        match (&self.event, response.pressed) {
+            (Some(Event::Pressed { held, .. }), Some(1)) => editing.editor.place(at, held.shift),
+            (Some(Event::Pressed { .. }), Some(2)) => editing.editor.select_word(text, at),
+            (Some(Event::Pressed { .. }), Some(_)) => editing.editor.select_line(text, at),
+            (Some(Event::Moved(_)), _) => editing.editor.place(at, true),
+            _ => return,
+        }
+        editing.column = None;
+        editing.touched = self.now();
+    }
+
+    /// Changes the text and moves the cursor with the keyboard.
+    fn change_text(
+        &mut self,
+        editing: &mut Editing,
+        paragraph: &Paragraph,
+        text: &str,
+        lines: bool,
+        area: Rect,
+    ) -> Edited {
+        let mut edited = Edited::default();
+        let Some(event) = self.event.take() else {
+            return edited;
+        };
+        let mut changed = text.to_owned();
+        let used = match &event {
+            Event::Typed(new) | Event::Pasted(new) => {
+                let new = new.replace("\r\n", "\n");
+                let new = if lines {
+                    new
+                } else {
+                    new.replace(char::is_control, " ")
+                };
+                editing.editor.insert(&mut changed, &new);
+                editing.column = None;
+                true
+            }
+            Event::Key {
+                key: Key::Enter, ..
+            } => {
+                if lines {
+                    editing.editor.insert(&mut changed, "\n");
+                } else {
+                    edited.entered = true;
+                }
+                true
+            }
+            Event::Key {
+                key: Key::Character(letter),
+                held,
+            } if held.shortcut() => {
+                self.text_shortcut(&mut editing.editor, &mut changed, *letter, held.shift)
+            }
+            Event::Key { key, held } => {
+                move_cursor(editing, paragraph, &mut changed, lines, *key, *held)
+            }
+            _ => false,
+        };
+        if used {
+            editing.touched = self.now();
+            self.redraw(area.inset(-10.0));
+            edited.text = (changed != text).then_some(changed);
+        } else {
+            self.event = Some(event);
+        }
+        edited
+    }
+
+    fn text_shortcut(
+        &mut self,
+        editor: &mut Editor,
+        text: &mut String,
+        letter: char,
+        shift: bool,
+    ) -> bool {
+        let selected = &text[editor.selection()];
+        match letter {
+            'a' => editor.select(0..text.len()),
+            'c' if !selected.is_empty() => self.memory.copied = Some(selected.to_owned()),
+            'x' if !selected.is_empty() => {
+                self.memory.copied = Some(selected.to_owned());
+                editor.insert(text, "");
+            }
+            'v' => self.memory.wants_paste = true,
+            'z' if shift => _ = editor.redo(text),
+            'z' => _ = editor.undo(text),
+            'y' => _ = editor.redo(text),
+            _ => return false,
+        }
+        true
+    }
+
+    fn draw_text(&mut self, editing: &Editing, paragraph: &Paragraph, origin: Point) {
+        if !self.is_painting() {
+            return;
+        }
+        let look = self.look;
+        let selection = editing.editor.selection();
+        for mark in paragraph.marks(selection) {
+            self.canvas
+                .rect(mark.shifted(origin.x, origin.y), look.accent.faded(0.38));
+        }
+        self.canvas.paragraph(origin, paragraph, look.text);
+        let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
+        let place = Rect { w: 1.5, ..cursor }.inset_xy(0.0, 1.0);
+        let blinks = ((self.now() - editing.touched) / BLINK) as u64;
+        if blinks % 2 == 0 {
+            self.canvas.rect(place, look.accent);
+        }
+        self.redraw_at(editing.touched + (blinks + 1) as f64 * BLINK, place);
+    }
+}
+
+/// Handles the keys that move the cursor and delete. Returns whether `key` is one.
+fn move_cursor(
+    editing: &mut Editing,
+    paragraph: &Paragraph,
+    text: &mut String,
+    lines: bool,
+    key: Key,
+    held: Modifiers,
+) -> bool {
+    let editor = &mut editing.editor;
+    let to_end = cfg!(target_os = "macos") && held.command;
+    let column = editing.column.take();
+    let motion = match key {
+        Key::Left | Key::Backspace if to_end => Motion::LineStart,
+        Key::Left | Key::Backspace if held.words() => Motion::WordLeft,
+        Key::Left | Key::Backspace => Motion::Left,
+        Key::Right | Key::Delete if to_end => Motion::LineEnd,
+        Key::Right | Key::Delete if held.words() => Motion::WordRight,
+        Key::Right | Key::Delete => Motion::Right,
+        Key::Home if held.control => Motion::Start,
+        Key::End if held.control => Motion::End,
+        Key::Home => Motion::LineStart,
+        Key::End => Motion::LineEnd,
+        Key::Up if to_end => Motion::Start,
+        Key::Down if to_end => Motion::End,
+        Key::Up | Key::Down if lines => {
+            let cursor = paragraph.cursor(editor.cursor());
+            let x = column.unwrap_or(cursor.x);
+            let y = cursor.center().y + if key == Key::Up { -cursor.h } else { cursor.h };
+            let to = if y < 0.0 {
+                0
+            } else if y > paragraph.size().h {
+                text.len()
+            } else {
+                paragraph.offset_at(Point::new(x, y))
+            };
+            editor.place(to, held.shift);
+            editing.column = Some(x);
+            return true;
+        }
+        _ => return false,
+    };
+    if matches!(key, Key::Backspace | Key::Delete) {
+        editor.delete(text, motion);
+    } else {
+        editor.go(text, motion, held.shift);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bench::Bench;
+
+    const AREA: Rect = Rect::new(0.0, 0.0, 200.0, 60.0);
+
+    /// Sends events to a field and returns its text in the end.
+    fn after(lines: bool, start: &str, events: Vec<Event>) -> (String, Bench) {
+        let mut bench = Bench::new(200, 60);
+        let mut text = start.to_owned();
+        let field = Field {
+            lines,
+            ..Field::default()
+        };
+        bench.click(190.0, 50.0, |ui| ui.field("text", AREA, start, field));
+        for event in events {
+            let edited = bench.send(event, |ui| ui.field("text", AREA, &text, field));
+            text = edited.text.unwrap_or(text);
+            bench.paint(|ui| ui.field("text", AREA, &text, field));
+        }
+        (text, bench)
+    }
+
+    fn key(key: Key) -> Event {
+        Event::Key {
+            key,
+            held: Modifiers::default(),
+        }
+    }
+
+    fn shortcut(letter: char) -> Event {
+        let mac = cfg!(target_os = "macos");
+        let held = Modifiers {
+            command: mac,
+            control: !mac,
+            ..Modifiers::default()
+        };
+        Event::Key {
+            key: Key::Character(letter),
+            held,
+        }
+    }
+
+    #[test]
+    fn typing_goes_where_the_cursor_is() {
+        let typed = |text: &str| Event::Typed(text.into());
+        let events = vec![
+            key(Key::Left),
+            typed("X"),
+            key(Key::Home),
+            typed("Y"),
+            key(Key::Backspace),
+        ];
+        assert_eq!(after(false, "ab", events).0, "aXb");
+        assert_eq!(
+            after(false, "ab", vec![Event::Pasted("1\n2".into())]).0,
+            "ab1 2"
+        );
+        assert_eq!(
+            after(true, "ab", vec![Event::Pasted("1\r\n2".into())]).0,
+            "ab1\n2"
+        );
+        assert_eq!(
+            after(true, "ab", vec![key(Key::Enter), typed("c")]).0,
+            "ab\nc"
+        );
+    }
+
+    #[test]
+    fn the_cursor_moves_between_lines() {
+        let events = vec![key(Key::Up), Event::Typed("X".into())];
+        assert_eq!(after(true, "one\ntwo", events).0, "oneX\ntwo");
+        let events = vec![key(Key::Up), key(Key::Up), Event::Typed("X".into())];
+        assert_eq!(after(true, "one\ntwo", events).0, "Xone\ntwo");
+    }
+
+    #[test]
+    fn shortcuts_copy_cut_paste_and_undo() {
+        let (text, bench) = after(false, "all of it", vec![shortcut('a'), shortcut('x')]);
+        assert_eq!(
+            (text.as_str(), bench.memory.copied.as_deref()),
+            ("", Some("all of it"))
+        );
+        assert!(after(false, "a", vec![shortcut('v')]).1.memory.wants_paste);
+        let events = vec![shortcut('a'), Event::Typed("b".into()), shortcut('z')];
+        assert_eq!(after(false, "a", events).0, "a");
+    }
+
+    #[test]
+    fn enter_and_escape_are_told_apart() {
+        let mut bench = Bench::new(200, 60);
+        let page = |ui: &mut Ui| ui.field("text", AREA, "hello", Field::default());
+        assert!(
+            !bench.send(key(Key::Enter), page).entered,
+            "it has no cursor yet"
+        );
+        bench.click(20.0, 30.0, page);
+        assert!(bench.send(key(Key::Enter), page).entered);
+        bench.send(key(Key::Escape), page);
+        assert!(bench.memory.editing.is_none());
+    }
+
+    #[test]
+    fn the_cursor_stays_in_sight() {
+        let long = "a text that is far too long for the field that it is in, and goes on";
+        let (_, bench) = after(false, long, vec![key(Key::End)]);
+        assert!(bench.memory.editing.as_ref().unwrap().scrolled > 100.0);
+        let (_, bench) = after(false, long, vec![key(Key::End), key(Key::Home)]);
+        assert_eq!(bench.memory.editing.as_ref().unwrap().scrolled, 0.0);
+    }
+}

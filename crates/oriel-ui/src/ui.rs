@@ -9,7 +9,7 @@
 use crate::{
     Button, Event, Look, Pointer,
     motion::{FRAME, Tween},
-    widgets::Scroll,
+    widgets::{Editing, Scroll},
 };
 use oriel_draw::{Canvas, Point, Rect, TextStyle};
 use std::{
@@ -61,6 +61,12 @@ pub struct Memory {
     /// Counts paint passes.
     frame: u32,
     pub(crate) scrolls: HashMap<Id, Scroll>,
+    /// The text field that is being edited.
+    pub(crate) editing: Option<Editing>,
+    /// Text that was copied from a field.
+    pub(crate) copied: Option<String>,
+    /// Whether a field waits for an [`Event::Pasted`].
+    pub(crate) wants_paste: bool,
 }
 
 /// What the pointer does with a widget.
