@@ -209,6 +209,10 @@ pub trait Host {
     fn watch_clipboard(&mut self, on: bool);
     /// A name for this start of the computer, the same until it restarts.
     fn boot_id(&self) -> String;
+    /// Puts something on the clipboard.
+    fn copy(&mut self, clip: &Clip);
+    /// The text on the clipboard, if there is any.
+    fn paste(&mut self) -> Option<String>;
 }
 
 /// Runs a program until it quits.

@@ -3,13 +3,17 @@
 use super::with;
 use crate::{Clip, Message};
 use block2::RcBlock;
-use objc2::{ClassType, rc::Retained, runtime::AnyObject};
+use objc2::{
+    ClassType,
+    rc::Retained,
+    runtime::{AnyObject, ProtocolObject},
+};
 use objc2_app_kit::{
     NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypePNG,
     NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardURLReadingFileURLsOnlyKey,
-    NSWorkspace,
+    NSPasteboardWriting, NSWorkspace,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSTimer, NSURL};
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSTimer, NSURL};
 use std::{cell::Cell, ptr::NonNull, rc::Rc};
 
 /// How often the pasteboard is asked whether it changed, in seconds.
@@ -22,6 +26,8 @@ const TRANSIENT: &str = "org.nspasteboard.TransientType";
 /// Watches the pasteboard, and tells the program what comes on it.
 pub(crate) struct Watcher {
     timer: Retained<NSTimer>,
+    /// The count the pasteboard had when it was last read.
+    seen: Rc<Cell<isize>>,
 }
 
 impl Watcher {
@@ -43,7 +49,13 @@ impl Watcher {
             unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(EVERY, true, &block) };
         // Waking up a little late is fine, and lets the system group wake-ups.
         timer.setTolerance(EVERY / 3.0);
-        Self { timer }
+        Self { timer, seen }
+    }
+
+    /// Takes note that Oriel itself changed the pasteboard, so that is not read back.
+    pub fn skip(&self) {
+        self.seen
+            .set(NSPasteboard::generalPasteboard().changeCount());
     }
 }
 
@@ -123,4 +135,32 @@ fn image(pasteboard: &NSPasteboard) -> Option<Clip> {
         width,
         height,
     })
+}
+
+/// Puts something on the pasteboard, in place of what was there.
+pub(crate) fn write(clip: &Clip) {
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    match clip {
+        Clip::Text(text) => {
+            pasteboard
+                .setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+        }
+        Clip::Image { png, .. } => {
+            pasteboard.setData_forType(Some(&NSData::with_bytes(png)), unsafe {
+                NSPasteboardTypePNG
+            });
+        }
+        Clip::Files(paths) => {
+            let urls: Vec<Retained<NSURL>> = paths
+                .iter()
+                .map(|path| NSURL::fileURLWithPath(&NSString::from_str(path)))
+                .collect();
+            let writers: Vec<&ProtocolObject<dyn NSPasteboardWriting>> = urls
+                .iter()
+                .map(|url| ProtocolObject::from_ref(&**url))
+                .collect();
+            pasteboard.writeObjects(&NSArray::from_slice(&writers));
+        }
+    }
 }

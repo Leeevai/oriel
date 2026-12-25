@@ -2,13 +2,13 @@
 
 use crate::clips::Store;
 use oriel_core::{
-    clipboard::ClipboardHistory,
+    clipboard::{ClipContent, ClipboardHistory, Push},
     media::NowPlaying,
     settings::{Keep, Metric, Page, Settings},
     stats::{BatteryInfo, BatteryState},
 };
 use oriel_draw::{Pixmap, Size};
-use oriel_platform::{Display, Event, Folders, Handler, Host, Message, Wanted};
+use oriel_platform::{Clip, Display, Event, Folders, Handler, Host, Message, Wanted};
 use oriel_ui::{Action, Cover, News, Screen, Shell, State, View};
 use std::{
     fs, io,
@@ -25,6 +25,10 @@ const CLIPS_SAVE_DELAY: f64 = 5.0;
 const ARTWORK_SIDE: usize = 512;
 /// How long a change of power is announced, in seconds.
 const POWER_SECONDS: f64 = 2.0;
+/// How long a copy is announced, in seconds.
+const COPIED_SECONDS: f64 = 1.5;
+/// How much of a copy its announcement shows.
+const PREVIEW_CHARS: usize = 40;
 
 /// What the system is asked to watch. It is only told when that changes.
 #[derive(Default, PartialEq)]
@@ -182,7 +186,7 @@ impl App {
             Action::Set(key, value) => {
                 if self.state.settings.set(key, &value) {
                     self.save_at = Some(host.now() + SAVE_DELAY);
-                    self.apply_setting(key);
+                    self.apply_setting(host, key);
                 }
             }
             Action::Media(command) => {
@@ -194,21 +198,35 @@ impl App {
                 host.media(command);
             }
             Action::ShowPlayer => host.show_app(&self.state.media.app_id.clone()),
-            Action::UseClip(id) => {
-                self.state.clips.touch(id, self.state.unix);
+            Action::Copy(text) => {
+                host.copy(&Clip::Text(text.clone()));
+                self.copied(host, Clip::Text(text), None, false);
             }
+            Action::Paste => {
+                if let Some(text) = host.paste() {
+                    let now = host.now();
+                    self.shell
+                        .handle(&self.state, Some(Event::Pasted(text)), now);
+                }
+            }
+            Action::UseClip(id) => self.use_clip(host, id),
             Action::PinClip(id, pinned) => {
                 if self.state.clips.set_pinned(id, pinned) {
                     self.clips_changed(host);
                 }
             }
             Action::ForgetClip(id) => {
-                if self.state.clips.remove(id).is_some() {
+                if let Some(entry) = self.state.clips.remove(id) {
+                    self.store.forget(&entry.content, &self.state.clips);
                     self.clips_changed(host);
                 }
             }
             Action::ClearClips => {
-                if !self.state.clips.clear(true).is_empty() {
+                let gone = self.state.clips.clear(true);
+                for entry in &gone {
+                    self.store.forget(&entry.content, &self.state.clips);
+                }
+                if !gone.is_empty() {
                     self.clips_changed(host);
                 }
             }
@@ -224,11 +242,112 @@ impl App {
     }
 
     /// Follows a setting that changed, where more than the drawing has to.
-    fn apply_setting(&mut self, key: &str) {
-        if key == "stats.history" {
-            let points = self.state.settings.stats.history as usize;
-            self.state.history.set_points(points);
+    fn apply_setting(&mut self, host: &mut dyn Host, key: &str) {
+        match key {
+            "stats.history" => {
+                let points = self.state.settings.stats.history as usize;
+                self.state.history.set_points(points);
+            }
+            "clipboard.keep" => {
+                self.store = self.open_store(host);
+                if let Err(error) = self.store.save(&self.state.clips) {
+                    eprintln!("oriel: could not save the clipboard history: {error}");
+                }
+                self.store.tidy(&self.state.clips);
+            }
+            "clipboard.limit" => {
+                let limit = self.state.settings.clipboard.limit as usize;
+                self.state.clips.set_max_entries(limit);
+                self.clips_changed(host);
+            }
+            _ => {}
         }
+    }
+
+    /// Takes in what was copied, unless the settings say to leave it.
+    fn copied(&mut self, host: &mut dyn Host, clip: Clip, app: Option<String>, concealed: bool) {
+        let settings = &self.state.settings.clipboard;
+        if !settings.enabled || (concealed && settings.skip_secrets) {
+            return;
+        }
+        let ignored = app.as_ref().is_some_and(|app| {
+            settings
+                .ignore_apps
+                .iter()
+                .any(|ignored| ignored.eq_ignore_ascii_case(app))
+        });
+        if ignored {
+            return;
+        }
+        let content = match clip {
+            Clip::Text(text) => ClipContent::Text { text },
+            Clip::Image { png, width, height } => {
+                if !settings.images {
+                    return;
+                }
+                match self.store.add_image(&png, width, height) {
+                    Ok(content) => content,
+                    Err(error) => {
+                        eprintln!("oriel: could not keep a copied picture: {error}");
+                        return;
+                    }
+                }
+            }
+            Clip::Files(paths) => {
+                if !settings.files {
+                    return;
+                }
+                ClipContent::Files { paths }
+            }
+        };
+        let preview = content.preview(PREVIEW_CHARS);
+        if self.state.clips.push(content, app, self.state.unix) == Push::Ignored {
+            return;
+        }
+        self.clips_changed(host);
+        if self.state.settings.clipboard.announce {
+            self.shell.tell(
+                &self.state,
+                News::Copied(preview),
+                COPIED_SECONDS,
+                host.now(),
+            );
+        }
+    }
+
+    /// Puts an entry back on the clipboard, and closes the panel.
+    fn use_clip(&mut self, host: &mut dyn Host, id: u64) {
+        let Some(entry) = self.state.clips.get(id) else {
+            return;
+        };
+        let clip = match &entry.content {
+            ClipContent::Text { text } => Clip::Text(text.clone()),
+            ClipContent::Files { paths } => Clip::Files(paths.clone()),
+            ClipContent::Image {
+                path,
+                width,
+                height,
+                ..
+            } => match fs::read(path) {
+                Ok(png) => Clip::Image {
+                    png,
+                    width: *width,
+                    height: *height,
+                },
+                Err(error) => {
+                    eprintln!("oriel: could not read a kept picture: {error}");
+                    return;
+                }
+            },
+        };
+        let preview = entry.content.preview(PREVIEW_CHARS);
+        self.state.clips.touch(id, self.state.unix);
+        self.clips_changed(host);
+        host.copy(&clip);
+        let now = host.now();
+        self.shell.close(&self.state, now);
+        self.shell
+            .tell(&self.state, News::Copied(preview), COPIED_SECONDS, now);
     }
 
     /// Takes in what the battery says. Plugging in and out are announced.
@@ -388,6 +507,11 @@ impl Handler for App {
                 self.state.stats = Some(*snapshot);
             }
             Message::Battery(battery) => self.power(host, battery),
+            Message::Clipboard {
+                clip,
+                app,
+                concealed,
+            } => self.copied(host, clip, app, concealed),
             // The rest is taken in as the parts that need it are written.
             _ => {}
         }
@@ -463,6 +587,7 @@ mod tests {
     #[derive(Default)]
     struct Recorder {
         asked: Vec<String>,
+        clipboard: Option<Clip>,
     }
 
     impl Host for Recorder {
@@ -524,6 +649,28 @@ mod tests {
         fn boot_id(&self) -> String {
             "test".into()
         }
+
+        fn copy(&mut self, clip: &Clip) {
+            self.clipboard = Some(clip.clone());
+        }
+
+        fn paste(&mut self) -> Option<String> {
+            match &self.clipboard {
+                Some(Clip::Text(text)) => Some(text.clone()),
+                _ => None,
+            }
+        }
+    }
+
+    /// Something was copied in an application.
+    fn copy(app: &mut App, host: &mut Recorder, text: &str, from: &str, concealed: bool) {
+        let clip = Clip::Text(text.into());
+        let message = Message::Clipboard {
+            clip,
+            app: Some(from.into()),
+            concealed,
+        };
+        app.message(host, message);
     }
 
     /// A program in a folder of its own, started on a recorder.
@@ -569,6 +716,44 @@ mod tests {
         again.start(&mut host);
         assert_eq!(again.state.clips.len(), 1);
         assert!(again.state.clips.get(id).is_some_and(|entry| entry.pinned));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn copies_from_ignored_apps_and_secrets_are_not_kept() {
+        let (mut app, mut host, folder) = start("ignored");
+        app.state.settings.clipboard.ignore_apps = vec!["Secret Notes".into()];
+        copy(&mut app, &mut host, "one", "secret notes", false);
+        assert!(
+            app.state.clips.is_empty(),
+            "the app is ignored, whatever its case"
+        );
+        copy(&mut app, &mut host, "two", "Mail", true);
+        assert!(app.state.clips.is_empty(), "a concealed copy is a secret");
+        app.state.settings.clipboard.skip_secrets = false;
+        copy(&mut app, &mut host, "two", "Mail", true);
+        copy(&mut app, &mut host, "three", "Mail", false);
+        copy(&mut app, &mut host, "three", "Mail", false);
+        assert_eq!(
+            app.state.clips.len(),
+            2,
+            "the same thing twice is one entry"
+        );
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn choosing_an_entry_copies_it_and_closes_the_panel() {
+        let (mut app, mut host, folder) = start("chosen");
+        copy(&mut app, &mut host, "hello", "Mail", false);
+        let id = app.state.clips.iter().next().unwrap().id;
+        let now = host.now();
+        app.shell
+            .open(&app.state, Some(View::Page(Page::Clipboard)), true, now);
+        assert!(app.shell.is_open());
+        app.perform(&mut host, Action::UseClip(id));
+        assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
+        assert!(!app.shell.is_open());
         fs::remove_dir_all(&folder).ok();
     }
 

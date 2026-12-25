@@ -8,11 +8,15 @@ use oriel_core::{
     clipboard::{ClipContent, ClipboardHistory},
     settings::Keep,
 };
+use oriel_draw::Picture;
 use std::{
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
 };
+
+/// The longest side of the small copy of a picture, in pixels.
+const THUMB_SIDE: usize = 100;
 
 /// Where the history and its pictures are kept.
 pub struct Store {
@@ -100,6 +104,56 @@ impl Store {
             }
         }
     }
+
+    /// Keeps a picture, and a small copy of it, as files.
+    pub fn add_image(&self, png: &[u8], width: u32, height: u32) -> io::Result<ClipContent> {
+        fs::create_dir_all(&self.folder)?;
+        let digest = digest(png);
+        let path = self.folder.join(format!("{digest:016x}.png"));
+        let thumbnail = self.folder.join(format!("{digest:016x}.thumb.png"));
+        if !path.exists() {
+            fs::write(&path, png)?;
+        }
+        if !thumbnail.exists() {
+            let small = Picture::decode(png, THUMB_SIDE)
+                .ok_or_else(|| io::Error::other("the picture cannot be read"))?;
+            fs::write(&thumbnail, small.pixels().to_png())?;
+        }
+        Ok(ClipContent::Image {
+            width,
+            height,
+            size: png.len() as u64,
+            path: path.to_string_lossy().into_owned(),
+            thumbnail: thumbnail.to_string_lossy().into_owned(),
+            digest,
+        })
+    }
+
+    /// Removes the files of a picture, unless `history` still has an entry with them.
+    pub fn forget(&self, content: &ClipContent, history: &ClipboardHistory) {
+        let ClipContent::Image {
+            path, thumbnail, ..
+        } = content
+        else {
+            return;
+        };
+        let shown = history.iter().any(|entry| {
+            matches!(&entry.content, ClipContent::Image { path: other, .. } if other == path)
+        });
+        if shown {
+            return;
+        }
+        for file in [path, thumbnail] {
+            fs::remove_file(file).ok();
+        }
+    }
+}
+
+/// FNV-1a: quick, and the same from one run to the next.
+fn digest(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Letters, digits, dots and dashes only, so it can name a file.
@@ -163,5 +217,57 @@ mod tests {
         store.save(&history).unwrap();
         assert!(!folder.exists());
         assert!(store.load().is_empty());
+    }
+
+    #[test]
+    fn a_picture_is_kept_as_files_until_its_last_entry_is_forgotten() {
+        let folder = folder("picture");
+        let store = Store::open(&folder, Keep::Forever, "now");
+        let png = oriel_draw::Pixmap::new(3, 2).to_png();
+        let content = store.add_image(&png, 3, 2).unwrap();
+        let ClipContent::Image {
+            path, thumbnail, ..
+        } = &content
+        else {
+            panic!("not a picture");
+        };
+        assert!(Path::new(path).exists() && Path::new(thumbnail).exists());
+        let mut history = ClipboardHistory::new(0);
+        history.push(content.clone(), None, 1);
+        history.push(text("between"), None, 2);
+        store.forget(&content, &history);
+        assert!(Path::new(path).exists(), "an entry still shows it");
+        let id = history
+            .iter()
+            .find(|entry| entry.content == content)
+            .unwrap()
+            .id;
+        history.remove(id);
+        store.forget(&content, &history);
+        assert!(!Path::new(path).exists() && !Path::new(thumbnail).exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn tidying_keeps_the_pictures_that_are_shown() {
+        let folder = folder("tidy");
+        let store = Store::open(&folder, Keep::Forever, "now");
+        let shown = store
+            .add_image(&oriel_draw::Pixmap::new(2, 2).to_png(), 2, 2)
+            .unwrap();
+        let lost = store
+            .add_image(&oriel_draw::Pixmap::new(4, 4).to_png(), 4, 4)
+            .unwrap();
+        let mut history = ClipboardHistory::new(0);
+        history.push(shown.clone(), None, 1);
+        store.save(&history).unwrap();
+        store.tidy(&history);
+        let exists = |content: &ClipContent| match content {
+            ClipContent::Image { path, .. } => Path::new(path).exists(),
+            _ => false,
+        };
+        assert!(exists(&shown) && !exists(&lost));
+        assert!(folder.join("forever.json").exists());
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

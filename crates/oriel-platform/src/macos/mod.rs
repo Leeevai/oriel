@@ -7,7 +7,7 @@ mod present;
 mod screens;
 mod window;
 
-use crate::{Display, Handler, Host, Message, Preferences, Proxy, Wanted, sampler::Sampler};
+use crate::{Clip, Display, Handler, Host, Message, Preferences, Proxy, Wanted, sampler::Sampler};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -15,8 +15,8 @@ use objc2::{
     runtime::ProtocolObject,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSRunningApplication,
-    NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSPasteboard,
+    NSRunningApplication, NSWorkspace,
 };
 use objc2_foundation::{
     NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
@@ -367,6 +367,18 @@ impl Host for MacHost {
 
     fn boot_id(&self) -> String {
         sysinfo::System::boot_time().map_or_else(|_| "unknown".into(), |time| time.to_string())
+    }
+
+    fn copy(&mut self, clip: &Clip) {
+        clipboard::write(clip);
+        // What Oriel puts there is not read back as something new.
+        if let Some(watcher) = &self.clipboard {
+            watcher.skip();
+        }
+    }
+
+    fn paste(&mut self) -> Option<String> {
+        clipboard::text(&NSPasteboard::generalPasteboard())
     }
 }
 
