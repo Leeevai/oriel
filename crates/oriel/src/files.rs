@@ -5,13 +5,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Makes a folder that only its owner can look into, unless it is there already.
+pub fn make_folder(path: &Path) -> io::Result<()> {
+    let mut maker = fs::DirBuilder::new();
+    maker.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut maker, 0o700);
+    maker.create(path)
+}
+
 /// Writes a file, and makes its folder if there is none. What was in the file
 /// stays whole until the new text is complete.
 pub fn write(path: &Path, text: &str) -> io::Result<()> {
     // Some people keep their settings elsewhere, with a link in this place.
     let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
+        make_folder(folder)?;
     }
     let mut fresh = path.clone().into_os_string();
     fresh.push(".new");
@@ -84,6 +93,24 @@ mod tests {
         assert_eq!(kept.due(), None);
         let left = fs::read_dir(path.parent().unwrap()).unwrap().count();
         assert_eq!(left, 1, "nothing else is left behind");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nobody_else_can_look_into_new_folders() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = folder("private");
+        write(&folder.join("deep/file"), "secret").unwrap();
+        for folder in [folder.join("deep"), folder.clone()] {
+            let mode = fs::metadata(&folder).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{}", folder.display());
+        }
+        // One that is there already belongs to somebody who knows why.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        write(&folder.join("other"), "text").unwrap();
+        let mode = fs::metadata(&folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
         fs::remove_dir_all(folder).ok();
     }
 

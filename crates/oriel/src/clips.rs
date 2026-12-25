@@ -104,7 +104,7 @@ impl Store {
 
     /// Keeps a picture, and a small copy of it, as files.
     pub fn add_image(&self, png: &[u8], width: u32, height: u32) -> io::Result<ClipContent> {
-        fs::create_dir_all(&self.folder)?;
+        files::make_folder(&self.folder)?;
         let digest = digest(png);
         let path = self.folder.join(format!("{digest:016x}.png"));
         let thumbnail = self.folder.join(format!("{digest:016x}.thumb.png"));
