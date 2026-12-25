@@ -6,6 +6,7 @@ use oriel_core::stats::{
 };
 use starship_battery::State;
 use std::{
+    net::{Ipv4Addr, UdpSocket},
     path::Path,
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
@@ -265,6 +266,7 @@ impl Meter {
             memory,
             network,
             traffic,
+            address: wanted.address.then(address).flatten(),
             disks,
             drives: wanted.drives.then(|| self.drives.read()).flatten(),
             gpus: if wanted.gpu { gpu::read() } else { Vec::new() },
@@ -309,6 +311,15 @@ fn counts(network: &str) -> bool {
         ]
     };
     !others.iter().any(|other| network.starts_with(other))
+}
+
+/// The address that others in the network see. Nothing is sent to find it out.
+fn address() -> Option<String> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // Nobody has this address, which is for examples only. The system answers with the one
+    // that it would send from.
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    Some(socket.local_addr().ok()?.ip().to_string())
 }
 
 /// The averages that Unix has always had. Windows has none.
@@ -396,6 +407,15 @@ mod tests {
         };
         assert!(real.iter().all(|name| counts(name)));
         assert!(!others.iter().any(|name| counts(name)));
+    }
+
+    #[test]
+    fn the_address_is_one_that_others_can_use() {
+        // A computer without a network has none.
+        if let Some(address) = address() {
+            let address: Ipv4Addr = address.parse().unwrap();
+            assert!(!address.is_unspecified() && !address.is_loopback());
+        }
     }
 
     #[test]

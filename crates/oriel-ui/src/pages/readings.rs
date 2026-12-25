@@ -89,6 +89,10 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             }
             None => (waiting().0, None),
         },
+        Metric::Address => match stats {
+            Some(stats) => (stats.address.clone()?, None),
+            None => (waiting().0, None),
+        },
         Metric::Uptime => match stats {
             Some(stats) => (format::days(stats.uptime), None),
             None => (waiting().0, None),
@@ -128,7 +132,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
         Metric::Cpu | Metric::Load => color(&settings.cpu_color),
         Metric::Memory | Metric::Swap => color(&settings.memory_color),
         Metric::Disk | Metric::DiskSpeed => color(&settings.disk_color),
-        Metric::Network | Metric::Traffic => color(&settings.network_color),
+        Metric::Network | Metric::Traffic | Metric::Address => color(&settings.network_color),
         Metric::Gpu => color(&settings.gpu_color),
         Metric::Temperature => look.warning,
         Metric::Battery | Metric::Power | Metric::Health => look.good,
@@ -192,6 +196,7 @@ fn icon(metric: Metric) -> Icon {
         Metric::Load => Icon::Gauge,
         Metric::Swap => Icon::Swap,
         Metric::Traffic => Icon::Globe,
+        Metric::Address => Icon::ShareNetwork,
         Metric::Uptime => Icon::Clock,
     }
 }
@@ -267,7 +272,7 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
             let [_, five, fifteen] = stats.load?;
             format!("{five:.1} and {fifteen:.1} before")
         }
-        Metric::Battery | Metric::Power | Metric::Health => return None,
+        Metric::Address | Metric::Battery | Metric::Power | Metric::Health => return None,
     })
 }
 

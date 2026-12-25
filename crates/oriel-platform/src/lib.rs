@@ -181,6 +181,8 @@ pub struct Wanted {
     pub gpu: bool,
     /// Whether to read how much goes to the drives, and comes from them.
     pub drives: bool,
+    /// Whether to find the address of the computer.
+    pub address: bool,
 }
 
 /// Something that happened on another thread, told on the main thread.

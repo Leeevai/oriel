@@ -286,6 +286,7 @@ fn measurement(step: f64) -> StatsSnapshot {
             incoming: 12.4e9 + 2e6 * step,
             outgoing: 1.9e9 + 3e5 * step,
         },
+        address: Some("192.168.1.24".into()),
         drives: Some(Flow {
             incoming: 48e6 * wave(0.33, 1.1).powi(8),
             outgoing: 9e6 * wave(0.61, 0.4).powi(4),

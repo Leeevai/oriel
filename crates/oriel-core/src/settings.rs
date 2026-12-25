@@ -634,6 +634,7 @@ choices! {
         Load = "load" "Load",
         Swap = "swap" "Swap",
         Traffic = "traffic" "Total traffic",
+        Address = "address" "IP address",
         Uptime = "uptime" "Uptime",
     }
 

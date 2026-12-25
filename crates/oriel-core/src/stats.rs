@@ -114,6 +114,8 @@ pub struct StatsSnapshot {
     pub network: Flow,
     /// The same since the computer was started.
     pub traffic: Flow,
+    /// Where others in the network find this computer.
+    pub address: Option<String>,
     pub disks: Vec<DiskInfo>,
     /// What is read from all drives and written to them, per second.
     pub drives: Option<Flow>,
@@ -153,6 +155,7 @@ impl StatsSnapshot {
             | Metric::Health
             | Metric::Swap
             | Metric::Traffic
+            | Metric::Address
             | Metric::Uptime => None,
         }
     }
