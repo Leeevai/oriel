@@ -92,7 +92,8 @@ impl Covers {
     }
 }
 
-fn radius(area: Rect, state: &State) -> f32 {
+/// How round the corners of the artwork are.
+pub(crate) fn radius(area: Rect, state: &State) -> f32 {
     match state.settings.player.artwork_shape {
         ArtworkShape::Rounded => area.w * 0.14,
         ArtworkShape::Square => 0.0,

@@ -48,6 +48,9 @@ Versioning](https://semver.org/).
 - What you type on the clipboard page and in the settings searches there, also after a click
   on something else. Before, it could start the launcher. The launcher itself takes letters
   after <kbd>Tab</kbd> now.
+- <kbd>Tab</kbd> also reaches the artwork, the position in the track, which the arrow keys
+  then move, the button that swaps languages, the boxes in a note, events with a link, and
+  the settings where you choose several things.
 
 ## [0.2.2] - 2026-12-25
 

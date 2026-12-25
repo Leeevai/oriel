@@ -356,6 +356,17 @@ mod tests {
     }
 
     #[test]
+    fn boxes_are_ticked_with_the_keyboard() {
+        let mut desk = Desk::new(&["- [ ] bread\n- [ ] milk"]);
+        // They come after the button for a new note, the note in the list and its text.
+        for _ in 0..5 {
+            desk.press(Key::Tab, Modifiers::default());
+        }
+        desk.send(Event::Typed(" ".into()));
+        assert_eq!(desk.texts(), ["- [ ] bread\n- [x] milk"]);
+    }
+
+    #[test]
     fn a_new_note_is_kept_once_it_says_something() {
         let mut desk = Desk::new(&["old"]);
         desk.state.time = jiff::civil::date(2026, 9, 4).at(9, 5, 40, 0);

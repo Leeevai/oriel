@@ -464,6 +464,20 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// One step back or on, if an arrow key asks for that while the keyboard acts on
+    /// something that goes from left to right.
+    pub(crate) fn step(&mut self, response: &Response) -> Option<f32> {
+        let step = match &self.event {
+            Some(Event::Key { key: Key::Left, .. }) if response.focused => -1.0,
+            Some(Event::Key {
+                key: Key::Right, ..
+            }) if response.focused => 1.0,
+            _ => return None,
+        };
+        self.event = None;
+        Some(step)
+    }
+
     /// Runs `content`, and says whether the keyboard acts on something in it. That
     /// is not known while painting.
     pub(crate) fn with_keys<R>(&mut self, content: impl FnOnce(&mut Self) -> R) -> (R, bool) {

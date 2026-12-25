@@ -441,8 +441,12 @@ fn draw_event(
     let look = ui.look;
     let id = Id::new(("event", day, &event.title, event.start));
     let row = place.inset_xy(0.0, 1.0);
-    let response = ui.interact(id, row);
-    let lit = ui.ease_bool(id.part("lit"), response.hovered, row);
+    let mut response = ui.interact(id, row);
+    let has_link = !event.link.is_empty();
+    if has_link {
+        ui.focusable(id, row, &mut response);
+    }
+    let lit = ui.ease_bool(id.part("lit"), response.hovered || response.focused, row);
     let color = color_of(ui, event);
     if event.all_day {
         let color = color.faded(0.16 + 0.08 * lit);
@@ -451,7 +455,6 @@ fn draw_event(
         ui.canvas.rounded(row, 9.0, look.fill.faded(lit));
     }
     let mut inside = row.inset_xy(8.0, 0.0);
-    let has_link = !event.link.is_empty();
     let until = event.start.duration_since(state.time).as_mins();
     let is_on = event.start <= state.time && !event.is_over(state.time);
     if event.is_call() && !event.all_day && (is_on || (0..=SOON).contains(&until)) {
@@ -472,6 +475,7 @@ fn draw_event(
         inside.cut_right(6.0);
     }
     if has_link {
+        ui.focus_ring(&response, row, 9.0);
         ui.point_with(&response, Pointer::Hand);
         if response.clicked {
             panel.actions.push(Action::OpenLink(event.link.clone()));
@@ -567,7 +571,10 @@ fn lost(ui: &mut Ui, area: &mut Rect, state: &State, panel: &mut Panel) {
     };
     let look = ui.look;
     let mut row = area.cut_bottom(20.0);
-    let response = ui.interact(Id::new("lost calendars"), row);
+    let id = Id::new("lost calendars");
+    let mut response = ui.interact(id, row);
+    ui.focusable(id, row, &mut response);
+    ui.focus_ring(&response, row, 7.0);
     ui.tip(&response, row, reason);
     ui.point_with(&response, Pointer::Hand);
     if response.clicked {
@@ -768,9 +775,20 @@ mod tests {
             bench.click(468.0, y, |ui| draw(ui, AREA, &state, &mut panel));
             std::mem::take(&mut panel.actions)
         };
-        let open = Action::OpenLink(link.into());
-        assert_eq!(click(24.0 + 20.0), [open.clone(), Action::Close]);
-        assert_eq!(click(24.0 + 41.0 + 20.0), [open]);
+        let open = || Action::OpenLink(link.into());
+        assert_eq!(click(24.0 + 20.0), [open(), Action::Close]);
+        assert_eq!(click(24.0 + 41.0 + 20.0), [open()]);
+        // The last one is the first that comes the other way around.
+        for (key, shift, asked) in [(Key::Tab, true, None), (Key::Enter, false, Some(open()))] {
+            let held = Modifiers {
+                shift,
+                ..Modifiers::default()
+            };
+            bench.send(Input::Key { key, held }, |ui| {
+                draw(ui, AREA, &state, &mut panel);
+            });
+            assert_eq!(std::mem::take(&mut panel.actions), Vec::from_iter(asked));
+        }
     }
 
     #[test]

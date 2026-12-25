@@ -170,7 +170,9 @@ fn draw_box(
     let side = (size * 1.25).round();
     let left = row.right() - size * 0.32 - side;
     let place = Rect::new(left, row.center().y - side / 2.0, side, side);
-    let response = ui.interact(id, place.inset_xy(-4.0, -1.0));
+    let target = place.inset_xy(-4.0, -1.0);
+    let mut response = ui.interact(id, target);
+    ui.focusable(id, target, &mut response);
     ui.point_with(&response, Pointer::Hand);
     let on = ui.ease_bool(id.part("ticked"), ticked, whole.inset(-4.0));
     let lit = ui.ease_bool(id.part("lit"), response.hovered, place);
@@ -192,5 +194,6 @@ fn draw_box(
         let line = Rect::new(row.x, row.center().y, row.w * on, 1.0);
         ui.canvas.rect(line, look.dim);
     }
+    ui.focus_ring(&response, place.inset(1.0), 3.0);
     response
 }

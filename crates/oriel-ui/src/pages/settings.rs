@@ -584,7 +584,8 @@ fn order(
         let x = ui.ease_from(id.part("x"), chip.place.x, chip.place.x, 0.18, area);
         let y = ui.ease_from(id.part("y"), chip.place.y, chip.place.y, 0.18, area);
         let place = Rect::new(area.x + x, area.y + y, chip.place.w, chip.place.h);
-        let response = ui.interact(id, place);
+        let mut response = ui.interact(id, place);
+        ui.focusable(id, place, &mut response);
         ui.point_with(&response, Pointer::Hand);
         let on = ui.ease_bool(id.part("on"), chip.on, place);
         let lit = ui.ease_bool(id.part("lit"), response.hovered, place);
@@ -596,6 +597,7 @@ fn order(
         };
         ui.exactly(|ui| ui.canvas.rounded(place, place.h / 2.0, color));
         ui.text(place, chip.label, &text);
+        ui.focus_ring(&response, place, place.h / 2.0);
 
         if let Some(at) = response.drag.filter(|_| chip.on) {
             let at = Point::new(at.x - area.x, at.y - area.y);
@@ -843,6 +845,17 @@ mod tests {
         assert_eq!(click(14.0, json!(["a", "b", "c"])), Some(json!(["b", "c"])));
         // Now it is behind the others.
         let back = click(110.0, json!(["b", "c"]));
+        assert_eq!(back, Some(json!(["b", "c", "a"])));
+        // The same with the keyboard.
+        let mut press = |event| {
+            let value = json!(["b", "c"]);
+            bench.send(event, |ui| order(ui, id, area, OPTIONS, &value, &mut panel))
+        };
+        let (key, held) = (Key::Tab, Modifiers::default());
+        for _ in 0..3 {
+            assert_eq!(press(Event::Key { key, held }), None);
+        }
+        let back = press(Event::Typed(" ".into()));
         assert_eq!(back, Some(json!(["b", "c", "a"])));
     }
 

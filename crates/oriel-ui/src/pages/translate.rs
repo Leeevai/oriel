@@ -500,7 +500,8 @@ fn wait(ui: &mut Ui, area: Rect) {
 fn swap_button(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let id = Id::new("swap languages");
-    let response = ui.interact(id, area);
+    let mut response = ui.interact(id, area);
+    ui.focusable(id, area, &mut response);
     ui.point_with(&response, crate::Pointer::Hand);
     ui.tip(&response, area, "Swap");
     let lit = ui.ease_bool(id, response.hovered, area);
@@ -515,6 +516,7 @@ fn swap_button(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let mark = round.centered(14.0 * small, 14.0 * small);
     ui.canvas
         .icon(mark, Icon::ArrowsLeftRight, look.icons, look.text);
+    ui.focus_ring(&response, round, round.w / 2.0);
     if response.clicked {
         swap(state, &mut panel.local);
         if !panel.local.translate.text.is_empty() {
@@ -703,6 +705,25 @@ mod tests {
         assert!(desk.bench.memory.editing.is_some(), "it can be copied");
         let asked = desk.send(Event::Typed("!".into()));
         assert_eq!(asked, [ask("Hallo!", "en", "es")]);
+    }
+
+    #[test]
+    fn the_keyboard_reaches_every_button() {
+        let mut desk = Desk::new();
+        desk.send(Event::Typed("Hallo".into()));
+        desk.answer("de", "en", "Hello");
+        // The language is before the text, and the button to swap is behind everything.
+        let (key, shift) = (Key::Tab, true);
+        for _ in 0..2 {
+            let held = Modifiers {
+                shift,
+                ..Modifiers::default()
+            };
+            desk.send(Event::Key { key, held });
+        }
+        // The space bar is not for the text then.
+        desk.send(Event::Typed(" ".into()));
+        assert_eq!(desk.panel.local.translate.text, "Hello");
     }
 
     #[test]

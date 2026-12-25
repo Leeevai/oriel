@@ -1,6 +1,6 @@
 //! A slider for numbers.
 
-use crate::{Event, Id, Key, Pointer, Ui};
+use crate::{Id, Pointer, Ui};
 use oriel_draw::{Color, Point, Rect, Shape};
 use std::{hash::Hash, ops::RangeInclusive};
 
@@ -32,17 +32,9 @@ impl Ui<'_> {
             snap(min + share * (max - min))
         });
         let moved = moved.or_else(|| {
-            let Some(Event::Key { key, .. }) = &self.event else {
-                return None;
-            };
-            let to = match key {
-                Key::Left if response.focused => snap(value - step),
-                Key::Right if response.focused => snap(value + step),
-                _ => return None,
-            };
-            self.event = None;
+            let by = self.step(&response)?;
             self.redraw(place);
-            Some(to)
+            Some(snap(value + by * step))
         });
         let shown = moved.unwrap_or(value);
         let share = ((shown - min) / (max - min)).clamp(0.0, 1.0);

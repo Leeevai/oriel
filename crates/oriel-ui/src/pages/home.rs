@@ -87,7 +87,10 @@ fn player(
     let mut rest = area;
     let place = rest.cut_left(side).centered(side, side);
     let id = Id::new("artwork");
-    let response = ui.interact(id, place);
+    let mut response = ui.interact(id, place);
+    if media.has_content() {
+        ui.focusable(id, place, &mut response);
+    }
     // It gives way a little under the finger.
     let pressed = ui.ease_bool(id, response.held && response.hovered, place);
     let shown = place.inset(pressed * 2.0);
@@ -95,6 +98,7 @@ fn player(
         cover::draw(ui, shown, state, &panel.covers);
     }
     if media.has_content() {
+        ui.focus_ring(&response, place, cover::radius(place, state));
         ui.point_with(&response, Pointer::Hand);
         ui.tip(&response, place, &format!("Show {}", player_name(media)));
         if response.clicked {
@@ -261,12 +265,21 @@ fn position(
     }
     let share = (elapsed / duration).clamp(0.0, 1.0) as f32;
     let id = Id::new("position");
-    let response = ui.interact(id, bar);
+    let mut response = ui.interact(id, bar);
+    ui.reachable(id, bar, &mut response);
     ui.point_with(&response, Pointer::Hand);
+    if let Some(step) = ui.step(&response) {
+        // It is as long as that of the buttons that jump.
+        let step = f64::from(step) * f64::from(state.settings.player.seek_seconds);
+        let position = (elapsed + step).clamp(0.0, duration);
+        let seek = MediaCommand::Seek { position };
+        panel.actions.push(Action::Media(seek));
+        ui.redraw(area);
+    }
     if let Some(at) = response.drag {
         panel.local.seeking = Some(((at.x - bar.x) / bar.w).clamp(0.0, 1.0));
     }
-    let hovered = response.hovered || response.held;
+    let near = response.hovered || response.held || response.focused;
     if !response.held || response.clicked {
         // Letting go anywhere counts, also next to the bar.
         if let Some(share) = panel.local.seeking.take() {
@@ -276,10 +289,12 @@ fn position(
                 .push(Action::Media(MediaCommand::Seek { position }));
         }
     }
-    let lit = ui.ease_bool(id, hovered, bar);
+    let lit = ui.ease_bool(id, near, bar);
     let bar = ui.canvas.snapped(bar);
     let height = 5.0 * size + 3.0 * lit;
-    progress(ui, bar.centered(bar.w, height), share, state);
+    let track = bar.centered(bar.w, height);
+    progress(ui, track, share, state);
+    ui.focus_ring(&response, track, height / 2.0);
     if media.playing {
         // Paint again when the number of seconds changes, and before the bar has
         // moved so far that it can be seen to jump.
@@ -364,7 +379,7 @@ fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, bench::Bench};
+    use crate::{Event, Key, Modifiers, Screen, bench::Bench};
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
@@ -408,6 +423,34 @@ mod tests {
     fn middle(state: &State) -> f32 {
         assert!(!state.settings.stats.home.is_empty());
         (HEIGHT + 18.0 + 500.0 - 136.0) / 2.0
+    }
+
+    #[test]
+    fn the_keyboard_reaches_the_artwork_and_the_buttons() {
+        let (state, mut panel) = playing();
+        let mut bench = Bench::new(500, 112);
+        let mut press = |key| {
+            let held = Modifiers::default();
+            bench.send(Event::Key { key, held }, |ui| {
+                draw(ui, AREA, &state, &mut panel);
+            });
+            std::mem::take(&mut panel.actions)
+        };
+        for action in [
+            Action::ShowPlayer,
+            Action::Media(MediaCommand::Previous),
+            Action::Media(MediaCommand::Toggle),
+            Action::Media(MediaCommand::Next),
+        ] {
+            assert_eq!(press(Key::Tab), []);
+            assert_eq!(press(Key::Enter), [action]);
+        }
+        // The last one is the position, for the arrow keys.
+        assert_eq!(press(Key::Tab), []);
+        for (key, position) in [(Key::Left, 40.0), (Key::Right, 60.0)] {
+            let seek = MediaCommand::Seek { position };
+            assert_eq!(press(key), [Action::Media(seek)]);
+        }
     }
 
     #[test]
