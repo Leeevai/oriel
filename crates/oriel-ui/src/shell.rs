@@ -42,7 +42,7 @@ impl Shell {
             Some(Event::Pressed { .. }) => (self.memory.pointer, true),
             _ => (self.memory.pointer, false),
         };
-        let inside = pointer.is_some_and(|at| self.panel.body(state).contains(at));
+        let inside = pointer.is_some_and(|at| self.panel.body(now).contains(at));
         let busy = self.is_busy();
         self.panel
             .presence
@@ -55,6 +55,7 @@ impl Shell {
         } else {
             event
         };
+        self.panel.aim(state, self.look.pace, now);
         self.update(state, event, now);
         while std::mem::take(&mut self.memory.again) {
             self.update(state, None, now);
@@ -119,12 +120,12 @@ impl Shell {
     /// The window that is needed now, in logical units of the screen.
     pub fn window(&mut self, state: &State, now: f64) -> Rect {
         self.sync(state, now);
-        self.panel.window(state)
+        self.panel.window(now)
     }
 
     /// The part of the window that belongs to the panel, without its shadow.
-    pub fn body(&self, state: &State, _now: f64) -> Rect {
-        self.panel.body(state)
+    pub fn body(&self, now: f64) -> Rect {
+        self.panel.body(now)
     }
 
     /// Paints what changed. `target` gets the size of the window in pixels.
@@ -167,10 +168,11 @@ impl Shell {
         if self.panel.presence.tick(now) {
             self.memory.dirty_all();
         }
+        self.panel.aim(state, self.look.pace, now);
     }
 
     fn update(&mut self, state: &State, event: Option<Event>, now: f64) {
-        let window = self.panel.window(state);
+        let window = self.panel.window(now);
         let scale = state.screen.scale;
         let nothing = PxRect::default();
         let mut canvas = Canvas::new(&mut self.nowhere, &mut self.cache, scale, nothing);
@@ -314,5 +316,38 @@ mod tests {
         desk.shell.handle(&desk.state, None, desk.now);
         desk.wait(2.0);
         assert_eq!(desk.alpha(500.0, 40.0), 255);
+    }
+
+    #[test]
+    fn the_window_stands_still_while_the_shape_moves() {
+        let mut desk = Desk::new(Settings::default());
+        desk.paint();
+        let closed = desk.shell.window(&desk.state, desk.now);
+        desk.click(500.0, 10.0);
+        let open = desk.shell.window(&desk.state, desk.now);
+        assert!(open.w > 540.0 && open.h > 180.0 && open.y == 0.0);
+        let mut last = 0.0;
+        while !desk.shell.panel.is_still(desk.now) {
+            desk.now += 1.0 / 60.0;
+            desk.paint();
+            let body = desk.shell.body(desk.now);
+            assert!(body.w >= last, "it only grows");
+            last = body.w;
+            assert_eq!(desk.shell.window(&desk.state, desk.now), open);
+        }
+        desk.shell.close(&desk.state, desk.now);
+        desk.wait(2.0);
+        assert_eq!(desk.shell.window(&desk.state, desk.now), closed);
+    }
+
+    #[test]
+    fn without_motion_it_is_open_at_once() {
+        let mut settings = Settings::default();
+        settings.appearance.motion = oriel_core::settings::Motion::Off;
+        let mut desk = Desk::new(settings);
+        desk.paint();
+        desk.click(500.0, 10.0);
+        assert!(desk.wait(1.0) <= 2);
+        assert_eq!(desk.alpha(500.0, 100.0), 255);
     }
 }
