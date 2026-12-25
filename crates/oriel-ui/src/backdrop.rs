@@ -41,7 +41,7 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
 
 /// What an area is filled with. While it is not quite `open`, there is more of a
 /// `plain` colour in it.
-fn paint(
+pub(crate) fn paint(
     plain: Color,
     body: Rect,
     open: f32,

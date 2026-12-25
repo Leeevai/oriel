@@ -12,6 +12,7 @@ pub(crate) mod readings;
 mod settings;
 pub(crate) mod shelf;
 mod stats;
+mod themes;
 pub(crate) mod timers;
 mod translate;
 

@@ -1,6 +1,6 @@
 //! Everything that can be changed, section by section.
 
-use super::Local;
+use super::{Local, themes};
 use crate::{Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, widgets::Field};
 use oriel_core::settings::{self, Entry, Kind, SECTIONS, Section, Settings, Values};
 use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
@@ -24,6 +24,8 @@ const SEARCH: &str = "settings-search";
 /// Settings that are shown together, with a title if they need one.
 struct Group<'a> {
     title: Option<&'static str>,
+    /// Whether the themes come first.
+    themes: bool,
     entries: &'a [&'static Entry],
 }
 
@@ -47,6 +49,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         .iter()
         .map(|(section, entries)| Group {
             title: titled.then_some(section.title),
+            themes: section.id == "appearance" && !titled,
             entries,
         })
         .collect();
@@ -187,7 +190,11 @@ fn entries(
             group.entries.iter().map(height).collect()
         })
         .collect();
-    let title = |group: &Group| if group.title.is_some() { TITLE } else { 0.0 };
+    let title = |group: &Group| {
+        let title = if group.title.is_some() { TITLE } else { 0.0 };
+        let themes = group.themes.then(|| themes::height(area.w) + 10.0);
+        title + themes.unwrap_or_default()
+    };
     let all: f32 = groups.iter().map(title).sum::<f32>()
         + heights.iter().flatten().sum::<f32>()
         + 10.0 * (groups.len() - 1) as f32;
@@ -199,6 +206,14 @@ fn entries(
                 let place = Rect::new(full.x + MARGIN, y, full.w - MARGIN, TITLE - 5.0);
                 ui.text(place, title, &look.bold(11.0));
                 y += TITLE;
+            }
+            if group.themes {
+                let place = Rect::new(full.x, y, full.w, themes::height(full.w));
+                ui.canvas.rounded(place, 12.0, look.fill);
+                if ui.sees(place) {
+                    themes::draw(ui, place, state, panel);
+                }
+                y += place.h + 10.0;
             }
             let height: f32 = heights.iter().sum();
             ui.canvas
