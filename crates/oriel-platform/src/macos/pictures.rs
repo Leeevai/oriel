@@ -28,6 +28,9 @@ pub(crate) fn ask(path: &str, side: usize, proxy: Proxy) {
             QLThumbnailGenerationRequestRepresentationTypes::All,
         )
     };
+    // Documents are pages with an edge and a shadow then. Without that, they are white
+    // squares, which nobody sees in front of something light.
+    unsafe { request.setIconMode(true) };
     let path = path.to_owned();
     let done = RcBlock::new(
         move |made: *mut QLThumbnailRepresentation, _error: *mut NSError| {
@@ -88,27 +91,49 @@ mod tests {
     use super::*;
     use std::{fs, sync::mpsc, time::Duration};
 
-    #[test]
-    fn a_picture_file_looks_like_itself() {
-        let folder = std::env::temp_dir().join(format!("oriel-pictures-{}", std::process::id()));
+    /// What the system makes of a file with these contents.
+    fn picture_of(name: &str, contents: &[u8], side: usize) -> Option<Picture> {
+        let folder = format!("oriel-pictures-{}-{name}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
         fs::create_dir_all(&folder).unwrap();
-        let path = folder.join("red.png");
-        let red = Pixmap::from_pixels(40, 20, vec![0xFFFF_0000; 800]);
-        fs::write(&path, red.to_png()).unwrap();
+        let path = folder.join(name);
+        fs::write(&path, contents).unwrap();
         let (send, receive) = mpsc::channel();
         let proxy = Proxy::new(move |message| drop(send.send(message)));
-        ask(path.to_str().unwrap(), 10, proxy);
+        ask(path.to_str().unwrap(), side, proxy);
         let message = receive.recv_timeout(Duration::from_secs(20));
         fs::remove_dir_all(&folder).ok();
         let Ok(Message::FilePicture { picture, .. }) = message else {
             panic!("{message:?}");
         };
-        // A runner without a login session may have no thumbnails at all.
-        if let Some(picture) = picture {
+        if let Some(picture) = &picture {
             let pixels = picture.pixels();
-            assert!(pixels.width() <= 10 && pixels.height() <= 10);
-            let middle = pixels.row(pixels.height() / 2)[pixels.width() / 2];
+            assert!(pixels.width() <= side && pixels.height() <= side);
+        }
+        // A runner without a login session may have no thumbnails at all.
+        picture
+    }
+
+    fn middle(picture: &Picture) -> u32 {
+        let pixels = picture.pixels();
+        pixels.row(pixels.height() / 2)[pixels.width() / 2]
+    }
+
+    #[test]
+    fn a_picture_file_looks_like_itself() {
+        let red = Pixmap::from_pixels(40, 20, vec![0xFFFF_0000; 800]);
+        if let Some(picture) = picture_of("red.png", &red.to_png(), 10) {
+            let middle = middle(&picture);
             assert!(middle >> 16 & 0xFF > 150, "{middle:08x}");
+        }
+    }
+
+    #[test]
+    fn a_document_has_an_edge() {
+        if let Some(picture) = picture_of("note.txt", b"a few words", 46) {
+            assert_eq!(middle(&picture) >> 24, 0xFF);
+            let corner = picture.pixels().row(0)[0];
+            assert_eq!(corner >> 24, 0, "there is nothing around the page");
         }
     }
 }
