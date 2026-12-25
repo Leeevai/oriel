@@ -6,7 +6,7 @@ use objc2::AnyThread;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
-    CGImageByteOrderInfo, kCGColorSpaceSRGB,
+    CGImageByteOrderInfo, CGInterpolationQuality, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSError, NSString, NSURL};
 use objc2_quick_look_thumbnailing::{
@@ -33,7 +33,7 @@ pub(crate) fn ask(path: &str, side: usize, proxy: Proxy) {
         move |made: *mut QLThumbnailRepresentation, _error: *mut NSError| {
             let picture = unsafe { made.as_ref() }.and_then(|made| {
                 let image = unsafe { made.CGImage() };
-                read(&image)
+                read(&image, side)
             });
             proxy.send(Message::FilePicture {
                 path: path.clone(),
@@ -47,12 +47,16 @@ pub(crate) fn ask(path: &str, side: usize, proxy: Proxy) {
     }
 }
 
-/// Copies the pixels out of an image.
-fn read(image: &CGImage) -> Option<Picture> {
+/// Copies the pixels out of an image, and makes it smaller if it has to be. Icons
+/// only come in a few sizes.
+fn read(image: &CGImage, side: usize) -> Option<Picture> {
     let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
     if width == 0 || height == 0 {
         return None;
     }
+    let longest = width.max(height).max(side);
+    let fit = |length: usize| (length * side).div_ceil(longest);
+    let (width, height) = (fit(width), fit(height));
     let mut pixels = vec![0_u32; width * height];
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
     // Every pixel is four bytes: blue, green, red, alpha, in memory order.
@@ -72,6 +76,7 @@ fn read(image: &CGImage) -> Option<Picture> {
         CGPoint::new(0.0, 0.0),
         CGSize::new(width as f64, height as f64),
     );
+    CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::High);
     CGContext::draw_image(Some(&context), area, Some(image));
     // It writes into the pixels until it is gone.
     drop(context);
@@ -92,7 +97,7 @@ mod tests {
         fs::write(&path, red.to_png()).unwrap();
         let (send, receive) = mpsc::channel();
         let proxy = Proxy::new(move |message| drop(send.send(message)));
-        ask(path.to_str().unwrap(), 20, proxy);
+        ask(path.to_str().unwrap(), 10, proxy);
         let message = receive.recv_timeout(Duration::from_secs(20));
         fs::remove_dir_all(&folder).ok();
         let Ok(Message::FilePicture { picture, .. }) = message else {
@@ -101,7 +106,7 @@ mod tests {
         // A runner without a login session may have no thumbnails at all.
         if let Some(picture) = picture {
             let pixels = picture.pixels();
-            assert!(pixels.width() <= 20 && pixels.height() <= 20);
+            assert!(pixels.width() <= 10 && pixels.height() <= 10);
             let middle = pixels.row(pixels.height() / 2)[pixels.width() / 2];
             assert!(middle >> 16 & 0xFF > 150, "{middle:08x}");
         }
