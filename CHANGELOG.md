@@ -77,6 +77,8 @@ Versioning](https://semver.org/).
   moving along the menu bar opened it nearly every time. Going up to it is as quick as ever.
 - Opening Oriel once more on a Mac does not take the keyboard away from the app you were in.
   Before, what you typed afterwards went nowhere until you clicked on a window.
+- The panel stays closed after <kbd>Esc</kbd> when the pointer rests on it. Before, it opened
+  again at once on a Mac.
 - The slider for the width of the panel stays under the pointer. Before, it ran away from
   it, and the panel trembled.
 - On MacBooks with a notch, the panel stays away while an app is in full screen, as the

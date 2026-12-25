@@ -97,6 +97,7 @@ impl Window {
             screen.origin.y + screen.size.height - f64::from(area.y + area.h),
         );
         let size = NSSize::new(f64::from(area.w), f64::from(area.h));
+        self.view.blink();
         self.panel
             .setFrame_display(NSRect::new(origin, size), false);
         self.layer
@@ -187,6 +188,7 @@ impl Window {
             self.panel.makeFirstResponder(Some(&self.view));
         } else if self.panel.isKeyWindow() {
             // Nothing takes it back on its own. Going away for a moment does.
+            self.view.blink();
             self.panel.orderOut(None);
             self.panel.orderFrontRegardless();
         }
@@ -223,6 +225,8 @@ struct ViewIvars {
     press: RefCell<Option<Retained<NSEvent>>>,
     /// Whether keys are recorded and not typed with.
     recording: Cell<bool>,
+    /// Until when the pointer only seems to leave the window.
+    blinks: Cell<f64>,
     /// The files that are on their way to another program.
     dragged: RefCell<Vec<String>>,
 }
@@ -294,7 +298,11 @@ define_class!(
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
-            self.send(oriel_ui::Event::Left);
+            // Coming back would open the panel again that somebody has just closed.
+            let blinks = CACurrentMediaTime() < self.ivars().blinks.get();
+            if !(blinks && self.is_pointed_at()) {
+                self.send(oriel_ui::Event::Left);
+            }
         }
 
         #[unsafe(method(scrollWheel:))]
@@ -439,6 +447,17 @@ impl View {
     fn location(&self, event: &NSEvent) -> Point {
         let at = self.convertPoint_fromView(event.locationInWindow(), None);
         Point::new(at.x as f32, at.y as f32)
+    }
+
+    /// The window is about to change, which looks as if the pointer went and came.
+    fn blink(&self) {
+        self.ivars().blinks.set(CACurrentMediaTime() + 0.1);
+    }
+
+    /// Whether the pointer is somewhere in the window.
+    fn is_pointed_at(&self) -> bool {
+        self.window()
+            .is_some_and(|window| NSPointInRect(NSEvent::mouseLocation(), window.frame()))
     }
 
     /// Tells where the pointer is now.
