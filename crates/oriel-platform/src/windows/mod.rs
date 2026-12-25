@@ -5,6 +5,7 @@ mod com;
 mod events;
 mod files;
 mod frames;
+mod pictures;
 mod programs;
 mod screens;
 mod surface;
@@ -75,6 +76,7 @@ pub(crate) struct WinHost {
     keyboard: Keyboard,
     typing: events::Typing,
     clipboard: clipboard::Clipboard,
+    pictures: pictures::Pictures,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
 }
@@ -101,6 +103,7 @@ impl WinHost {
             window,
             placed: None,
             body: Rect::default(),
+            pictures: pictures::Pictures::new(proxy.clone()),
             proxy,
             inbox,
             pointer: Pointer::Arrow,
@@ -403,7 +406,9 @@ impl Host for WinHost {
         files::trash(path)
     }
 
-    fn picture_of(&mut self, _path: &str, _side: usize) {}
+    fn picture_of(&mut self, path: &str, side: usize) {
+        self.pictures.ask(path, side);
+    }
 
     fn share(&mut self, _paths: &[String]) {}
 
