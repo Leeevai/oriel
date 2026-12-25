@@ -240,6 +240,11 @@ fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
             panel.actions.push(Action::Close);
             panel.actions.push(Action::OpenLink(link.clone()));
         }
+        Hit::Mail(address) => {
+            panel.actions.push(Action::Close);
+            let link = format!("mailto:{address}");
+            panel.actions.push(Action::OpenLink(link));
+        }
         Hit::Translate(text) => panel.actions.push(Action::ShowTranslation(text.clone())),
     }
     panel.local.launcher_text.clear();
@@ -299,6 +304,10 @@ fn words(hit: &Hit, state: &State) -> (Icon, String, String, &'static str) {
         Hit::Link(link) => {
             let (host, path) = link_parts(link);
             (Icon::Globe, host.into(), path.into(), "Open")
+        }
+        Hit::Mail(address) => {
+            let note = "Mail".into();
+            (Icon::EnvelopeSimple, address.clone(), note, "Write")
         }
         Hit::Search { site, words, .. } => (
             Icon::MagnifyingGlass,
@@ -814,6 +823,11 @@ mod tests {
         desk.send(Event::Typed("tide".into()));
         desk.press(Key::Enter);
         let link = "https://www.google.com/search?q=tide".into();
+        let opened = [Action::Close, Action::OpenLink(link)];
+        assert_eq!(std::mem::take(&mut desk.panel.actions), opened);
+        desk.send(Event::Typed("someone@example.org".into()));
+        desk.press(Key::Enter);
+        let link = "mailto:someone@example.org".into();
         let opened = [Action::Close, Action::OpenLink(link)];
         assert_eq!(std::mem::take(&mut desk.panel.actions), opened);
     }

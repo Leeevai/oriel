@@ -230,7 +230,7 @@ pub fn link_parts(link: &str) -> (&str, &str) {
     (host, if path == "/" { "" } else { path })
 }
 
-fn is_email(text: &str) -> bool {
+pub(crate) fn is_email(text: &str) -> bool {
     let text = text.strip_prefix("mailto:").unwrap_or(text);
     let Some((name, host)) = text.split_once('@') else {
         return false;

@@ -51,6 +51,7 @@ Versioning](https://semver.org/).
   leads to that setting, and `theme snow` changes how the panel looks. `hide` and `quit` do
   what they say.
 - The launcher opens addresses such as `192.168.1.1` in the browser.
+- An email address in the launcher begins a mail.
 
 ### Fixed
 

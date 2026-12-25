@@ -46,6 +46,8 @@ pub enum Hit {
     Bookmark { name: String, link: String },
     /// A link that was typed.
     Link(String),
+    /// Somebody to write a mail to.
+    Mail(String),
     /// A search on a website: its name, what is looked for, and the link.
     Search {
         site: String,
@@ -101,6 +103,9 @@ impl Choice<'_> {
         }
         let link = is_link(text).then(|| Hit::Link(with_scheme(text)));
         hits.extend(link);
+        if kind::is_email(text) {
+            hits.push(Hit::Mail(text.trim_start_matches("mailto:").into()));
+        }
         hits.extend(self.names(text, &marks));
         if let Some((name, length)) = timers::read_exact(text) {
             hits.push(Hit::Countdown { name, length });
@@ -391,6 +396,7 @@ mod tests {
             Hit::Converted { shown, .. } => format!("= {shown}"),
             Hit::Countdown { name, length } => format!("{length} ms {name}"),
             Hit::Bookmark { link, .. } | Hit::Link(link) => link,
+            Hit::Mail(address) => format!("mail to {address}"),
             Hit::Search { site, link, .. } => format!("{site}: {link}"),
             Hit::Translate(text) => format!("translate {text}"),
         };
@@ -498,6 +504,14 @@ mod tests {
         for text in ["192.168.1", "1.2.3.400", "1.2.3.4.5"] {
             assert!(plain(text).is_empty(), "{text}");
         }
+    }
+
+    #[test]
+    fn mails_go_to_addresses() {
+        for text in ["someone@example.org", "mailto:someone@example.org"] {
+            assert_eq!(plain(text), ["mail to someone@example.org"]);
+        }
+        assert!(plain("someone@example").is_empty());
     }
 
     #[test]

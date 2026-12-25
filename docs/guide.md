@@ -117,6 +117,7 @@ Press the shortcut and type. You do not have to open this page first.
 | `tea 4 min` | A countdown |
 | `translate good morning` | The page for translations, with the text |
 | `github.com`, `192.168.1.1` | The website |
+| `someone@example.org` | A new mail |
 | `closed width`, `theme snow`, `quit` | Settings, themes and commands of Oriel |
 | Anything else | A search on the web |
 
