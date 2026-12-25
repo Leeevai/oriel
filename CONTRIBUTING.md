@@ -68,3 +68,24 @@ cargo test --workspace
    everything and publishes it with the text from the changelog.
 
 Started by hand, the same workflow only builds.
+
+### Sign it for macOS
+
+Without a signature that Apple knows, macOS refuses to open Oriel at first and takes every
+version for another application. Signing takes a membership in the [Apple Developer
+Program](https://developer.apple.com/programs/), and these secrets of the repository, under
+*Settings*, *Secrets and variables*, *Actions*:
+
+| Secret | What it is |
+| --- | --- |
+| `MACOS_CERTIFICATE` | A certificate of the kind *Developer ID Application* with its key, exported from *Keychain Access* as a `.p12` file, and written as text by `base64 -i FILE` |
+| `MACOS_CERTIFICATE_PASSWORD` | The password that the file was exported with |
+| `NOTARY_KEY` | The text of a `.p8` file: a key for the *App Store Connect API*, from *Users and Access*, *Integrations* |
+| `NOTARY_KEY_ID` | The ID of that key |
+| `NOTARY_ISSUER` | The issuer ID above the list of keys. The key of a single person has none |
+
+As soon as they are there, the release workflow signs the application with the hardened
+runtime, has Apple's notaries look at it, and staples their answer to it and to the image.
+Without them, it does what it did before. Nothing of this was tried with a real account
+yet, so start the workflow by hand first. When it works, [the page about
+installing](docs/install.md#by-hand) has to say less.

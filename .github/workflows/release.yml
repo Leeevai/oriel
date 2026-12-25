@@ -28,6 +28,15 @@ jobs:
       - run: rustup update stable --no-self-update
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      # Without these secrets, the application is signed for nobody in particular.
+      - if: runner.os == 'macOS'
+        run: packaging/macos/identity.sh
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
       - run: ${{ matrix.run }}
       - uses: actions/upload-artifact@v7
         with:
