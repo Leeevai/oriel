@@ -375,9 +375,19 @@ impl Settings {
         serde_json::from_value(all).map_err(|error| error.to_string())
     }
 
-    /// Writes a settings file.
+    /// Writes a settings file, with what somebody changed and the version that wrote it.
+    /// Everything else gets the defaults of the version that reads it.
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_default() + "\n"
+        let values = self.values();
+        let mut file = json!({ "version": env!("CARGO_PKG_VERSION") });
+        for entry in entries() {
+            let value = values.get(entry.key);
+            if value != Self::defaults().get(entry.key) {
+                let (section, name) = entry.key.split_once('.').unwrap_or_default();
+                file[section][name] = json!(value);
+            }
+        }
+        serde_json::to_string_pretty(&file).unwrap_or_default() + "\n"
     }
 }
 
@@ -1118,7 +1128,7 @@ pub fn reference() -> String {
          <!-- Written by `cargo xtask docs` from crates/oriel-core/src/settings.rs. -->\n\n\
          Change these on the settings page, with `oriel set KEY VALUE`, or in the settings\n\
          file while Oriel is not running. `oriel path settings` prints where that file is.\n\
-         A value that is missing or wrong in the file gets its default.\n",
+         It has only what you changed. A value that is missing or wrong in it gets its default.\n",
     );
     for section in SECTIONS {
         text += &format!("\n## {}\n\n{}\n\n", section.title, section.about);
@@ -1342,6 +1352,28 @@ mod tests {
         settings.panel.pages = vec![Page::Stats, Page::Home];
         settings.player.announce_seconds = 4.5;
         assert_eq!(Settings::from_json(&settings.to_json()), Ok(settings));
+    }
+
+    #[test]
+    fn files_have_what_was_changed_and_nothing_else() {
+        let version = env!("CARGO_PKG_VERSION");
+        let read =
+            |settings: &Settings| -> Value { serde_json::from_str(&settings.to_json()).unwrap() };
+        let mut settings = Settings::default();
+        assert_eq!(read(&settings), json!({ "version": version }));
+        settings.panel.width = 700.0;
+        settings.shortcuts.next = "Ctrl+Right".into();
+        assert_eq!(
+            read(&settings),
+            json!({
+                "version": version,
+                "panel": { "width": 700.0 },
+                "shortcuts": { "next": "Ctrl+Right" },
+            })
+        );
+        settings.panel.width = Settings::default().panel.width;
+        settings.shortcuts.next.clear();
+        assert_eq!(read(&settings), json!({ "version": version }));
     }
 
     #[test]

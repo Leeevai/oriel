@@ -233,6 +233,6 @@ these places.
 | Windows | `%APPDATA%\Oriel\settings.json` | `%LOCALAPPDATA%\Oriel` |
 
 - To move to another computer, copy these folders while Oriel is not running.
-- If the settings file has a mistake in it, Oriel starts with the defaults and leaves a copy
-  next to it, `settings.json.broken`.
+- The settings file has only what you changed. If it has a mistake in it, Oriel starts with
+  the defaults and leaves a copy next to it, `settings.json.broken`.
 - To begin anew, quit Oriel and delete the folders.

@@ -4,7 +4,7 @@
 
 Change these on the settings page, with `oriel set KEY VALUE`, or in the settings
 file while Oriel is not running. `oriel path settings` prints where that file is.
-A value that is missing or wrong in the file gets its default.
+It has only what you changed. A value that is missing or wrong in it gets its default.
 
 ## General
 
