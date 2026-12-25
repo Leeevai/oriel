@@ -15,6 +15,7 @@ mod login;
 mod mail;
 mod memory;
 mod pictures;
+mod suits;
 mod wayland;
 mod x11;
 
@@ -29,9 +30,10 @@ use desktop::{Desktop, News};
 use mail::{Inbox, mailbox};
 use oriel_core::{keys::Chord, launcher::App, media::MediaCommand};
 use oriel_ui::{Keyboard, Pointer};
+use serde_json::Value;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use std::{
-    fs,
+    env, fs,
     ops::Range,
     sync::{
         Arc,
@@ -389,5 +391,9 @@ impl Host for LinuxHost {
             self.clicks = on;
             self.desktop.watch_clicks(on);
         }
+    }
+
+    fn suits(&self) -> Vec<(&'static str, Value)> {
+        suits::settings(&env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
     }
 }

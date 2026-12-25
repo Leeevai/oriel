@@ -41,6 +41,7 @@ use oriel_core::{
 };
 use oriel_draw::{Picture, Pixmap, PxRect, Rect};
 use oriel_ui::Cover;
+use serde_json::Value;
 use std::{ops::Range, sync::Arc};
 
 /// A screen, as the system describes it.
@@ -354,6 +355,11 @@ pub trait Host {
     /// Reports a click anywhere outside the window as [`Event::PressedOutside`],
     /// or stops doing so.
     fn watch_clicks(&mut self, on: bool);
+    /// Settings that suit this system better than the usual ones, by their keys.
+    /// They are for the first start.
+    fn suits(&self) -> Vec<(&'static str, Value)> {
+        Vec::new()
+    }
 }
 
 /// Prints to the terminal that the program was started from. Everywhere but on

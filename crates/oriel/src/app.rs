@@ -85,6 +85,8 @@ pub struct App {
     display: usize,
     folders: Folders,
     settings_file: Kept,
+    /// Whether this is the first start.
+    first: bool,
     timers_file: Kept,
     counters_file: Kept,
     /// What was opened with the launcher.
@@ -136,9 +138,9 @@ pub struct App {
 impl App {
     pub fn new(folders: Folders) -> Self {
         let settings_file = Kept::new(folders.settings_file());
-        let settings = settings_file
-            .read()
-            .map_or_else(Settings::default, |text| Settings::from_json(&text));
+        let known = settings_file.read();
+        let first = known.is_none();
+        let settings = known.map_or_else(Settings::default, |text| Settings::from_json(&text));
         // Until the window system says otherwise.
         let screen = Screen {
             size: Size {
@@ -154,6 +156,7 @@ impl App {
             pixels: Pixmap::new(0, 0),
             display: 0,
             settings_file,
+            first,
             timers_file: Kept::new(folders.data.join("timers.json")),
             counters_file: Kept::new(folders.data.join("counters.json")),
             uses_file: Kept::new(folders.data.join("launcher.json")),
@@ -1113,6 +1116,12 @@ impl App {
 impl Handler for App {
     fn start(&mut self, host: &mut dyn Host) {
         self.keep_time(host);
+        if self.first {
+            for (key, value) in host.suits() {
+                self.state.settings.set(key, &value);
+            }
+            self.settings_file.changed(host.now() + SAVE_DELAY);
+        }
         self.state.languages = translator::own_languages();
         self.state.translation.nobody = self.translates() == Means::Nobody;
         self.choose_display(host.displays());
@@ -1285,6 +1294,7 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files;
     use oriel_core::{counters, translate::Question};
     use oriel_draw::{Picture, Point};
     use oriel_platform::{Answer, Preferences, Proxy};
@@ -1463,6 +1473,10 @@ mod tests {
         fn watch_clicks(&mut self, on: bool) {
             self.asked.push(format!("clicks {on}"));
         }
+
+        fn suits(&self) -> Vec<(&'static str, serde_json::Value)> {
+            vec![("panel.hide_idle", true.into())]
+        }
     }
 
     /// Something was copied in an application.
@@ -1480,10 +1494,27 @@ mod tests {
     fn start(name: &str) -> (App, Recorder, PathBuf) {
         let folder = std::env::temp_dir().join(format!("oriel-app-{}-{name}", std::process::id()));
         fs::remove_dir_all(&folder).ok();
-        let mut app = App::new(Folders::under(&folder));
+        // Not for the first time.
+        let folders = Folders::under(&folder);
+        files::write(&folders.settings_file(), "{}").unwrap();
+        let mut app = App::new(folders);
         let mut host = Recorder::default();
         app.start(&mut host);
         (app, host, folder)
+    }
+
+    #[test]
+    fn the_first_start_has_settings_that_suit_the_system() {
+        let folder = std::env::temp_dir().join(format!("oriel-first-{}", std::process::id()));
+        fs::remove_dir_all(&folder).ok();
+        for _ in 0..2 {
+            let mut app = App::new(Folders::under(&folder));
+            let mut host = Recorder::default();
+            app.start(&mut host);
+            assert!(app.state.settings.panel.hide_idle, "as the system suggests");
+            app.stop(&mut host);
+        }
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]
