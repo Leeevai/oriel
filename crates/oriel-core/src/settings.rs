@@ -982,7 +982,7 @@ settings! {
             "Background", Kind::Choice(Background::OPTIONS);
         /// The colour of the panel, and the first colour of a gradient.
         background_color: String = "#000000".into(), "Background colour", Kind::Color;
-        /// The colour a gradient ends with.
+        /// The colour a gradient ends with, and the light of aurora while nothing plays.
         gradient_color: String = "#2b1b54".into(), "Second colour", Kind::Color;
         /// The direction of the gradient. 180° goes from top to bottom.
         gradient_angle: f32 = 180.0, "Gradient direction", number(0.0, 360.0, 5.0, "°");

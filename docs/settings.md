@@ -30,7 +30,7 @@ Themes set several of these at once: Midnight, Artwork, Graphite, Snow, Paper, O
 | --- | --- | --- | --- |
 | **Background**<br>What is behind everything on the panel. Aurora is light in the colours of what is playing. | `appearance.background` | Aurora | `aurora` (Aurora), `artwork` (Blurred artwork), `gradient` (Gradient), `solid` (One colour) |
 | **Background colour**<br>The colour of the panel, and the first colour of a gradient. | `appearance.background_color` | #000000 | a colour such as `#7c9cff` or `orange` |
-| **Second colour**<br>The colour a gradient ends with. | `appearance.gradient_color` | #2b1b54 | a colour such as `#7c9cff` or `orange` |
+| **Second colour**<br>The colour a gradient ends with, and the light of aurora while nothing plays. | `appearance.gradient_color` | #2b1b54 | a colour such as `#7c9cff` or `orange` |
 | **Gradient direction**<br>The direction of the gradient. 180° goes from top to bottom. | `appearance.gradient_angle` | 180° | 0 to 360° |
 | **Colour strength**<br>How strongly aurora and blurred artwork colour the background. | `appearance.artwork_strength` | 45% | 5 to 100% |
 | **Opacity**<br>How solid the open panel is. The screen shines through below 100%. | `appearance.opacity` | 100% | 30 to 100% |
