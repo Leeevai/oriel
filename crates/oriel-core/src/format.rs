@@ -71,9 +71,42 @@ pub fn percent(value: f64) -> String {
     format!("{}%", clamped.round() as u32)
 }
 
+/// How long ago `then` was, as people say it: both are milliseconds since 1970.
+pub fn ago(then: u64, now: u64) -> String {
+    let seconds = now.saturating_sub(then) / 1000;
+    let minutes = seconds / 60;
+    let hours = minutes / 60;
+    let days = hours / 24;
+    if seconds < 45 {
+        "now".into()
+    } else if minutes < 60 {
+        format!("{} min ago", minutes.max(1))
+    } else if hours < 24 {
+        format!("{hours} h ago")
+    } else if days == 1 {
+        "yesterday".into()
+    } else if days < 30 {
+        format!("{days} days ago")
+    } else {
+        format!("{} months ago", (days / 30).max(1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ago_is_said_the_way_people_say_it() {
+        let now = 10_000_000_000;
+        assert_eq!(ago(now - 10_000, now), "now");
+        assert_eq!(ago(now - 60_000, now), "1 min ago");
+        assert_eq!(ago(now - 3_600_000 * 5, now), "5 h ago");
+        assert_eq!(ago(now - 86_400_000, now), "yesterday");
+        assert_eq!(ago(now - 86_400_000 * 3, now), "3 days ago");
+        assert_eq!(ago(now - 86_400_000 * 70, now), "2 months ago");
+        assert_eq!(ago(now + 5_000, now), "now", "a clock that went back");
+    }
 
     #[test]
     fn clocks_have_twelve_or_twenty_four_hours() {

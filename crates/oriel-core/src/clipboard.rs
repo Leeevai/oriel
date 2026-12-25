@@ -4,8 +4,10 @@
 //! the platform layer as files; the history only keeps their metadata and a
 //! small thumbnail so that an unbounded history stays cheap.
 
-use std::collections::VecDeque;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::{
+    collections::VecDeque,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 use serde::{Deserialize, Serialize};
 
