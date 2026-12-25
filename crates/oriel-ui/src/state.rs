@@ -7,6 +7,7 @@ use oriel_core::{
     format,
     launcher::{App, Uses},
     media::MediaState,
+    notes::Notes,
     settings::{Clock, Settings},
     shelf::Shelf,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
@@ -50,6 +51,7 @@ pub struct State {
     /// The icons of applications, by their paths. Where there is none, it was
     /// asked for.
     pub icons: HashMap<String, Option<Picture>>,
+    pub notes: Notes,
 }
 
 impl State {
@@ -75,6 +77,7 @@ impl State {
             apps: Arc::default(),
             uses: Uses::default(),
             icons: HashMap::new(),
+            notes: Notes::default(),
         }
     }
 

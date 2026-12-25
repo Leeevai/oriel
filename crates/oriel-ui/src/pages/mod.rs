@@ -4,6 +4,7 @@ mod clipboard;
 mod files;
 pub(crate) mod home;
 pub(crate) mod launcher;
+mod notes;
 mod readings;
 mod settings;
 pub(crate) mod shelf;
@@ -55,6 +56,8 @@ pub(crate) struct Local {
     pub launcher_found: launcher::Found,
     /// Where the arrow keys went to in the launcher.
     pub launcher_at: Option<usize>,
+    /// The note that is shown, as it is typed.
+    pub note: notes::Draft,
 }
 
 /// What a page says when there is nothing to show.
@@ -76,6 +79,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Shelf) => 130.0,
         View::Page(Page::Clipboard) => 230.0,
         View::Page(Page::Launcher) => launcher::height(local),
+        View::Page(Page::Notes) => notes::HEIGHT,
         View::Page(Page::Stats) => 210.0,
         View::Page(Page::Timers) => timers::HEIGHT,
         View::Settings => 290.0,
@@ -89,6 +93,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
         View::Page(Page::Clipboard) => clipboard::draw(ui, area, state, panel),
         View::Page(Page::Shelf) => shelf::draw(ui, area, state, panel),
         View::Page(Page::Launcher) => launcher::draw(ui, area, state, panel),
+        View::Page(Page::Notes) => notes::draw(ui, area, state, panel),
         View::Page(Page::Stats) => stats::draw(ui, area, state),
         View::Page(Page::Timers) => timers::draw(ui, area, state, panel),
         View::Settings => settings::draw(ui, area, state, panel),

@@ -500,6 +500,7 @@ choices! {
         Shelf = "shelf" "Shelf",
         Clipboard = "clipboard" "Clipboard",
         Launcher = "launcher" "Launcher",
+        Notes = "notes" "Notes",
         Stats = "stats" "Stats",
         Timers = "timers" "Timers",
     }
@@ -865,6 +866,8 @@ settings! {
         folder: String = String::new(), "Folder", Kind::Text;
         /// How large the text is.
         size: f32 = 13.0, "Size of the text", number(10.0, 22.0, 1.0, "pt");
+        /// Show boxes for `- [ ]`, points for `-` and headings for `#`.
+        marks: bool = true, "Lists and headings", Kind::Toggle;
         /// Show how many words a note has.
         words: bool = true, "Count words", Kind::Toggle;
     }

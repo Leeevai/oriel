@@ -129,6 +129,8 @@ pub enum Message {
     },
     /// The applications that are installed, in any order.
     Apps(Vec<App>),
+    /// The notes that were found in their folder.
+    Notes(Vec<oriel_core::notes::Note>),
     /// Something the program sends itself.
     Note(String),
     /// Something was copied.

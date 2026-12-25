@@ -1,9 +1,10 @@
 //! The program: the interface, the state it shows, and what it does for it.
 
-use crate::{clips::Store, files::Kept};
+use crate::{clips::Store, files::Kept, notes};
 use oriel_core::{
     clipboard::{ClipContent, ClipboardHistory, Push},
     media::{MediaCommand, NowPlaying},
+    notes::Notes,
     settings::{Keep, Metric, Page, Settings},
     stats::{BatteryInfo, BatteryState},
     timers::Plan,
@@ -15,6 +16,7 @@ use oriel_platform::{
 use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
 use std::{
     fs,
+    path::PathBuf,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -29,6 +31,8 @@ const ARTWORK_SIDE: usize = 512;
 const FILE_SIDE: usize = 128;
 /// How long a change of power is announced, in seconds.
 const POWER_SECONDS: f64 = 2.0;
+/// How long to wait after notes could not be written, in seconds.
+const RETRY_DELAY: f64 = 30.0;
 /// How long the end of a timer is announced, in seconds.
 const TIMER_SECONDS: f64 = 8.0;
 /// How long a copy is announced, in seconds.
@@ -45,6 +49,8 @@ struct Watching {
     clicks: bool,
     /// The applications are not watched, but looked for when the launcher opens.
     apps: bool,
+    /// The notes are read when their page opens.
+    notes: bool,
 }
 
 pub struct App {
@@ -70,6 +76,9 @@ pub struct App {
     store: Store,
     /// When the clipboard history is to be written, if it changed.
     clips_save_at: Option<f64>,
+    notes_folder: PathBuf,
+    /// When notes are to be written, if some have changed.
+    notes_save_at: Option<f64>,
     /// Whether the computer sleeps, its screens are dark, or it is locked.
     resting: bool,
     /// Whether an application has the whole screen.
@@ -98,13 +107,15 @@ impl App {
         let state = State::new(settings, screen);
         Self {
             shell: Shell::new(&state),
-            state,
             pixels: Pixmap::new(0, 0),
             display: 0,
             settings_file,
             timers_file: Kept::new(folders.data.join("timers.json")),
             uses_file: Kept::new(folders.data.join("launcher.json")),
+            notes_folder: folders.notes(&state.settings.notes.folder),
+            notes_save_at: None,
             folders,
+            state,
             trace: false,
             playing: NowPlaying::default(),
             decoded: None,
@@ -220,6 +231,7 @@ impl App {
             clipboard: awake && settings.clipboard.enabled,
             clicks: self.shell.is_open(),
             apps: self.shell.is_open() && view == View::Page(Page::Launcher),
+            notes: self.shell.is_open() && view == View::Page(Page::Notes),
         };
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
@@ -235,6 +247,9 @@ impl App {
         }
         if wanted.apps && !self.watching.apps {
             host.find_apps();
+        }
+        if wanted.notes && !self.watching.notes {
+            notes::find(self.notes_folder.clone(), host.proxy());
         }
         self.watching = wanted;
     }
@@ -333,6 +348,28 @@ impl App {
                     host.picture_of(&path, side.ceil() as usize);
                 }
             }
+            Action::WriteNote { file, text } => {
+                self.state.notes.write(&file, text, self.state.unix);
+                self.notes_save_at.get_or_insert(host.now() + SAVE_DELAY);
+            }
+            Action::DeleteNote(file) => {
+                self.state.notes.remove(&file);
+                let path = self.notes_folder.join(&file);
+                // One that has only just begun has no file yet.
+                if path.exists()
+                    && let Err(error) = host.trash(&path.to_string_lossy())
+                {
+                    eprintln!("oriel: could not delete {}: {error}", path.display());
+                }
+            }
+            Action::OpenNote(file) => {
+                self.save_notes(host.now());
+                host.open(&self.notes_folder.join(file).to_string_lossy());
+            }
+            Action::RevealNote(file) => {
+                self.save_notes(host.now());
+                host.reveal(&self.notes_folder.join(file).to_string_lossy());
+            }
             Action::Close => self.shell.close(&self.state, host.now()),
             Action::Drag(paths) => host.drag(&paths),
             Action::Tap => {
@@ -361,6 +398,12 @@ impl App {
                 let limit = self.state.settings.clipboard.limit as usize;
                 self.state.clips.set_max_entries(limit);
                 self.clips_changed(host);
+            }
+            "notes.folder" => {
+                // What was typed belongs into the folder it was typed for.
+                self.save_notes(host.now());
+                self.notes_folder = self.folders.notes(&self.state.settings.notes.folder);
+                self.state.notes = Notes::default();
             }
             // They are asked for again in the new size.
             "launcher.icons" => self.state.icons.clear(),
@@ -602,13 +645,22 @@ impl App {
             self.timers_file.due(),
             self.uses_file.due(),
             self.clips_save_at,
+            self.notes_save_at,
             self.playing.due().map(at),
             self.state.timers.next_end(&plan).map(at),
         ];
         wakes.into_iter().flatten().min_by(f64::total_cmp)
     }
 
+    fn save_notes(&mut self, now: f64) {
+        let saved = notes::save(&self.notes_folder, &mut self.state.notes);
+        self.notes_save_at = (!saved).then_some(now + RETRY_DELAY);
+    }
+
     fn save_if_due(&mut self, now: f64) {
+        if self.notes_save_at.is_some_and(|at| at <= now) {
+            self.save_notes(now);
+        }
         self.settings_file
             .save(now, || self.state.settings.to_json());
         self.timers_file.save(now, || {
@@ -761,6 +813,7 @@ impl Handler for App {
                 }
             }
             Message::Apps(apps) => self.state.set_apps(apps),
+            Message::Notes(found) => self.state.notes.take_in(found),
             Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
@@ -826,7 +879,6 @@ mod tests {
     use oriel_draw::{Picture, Point, PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
-    use std::path::PathBuf;
 
     /// A window system that remembers what it was asked.
     #[derive(Default)]
@@ -1049,6 +1101,42 @@ mod tests {
         let mut again = App::new(Folders::under(&folder));
         again.start(&mut host);
         assert_eq!(over(&again), [true, false]);
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn notes_are_written_to_their_folder() {
+        let (mut app, mut host, folder) = start("notes");
+        let write = |app: &mut App, host: &mut Recorder, text: &str| {
+            let (file, text) = ("one.md".into(), text.into());
+            app.perform(host, Action::WriteNote { file, text });
+        };
+        write(&mut app, &mut host, "text");
+        let path = folder.join("data/notes/one.md");
+        assert!(!path.exists(), "it waits for more to be typed");
+        assert_eq!(app.next_wake(0.0), Some(SAVE_DELAY));
+        host.time = SAVE_DELAY;
+        app.wake(&mut host);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "text");
+        // Another application needs what was typed last.
+        write(&mut app, &mut host, "more");
+        app.perform(&mut host, Action::OpenNote("one.md".into()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "more");
+        let shown = path.to_string_lossy();
+        assert_eq!(host.asked.last(), Some(&format!("open {shown}")));
+        app.perform(&mut host, Action::DeleteNote("one.md".into()));
+        assert_eq!(host.asked.last(), Some(&format!("trash {shown}")));
+        assert!(app.state.notes.is_empty());
+        // With another folder, the notes are others.
+        write(&mut app, &mut host, "old");
+        let new = folder.join("new");
+        let value = serde_json::Value::from(new.to_string_lossy());
+        app.perform(&mut host, Action::Set("notes.folder", value));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+        assert!(app.state.notes.is_empty());
+        write(&mut app, &mut host, "here");
+        app.stop(&mut host);
+        assert_eq!(fs::read_to_string(new.join("one.md")).unwrap(), "here");
         fs::remove_dir_all(folder).ok();
     }
 

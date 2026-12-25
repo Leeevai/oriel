@@ -49,6 +49,14 @@ pub enum Action {
     Launch(String),
     /// Find out what the icon of an application looks like.
     Icon(String),
+    /// Store the text of a note, by the name of its file.
+    WriteNote { file: String, text: String },
+    /// Move a note to the trash.
+    DeleteNote(String),
+    /// Open a note with the application for its file.
+    OpenNote(String),
+    /// Show the file of a note in the file manager.
+    RevealNote(String),
     /// Close the panel.
     Close,
 }

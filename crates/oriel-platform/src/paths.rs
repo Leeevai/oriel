@@ -56,6 +56,23 @@ impl Folders {
         }
     }
 
+    /// The folder with the notes: the one that was chosen, or one of its own.
+    /// `~` stands for the home folder.
+    pub fn notes(&self, chosen: &str) -> PathBuf {
+        let chosen = chosen.trim();
+        let below = |rest: &str| {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+            PathBuf::from(home.unwrap_or_default()).join(rest)
+        };
+        match chosen.strip_prefix('~') {
+            _ if chosen.is_empty() => self.data.join("notes"),
+            Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+                below(rest.trim_start_matches(['/', '\\']))
+            }
+            _ => PathBuf::from(chosen),
+        }
+    }
+
     /// The settings file.
     pub fn settings_file(&self) -> PathBuf {
         self.settings.join("settings.json")
@@ -73,6 +90,17 @@ mod tests {
             let name = folder.to_string_lossy().to_lowercase();
             assert!(name.contains("oriel"), "{name}");
         }
+    }
+
+    #[test]
+    fn notes_can_be_anywhere() {
+        let folders = Folders::under(Path::new("/tmp/x"));
+        assert_eq!(folders.notes(" "), Path::new("/tmp/x/data/notes"));
+        assert_eq!(folders.notes("/tmp/notes"), Path::new("/tmp/notes"));
+        let home = folders.notes("~");
+        assert!(home.is_absolute(), "{home:?}");
+        assert_eq!(folders.notes("~/a b/c"), home.join("a b/c"));
+        assert_eq!(folders.notes("~someone"), Path::new("~someone"));
     }
 
     #[test]
