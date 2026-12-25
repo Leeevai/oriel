@@ -16,6 +16,13 @@ const CALLS: &[&str] = &[
     "facetime.apple.com",
 ];
 
+/// Where an event leads to: to a call, wherever its link was put, or else to its
+/// own link.
+pub fn link(own: &str, place: &str, about: &str) -> String {
+    let call = [place, own, about].into_iter().find_map(call);
+    call.unwrap_or(own).to_owned()
+}
+
 /// The first link to a call in some text.
 pub(super) fn call(text: &str) -> Option<&str> {
     links(text).find(|link| {
@@ -55,5 +62,14 @@ mod tests {
             None
         );
         assert_eq!(call("Room 4, https://"), None);
+    }
+
+    #[test]
+    fn a_call_comes_before_other_links() {
+        let (own, call) = ("https://example.com/event", "https://meet.jit.si/tea");
+        assert_eq!(link(own, "Room 4", ""), own);
+        assert_eq!(link(own, "Room 4", &format!("Join: {call}")), call);
+        assert_eq!(link("", call, ""), call);
+        assert_eq!(link("", "Room 4", "See https://example.com"), "");
     }
 }

@@ -5,6 +5,7 @@ mod links;
 mod rule;
 
 pub use ics::{Offset, read};
+pub use links::link;
 
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
 use std::ops::Range;

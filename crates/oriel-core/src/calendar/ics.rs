@@ -196,10 +196,7 @@ impl Entry {
         if !self.call.is_empty() {
             return self.call.clone();
         }
-        let call = [&self.place, &self.url, &self.about]
-            .into_iter()
-            .find_map(|text| links::call(text));
-        call.unwrap_or(&self.url).to_owned()
+        links::link(&self.url, &self.place, &self.about)
     }
 
     fn take(&mut self, line: &Line) {
