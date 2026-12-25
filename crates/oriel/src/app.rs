@@ -864,7 +864,7 @@ mod tests {
         host.in_step = false;
         app.message(&mut host, Message::Battery(None));
         assert_eq!(host.frames, before + 2, "nothing else would paint it");
-        fs::remove_dir_all(folder).unwrap();
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]
