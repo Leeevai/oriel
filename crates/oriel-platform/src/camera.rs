@@ -10,8 +10,12 @@ use std::sync::{
 
 /// How much closer a camera can come.
 const CLOSEST: f32 = 4.0;
-/// The bits of a weight behind the point.
-const FRACTION: u32 = 14;
+/// What the weights of a pixel are together. With no more than that, all sums fit into
+/// 16 bits, of which processors add up many at once.
+const ONE: u16 = 1 << 8;
+
+/// Blue, green and red, or a brightness with its colour. The last one means nothing.
+type Pixel = [u8; 4];
 
 /// What is needed from a camera.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -198,8 +202,8 @@ impl Raw<'_> {
         self.width > 0 && self.height > 0 && self.stride >= width && self.bytes.len() >= needed
     }
 
-    /// Writes some pixels of a row as blue, green and red.
-    fn row(&self, y: usize, first: usize, out: &mut [[u8; 4]]) {
+    /// Copies some pixels of a row, from an even one on.
+    fn row(&self, y: usize, first: usize, out: &mut [Pixel]) {
         let y = if self.upside_down {
             self.height - 1 - y
         } else {
@@ -209,8 +213,8 @@ impl Raw<'_> {
         match self.format {
             Format::Bgrx => {
                 let (pixels, _) = row[first * 4..].as_chunks::<4>();
-                for (out, [blue, green, red, _]) in out.iter_mut().zip(pixels) {
-                    *out = [*blue, *green, *red, 0];
+                for (out, pixel) in out.iter_mut().zip(pixels) {
+                    *out = *pixel;
                 }
             }
             Format::Rgb => {
@@ -220,33 +224,50 @@ impl Raw<'_> {
                 }
             }
             Format::Yuyv => {
-                for (x, out) in (first..).zip(out) {
-                    let pair = &row[x / 2 * 4..][..4];
-                    *out = color(pair[x % 2 * 2], pair[1], pair[3]);
+                let (pairs, _) = row[first * 2..].as_chunks::<4>();
+                for (out, &[one, u, other, v]) in out.chunks_mut(2).zip(pairs) {
+                    for (out, y) in out.iter_mut().zip([one, other]) {
+                        *out = [y, u, v, 0];
+                    }
                 }
             }
             Format::Nv12 => {
                 let colors = &self.bytes[(self.height + y / 2) * self.stride..];
-                for (x, out) in (first..).zip(out) {
-                    let pair = &colors[x / 2 * 2..][..2];
-                    *out = color(row[x], pair[0], pair[1]);
+                let (colors, _) = colors[first..].as_chunks::<2>();
+                let pairs = out.chunks_mut(2).zip(row[first..].chunks(2));
+                for ((out, row), &[u, v]) in pairs.zip(colors) {
+                    for (out, y) in out.iter_mut().zip(row) {
+                        *out = [*y, u, v, 0];
+                    }
                 }
+            }
+        }
+    }
+
+    /// What such pixels look like.
+    fn colors(&self, pixels: &[Pixel], out: &mut Vec<u32>) {
+        match self.format {
+            Format::Bgrx | Format::Rgb => out.extend(
+                pixels
+                    .iter()
+                    .map(|&[blue, green, red, _]| u32::from_be_bytes([255, red, green, blue])),
+            ),
+            Format::Yuyv | Format::Nv12 => {
+                out.extend(pixels.iter().map(|&[y, u, v, _]| color(y, u, v)));
             }
         }
     }
 }
 
-/// Blue, green and red of a brightness and a colour, as cameras mean them.
-fn color(y: u8, u: u8, v: u8) -> [u8; 4] {
-    let y = (i32::from(y) - 16) * 298 + 128;
-    let (u, v) = (i32::from(u) - 128, i32::from(v) - 128);
-    let byte = |value: i32| (value >> 8).clamp(0, 255) as u8;
-    [
-        byte(y + 516 * u),
-        byte(y - 100 * u - 208 * v),
-        byte(y + 409 * v),
-        0,
-    ]
+/// The colour of a brightness with its U and V, as cameras mean them.
+fn color(y: u8, u: u8, v: u8) -> u32 {
+    let y = ((u16::from(y.saturating_sub(16)) * 149 + 64) >> 7) as i16;
+    let (u, v) = (i16::from(u) - 128, i16::from(v) - 128);
+    let byte = |value: i16| value.clamp(0, 255) as u8;
+    let red = y + ((v * 102 + 32) >> 6);
+    let green = y - ((u * 25 + v * 52 + 32) >> 6);
+    let blue = y + ((u * 129 + 32) >> 6);
+    u32::from_be_bytes([255, byte(red), byte(green), byte(blue)])
 }
 
 /// The pixels that make up one of the result along one side: the first of them, and
@@ -262,96 +283,72 @@ fn taps(start: f32, length: f32, source: usize, target: usize) -> Vec<Taps> {
     let reach = ratio.max(1.0);
     let place = |at: usize| {
         let middle = start + (at as f32 + 0.5) * ratio;
-        let first = ((middle - reach).floor().max(0.0) as usize).min(source - 1);
-        let last = ((middle + reach).ceil() as usize).clamp(first + 1, source);
+        // Those whose middle is within reach.
+        let first = ((middle - reach + 0.5).floor().max(0.0) as usize).min(source - 1);
+        let last = ((middle + reach - 0.5).ceil() as usize).clamp(first + 1, source);
         let shares: Vec<f32> = (first..last)
             .map(|at| (1.0 - (at as f32 + 0.5 - middle).abs() / reach).max(0.0))
             .collect();
-        let all: f32 = shares.iter().sum();
-        let one = (1 << FRACTION) as f32;
-        let mut weights: Vec<u16> = shares
-            .iter()
-            .map(|share| (share / all * one).round() as u16)
-            .collect();
-        // Together, they have to be one. Otherwise, bright areas would change.
-        let sum: u16 = weights.iter().sum();
-        if let Some(most) = weights.iter_mut().max() {
-            *most = *most + (1 << FRACTION) - sum;
-        }
+        let scale = f32::from(ONE) / shares.iter().sum::<f32>();
+        // Together, they have to be one. Otherwise, bright areas would change. That is
+        // why the sums are rounded instead of the weights.
+        let (mut sum, mut given) = (0.0, 0);
+        let weights = shares.iter().map(|share| {
+            sum += share * scale;
+            let weight = sum.round() as u16 - given;
+            given += weight;
+            weight
+        });
+        let weights = weights.collect();
         Taps { first, weights }
     };
     (0..target).map(place).collect()
 }
 
-/// The same with as many weights for every pixel, which is quicker to go through.
+/// How to make a row as wide as the lens. All pixels get their first part, then all their
+/// second one, and so on: processors are quickest with plain loops over many pixels.
 struct Columns {
     firsts: Vec<usize>,
-    weights: Vec<u16>,
-    /// How many weights each of them has.
-    each: usize,
+    weights: Vec<Vec<[u16; 4]>>,
 }
 
 impl Columns {
-    /// Together, `taps` need the pixels of the source from `first` up to `last`.
-    fn new(taps: &[Taps], first: usize, last: usize) -> Self {
-        let each = taps.iter().map(|taps| taps.weights.len()).max();
-        let each = each.unwrap_or(1);
-        let mut columns = Self {
-            firsts: Vec::with_capacity(taps.len()),
-            weights: vec![0; taps.len() * each],
-            each,
+    /// Rows begin with the pixel `first` of the source.
+    fn new(taps: &[Taps], first: usize) -> Self {
+        let most = taps.iter().map(|taps| taps.weights.len()).max();
+        let weights = |at: usize| {
+            let weight = |taps: &Taps| taps.weights.get(at).copied().unwrap_or(0);
+            taps.iter().map(|taps| [weight(taps); 4]).collect()
         };
-        for (taps, weights) in taps.iter().zip(columns.weights.chunks_exact_mut(each)) {
-            // At the right end, they begin further left so that all of them fit in.
-            let start = taps.first.min(last - each);
-            let place = taps.first - start;
-            weights[place..][..taps.weights.len()].copy_from_slice(&taps.weights);
-            columns.firsts.push(start - first);
+        Self {
+            firsts: taps.iter().map(|taps| taps.first - first).collect(),
+            weights: (0..most.unwrap_or(0)).map(weights).collect(),
         }
-        columns
     }
 
-    /// Makes a row as wide as the lens. The result has 8 bits behind the point.
-    fn squeeze(&self, source: &[[u8; 4]], out: &mut [[u16; 4]]) {
-        match self.each {
-            1 => self.squeeze_by::<1>(source, out),
-            2 => self.squeeze_by::<2>(source, out),
-            3 => self.squeeze_by::<3>(source, out),
-            4 => self.squeeze_by::<4>(source, out),
-            5 => self.squeeze_by::<5>(source, out),
-            6 => self.squeeze_by::<6>(source, out),
-            7 => self.squeeze_by::<7>(source, out),
-            8 => self.squeeze_by::<8>(source, out),
-            each => {
-                let weights = self.weights.chunks_exact(each);
-                for ((out, &first), weights) in out.iter_mut().zip(&self.firsts).zip(weights) {
-                    *out = mix(&source[first..][..each], weights);
-                }
+    /// Adds the parts of all pixels. After its last pixel, the row needs as many others as
+    /// a pixel has parts.
+    fn add(&self, row: &[Pixel], picked: &mut [Pixel], sums: &mut [[u16; 4]]) {
+        for (at, weights) in self.weights.iter().enumerate() {
+            let row = &row[at..];
+            for (picked, first) in picked.iter_mut().zip(&self.firsts) {
+                *picked = row[*first];
             }
-        }
-    }
-
-    /// The same for a number of weights that is known beforehand.
-    fn squeeze_by<const EACH: usize>(&self, source: &[[u8; 4]], out: &mut [[u16; 4]]) {
-        let (weights, _) = self.weights.as_chunks::<EACH>();
-        for ((out, &first), weights) in out.iter_mut().zip(&self.firsts).zip(weights) {
-            if let Some(pixels) = source[first..].first_chunk::<EACH>() {
-                *out = mix(pixels, weights);
+            let parts = picked.as_flattened().iter().zip(weights.as_flattened());
+            for (sum, (value, weight)) in sums.as_flattened_mut().iter_mut().zip(parts) {
+                *sum += u16::from(*value) * weight;
             }
         }
     }
 }
 
-/// Some pixels in one, with 8 bits behind the point.
-#[inline(always)]
-fn mix(pixels: &[[u8; 4]], weights: &[u16]) -> [u16; 4] {
-    let mut sum = [0_u32; 4];
-    for (pixel, weight) in pixels.iter().zip(weights) {
-        for (sum, value) in sum.iter_mut().zip(pixel) {
-            *sum += u32::from(*value) * u32::from(*weight);
-        }
+/// Rounds the sums, and begins new ones.
+fn finish(sums: &mut [[u16; 4]], out: &mut [Pixel]) {
+    let sums = sums.as_flattened_mut();
+    for (out, sum) in out.as_flattened_mut().iter_mut().zip(&*sums) {
+        *out = (sum >> 8) as u8;
     }
-    sum.map(|sum| (sum >> (FRACTION - 8)) as u16)
+    sums.fill(ONE / 2);
 }
 
 /// The part of a picture that fills the lens: left, top, width and height.
@@ -373,41 +370,38 @@ pub(crate) fn develop(raw: &Raw, lens: &Lens) -> Option<Pixmap> {
     let [left, top, w, h] = part(raw.width, raw.height, lens);
     let mut columns = taps(left, w, raw.width, width);
     let rows = taps(top, h, raw.height, height);
-    let first = columns.iter().map(|taps| taps.first).min()?;
-    let last = columns
-        .iter()
-        .map(|taps| taps.first + taps.weights.len())
-        .max()?;
+    // Two pixels can share a colour, so they are read together.
+    let first = columns.iter().map(|taps| taps.first).min()? / 2 * 2;
+    let last = columns.iter().map(|taps| taps.first + taps.weights.len());
+    let wide = last.max()? - first;
     if lens.flipped {
         columns.reverse();
     }
-    let columns = Columns::new(&columns, first, last);
-    let mut source = vec![[0; 4]; last - first];
-    // The rows that were made narrower already, which the next ones need too.
+    let columns = Columns::new(&columns, first);
+    // The rows that were read already, which the next ones need too.
     let deepest = rows.iter().map(|taps| taps.weights.len()).max()?;
-    let mut narrow = vec![vec![[0_u16; 4]; width]; deepest];
-    let mut held = vec![usize::MAX; deepest];
-    let mut sums = vec![[0_u32; 4]; width];
+    let mut held = vec![(usize::MAX, vec![[0; 4]; wide]); deepest];
+    let mut sums = vec![[ONE / 2; 4]; wide];
+    let mut row = vec![[0; 4]; wide + columns.weights.len()];
+    let mut narrow_sums = vec![[ONE / 2; 4]; width];
+    let mut narrow = vec![[0; 4]; width];
     let mut pixels = Vec::with_capacity(width * height);
     for taps in &rows {
-        sums.fill([1 << (FRACTION + 7); 4]);
         for (y, weight) in (taps.first..).zip(&taps.weights) {
-            let slot = y % deepest;
-            if held[slot] != y {
-                raw.row(y, first, &mut source);
-                columns.squeeze(&source, &mut narrow[slot]);
-                held[slot] = y;
+            let (known, source) = &mut held[y % deepest];
+            if *known != y {
+                raw.row(y, first, source);
+                *known = y;
             }
-            for (sum, pixel) in sums.iter_mut().zip(&narrow[slot]) {
-                for (sum, value) in sum.iter_mut().zip(pixel) {
-                    *sum += u32::from(*value) * u32::from(*weight);
-                }
+            let values = source.as_flattened().iter();
+            for (sum, value) in sums.as_flattened_mut().iter_mut().zip(values) {
+                *sum += u16::from(*value) * weight;
             }
         }
-        pixels.extend(sums.iter().map(|sum| {
-            let [blue, green, red, _] = sum.map(|sum| (sum >> (FRACTION + 8)) as u8);
-            u32::from_be_bytes([255, red, green, blue])
-        }));
+        finish(&mut sums, &mut row);
+        columns.add(&row, &mut narrow, &mut narrow_sums);
+        finish(&mut narrow_sums, &mut narrow);
+        raw.colors(&narrow, &mut pixels);
     }
     Some(Pixmap::from_pixels(width, height, pixels))
 }
@@ -528,6 +522,55 @@ mod tests {
             for pixel in map.pixels() {
                 let [_, r, g, b] = pixel.to_be_bytes();
                 assert!(r > 250 && g < 5 && b < 5, "{format:?}: {r} {g} {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn colours_that_two_pixels_share_go_to_both() {
+        // A green and a red pair, 5 pixels wide, so that the last one is alone.
+        let row = |one: u8, u: u8, v: u8, other: u8| [one, u, other, v];
+        let (green, red) = (row(145, 54, 34, 145), row(81, 90, 240, 81));
+        let yuyv: Vec<u8> = [green, red, green].concat();
+        let nv12 = [145, 145, 81, 81, 145, 0, 54, 34, 90, 240, 54, 34];
+        let cases = [(Format::Yuyv, 12, &yuyv[..]), (Format::Nv12, 6, &nv12[..])];
+        for (format, stride, bytes) in cases {
+            let raw = Raw {
+                stride,
+                format,
+                ..raw(5, 1, bytes)
+            };
+            let map = develop(&raw, &lens(5, 1)).unwrap();
+            let names = map.pixels().iter().map(|pixel| {
+                let [_, r, g, b] = pixel.to_be_bytes();
+                match (r > 250, g > 250, b < 5) {
+                    (true, false, true) => 'r',
+                    (false, true, true) => 'g',
+                    _ => '?',
+                }
+            });
+            assert_eq!(names.collect::<String>(), "ggrrg", "{format:?}");
+            // From the third one on.
+            let close = Lens {
+                zoom: 4.0,
+                ..lens(1, 1)
+            };
+            let map = develop(&raw, &close).unwrap();
+            let [_, r, g, _] = map.pixels()[0].to_be_bytes();
+            assert!(r > 250 && g < 5, "{format:?}: the middle is red");
+        }
+    }
+
+    #[test]
+    fn the_weights_of_a_pixel_are_always_one() {
+        for (source, target) in [(1280, 1012), (1280, 506), (640, 1012), (3000, 1), (7, 3)] {
+            for taps in taps(0.0, source as f32, source, target) {
+                assert_eq!(
+                    taps.weights.iter().sum::<u16>(),
+                    ONE,
+                    "{source} to {target}"
+                );
+                assert!(taps.first + taps.weights.len() <= source);
             }
         }
     }
