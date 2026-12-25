@@ -36,9 +36,9 @@ impl Cover<'_> {
     }
 }
 
-/// Where and how strongly a canvas draws. [`Canvas::scoped`] restores it.
+/// Where and how strongly a canvas draws. See [`Canvas::save`].
 #[derive(Clone, Copy, Debug)]
-struct State {
+pub struct State {
     clip: PxRect,
     shift: Point,
     opacity: f32,
@@ -115,10 +115,21 @@ impl<'a> Canvas<'a> {
     /// Runs `draw`, then undoes its [`clip`](Self::clip),
     /// [`shift`](Self::shift) and [`fade`](Self::fade).
     pub fn scoped<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
-        let state = self.state;
+        let state = self.save();
         let result = draw(self);
-        self.state = state;
+        self.restore(state);
         result
+    }
+
+    /// The current [`clip`](Self::clip), [`shift`](Self::shift) and
+    /// [`fade`](Self::fade), to go back to with [`restore`](Self::restore).
+    pub fn save(&self) -> State {
+        self.state
+    }
+
+    /// Goes back to an earlier state.
+    pub fn restore(&mut self, state: State) {
+        self.state = state;
     }
 
     /// Leaves out everything outside `area` from now on.
