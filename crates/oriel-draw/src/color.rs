@@ -101,6 +101,34 @@ impl Color {
         }
     }
 
+    /// How much two colours differ in brightness, from 1 to 21. Text needs 4.5 to
+    /// be read with ease, and icons need 3.
+    pub fn contrast(self, other: Self) -> f32 {
+        let (one, two) = (self.luminance() + 0.05, other.luminance() + 0.05);
+        one.max(two) / one.min(two)
+    }
+
+    /// The same colour, only as much lighter or darker as it takes to have some
+    /// `contrast` to what is `behind` it.
+    pub fn seen_on(self, behind: Self, contrast: f32) -> Self {
+        const STEPS: u8 = 24;
+        let far = behind.readable();
+        let [hue, saturation, lightness] = self.to_hsl();
+        let step = |step: u8| {
+            let to = if far == Self::WHITE { 1.0 } else { 0.0 };
+            let part = f32::from(step) / f32::from(STEPS);
+            Self::from_hsl(hue, saturation, lightness + (to - lightness) * part)
+        };
+        let mut steps = (1..STEPS).map(step);
+        let color = if self.contrast(behind) >= contrast {
+            self
+        } else {
+            let enough = |color: &Self| color.contrast(behind) >= contrast;
+            steps.find(enough).unwrap_or(far)
+        };
+        Self { a: self.a, ..color }
+    }
+
     /// Hue in degrees, then saturation and lightness from 0 to 1.
     pub fn to_hsl(self) -> [f32; 3] {
         let [r, g, b] = [self.r, self.g, self.b].map(|c| f32::from(c) / 255.0);
@@ -193,6 +221,25 @@ mod tests {
         assert!(Color::WHITE.luminance() > 0.999);
         assert_eq!(Color::rgb(255, 214, 10).readable(), Color::BLACK);
         assert_eq!(Color::rgb(10, 132, 255).readable(), Color::WHITE);
+    }
+
+    #[test]
+    fn colours_can_be_seen_on_others() {
+        assert!((Color::BLACK.contrast(Color::WHITE) - 21.0).abs() < 0.01);
+        let (blue, yellow) = (Color::rgb(0, 0, 255), Color::rgb(255, 214, 10));
+        for behind in [Color::BLACK, Color::WHITE, Color::rgb(244, 238, 226)] {
+            for color in [blue, yellow, behind] {
+                let seen = color.seen_on(behind, 4.5);
+                assert!(seen.contrast(behind) >= 4.5, "{color:?} on {behind:?}");
+            }
+        }
+        assert_eq!(
+            yellow.seen_on(Color::BLACK, 4.5),
+            yellow,
+            "it is fine as it is"
+        );
+        let [hue, ..] = blue.seen_on(Color::BLACK, 4.5).to_hsl();
+        assert!((hue - 240.0).abs() < 3.0, "still blue, not {hue}");
     }
 
     #[test]
