@@ -70,6 +70,12 @@ impl Ui<'_> {
         self.canvas.measure(label, &style, f32::MAX).w.ceil() + 24.0
     }
 
+    /// How far something gives way under the finger, from 0 to 1.
+    pub fn pressed(&mut self, id: Id, response: &Response, area: Rect) -> f32 {
+        let down = response.held && response.hovered;
+        self.ease_from(id.part("pressed"), 0.0, f32::from(down), 0.1, area)
+    }
+
     /// A button with an icon of `size`. It is brighter while it is `on`.
     pub fn icon_button(
         &mut self,
@@ -82,11 +88,11 @@ impl Ui<'_> {
         let id = Id::new(id);
         let side = area.w.min(area.h);
         let area = area.centered(side, side);
-        let response = self.tile(id, area, side * 0.32);
+        let response = self.tile(id, area, side * 0.36);
         let look = self.look;
         let lit = self.ease_bool(id.part("icon"), on || response.hovered, area);
         let color = look.text.faded(0.5).mix(look.text, lit);
-        let size = if response.held { size * 0.92 } else { size };
+        let size = size * (1.0 - 0.1 * self.pressed(id, &response, area));
         self.canvas
             .icon(area.centered(size, size), icon, look.icons, color);
         response

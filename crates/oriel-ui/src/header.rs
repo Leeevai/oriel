@@ -1,12 +1,14 @@
 //! The row at the top of the open panel.
 
-use crate::{Id, Pointer, State, Ui, View};
+use crate::{Id, State, Ui, View};
 use chrono::Timelike;
 use oriel_core::stats::{BatteryInfo, BatteryState};
 use oriel_draw::{Align, Icon, Rect, TextStyle};
 
 /// Width of an icon with the space around it.
-const TAB: f32 = 31.0;
+const TAB: f32 = 32.0;
+/// The size of the light behind the icon of the current page.
+const PILL: (f32, f32) = (30.0, 24.0);
 
 /// Draws the row around the real notch, if there is one. Returns what to show
 /// instead of `current`.
@@ -23,7 +25,14 @@ pub(crate) fn draw(
     let (settings, pages) = views.split_last()?;
     let mut picked = None;
     // The settings are apart, at the other end.
-    if tab(ui, right.cut_right(TAB - 7.0), *settings, current) {
+    let corner = right.cut_right(TAB - 7.0);
+    let lit = ui.ease_bool(Id::new("settings lit"), current == *settings, corner);
+    if lit > 0.0 {
+        let color = ui.look.text.faded(0.14 * lit);
+        ui.canvas
+            .rounded(corner.centered(PILL.0, PILL.1), 9.0, color);
+    }
+    if tab(ui, corner, *settings, current) {
         // The same icon leads back.
         picked = Some(if current == *settings {
             views[0]
@@ -61,6 +70,9 @@ pub(crate) fn draw(
         pages.len()
     };
     let (shown, hidden) = pages.split_at(shown);
+    let chosen = hidden.iter().position(|view| *view == current);
+    let at = shown.iter().position(|view| *view == current);
+    pill(ui, left, at.or(chosen.map(|_| shown.len())));
     for view in shown {
         if tab(ui, left.cut_left(TAB), *view, current) {
             picked = Some(*view);
@@ -69,7 +81,6 @@ pub(crate) fn draw(
     if !hidden.is_empty() {
         let id = Id::new("more pages");
         let place = left.cut_left(TAB);
-        let chosen = hidden.iter().position(|view| *view == current);
         if ui
             .icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some())
             .clicked
@@ -96,11 +107,29 @@ fn sides(area: Rect, notch: Option<Rect>) -> (Rect, Rect) {
     (one, other)
 }
 
+/// Draws the light behind the current page, which slides from one to the next.
+/// `at` is the place of the page in the row, if it is there.
+fn pill(ui: &mut Ui, row: Rect, at: Option<usize>) {
+    let area = row.centered(row.w, PILL.1);
+    let id = Id::new("pill");
+    let lit = ui.ease_bool(id, at.is_some(), area);
+    let Some(at) = at else {
+        return;
+    };
+    let place = ui.ease_from(id.part("place"), at as f32, at as f32, 0.26, area);
+    let light = Rect {
+        x: area.x + place * TAB + (TAB - PILL.0) / 2.0,
+        w: PILL.0,
+        ..area
+    };
+    let color = ui.look.text.faded(0.14 * lit);
+    ui.canvas.rounded(light, 9.0, color);
+}
+
 /// Draws the icon of a view. Returns whether it was clicked.
 fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> bool {
     let place = area.centered(area.w, 26.0);
     let response = ui.icon_button(("tab", view), place, view.icon(), 16.0, view == current);
-    ui.point_with(&response, Pointer::Hand);
     ui.tip(&response, place, view.name());
     response.clicked
 }
