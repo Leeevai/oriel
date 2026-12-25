@@ -53,12 +53,26 @@ fn radius(area: Rect, state: &State) -> f32 {
     }
 }
 
+/// A line around large artwork that is hardly to be seen. Without it, a black
+/// cover has no edge on a black panel.
+fn edge(ui: &mut Ui, area: Rect, radius: f32) {
+    let large = ((area.w - 40.0) / 40.0).clamp(0.0, 1.0);
+    if large > 0.0 {
+        let shape = Shape::Rounded(area, radius.into());
+        let color = ui.look.text.faded(0.1 * large);
+        ui.canvas.outline(shape, 0.5, color);
+    }
+}
+
 /// Draws the artwork while it moves and grows.
 pub(crate) fn carry(ui: &mut Ui, area: Rect, state: &State, covers: &Covers) {
     let radius = radius(area, state);
-    ui.exactly(|ui| match &covers.current {
-        Some(cover) => ui.canvas.growing_picture(area, radius, &cover.picture),
-        None => placeholder(ui, area, radius),
+    ui.exactly(|ui| {
+        match &covers.current {
+            Some(cover) => ui.canvas.growing_picture(area, radius, &cover.picture),
+            None => placeholder(ui, area, radius),
+        }
+        edge(ui, area, radius);
     });
 }
 
@@ -88,6 +102,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, covers: &mut Covers) 
     } else {
         show(&covers.current);
     }
+    edge(ui, area, radius);
 }
 
 fn placeholder(ui: &mut Ui, area: Rect, radius: f32) {
