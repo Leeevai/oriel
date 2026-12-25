@@ -144,12 +144,13 @@ fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot) {
 fn busy(ui: &mut Ui, row: Rect, process: &ProcessInfo, most: f32) {
     let look = ui.look;
     let share = readings::settle(ui, ("share", process.pid), process.cpu / most, row);
+    // Next to nothing is a line in front of the name, not a spot behind it.
     let filled = Rect {
-        w: (row.w * share.clamp(0.0, 1.0)).max(6.0),
+        w: (row.w * share.clamp(0.0, 1.0)).max(2.5),
         ..row
     };
     ui.canvas.rounded(filled, 5.0, look.accent.faded(0.24));
-    let mut inside = row.inset_xy(6.0, 0.0);
+    let mut inside = row.inset_xy(7.0, 0.0);
     let value = format!("{:.1}%", process.cpu);
     let style = look.bold(10.5).digits().align(Align::Right);
     let width = ui.canvas.measure(&value, &style, 80.0).w + 2.0;
