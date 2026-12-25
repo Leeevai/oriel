@@ -140,15 +140,16 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     if response.pressed == Some(2) {
         panel.actions.push(Action::Open(item.path.clone()));
     }
-    if let Some(at) = response.drag {
-        let started = *panel.local.press.get_or_insert(at);
-        if started.distance(at) > DRAG_START && !panel.local.dragging {
-            panel.local.dragging = true;
-            panel.actions.push(Action::Drag(vec![item.path.clone()]));
-        }
-    } else if response.hovered || !response.held {
-        panel.local.press = None;
+    if response.pressed.is_some() {
+        panel.local.press = response.drag;
         panel.local.dragging = false;
+    }
+    if let (Some(started), Some(at)) = (panel.local.press, response.drag)
+        && started.distance(at) > DRAG_START
+        && !panel.local.dragging
+    {
+        panel.local.dragging = true;
+        panel.actions.push(Action::Drag(vec![item.path.clone()]));
     }
     let done = ui.actions(id, &response, || {
         let path = item.path.clone();
@@ -313,26 +314,32 @@ mod tests {
     }
 
     #[test]
-    fn pulling_a_file_away_drags_it_once() {
-        let (state, mut panel) = with_files(&["a.txt"]);
+    fn pulling_any_file_away_drags_it_once() {
+        let (state, mut panel) = with_files(&["a.txt", "b.txt", "c.txt"]);
         let mut bench = Bench::new(500, 110);
         let mut send =
             |event, panel: &mut Panel| bench.send(event, |ui| draw(ui, AREA, &state, panel));
-        let at = |x: f32| crate::Event::Moved(Point::new(LEFT + x, 55.0));
-        send(at(36.0), &mut panel);
-        send(
-            crate::Event::Pressed {
-                button: crate::Button::Primary,
-                clicks: 1,
-                held: crate::Modifiers::default(),
-            },
-            &mut panel,
-        );
-        send(at(40.0), &mut panel);
-        assert!(panel.actions.is_empty(), "a small move is not a drag");
-        send(at(60.0), &mut panel);
-        send(at(80.0), &mut panel);
-        assert_eq!(panel.actions, [Action::Drag(vec!["/tmp/a.txt".into()])]);
+        let button = crate::Button::Primary;
+        for (index, item) in state.shelf.items().iter().enumerate() {
+            let left = LEFT + index as f32 * (TILE + GAP);
+            let at = |x: f32| crate::Event::Moved(Point::new(left + x, 55.0));
+            send(at(36.0), &mut panel);
+            send(
+                crate::Event::Pressed {
+                    button,
+                    clicks: 1,
+                    held: crate::Modifiers::default(),
+                },
+                &mut panel,
+            );
+            send(at(40.0), &mut panel);
+            assert!(panel.actions.is_empty(), "a small move is not a drag");
+            send(at(60.0), &mut panel);
+            send(at(80.0), &mut panel);
+            send(crate::Event::Released(button), &mut panel);
+            let actions = std::mem::take(&mut panel.actions);
+            assert_eq!(actions, [Action::Drag(vec![item.path.clone()])]);
+        }
     }
 
     #[test]
