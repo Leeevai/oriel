@@ -1,6 +1,6 @@
 //! Measures the computer on its own thread, only while something shows it.
 
-use crate::{Message, Proxy, Wanted};
+use crate::{Message, Proxy, Wanted, gpu};
 use oriel_core::stats::{
     BatteryInfo, BatteryState, CpuSample, DiskInfo, MemorySample, NetworkSample, ProcessInfo,
     StatsSnapshot, Temperature,
@@ -291,7 +291,7 @@ impl Meter {
             network,
             disks,
             battery: None,
-            gpus: Vec::new(),
+            gpus: if wanted.gpu { gpu::read() } else { Vec::new() },
             temperatures,
             load_average: System::load_average()
                 .map_or([0.0; 3], |load| [load.one, load.five, load.fifteen]),

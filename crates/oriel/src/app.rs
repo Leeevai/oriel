@@ -180,6 +180,7 @@ impl App {
                 interval: f64::from(settings.stats.interval),
                 processes: view == View::Page(Page::Stats) && settings.stats.processes,
                 temperature: metrics.contains(&Metric::Temperature),
+                gpu: metrics.contains(&Metric::Gpu),
             });
         let awake = !self.resting;
         let wanted = Watching {

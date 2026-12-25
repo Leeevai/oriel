@@ -10,6 +10,7 @@
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod clock;
+mod gpu;
 #[cfg(target_os = "macos")]
 mod macos;
 mod paths;
@@ -102,6 +103,8 @@ pub struct Wanted {
     pub processes: bool,
     /// Whether to read temperatures.
     pub temperature: bool,
+    /// Whether to read how busy the graphics processor is.
+    pub gpu: bool,
 }
 
 /// Something that happened on another thread, told on the main thread.
