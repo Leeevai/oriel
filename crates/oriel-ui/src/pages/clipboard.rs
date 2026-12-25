@@ -139,8 +139,23 @@ fn preview(entry: &ClipEntry) -> String {
     match &entry.content {
         ClipContent::Text { .. } => entry.content.preview(PREVIEW),
         ClipContent::Image { width, height, .. } => format!("Picture, {width} × {height}"),
-        _ => entry.content.preview(PREVIEW),
+        ClipContent::Files { paths } => {
+            let names: Vec<&str> = paths.iter().map(|path| file_name(path)).collect();
+            match names.len() {
+                0 => String::from("No files"),
+                1 => names[0].to_string(),
+                2 => format!("{} and {}", names[0], names[1]),
+                n => format!("{} and {} more", names[0], n - 1),
+            }
+        }
     }
+}
+
+fn file_name(path: &str) -> &str {
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
 }
 
 fn icon(content: &ClipContent) -> Icon {
@@ -230,6 +245,17 @@ mod tests {
     fn previews_name_what_is_inside() {
         let (state, _) = with_clips(&["  some   text  "]);
         assert_eq!(preview(state.clips.entries(true)[0]), "some text");
+        let files = ClipEntry {
+            content: ClipContent::Files {
+                paths: vec![
+                    "/a/one.txt".into(),
+                    "/b/two.txt".into(),
+                    "/c/three.txt".into(),
+                ],
+            },
+            ..state.clips.entries(true)[0].clone()
+        };
+        assert_eq!(preview(&files), "one.txt and 2 more");
     }
 
     #[test]
