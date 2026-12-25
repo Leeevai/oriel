@@ -6,6 +6,7 @@ use oriel_core::{
     format,
     kind::link_parts,
     launcher::{App, Choice, Hit},
+    region::Region,
     settings::{self, Page},
     timers,
 };
@@ -24,7 +25,7 @@ const CAPTION: f32 = 21.0;
 /// What was found the last time, and for what.
 #[derive(Default)]
 pub(crate) struct Found {
-    key: Option<(String, Arc<[App]>, settings::Launcher)>,
+    key: Option<(String, Arc<[App]>, settings::Launcher, Region)>,
     hits: Rc<[Hit]>,
 }
 
@@ -128,6 +129,7 @@ fn choice(state: &State) -> Choice<'_> {
         uses: &state.uses,
         settings: &state.settings.launcher,
         pages: &state.settings.panel.pages,
+        region: state.region(),
         now: state.unix,
     }
 }
@@ -137,9 +139,13 @@ fn find(state: &State, panel: &mut Panel) -> Rc<[Hit]> {
     let text = &panel.local.launcher_text;
     let settings = &state.settings.launcher;
     let found = &mut panel.local.launcher_found;
-    let known = found.key.as_ref().is_some_and(|(known, apps, with)| {
-        known == text && Arc::ptr_eq(apps, &state.apps) && with == settings
-    });
+    let known = found
+        .key
+        .as_ref()
+        .is_some_and(|(known, apps, with, region)| {
+            let same = known == text && with == settings && *region == state.region();
+            same && Arc::ptr_eq(apps, &state.apps)
+        });
     if !known {
         let mut hits = choice(state).find(text);
         let views = View::all(state);
@@ -150,7 +156,8 @@ fn find(state: &State, panel: &mut Panel) -> Rc<[Hit]> {
             _ => true,
         });
         found.hits = hits.into();
-        found.key = Some((text.clone(), state.apps.clone(), settings.clone()));
+        let (text, apps, region) = (text.clone(), state.apps.clone(), state.region());
+        found.key = Some((text, apps, settings.clone(), region));
     }
     found.hits.clone()
 }

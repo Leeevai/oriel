@@ -3,6 +3,7 @@
 use crate::{
     calc, fuzzy,
     kind::{self, Kind},
+    region::Region,
     settings::{self, Engine, Page},
     timers, units,
 };
@@ -53,6 +54,8 @@ pub struct Choice<'a> {
     pub uses: &'a Uses,
     pub settings: &'a settings::Launcher,
     pub pages: &'a [Page],
+    /// How numbers are written.
+    pub region: Region,
     /// The time in milliseconds since 1970.
     pub now: u64,
 }
@@ -66,8 +69,8 @@ impl Choice<'_> {
         }
         let mut hits = Vec::new();
         if self.settings.calculate {
-            hits.extend(result(text));
-            hits.extend(converted(text));
+            hits.extend(result(text, self.region));
+            hits.extend(converted(text, self.region));
         }
         // A keyword before some words searches on the website of a bookmark.
         let marks: Vec<Bookmark> = self.bookmarks().collect();
@@ -217,21 +220,21 @@ fn is_phrase(text: &str) -> bool {
     words.count() > 1
 }
 
-fn result(text: &str) -> Option<Hit> {
-    let value = calc::evaluate(text)?;
+fn result(text: &str, region: Region) -> Option<Hit> {
+    let digits = calc::show(calc::evaluate(text, region)?);
     Some(Hit::Result {
-        shown: calc::show(value, true),
-        plain: calc::show(value, false),
+        shown: region.number(&digits),
+        plain: region.plain(&digits),
     })
 }
 
-fn converted(text: &str) -> Option<Hit> {
-    let converted = units::convert(text)?;
+fn converted(text: &str, region: Region) -> Option<Hit> {
+    let converted = units::convert(text, region)?;
     let unit = converted.unit;
     let gap = if unit == "°" { "" } else { " " };
     Some(Hit::Converted {
-        shown: format!("{}{gap}{unit}", units::show(converted.value)),
-        plain: calc::show(converted.value, false),
+        shown: region.number(&units::show(converted.value)) + gap + unit,
+        plain: region.plain(&calc::show(converted.value)),
     })
 }
 
@@ -349,6 +352,7 @@ mod tests {
             uses: &uses,
             settings: &settings,
             pages: &[Page::Home, Page::Timers, Page::Translate],
+            region: Region::USUAL,
             now: 100 * DAY,
         };
         let words = |hit: Hit| match hit {
@@ -400,6 +404,22 @@ mod tests {
             settings.calculate = false;
         });
         assert!(off.is_empty());
+    }
+
+    #[test]
+    fn results_are_written_and_copied_as_numbers_are_here() {
+        let german = Region::new(false, ",", ".");
+        let hit = |shown: &str, plain: &str| Hit::Result {
+            shown: shown.into(),
+            plain: plain.into(),
+        };
+        let expected = hit("1.486,31", "1486,31");
+        assert_eq!(result("1249 + 19%", german), Some(expected));
+        let expected = Hit::Converted {
+            shown: "1.609,3 m".into(),
+            plain: "1609,344".into(),
+        };
+        assert_eq!(converted("1 mi in m", german), Some(expected));
     }
 
     #[test]
@@ -457,6 +477,7 @@ mod tests {
             uses: &uses,
             settings: &settings,
             pages: &[],
+            region: Region::USUAL,
             now: 50 * DAY,
         };
         assert_eq!(choice.often(8), [3, 2, 1]);

@@ -203,8 +203,9 @@ afterwards.
 ![The twelve themes](images/themes.webp)
 
 Oriel follows the wishes you have told your system: with less motion, things do not fly
-around, and with more contrast, text and borders stand out more. It also writes times and
-dates as your system does. *Clock* and *Dates* in the general settings change that.
+around, and with more contrast, text and borders stand out more. It also writes times,
+dates and numbers as your system does. *Clock*, *Dates* and *Numbers* in the general
+settings change that.
 
 ## Keys
 

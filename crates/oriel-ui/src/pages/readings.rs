@@ -51,7 +51,7 @@ pub(crate) fn all<'a>(metrics: &[Metric], state: &'a State, look: &Look) -> Vec<
             },
             icon: reading.icon,
             value: format::percent(disk.percent().into()),
-            detail: free(disk),
+            detail: free(disk, state),
             parts: Vec::new(),
             share: Some(disk.percent() / 100.0),
             color: reading.color,
@@ -69,6 +69,8 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
     let color = |hex: &str| Color::from_hex(hex).unwrap_or(look.accent);
     let stats = state.stats.as_ref();
     let percent = |value: f32| (format::percent(value.into()), Some(value / 100.0));
+    let region = state.region();
+    let rate = |rate: f64| format::rate(rate, region);
     // Before the first measurement there is a dash.
     let waiting = || (String::from("–"), Some(0.0));
     let (value, share) = match metric {
@@ -79,12 +81,12 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             None => waiting(),
         },
         Metric::Network => match stats {
-            Some(stats) => (format!("↓ {}", format::rate(stats.network.incoming)), None),
+            Some(stats) => (format!("↓ {}", rate(stats.network.incoming)), None),
             None => (waiting().0, None),
         },
         Metric::Traffic => match stats {
             Some(stats) => {
-                let incoming = format::file_size(stats.traffic.incoming as u64);
+                let incoming = format::file_size(stats.traffic.incoming as u64, region);
                 (format!("↓ {incoming}"), None)
             }
             None => (waiting().0, None),
@@ -98,7 +100,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             None => (waiting().0, None),
         },
         Metric::DiskSpeed => match stats {
-            Some(stats) => (format!("R {}", format::rate(stats.drives?.incoming)), None),
+            Some(stats) => (format!("R {}", rate(stats.drives?.incoming)), None),
             None => (waiting().0, None),
         },
         Metric::Gpu => match stats {
@@ -106,7 +108,10 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             None => waiting(),
         },
         Metric::Battery => percent(state.battery.as_ref()?.percent),
-        Metric::Power => (format!("{:.1} W", state.battery.as_ref()?.power?), None),
+        Metric::Power => {
+            let power = format!("{:.1} W", state.battery.as_ref()?.power?);
+            (region.plain(&power), None)
+        }
         Metric::Health => percent(state.battery.as_ref()?.health?),
         Metric::Temperature => match stats {
             Some(stats) => {
@@ -119,7 +124,10 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             None => waiting(),
         },
         Metric::Load => match stats {
-            Some(stats) => (format!("{:.2}", stats.load?[0]), stats.busy()),
+            Some(stats) => {
+                let load = format!("{:.2}", stats.load?[0]);
+                (region.plain(&load), stats.busy())
+            }
             None => waiting(),
         },
         Metric::Swap => match stats {
@@ -203,8 +211,9 @@ fn icon(metric: Metric) -> Icon {
 
 /// What there is to say besides the value.
 fn detail(metric: Metric, state: &State) -> Option<String> {
+    let region = state.region();
     let of = |used, total| {
-        let (used, total) = (format::bytes(used), format::bytes(total));
+        let [used, total] = [used, total].map(|count| format::bytes(count, region));
         // One unit is enough if both have the same.
         let unit = total.rsplit(' ').next().unwrap_or_default();
         let used = used.strip_suffix(unit).map_or(used.as_str(), str::trim_end);
@@ -252,10 +261,13 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         },
         Metric::Memory => of(memory.used, memory.total),
         Metric::Swap => of(memory.swap_used, memory.swap_total),
-        Metric::Disk => free(main_disk(&stats.disks)?),
-        Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing)),
-        Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing)),
-        Metric::Traffic => format!("↑ {}", format::file_size(stats.traffic.outgoing as u64)),
+        Metric::Disk => free(main_disk(&stats.disks)?, state),
+        Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing, region)),
+        Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing, region)),
+        Metric::Traffic => {
+            let outgoing = format::file_size(stats.traffic.outgoing as u64, region);
+            format!("↑ {outgoing}")
+        }
         Metric::Uptime => {
             let uptime = SignedDuration::from_secs(stats.uptime as i64);
             let start = state.time.saturating_sub(uptime);
@@ -264,27 +276,28 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
                 format!("Since {}", state.clock_at(start))
             } else {
                 let month = &month_name(day.month())[..3];
-                format!("Since {}", state.region().day(day.day(), month))
+                format!("Since {}", region.day(day.day(), month))
             }
         }
         Metric::Gpu => {
             let gpu = stats.gpus.first()?;
             match gpu.memory_used {
-                Some(used) => format!("{} in use", format::bytes(used)),
+                Some(used) => format!("{} in use", format::bytes(used, region)),
                 None => gpu.name.clone(),
             }
         }
         Metric::Temperature => String::from("Hottest part"),
         Metric::Load => {
             let [_, five, fifteen] = stats.load?;
-            format!("{five:.1} and {fifteen:.1} before")
+            region.plain(&format!("{five:.1} and {fifteen:.1} before"))
         }
         Metric::Address | Metric::Battery | Metric::Power | Metric::Health => return None,
     })
 }
 
-fn free(disk: &DiskInfo) -> String {
-    format!("{} free", format::file_size(disk.available))
+fn free(disk: &DiskInfo, state: &State) -> String {
+    let left = format::file_size(disk.available, state.region());
+    format!("{left} free")
 }
 
 /// The disk that people mean by "the disk".
@@ -529,6 +542,12 @@ mod tests {
         ] {
             assert_eq!(read(metric, &state, &look).unwrap().detail, detail);
         }
+        state.system_region.decimal = ',';
+        let load = read(Metric::Load, &state, &look).unwrap();
+        assert_eq!(
+            (&*load.value, &*load.detail),
+            ("1,00", "2,2 and 0,5 before")
+        );
     }
 
     #[test]

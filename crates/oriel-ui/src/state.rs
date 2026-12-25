@@ -15,7 +15,7 @@ use oriel_core::{
     media::MediaState,
     notes::Notes,
     region::Region,
-    settings::{Clock, Dates, Settings, WeekStart},
+    settings::{Clock, Dates, Numbers, Settings, WeekStart},
     shelf::Shelf,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
     timers::Timers,
@@ -146,14 +146,22 @@ impl State {
 
     /// How dates and numbers are written.
     pub fn region(&self) -> Region {
-        let system = self.system_region;
+        let (system, settings) = (self.system_region, &self.settings.general);
+        let (decimal, group) = match settings.numbers {
+            Numbers::Auto => (system.decimal, system.group),
+            Numbers::Point => ('.', ','),
+            Numbers::Comma => (',', '.'),
+            Numbers::Space => (',', '\u{202f}'),
+            Numbers::Apostrophe => ('.', '’'),
+        };
         Region {
-            month_first: match self.settings.general.dates {
+            month_first: match settings.dates {
                 Dates::Auto => system.month_first,
                 Dates::DayFirst => false,
                 Dates::MonthFirst => true,
             },
-            ..system
+            decimal,
+            group,
         }
     }
 
@@ -268,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn dates_are_written_as_the_system_does_unless_somebody_wants_another_way() {
+    fn dates_and_numbers_are_as_in_the_system_unless_somebody_wants_them_otherwise() {
         let screen = Screen {
             size: Size { w: 100.0, h: 100.0 },
             scale: 1.0,
@@ -281,6 +289,14 @@ mod tests {
         assert_eq!(written(&state), "December 8");
         state.settings.general.dates = Dates::DayFirst;
         assert_eq!(written(&state), "8 December");
+        state.system_region = Region::new(true, ",", ".");
+        assert_eq!(state.region().number("1234.5"), "1.234,5");
+        // The options look like what they do.
+        for (option, (_, label)) in Numbers::ALL.iter().zip(Numbers::OPTIONS).skip(1) {
+            state.settings.general.numbers = *option;
+            let number = state.region().number("1234.5");
+            assert_eq!(number.replace('\u{202f}', " "), *label);
+        }
     }
 
     #[test]

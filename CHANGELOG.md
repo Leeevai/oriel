@@ -17,6 +17,10 @@ Versioning](https://semver.org/).
   December* in most other places. *Dates*, a new setting, has both.
 - Countdowns are in the order in which they matter: what is over comes first, then what ends
   next, and what is paused. Before, one that was over could hide behind newer ones.
+- Numbers have the signs that your system uses. In most of Europe, a result is *1.486,31* or
+  *1 486,31* now, and it is copied with that comma, too. *Numbers*, another new setting, has
+  all of these. You can type them in any way. What could mean two things, such as 1.234,
+  means what it does where you live.
 
 ### Added
 

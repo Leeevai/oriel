@@ -388,7 +388,8 @@ fn control(
         Kind::Number { min, max, step, .. } => {
             let number = value.as_f64().unwrap_or(min);
             let style = look.dim(11.0).digits().align(Align::Right);
-            ui.text(line.cut_right(48.0), &entry.show(value), &style);
+            let shown = state.region().plain(&entry.show(value));
+            ui.text(line.cut_right(48.0), &shown, &style);
             line.cut_right(6.0);
             // The arrow that sets it back needs its place too.
             let place = line.cut_right((line.w - 26.0).clamp(30.0, 118.0));

@@ -159,7 +159,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
     let details = if item.is_dir {
         String::from("Folder")
     } else {
-        format::file_size(item.size)
+        format::file_size(item.size, state.region())
     };
     ui.tip(&response, tile, &format!("{}  ·  {details}", item.path));
     // One click only takes hold of it, but Enter opens it.

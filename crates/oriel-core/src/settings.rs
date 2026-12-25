@@ -519,6 +519,16 @@ choices! {
         MonthFirst = "month" "December 8",
     }
 
+    /// The signs in numbers.
+    Numbers {
+        #[default]
+        Auto = "auto" "Like the system",
+        Point = "point" "1,234.5",
+        Comma = "comma" "1.234,5",
+        Space = "space" "1 234,5",
+        Apostrophe = "apostrophe" "1’234.5",
+    }
+
     /// What is behind everything on the panel.
     Background {
         #[default]
@@ -781,6 +791,8 @@ settings! {
         clock: Clock = Clock::default(), "Clock", Kind::Choice(Clock::OPTIONS);
         /// How dates are written.
         dates: Dates = Dates::default(), "Dates", Kind::Choice(Dates::OPTIONS);
+        /// How numbers are written. You can always type them in any of these ways.
+        numbers: Numbers = Numbers::default(), "Numbers", Kind::Choice(Numbers::OPTIONS);
         /// Give a light tap on trackpads that can when the panel opens.
         haptics: bool = true, "Haptic feedback", Kind::Toggle;
     }

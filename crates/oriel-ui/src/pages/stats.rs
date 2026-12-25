@@ -5,7 +5,10 @@ use super::{
     readings::{self, Reading},
 };
 use crate::{Id, State, Ui};
-use oriel_core::stats::{ProcessInfo, StatsSnapshot};
+use oriel_core::{
+    region::Region,
+    stats::{ProcessInfo, StatsSnapshot},
+};
 use oriel_draw::{Align, Color, Icon, Rect};
 
 const GAP: f32 = 6.0;
@@ -29,7 +32,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
         } else {
             (area.w * 0.32).clamp(120.0, 180.0)
         };
-        processes(ui, area.cut_right(width), stats);
+        processes(ui, area.cut_right(width), stats, state.region());
         area.cut_right(GAP);
     } else if readings.is_empty() {
         let hint = "Choose what to show in the settings.";
@@ -120,7 +123,7 @@ fn cores(ui: &mut Ui, area: Rect, parts: &[f32], color: Color) {
 }
 
 /// The apps that use the processor most. They change places without jumping.
-fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot) {
+fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot, region: Region) {
     let look = ui.look;
     ui.canvas.rounded(area, RADIUS, look.card);
     let mut inside = area.inset_xy(10.0, 7.0);
@@ -137,11 +140,12 @@ fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot) {
         let place = index as f32;
         let place = ui.ease_from(id, place, place, 0.3, inside);
         let row = Rect::new(inside.x, inside.y + height * place, inside.w, height - 3.0);
-        ui.exactly(|ui| busy(ui, row, process, most));
+        let used = region.plain(&format!("{:.1}%", process.cpu));
+        ui.exactly(|ui| busy(ui, row, process, &used, most));
     }
 }
 
-fn busy(ui: &mut Ui, row: Rect, process: &ProcessInfo, most: f32) {
+fn busy(ui: &mut Ui, row: Rect, process: &ProcessInfo, used: &str, most: f32) {
     let look = ui.look;
     let share = process.cpu / most;
     let share = readings::settle(ui, ("share", process.pid), share, row, row.w);
@@ -152,10 +156,9 @@ fn busy(ui: &mut Ui, row: Rect, process: &ProcessInfo, most: f32) {
     };
     ui.canvas.rounded(filled, 5.0, look.accent.faded(0.24));
     let mut inside = row.inset_xy(7.0, 0.0);
-    let value = format!("{:.1}%", process.cpu);
     let style = look.bold(10.5).digits().align(Align::Right);
-    let width = ui.canvas.measure(&value, &style, 80.0).w + 2.0;
-    ui.text(inside.cut_right(width), &value, &style);
+    let width = ui.canvas.measure(used, &style, 80.0).w + 2.0;
+    ui.text(inside.cut_right(width), used, &style);
     inside.cut_right(4.0);
     ui.text(inside, &process.name, &look.text(11.0));
 }

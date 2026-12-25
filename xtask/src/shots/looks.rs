@@ -12,8 +12,8 @@ use oriel_core::{
     media::MediaState,
     notes::{Note, Notes},
     settings::{
-        Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, OpenOn, SECTIONS,
-        Shape, Tint, Visualizer,
+        Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, Numbers, OpenOn,
+        SECTIONS, Shape, Tint, Visualizer,
     },
     stats::DiskInfo,
     themes::THEMES,
@@ -356,9 +356,11 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("launcher-sum", 310.0, LAUNCHER).then(|shell, state, now| {
         type_in(shell, state, "1249 + 19%", now);
     }),
-    Shot::new("launcher-units", 310.0, LAUNCHER).then(|shell, state, now| {
-        type_in(shell, state, "5 ft 11 in in cm", now);
-    }),
+    Shot::new("launcher-units", 310.0, LAUNCHER)
+        .with(|state| state.settings.general.numbers = Numbers::Comma)
+        .then(|shell, state, now| {
+            type_in(shell, state, "26,2 mi in m", now);
+        }),
     Shot::new("launcher-timer", 310.0, LAUNCHER).then(|shell, state, now| {
         type_in(shell, state, "9 min pasta", now);
     }),
@@ -467,6 +469,7 @@ pub(super) const LOOKS: &[Shot] = &[
         state.settings.stats.page = vec![Metric::Cpu, Metric::Network, Metric::Memory];
     }),
     Shot::new("stats-more", 280.0, STATS).with(|state| {
+        state.settings.general.numbers = Numbers::Comma;
         state.settings.stats.page = vec![
             Metric::Power,
             Metric::Health,

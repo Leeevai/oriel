@@ -1,5 +1,6 @@
 //! A calculator for what people type.
 
+use crate::region::Region;
 use std::f64::consts::{E, PI, TAU};
 
 /// The deepest that brackets and signs can be nested.
@@ -9,8 +10,8 @@ const DEEPEST: u32 = 60;
 /// alone is none either.
 ///
 /// Percentages work as on a pocket calculator: `80 + 10%` is 88.
-pub fn evaluate(text: &str) -> Option<f64> {
-    let tokens = tokens(text)?;
+pub fn evaluate(text: &str, region: Region) -> Option<f64> {
+    let tokens = tokens(text, region)?;
     if tokens.len() < 2 {
         return None;
     }
@@ -24,9 +25,9 @@ pub fn evaluate(text: &str) -> Option<f64> {
     (complete && value.is_finite()).then_some(value)
 }
 
-/// Writes a number with at most ten digits after the point, and with commas
-/// between thousands if `grouped`.
-pub fn show(number: f64, grouped: bool) -> String {
+/// Writes a number with at most ten digits after the point. [`Region::number`] gives it
+/// the signs that people know.
+pub fn show(number: f64) -> String {
     let size = number.abs();
     if size != 0.0 && !(1e-9..1e15).contains(&size) {
         return format!("{number:.6e}");
@@ -39,23 +40,13 @@ pub fn show(number: f64, grouped: bool) -> String {
     };
     let digits = 14_usize.saturating_sub(before).min(10);
     let text = format!("{size:.digits$}");
-    let (whole, part) = text.split_once('.').unwrap_or((&text, ""));
-    let part = part.trim_end_matches('0');
-    let mut result = String::new();
-    if number < 0.0 && (whole != "0" || !part.is_empty()) {
-        result.push('-');
-    }
-    for (index, digit) in whole.chars().enumerate() {
-        if grouped && index > 0 && (whole.len() - index).is_multiple_of(3) {
-            result.push(',');
-        }
-        result.push(digit);
-    }
-    if !part.is_empty() {
-        result.push('.');
-        result.push_str(part);
-    }
-    result
+    let text = match text.split_once('.') {
+        Some((whole, part)) if part.trim_end_matches('0').is_empty() => whole,
+        Some(_) => text.trim_end_matches('0'),
+        None => &text,
+    };
+    let sign = if number < 0.0 && text != "0" { "-" } else { "" };
+    format!("{sign}{text}")
 }
 
 #[derive(Clone, Copy)]
@@ -93,7 +84,7 @@ const FUNCTIONS: [(&str, Function); 18] = [
     ("√", f64::sqrt),
 ];
 
-fn tokens(text: &str) -> Option<Vec<Token>> {
+fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
     let text = text.trim().trim_end_matches('=').to_lowercase();
     let text = text.replace("**", "^");
     let mut tokens = Vec::new();
@@ -104,8 +95,7 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
             continue;
         }
         let (token, length) = if first.is_ascii_digit() || first == '.' {
-            let end = rest.find(|c: char| !c.is_ascii_digit() && !".,_'".contains(c));
-            let (number, length) = number(&rest[..end.unwrap_or(rest.len())], rest)?;
+            let (number, length) = in_base(rest).or_else(|| region.read(rest))?;
             (Token::Number(number), length)
         } else if let Some((name, function)) = FUNCTIONS
             .iter()
@@ -148,36 +138,17 @@ fn continues(rest: &str) -> bool {
     rest.starts_with(|c: char| c.is_alphabetic())
 }
 
-/// Reads the digits at the beginning of `rest`, and says how much of it they are.
-fn number(digits: &str, rest: &str) -> Option<(f64, usize)> {
-    for (prefix, base) in [("0x", 16), ("0b", 2), ("0o", 8)] {
-        if let Some(digits) = rest.strip_prefix(prefix) {
-            let end = digits
-                .find(|c: char| !c.is_digit(base))
-                .unwrap_or(digits.len());
-            let number = i64::from_str_radix(&digits[..end], base).ok()?;
-            return Some((number as f64, prefix.len() + end));
-        }
-    }
-    let plain: String = digits.chars().filter(|c| !"_'".contains(*c)).collect();
-    let (points, commas) = (plain.matches('.').count(), plain.matches(',').count());
-    let groups = |mark: char| {
-        let mut parts = plain.split(['.', ',']).skip(1);
-        parts.all(|part| part.len() == 3) && !plain.starts_with([mark, '0'])
-    };
-    let text = match (points, commas) {
-        (_, 0) if points < 2 => plain.clone(),
-        // The last mark comes before the digits that are less than one.
-        (1.., 1..) if plain.rfind(',') > plain.rfind('.') => {
-            plain.replace('.', "").replace(',', ".")
-        }
-        (1.., 1..) => plain.replace(',', ""),
-        (0, 1) if !groups(',') => plain.replace(',', "."),
-        (0, _) if groups(',') => plain.replace(',', ""),
-        (_, 0) if groups('.') => plain.replace('.', ""),
-        _ => return None,
-    };
-    Some((text.parse().ok()?, digits.len()))
+/// Reads a number such as `0xff` at the beginning of a text, and says how long it is.
+fn in_base(text: &str) -> Option<(f64, usize)> {
+    let bases = [("0x", 16), ("0b", 2), ("0o", 8)];
+    let mut found = bases.iter().filter_map(|(prefix, base)| {
+        let digits = text.strip_prefix(prefix)?;
+        let end = digits.find(|c: char| !c.is_digit(*base));
+        let end = end.unwrap_or(digits.len());
+        let number = i64::from_str_radix(&digits[..end], *base).ok()?;
+        Some((number as f64, prefix.len() + end))
+    });
+    found.next()
 }
 
 /// A number, and whether it counts hundredths of something.
@@ -349,7 +320,8 @@ mod tests {
     use super::*;
 
     fn check(text: &str, expected: f64) {
-        let value = evaluate(text).unwrap_or_else(|| panic!("{text} is no calculation"));
+        let value = evaluate(text, Region::USUAL);
+        let value = value.unwrap_or_else(|| panic!("{text} is no calculation"));
         assert!((value - expected).abs() < 1e-9, "{text} = {value}");
     }
 
@@ -400,6 +372,10 @@ mod tests {
         check("1.234,5 * 2", 2469.0);
         check("0,125 * 8", 1.0);
         check("1_000 * 2", 2000.0);
+        check("1 000 000 / 4", 250_000.0);
+        let german = Region::new(false, ",", ".");
+        assert_eq!(evaluate("1.234 * 2", german), Some(2468.0));
+        assert_eq!(evaluate("1,5 * 2", german), Some(3.0));
     }
 
     #[test]
@@ -424,20 +400,21 @@ mod tests {
             "171!",
             "2.5!",
         ] {
-            assert_eq!(evaluate(text), None, "{text}");
+            assert_eq!(evaluate(text, Region::USUAL), None, "{text}");
         }
-        assert_eq!(evaluate(&"(".repeat(5000)), None);
-        assert_eq!(evaluate(&format!("{}1", "-".repeat(5000))), None);
+        for deep in ["(".repeat(5000), format!("{}1", "-".repeat(5000))] {
+            assert_eq!(evaluate(&deep, Region::USUAL), None);
+        }
     }
 
     #[test]
     fn numbers_are_written_with_the_digits_that_count() {
-        assert_eq!(show(0.1 + 0.2, true), "0.3");
-        assert_eq!(show(1_234_567.891, true), "1,234,567.891");
-        assert_eq!(show(1_234_567.891, false), "1234567.891");
-        assert_eq!(show(-1000.0, true), "-1,000");
-        assert_eq!(show(-0.0, true), "0");
-        assert_eq!(show(1.0 / 3.0, true), "0.3333333333");
-        assert_eq!(show(2e20, true), "2.000000e20");
+        assert_eq!(show(0.1 + 0.2), "0.3");
+        assert_eq!(show(1_234_567.891), "1234567.891");
+        assert_eq!(show(-1000.0), "-1000");
+        assert_eq!(show(-0.0), "0");
+        assert_eq!(show(-0.25), "-0.25");
+        assert_eq!(show(1.0 / 3.0), "0.3333333333");
+        assert_eq!(show(2e20), "2.000000e20");
     }
 }

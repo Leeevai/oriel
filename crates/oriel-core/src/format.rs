@@ -1,5 +1,7 @@
 //! Numbers as people write them.
 
+use crate::region::Region;
+
 /// Formats a duration in seconds as `m:ss`, or `h:mm:ss` from one hour up.
 ///
 /// Negative, NaN and infinite values format as `0:00`.
@@ -72,18 +74,18 @@ pub fn clock(hour: i8, minute: i8, twelve: bool) -> String {
 const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
 
 /// Formats an amount of memory, where 1 GB is 1024 MB, e.g. `1.5 GB`.
-pub fn bytes(count: u64) -> String {
-    size(count, 1024.0)
+pub fn bytes(count: u64, region: Region) -> String {
+    size(count, 1024.0, region)
 }
 
 /// Formats the size of files, disks and whatever is sent the way the file manager of
 /// this system does. On Windows 1 GB is 1024 MB, and 1000 MB elsewhere.
-pub fn file_size(count: u64) -> String {
-    size(count, if cfg!(windows) { 1024.0 } else { 1000.0 })
+pub fn file_size(count: u64, region: Region) -> String {
+    size(count, if cfg!(windows) { 1024.0 } else { 1000.0 }, region)
 }
 
 /// Numbers with less than three digits get a decimal, unless it would be zero.
-fn size(count: u64, step: f64) -> String {
+fn size(count: u64, step: f64, region: Region) -> String {
     let mut value = count as f64;
     let mut unit = 0;
     while value >= step && unit < UNITS.len() - 1 {
@@ -96,17 +98,17 @@ fn size(count: u64, step: f64) -> String {
         format!("{value:.1}")
     };
     let digits = digits.strip_suffix(".0").unwrap_or(&digits);
-    format!("{digits} {}", UNITS[unit])
+    format!("{} {}", region.plain(digits), UNITS[unit])
 }
 
 /// Formats a transfer rate in bytes per second, e.g. `2.3 MB/s`.
-pub fn rate(bytes_per_second: f64) -> String {
+pub fn rate(bytes_per_second: f64, region: Region) -> String {
     let count = if bytes_per_second.is_finite() && bytes_per_second > 0.0 {
         bytes_per_second.round() as u64
     } else {
         0
     };
-    format!("{}/s", file_size(count))
+    format!("{}/s", file_size(count, region))
 }
 
 /// Formats a percentage without decimals, clamped to 0..=100.
@@ -149,6 +151,8 @@ pub fn ago(then: u64, now: u64) -> String {
 mod tests {
     use super::*;
 
+    const HERE: Region = Region::USUAL;
+
     #[test]
     fn files_have_the_size_the_file_manager_says() {
         let (disk, photo) = if cfg!(windows) {
@@ -156,9 +160,9 @@ mod tests {
         } else {
             ("995 GB", "2.4 MB")
         };
-        assert_eq!(file_size(995_000_000_000), disk);
-        assert_eq!(file_size(2_418_000), photo);
-        assert_eq!(file_size(12), "12 B");
+        assert_eq!(file_size(995_000_000_000, HERE), disk);
+        assert_eq!(file_size(2_418_000, HERE), photo);
+        assert_eq!(file_size(12, HERE), "12 B");
     }
 
     #[test]
@@ -234,23 +238,34 @@ mod tests {
 
     #[test]
     fn bytes_picks_the_right_unit() {
-        assert_eq!(bytes(0), "0 B");
-        assert_eq!(bytes(1023), "1023 B");
-        assert_eq!(bytes(1024), "1 KB");
-        assert_eq!(bytes(1536), "1.5 KB");
-        assert_eq!(bytes(5 * 1024 * 1024), "5 MB");
-        assert_eq!(bytes(570 * 1024 * 1024 * 1024), "570 GB");
-        assert_eq!(bytes(2 * 1024 * 1024 * 1024 * 1024), "2 TB");
-        assert_eq!(bytes(u64::MAX), "16384 PB");
+        assert_eq!(bytes(0, HERE), "0 B");
+        assert_eq!(bytes(1023, HERE), "1023 B");
+        assert_eq!(bytes(1024, HERE), "1 KB");
+        assert_eq!(bytes(1536, HERE), "1.5 KB");
+        assert_eq!(bytes(5 * 1024 * 1024, HERE), "5 MB");
+        assert_eq!(bytes(570 * 1024 * 1024 * 1024, HERE), "570 GB");
+        assert_eq!(bytes(2 * 1024 * 1024 * 1024 * 1024, HERE), "2 TB");
+        assert_eq!(bytes(u64::MAX, HERE), "16384 PB");
+    }
+
+    #[test]
+    fn sizes_have_the_sign_of_the_region() {
+        let german = Region::new(false, ",", ".");
+        assert_eq!(bytes(1536, german), "1,5 KB");
+        assert_eq!(rate(12.0, german), "12 B/s");
     }
 
     #[test]
     fn rate_appends_per_second() {
-        assert_eq!(rate(0.0), "0 B/s");
+        assert_eq!(rate(0.0, HERE), "0 B/s");
         let mega = if cfg!(windows) { 1_048_576.0 } else { 1e6 };
-        assert_eq!(rate(2.5 * mega), "2.5 MB/s", "like the files that are sent");
-        assert_eq!(rate(-1.0), "0 B/s");
-        assert_eq!(rate(f64::NAN), "0 B/s");
+        assert_eq!(
+            rate(2.5 * mega, HERE),
+            "2.5 MB/s",
+            "like the files that are sent"
+        );
+        assert_eq!(rate(-1.0, HERE), "0 B/s");
+        assert_eq!(rate(f64::NAN, HERE), "0 B/s");
     }
 
     #[test]

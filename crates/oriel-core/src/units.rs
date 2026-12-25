@@ -1,5 +1,7 @@
 //! Converting between units.
 
+use crate::region::Region;
+
 /// What a unit measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Measure {
@@ -196,7 +198,7 @@ pub struct Converted {
 }
 
 /// Converts what people type, such as `10 km in miles`, `72 °F` or `5' 11" to cm`.
-pub fn convert(text: &str) -> Option<Converted> {
+pub fn convert(text: &str, region: Region) -> Option<Converted> {
     let text = text.trim();
     // The last word that leads to another unit counts: 3 in in cm.
     let joints = [" in ", " to ", " as ", " into ", "->", "→", "="];
@@ -209,7 +211,7 @@ pub fn convert(text: &str) -> Option<Converted> {
         Some((at, target)) => (&text[..at], Some(target)),
         None => (text, None),
     };
-    let (basic, from) = read(amount)?;
+    let (basic, from) = read(amount, region)?;
     let target = match target {
         Some(target) => target,
         None => find(from.counterpart)?,
@@ -251,20 +253,14 @@ fn find(name: &str) -> Option<&'static Unit> {
 
 /// Reads one amount, or several that belong together, such as `5 ft 11 in`.
 /// Returns how much of the basic unit it is, and the first unit.
-fn read(text: &str) -> Option<(f64, &'static Unit)> {
+fn read(text: &str, region: Region) -> Option<(f64, &'static Unit)> {
     let mut rest = text.trim();
     let mut total: Option<(f64, &Unit)> = None;
     while !rest.is_empty() {
-        let digits = |c: char| c.is_ascii_digit() || ".,".contains(c);
-        let sign = usize::from(rest.starts_with(['-', '−', '+']));
-        let sign = rest.chars().take(sign).map(char::len_utf8).sum::<usize>();
-        let end = rest[sign..].find(|c| !digits(c))? + sign;
-        let number: f64 = rest[sign..end].replace(',', ".").parse().ok()?;
-        let number = if rest.starts_with(['-', '−']) {
-            -number
-        } else {
-            number
-        };
+        let below = rest.strip_prefix(['-', '−']);
+        rest = below.or(rest.strip_prefix('+')).unwrap_or(rest);
+        let (number, end) = region.read(rest)?;
+        let number = if below.is_some() { -number } else { number };
         rest = rest[end..].trim_start();
         let end = end_of_unit(rest);
         let unit = find(&rest[..end])?;
@@ -304,7 +300,8 @@ fn end_of_unit(text: &str) -> usize {
     text.len()
 }
 
-/// Writes a converted number with the digits that are worth reading.
+/// Writes a converted number with the digits that are worth reading. As from
+/// [`calc::show`](crate::calc::show), it has a point.
 pub fn show(value: f64) -> String {
     let size = value.abs();
     let digits = if size >= 1000.0 {
@@ -318,7 +315,7 @@ pub fn show(value: f64) -> String {
     let rounded = (value * scale).round() / scale;
     // Very small amounts would turn into nothing.
     let value = if rounded == 0.0 { value } else { rounded };
-    crate::calc::show(value, true)
+    crate::calc::show(value)
 }
 
 #[cfg(test)]
@@ -326,7 +323,8 @@ mod tests {
     use super::*;
 
     fn check(text: &str, expected: f64, unit: &str) {
-        let converted = convert(text).unwrap_or_else(|| panic!("{text} was not understood"));
+        let converted = convert(text, Region::USUAL);
+        let converted = converted.unwrap_or_else(|| panic!("{text} was not understood"));
         assert_eq!(converted.unit, unit, "{text}");
         let off = (converted.value - expected).abs();
         assert!(off <= expected.abs() * 1e-4, "{text} = {converted:?}");
@@ -344,6 +342,10 @@ mod tests {
         check("1 acre in m2", 4046.86, "m²");
         check("180° in rad", std::f64::consts::PI, "rad");
         check("1,5 kg = g", 1500.0, "g");
+        check("1,500 g in kg", 1.5, "kg");
+        check("12 000 km in mi", 7456.45, "mi");
+        let german = Region::new(false, ",", ".");
+        assert_eq!(convert("1.500 g in kg", german).unwrap().value, 1.5);
     }
 
     #[test]
@@ -360,7 +362,8 @@ mod tests {
         check("5 in", 12.7, "cm");
         check("3 in in mm", 76.2, "mm");
         check("70 kg", 154.324, "lb");
-        assert_eq!(convert("90 min"), None, "that is rather a countdown");
+        let time = convert("90 min", Region::USUAL);
+        assert_eq!(time, None, "that is rather a countdown");
     }
 
     #[test]
@@ -371,7 +374,7 @@ mod tests {
         check("5ft2in to cm", 157.48, "cm");
         check("1 m 80 cm in ft", 5.90551, "ft");
         check("100 ft2 in m2", 9.2903, "m²");
-        assert_eq!(convert("5 ft 11 kg"), None);
+        assert_eq!(convert("5 ft 11 kg", Region::USUAL), None);
     }
 
     #[test]
@@ -389,7 +392,7 @@ mod tests {
             "1.2.3 km",
             "20 c 3 c in f",
         ] {
-            assert_eq!(convert(text), None, "{text}");
+            assert_eq!(convert(text, Region::USUAL), None, "{text}");
         }
     }
 
@@ -409,7 +412,7 @@ mod tests {
     #[test]
     fn results_are_short() {
         assert_eq!(show(6.213_711_922), "6.21");
-        assert_eq!(show(1_609.344), "1,609.3");
+        assert_eq!(show(1_609.344), "1609.3");
         assert_eq!(show(0.001_234_567), "0.00123");
         assert_eq!(show(0.000_000_254), "0.000000254");
         assert_eq!(show(180.34), "180.34");
