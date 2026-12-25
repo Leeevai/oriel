@@ -57,19 +57,22 @@ impl Folders {
     }
 
     /// The folder with the notes: the one that was chosen, or one of its own.
-    /// `~` stands for the home folder.
     pub fn notes(&self, chosen: &str) -> PathBuf {
-        let chosen = chosen.trim();
-        let below = |rest: &str| {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-            PathBuf::from(home.unwrap_or_default()).join(rest)
-        };
-        match chosen.strip_prefix('~') {
-            _ if chosen.is_empty() => self.data.join("notes"),
+        match chosen.trim() {
+            "" => self.data.join("notes"),
+            chosen => Self::expand(chosen),
+        }
+    }
+
+    /// A path that a person wrote, in which `~` stands for the home folder.
+    pub fn expand(path: &str) -> PathBuf {
+        match path.strip_prefix('~') {
             Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
-                below(rest.trim_start_matches(['/', '\\']))
+                let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+                let home = PathBuf::from(home.unwrap_or_default());
+                home.join(rest.trim_start_matches(['/', '\\']))
             }
-            _ => PathBuf::from(chosen),
+            _ => PathBuf::from(path),
         }
     }
 
