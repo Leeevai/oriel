@@ -647,6 +647,16 @@ pub(super) const LOOKS: &[Shot] = &[
         .with(narrow)
         .then(|shell, state, now| section(shell, state, "stats", now)),
     Shot::new("settings-light", 360.0, SETTINGS).with(light),
+    Shot::new("keys-header", 200.0, HOME).then(|shell, state, now| tab(shell, state, 3, now)),
+    Shot::new("keys-home", 200.0, HOME).then(|shell, state, now| tab(shell, state, 14, now)),
+    Shot::new("keys-shelf", 200.0, SHELF).then(|shell, state, now| tab(shell, state, 12, now)),
+    Shot::new("keys-timers", 240.0, TIMERS).then(|shell, state, now| tab(shell, state, 15, now)),
+    Shot::new("keys-calendar", 290.0, CALENDAR)
+        .then(|shell, state, now| tab(shell, state, 14, now)),
+    Shot::new("keys-counters", 240.0, COUNTERS)
+        .then(|shell, state, now| tab(shell, state, 14, now)),
+    Shot::new("keys-settings", 360.0, SETTINGS)
+        .then(|shell, state, now| tab(shell, state, 28, now)),
 ];
 
 pub(super) const GERMAN: &str = "Guten Morgen! Wie war die Überfahrt? Die Laternen \
@@ -779,6 +789,13 @@ fn click(shell: &mut Shell, state: &State, at: (f32, f32), button: Button, now: 
     };
     shell.handle(state, Some(press), now);
     shell.handle(state, Some(Event::Released(button)), now);
+}
+
+/// Goes from one thing to the next with the keyboard.
+fn tab(shell: &mut Shell, state: &State, times: usize, now: f64) {
+    for _ in 0..times {
+        press(shell, state, Key::Tab, now);
+    }
 }
 
 fn press(shell: &mut Shell, state: &State, key: Key, now: f64) {
