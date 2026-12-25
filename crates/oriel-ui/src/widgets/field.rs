@@ -134,6 +134,14 @@ impl Ui<'_> {
         }
     }
 
+    /// Whether letters are typed that nothing waits for. A page with a search field puts
+    /// the cursor there.
+    pub(crate) fn searches(&self) -> bool {
+        let waits = self.memory.editing.is_some() || self.memory.recording.is_some();
+        let blank = matches!(&self.event, Some(Event::Typed(text)) if text.trim().is_empty());
+        self.writes() && !waits && !blank
+    }
+
     /// Puts the cursor into a field, at the end of its text.
     pub fn edit(&mut self, id: impl Hash, text: &str) {
         self.memory.editing = Some(Editing {

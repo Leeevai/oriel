@@ -75,11 +75,11 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     });
 }
 
-/// Puts the cursor into the field if the page was opened to type something. The
-/// Escape key takes the text away before it closes the panel.
+/// Puts the cursor into the field if the page was opened to type something, or if
+/// somebody types. The Escape key takes the text away before it closes the panel.
 fn start(ui: &mut Ui, panel: &mut Panel) {
     let local = &mut panel.local;
-    if std::mem::take(&mut local.starts_search) {
+    if std::mem::take(&mut local.starts_search) || ui.searches() {
         ui.edit(FIELD, &local.launcher_text);
         if let Some(editing) = &mut ui.memory.editing {
             // With a letter in it, someone has begun to type.
@@ -645,6 +645,17 @@ mod tests {
         desk.press(Key::Up);
         desk.press(Key::Enter);
         assert_eq!(desk.launched(), ["/11.app"]);
+    }
+
+    #[test]
+    fn letters_go_on_in_the_field_after_tab() {
+        let mut desk = Desk::new(20);
+        desk.send(Event::Typed("app 1".into()));
+        desk.press(Key::Tab);
+        desk.send(Event::Typed("7".into()));
+        assert_eq!(desk.panel.local.launcher_text, "app 17");
+        desk.press(Key::Enter);
+        assert_eq!(desk.launched(), ["/17.app"]);
     }
 
     #[test]

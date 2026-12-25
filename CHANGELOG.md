@@ -41,11 +41,13 @@ Versioning](https://semver.org/).
 - On Linux, the panel stays away from a film while you work on another screen.
 - What you typed on one page does not hold the panel open any more once the keyboard has
   taken you to another page.
-- The space bar and <kbd>Enter</kbd> go to the field that you type in. After
-  <kbd>Tab</kbd>, they pressed another button, or did nothing. <kbd>Tab</kbd> now goes on
-  from that field.
+- The space bar and <kbd>Enter</kbd> go to the field that you type in. After <kbd>Tab</kbd>,
+  they pressed another button, or did nothing. <kbd>Tab</kbd> now goes on from that field.
 - With an input method, such as those for Chinese and Japanese, the first letters on the
   notes page belong to the note. Before, they started the launcher.
+- What you type on the clipboard page and in the settings searches there, also after a click
+  on something else. Before, it could start the launcher. The launcher itself takes letters
+  after <kbd>Tab</kbd> now.
 
 ## [0.2.2] - 2026-12-25
 

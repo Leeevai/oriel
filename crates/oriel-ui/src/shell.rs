@@ -1011,6 +1011,38 @@ mod tests {
     }
 
     #[test]
+    fn a_page_with_a_search_takes_what_is_typed() {
+        for view in [View::Page(Page::Clipboard), View::Settings] {
+            for shortcut in [false, true] {
+                let mut desk = Desk::new(Settings::default());
+                desk.shell.panel.view = view;
+                desk.shell.open(&desk.state, None, desk.now);
+                if shortcut {
+                    desk.shell.listen_to_launch(&desk.state, desk.now);
+                } else {
+                    desk.shell.listen(&desk.state, desk.now);
+                }
+                desk.wait(1.0);
+                // The cursor is gone after a click beside the field.
+                let body = desk.shell.body(desk.now);
+                desk.click(body.x + body.w / 2.0, body.bottom() - 3.0);
+                assert!(desk.shell.memory.editing.is_none());
+                for typed in [" ", "o", "n"] {
+                    desk.send(Event::Typed(typed.into()));
+                }
+                let local = &desk.shell.panel.local;
+                let found = [&local.clip_search, &local.settings_search].map(|text| &**text);
+                let wanted = if view == View::Settings {
+                    ["", "on"]
+                } else {
+                    ["on", ""]
+                };
+                assert_eq!((desk.shell.view(), found), (view, wanted), "{shortcut}");
+            }
+        }
+    }
+
+    #[test]
     fn typing_after_the_shortcut_finds_apps_on_every_page() {
         let launcher = View::Page(Page::Launcher);
         let views = View::all(&Desk::new(Settings::default()).state);

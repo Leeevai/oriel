@@ -293,12 +293,13 @@ fn group_icon(group: Group) -> Icon {
     }
 }
 
-/// Puts the cursor into the search field when the panel has the keyboard, and
-/// lets Escape end the search.
+/// Puts the cursor into the search field when the panel has the keyboard or somebody
+/// types, and lets Escape end the search.
 fn start_search(ui: &mut Ui, panel: &mut Panel) {
     let id = "clip-search";
     let local = &mut panel.local;
-    if std::mem::take(&mut local.starts_search) && panel.listens {
+    let starts = std::mem::take(&mut local.starts_search) && panel.listens;
+    if starts || ui.searches() {
         ui.edit(id, &local.clip_search);
     }
     let escape = matches!(

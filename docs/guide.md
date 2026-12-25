@@ -185,8 +185,8 @@ the click.
 
 ![The settings](images/settings.webp)
 
-The gear at the top right leads to more than 150 [settings](settings.md). The search finds
-them by what they do. Every change can be seen right away, and one click sets it back.
+The gear at the top right leads to more than 150 [settings](settings.md). Type there to find
+one by what it does. Every change can be seen right away, and one click sets it back.
 
 The twelve themes set colours, borders and glow together. Everything can be changed
 afterwards.

@@ -114,6 +114,9 @@ fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
         }
         _ => {}
     }
+    if ui.searches() {
+        ui.edit(SEARCH, &local.settings_search);
+    }
     let field = Field {
         hint: "Search",
         icon: Some(Icon::MagnifyingGlass),

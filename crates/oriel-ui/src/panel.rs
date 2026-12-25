@@ -310,6 +310,10 @@ impl Panel {
 
     /// The header and the page.
     fn draw_open(&mut self, ui: &mut Ui, state: &State, body: Rect) {
+        if matches!(ui.event, Some(Event::Pressed { .. })) {
+            // Whoever clicks on a page has seen which one it is.
+            self.launches = false;
+        }
         let open = self.place.body(self.open_size(state));
         let (row, _) = self.areas(state, body);
         if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
