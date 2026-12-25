@@ -78,6 +78,21 @@ impl Fade {
         };
         share(at - from + 1, start).min(share(to - at, end))
     }
+
+    /// How visible row `y` is.
+    fn row(&self, y: i32) -> u32 {
+        Self::at(y, self.area.y0, self.area.y1, self.down)
+    }
+
+    fn column(&self, x: i32) -> u32 {
+        Self::at(x, self.area.x0, self.area.x1, self.across)
+    }
+
+    /// Whether it changes anything between two columns of a row. Most of a list is
+    /// far from its edges.
+    fn touches(&self, y: i32, from: i32, to: i32) -> bool {
+        self.row(y).min(self.column(from)).min(self.column(to - 1)) < 255
+    }
 }
 
 /// Draws into a [`Pixmap`] with positions and sizes in logical units.
@@ -663,17 +678,16 @@ impl<'a> Canvas<'a> {
         let cover = cover.part((from - x) as usize..(to - x) as usize);
         let target = &mut self.target.row_mut(y as usize)[from as usize..to as usize];
         let mut faded = take(&mut self.cache.faded);
-        let cover = match fade {
+        let cover = match fade.filter(|fade| fade.touches(y, from, to)) {
             Some(fade) => {
-                let row = Fade::at(y, fade.area.y0, fade.area.y1, fade.down);
+                let row = fade.row(y);
                 faded.clear();
                 faded.extend((from..to).enumerate().map(|(i, x)| {
                     let cover = match cover {
                         Cover::Full(_) => 255,
                         Cover::Mask(mask) => u32::from(mask[i]),
                     };
-                    let column = Fade::at(x, fade.area.x0, fade.area.x1, fade.across);
-                    (cover * row / 255 * column / 255) as u8
+                    (cover * row / 255 * fade.column(x) / 255) as u8
                 }));
                 Cover::Mask(&faded)
             }
@@ -1136,6 +1150,33 @@ mod tests {
         assert!(row[4..16].iter().all(|&alpha| alpha == 255), "{row:?}");
         assert!(row.iter().eq(row.iter().rev()));
         assert_eq!(map.row(0), map.row(10));
+    }
+
+    #[test]
+    fn far_from_edges_that_fade_nothing_is_different() {
+        let area = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let paint = |edges: Edges| {
+            draw(1.0, |canvas| {
+                canvas.fade_edges(area, edges);
+                canvas.rect(area, Color::rgb(20, 40, 60));
+                canvas.rounded(area.inset(1.0), 6.0, RED.faded(0.4));
+                canvas.rounded(
+                    area.inset(2.0),
+                    3.0,
+                    Paint::horizontal(area, &[RED, Color::WHITE]),
+                );
+            })
+        };
+        let plain = paint(Edges::default());
+        let faded = paint(Edges {
+            top: 5.0,
+            bottom: 5.0,
+            ..Edges::default()
+        });
+        for y in 0..20 {
+            let same = plain.row(y) == faded.row(y);
+            assert_eq!(same, (4..16).contains(&y), "row {y}");
+        }
     }
 
     #[test]

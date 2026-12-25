@@ -21,6 +21,8 @@ Versioning](https://semver.org/).
   *1 486,31* now, and it is copied with that comma, too. *Numbers*, another new setting, has
   all of these. You can type them in any way. What could mean two things, such as 1.234,
   means what it does where you live.
+- Long pages, such as the settings and the history of the clipboard, take up to a third less
+  time to draw.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never
