@@ -62,7 +62,7 @@ it has moved a quarter of a unit. That is about three times a second, not 60.
 read while something shows them. When the panel closes, the thread that reads them lets its
 instruments go.
 
-**The system says what happens.** Tracks, positions, files, the battery, the calendar, sleep
+**The system says what happens.** Tracks, positions, files, the charger, the calendar, sleep
 and the lock arrive as notifications, and nothing asks for them in between. Where a player
 only says its position when it changes, Oriel goes on counting by itself.
 

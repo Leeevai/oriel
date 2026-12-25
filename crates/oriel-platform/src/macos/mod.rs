@@ -382,6 +382,12 @@ impl Host for MacHost {
         }
     }
 
+    fn check_battery(&mut self) {
+        if let Some(sampler) = &self.sampler {
+            sampler.check_battery();
+        }
+    }
+
     fn watch_clipboard(&mut self, on: bool) {
         if on && self.clipboard.is_none() {
             self.clipboard = Some(clipboard::Watcher::start(self.proxy()));

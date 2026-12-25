@@ -102,4 +102,6 @@ be in the group `video`. Another program that uses the camera keeps it for itsel
 - Files that are deleted go into the trash of the desktop.
 - Oriel rests while the computer sleeps or its screen is locked, which `logind` and the
   screen saver say.
+- The battery is read every thirty seconds, and at once when UPower says that the charger
+  came or went.
 - The calendar only reads links and files. There is no common calendar on Linux.

@@ -294,6 +294,12 @@ impl Host for LinuxHost {
         }
     }
 
+    fn check_battery(&mut self) {
+        if let Some(sampler) = &self.sampler {
+            sampler.check_battery();
+        }
+    }
+
     fn watch_clipboard(&mut self, on: bool) {
         if on != self.watches_clipboard {
             self.watches_clipboard = on;

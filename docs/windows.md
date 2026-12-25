@@ -85,6 +85,8 @@ switch *Let desktop apps access your camera* on in the privacy settings.
 - *Open at login* is an entry below `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
   The Task Manager can switch it off, and Oriel sees that.
 - Oriel rests while the computer sleeps, its screens are dark, or it is locked.
+- The battery is read every thirty seconds, and at once when Windows says that the charger
+  came or went.
 - The taskbar says when an application takes a whole screen. The panel hides while *Hide in
   full screen* is on, and comes back for a shortcut or the icon.
 - A click elsewhere is seen with raw input, only while the panel is open. Touching the

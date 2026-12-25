@@ -5,6 +5,7 @@ use crate::{
 };
 use oriel_core::stats::{BatteryInfo, CpuSample, DiskInfo, Flow, MemorySample, StatsSnapshot};
 use std::{
+    collections::VecDeque,
     net::{Ipv4Addr, UdpSocket},
     path::Path,
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -15,6 +16,9 @@ use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, S
 
 /// How often the battery is read, in seconds.
 const BATTERY_EVERY: f64 = 30.0;
+/// When it is read again after the charger came or went, in seconds. It may need a moment
+/// to notice.
+const BATTERY_NOTICES: [f64; 3] = [1.0, 3.0, 10.0];
 /// How often somebody looks whether there is one now.
 const BATTERY_SEARCHED_EVERY: f64 = 600.0;
 /// Disks change slowly: they are read every so many measurements.
@@ -25,6 +29,7 @@ const BUSIEST: usize = 10;
 enum Command {
     Stats(Option<Wanted>),
     Battery(bool),
+    CheckBattery,
 }
 
 /// The thread that measures. Dropping it ends the thread.
@@ -50,6 +55,11 @@ impl Sampler {
     pub fn battery(&self, on: bool) {
         self.commands.send(Command::Battery(on)).ok();
     }
+
+    /// Reads the battery now, if it is watched.
+    pub fn check_battery(&self) {
+        self.commands.send(Command::CheckBattery).ok();
+    }
 }
 
 /// What the thread knows.
@@ -61,20 +71,14 @@ struct Loop<'a> {
     cells: Option<Cells>,
     stats_due: Option<Instant>,
     battery_due: Option<Instant>,
+    /// When it is to be read after that, because of the charger.
+    battery_again: VecDeque<Instant>,
     /// What was said about the battery last.
     said: Option<Option<BatteryInfo>>,
 }
 
 fn run(inbox: &Receiver<Command>, proxy: &Proxy) {
-    let mut state = Loop {
-        proxy,
-        wanted: None,
-        meter: None,
-        cells: None,
-        stats_due: None,
-        battery_due: None,
-        said: None,
-    };
+    let mut state = Loop::new(proxy);
     loop {
         let next = [state.stats_due, state.battery_due]
             .into_iter()
@@ -94,12 +98,26 @@ fn run(inbox: &Receiver<Command>, proxy: &Proxy) {
         match command {
             Some(Command::Stats(wanted)) => state.want(wanted),
             Some(Command::Battery(on)) => state.want_battery(on),
-            None => state.tick(),
+            Some(Command::CheckBattery) => state.check_battery(Instant::now()),
+            None => state.tick(Instant::now()),
         }
     }
 }
 
-impl Loop<'_> {
+impl<'a> Loop<'a> {
+    fn new(proxy: &'a Proxy) -> Self {
+        Self {
+            proxy,
+            wanted: None,
+            meter: None,
+            cells: None,
+            stats_due: None,
+            battery_due: None,
+            battery_again: VecDeque::new(),
+            said: None,
+        }
+    }
+
     fn want(&mut self, wanted: Option<Wanted>) {
         let fresh = wanted.is_some() && self.wanted.is_none();
         self.wanted = wanted;
@@ -126,6 +144,7 @@ impl Loop<'_> {
         if !on {
             self.cells = None;
             self.battery_due = None;
+            self.battery_again.clear();
             self.said = None;
             return;
         }
@@ -139,8 +158,16 @@ impl Loop<'_> {
         }
     }
 
-    fn tick(&mut self) {
-        let now = Instant::now();
+    /// The charger came or went.
+    fn check_battery(&mut self, now: Instant) {
+        if self.cells.is_some() {
+            self.battery_due = Some(now);
+            let later = BATTERY_NOTICES.map(|wait| now + Duration::from_secs_f64(wait));
+            self.battery_again = later.into();
+        }
+    }
+
+    fn tick(&mut self, now: Instant) {
         if self.stats_due.is_some_and(|due| due <= now)
             && let (Some(wanted), Some(meter)) = (self.wanted, &mut self.meter)
         {
@@ -159,7 +186,8 @@ impl Loop<'_> {
                 self.proxy.send(Message::Battery(info.clone()));
                 self.said = Some(info);
             }
-            self.battery_due = Some(now + Duration::from_secs_f64(every));
+            let usual = now + Duration::from_secs_f64(every);
+            self.battery_due = Some(self.battery_again.pop_front().unwrap_or(usual));
         }
     }
 }
@@ -348,6 +376,27 @@ mod tests {
         };
         assert!(real.iter().all(|name| counts(name)));
         assert!(!others.iter().any(|name| counts(name)));
+    }
+
+    #[test]
+    fn a_battery_has_time_to_notice_the_charger() {
+        let (proxy, start) = (Proxy::new(|_| {}), Instant::now());
+        let mut state = Loop::new(&proxy);
+        state.check_battery(start);
+        assert_eq!(state.battery_due, None, "nobody wants to know");
+        state.want_battery(true);
+        state.check_battery(start);
+        let mut read = Vec::new();
+        while let Some(due) = state
+            .battery_due
+            .filter(|due| (*due - start).as_secs() < 30)
+        {
+            read.push((due - start).as_secs());
+            state.tick(due);
+        }
+        assert_eq!(read, [0, 1, 3, 10], "and then as seldom as ever");
+        state.want_battery(false);
+        assert_eq!(state.battery_due, None);
     }
 
     #[test]

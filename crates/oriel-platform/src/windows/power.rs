@@ -1,4 +1,5 @@
-//! Following the computer: sleep, the screens, the lock, and what fills a screen.
+//! Following the computer: sleep, the screens, the lock, the charger, and what fills a
+//! screen.
 
 use super::window;
 use crate::{Message, SystemEvent, runtime::Runtime, runtime::with};
@@ -21,10 +22,11 @@ use windows::Win32::{
         Shell::{ABM_NEW, ABM_REMOVE, APPBARDATA, SHAppBarMessage},
         WindowsAndMessaging::{
             DEVICE_NOTIFY_WINDOW_HANDLE, EVENT_SYSTEM_FOREGROUND, GA_ROOT, GWL_STYLE, GetAncestor,
-            GetClassNameW, GetClientRect, GetWindowLongPtrW, IsZoomed, PBT_APMRESUMEAUTOMATIC,
-            PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
-            WS_CAPTION, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
-            WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK, WindowFromPoint,
+            GetClassNameW, GetClientRect, GetWindowLongPtrW, IsZoomed, PBT_APMPOWERSTATUSCHANGE,
+            PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE, WINEVENT_OUTOFCONTEXT,
+            WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT,
+            WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+            WindowFromPoint,
         },
     },
 };
@@ -142,8 +144,12 @@ pub(crate) fn is_dark(event: u32, lparam: LPARAM) -> Option<bool> {
 }
 
 impl Runtime {
-    /// The computer goes to sleep, wakes up, or turns its screens on or off.
+    /// The computer goes to sleep, wakes up, or turns its screens on or off, or the charger
+    /// comes or goes.
     pub(crate) fn power_changed(&mut self, event: u32, dark: Option<bool>) {
+        if event == PBT_APMPOWERSTATUSCHANGE {
+            self.message(Message::System(SystemEvent::Power));
+        }
         self.rest(|rest| match (event, dark) {
             (PBT_APMSUSPEND, _) => rest.asleep = true,
             (PBT_APMRESUMEAUTOMATIC, _) => rest.asleep = false,

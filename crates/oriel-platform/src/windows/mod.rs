@@ -523,6 +523,12 @@ impl Host for WinHost {
         }
     }
 
+    fn check_battery(&mut self) {
+        if let Some(sampler) = &self.sampler {
+            sampler.check_battery();
+        }
+    }
+
     fn watch_clipboard(&mut self, on: bool) {
         self.clipboard.watch(on);
     }

@@ -756,7 +756,7 @@ impl App {
     }
 
     /// Takes in what the computer does by itself.
-    fn system(&mut self, host: &dyn Host, event: SystemEvent) {
+    fn system(&mut self, host: &mut dyn Host, event: SystemEvent) {
         if self.trace {
             eprintln!("oriel: the system says {event:?}");
         }
@@ -768,6 +768,7 @@ impl App {
                 self.counted = host.now();
             }
             SystemEvent::FullScreen(full) => self.fullscreen = full,
+            SystemEvent::Power => host.check_battery(),
         }
     }
 
@@ -1603,6 +1604,10 @@ mod tests {
             self.asked.push(format!("battery {on}"));
         }
 
+        fn check_battery(&mut self) {
+            self.asked.push("check battery".into());
+        }
+
         fn watch_clipboard(&mut self, on: bool) {
             self.asked.push(format!("clipboard {on}"));
         }
@@ -1878,6 +1883,8 @@ mod tests {
         // Another battery begins anew.
         assert!(!says(None));
         assert!(!says(Some(BatteryState::Charging)));
+        app.message(&mut host, Message::System(SystemEvent::Power));
+        assert_eq!(host.asked.last().unwrap(), "check battery");
         fs::remove_dir_all(folder).ok();
     }
 

@@ -1,4 +1,4 @@
-//! Following the computer: sleep, the screen and the lock.
+//! Following the computer: sleep, the screen, the lock and the charger.
 
 use super::{screens, with};
 use crate::{Message, SystemEvent};
@@ -13,11 +13,16 @@ use objc2_app_kit::{
     NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceWillSleepNotification,
 };
+use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource, kCFRunLoopCommonModes};
 use objc2_foundation::{
     NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSNotificationName,
     NSObjectProtocol, NSString, NSTimer,
 };
-use std::ptr::NonNull;
+use objc2_io_kit::IOPSCreateLimitedPowerNotification;
+use std::{
+    ffi::c_void,
+    ptr::{NonNull, null_mut},
+};
 
 /// When windows are looked at again after the system told of a change, in seconds. One
 /// that leaves full screen still has all of the screen for a moment.
@@ -29,11 +34,21 @@ type Token = Retained<ProtocolObject<dyn NSObjectProtocol>>;
 /// What the system is asked to tell. Dropping it stops that.
 pub(crate) struct Observers {
     tokens: Vec<(Retained<NSNotificationCenter>, Token)>,
+    charger: Option<CFRetained<CFRunLoopSource>>,
 }
 
 impl Observers {
     pub fn start() -> Self {
-        let mut observers = Self { tokens: Vec::new() };
+        let mut observers = Self {
+            tokens: Vec::new(),
+            charger: unsafe {
+                IOPSCreateLimitedPowerNotification(Some(charger_changed), null_mut())
+            },
+        };
+        if let Some(run_loop) = CFRunLoop::main() {
+            let modes = unsafe { kCFRunLoopCommonModes };
+            run_loop.add_source(observers.charger.as_deref(), modes);
+        }
         let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
         let rests = unsafe {
             [
@@ -92,7 +107,15 @@ impl Drop for Observers {
             let observer: &AnyObject = token.as_ref();
             unsafe { center.removeObserver(observer) };
         }
+        if let Some(charger) = &self.charger {
+            charger.invalidate();
+        }
     }
+}
+
+/// The charger came or went.
+unsafe extern "C-unwind" fn charger_changed(_context: *mut c_void) {
+    tell(SystemEvent::Power);
 }
 
 fn tell(event: SystemEvent) {

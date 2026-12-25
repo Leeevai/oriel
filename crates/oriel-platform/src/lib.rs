@@ -175,6 +175,8 @@ pub enum SystemEvent {
     Active,
     /// Whether an application has the whole screen the panel is on.
     FullScreen(bool),
+    /// The charger came or went.
+    Power,
 }
 
 /// What to measure, and how often.
@@ -370,6 +372,9 @@ pub trait Host {
     fn watch_stats(&mut self, wanted: Option<Wanted>);
     /// Reports the battery as [`Message::Battery`] when it changes, or stops doing so.
     fn watch_battery(&mut self, on: bool);
+    /// Reads the battery right away, and some times more until it has noticed that the
+    /// charger came or went.
+    fn check_battery(&mut self);
     /// Reports what is copied as [`Message::Clipboard`], or stops doing so.
     fn watch_clipboard(&mut self, on: bool);
     /// Reports what was copied last right away. Not every system says when that happens,

@@ -1,4 +1,4 @@
-//! Whether somebody sits in front of the computer.
+//! Whether somebody sits in front of the computer, and whether it is plugged in.
 
 use crate::{Message, Proxy, SystemEvent};
 use futures_util::{StreamExt, stream::select_all};
@@ -15,8 +15,11 @@ const SCREENS: [&str; 6] = [
     "org.kde.screensaver",
 ];
 
-/// Tells the program when the computer sleeps or is locked, and when it is in use
-/// again.
+/// Who knows about the charger.
+const POWER: &str = "/org/freedesktop/UPower";
+
+/// Tells the program when the computer sleeps or is locked, when it is in use again, and
+/// when the charger comes or goes.
 pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
     let signal = || MatchRule::builder().msg_type(Signal);
     let mut news = Vec::new();
@@ -35,7 +38,12 @@ pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
             .member("PropertiesChanged")
             .path_namespace("/org/freedesktop/login1/session")
             .arg(0, "org.freedesktop.login1.Session");
-        for rule in [sleep.build()?, lock.build()?] {
+        let power = signal()
+            .interface("org.freedesktop.DBus.Properties")
+            .member("PropertiesChanged")
+            .path(POWER)
+            .arg(0, "org.freedesktop.UPower");
+        for rule in [sleep.build()?, lock.build()?, power.build()?] {
             news.push(MessageStream::for_match_rule(rule, system, None).await?);
         }
     }
@@ -55,11 +63,14 @@ pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
             Some("PrepareForSleep") => state.asleep = body.deserialize()?,
             Some("PropertiesChanged") => {
                 let path = header.path().map(|path| path.as_str());
-                if path != Some(own.as_str()) {
+                if path != Some(own.as_str()) && path != Some(POWER) {
                     continue;
                 }
                 let (_, changed, _): (String, HashMap<String, OwnedVariant>, Vec<String>) =
                     body.deserialize()?;
+                if changed.contains_key("OnBattery") {
+                    proxy.send(Message::System(SystemEvent::Power));
+                }
                 if let Some(Variant::Bool(locked)) = changed.get("LockedHint").map(|value| &**value)
                 {
                     state.locked = *locked;

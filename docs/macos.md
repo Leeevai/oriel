@@ -67,7 +67,8 @@ every tenth time.
 - Temperatures come from the sensors of the chip, which are read in turns, since each takes
   a millisecond.
 - How busy the graphics processor and the drives are is in the IO registry.
-- The battery is read every thirty seconds, and only reported when it changed.
+- The battery is read every thirty seconds, and at once when the charger comes or goes. It
+  is only reported when it changed.
 
 When the panel closes, or the computer sleeps or is locked, the thread lets its instruments
 go.
