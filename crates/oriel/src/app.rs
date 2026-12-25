@@ -1223,7 +1223,8 @@ impl App {
     }
 
     /// Takes in what a player says.
-    fn hear(&mut self, host: &mut dyn Host, mut state: MediaState, cover: Option<Arc<Cover>>) {
+    fn hear(&mut self, host: &mut dyn Host, state: MediaState, cover: Option<Arc<Cover>>) {
+        let (mut state, mut cover) = (state, cover);
         if state.app_name.is_empty() && !state.app_id.is_empty() {
             state.app_name = host.app_name(&state.app_id);
         }
@@ -1232,7 +1233,7 @@ impl App {
             state.app_id.to_lowercase() == app || state.app_name.to_lowercase() == app
         });
         if ignored {
-            state = MediaState::unavailable();
+            (state, cover) = (MediaState::unavailable(), None);
         }
         if self.trace {
             let artwork = cover.as_ref().map_or("no".to_owned(), |cover| {
@@ -1770,22 +1771,25 @@ mod tests {
     #[test]
     fn every_song_comes_with_its_own_cover() {
         let (mut app, mut host, folder) = start("cover");
+        app.state.settings.player.ignore_apps = vec!["Loud".into()];
         let cover = |color| {
             let picture = Pixmap::from_pixels(2, 2, vec![color; 4]);
             Cover::new(&picture.to_png(), 2).map(Arc::new)
         };
         let (red, blue) = (cover(0xFFFF_0000), cover(0xFF00_00FF));
         assert!(red.is_some() && red != blue);
-        for (title, cover, shown) in [
-            ("One", &red, &red),
+        for (title, app_id, cover, shown) in [
+            ("One", "player", &red, &red),
             // It is not known yet, so the last one stays for a moment.
-            ("Two", &None, &red),
-            ("Two", &blue, &blue),
-            ("Two", &None, &blue),
+            ("Two", "player", &None, &red),
+            ("Two", "player", &blue, &blue),
+            ("Two", "player", &None, &blue),
+            ("Three", "loud", &red, &None),
         ] {
             let state = MediaState {
                 available: true,
                 playing: true,
+                app_id: app_id.into(),
                 title: title.into(),
                 ..MediaState::default()
             };
