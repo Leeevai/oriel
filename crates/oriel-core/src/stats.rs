@@ -189,7 +189,7 @@ pub struct BatteryInfo {
 pub struct ProcessInfo {
     pub pid: u32,
     pub name: String,
-    /// CPU usage in percent of one core.
+    /// Usage in percent of the whole processor.
     pub cpu: f32,
     /// Resident memory in bytes.
     pub memory: u64,

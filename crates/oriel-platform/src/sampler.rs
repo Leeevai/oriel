@@ -21,7 +21,7 @@ const BATTERY_EVERY: f64 = 30.0;
 /// Disks change slowly: they are read every so many measurements.
 const DISKS_EVERY: u32 = 10;
 /// How many of the busiest processes are reported.
-const BUSIEST: usize = 5;
+const BUSIEST: usize = 10;
 
 enum Command {
     Stats(Option<Wanted>),
@@ -331,6 +331,7 @@ impl Meter {
             .with_exe(UpdateKind::OnlyIfNotSet);
         self.system
             .refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+        let cores = self.system.cpus().len().max(1) as f32;
         let mut all: Vec<ProcessInfo> = self
             .system
             .processes()
@@ -344,7 +345,7 @@ impl Meter {
                 ProcessInfo {
                     pid: process.pid().as_u32(),
                     name: exe.unwrap_or_else(|| process.name().to_string_lossy().into_owned()),
-                    cpu: process.cpu_usage(),
+                    cpu: process.cpu_usage() / cores,
                     memory: process.memory(),
                 }
             })
