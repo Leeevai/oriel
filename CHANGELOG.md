@@ -288,6 +288,8 @@ Versioning](https://semver.org/).
 - On a Mac, Oriel does everything that it does otherwise when it was started through a
   link, such as one in `/usr/local/bin`. Before, that one never knew what plays, and could
   neither translate nor ask for your calendar or the camera.
+- On Linux, *Open at login* starts the right program when you switch it on after an update
+  and before another start of Oriel.
 - The pages about building Oriel name the Rust that it takes, which is 1.95. An older one
   was said to be enough, and was not.
 - When the panel closes, Oriel gives back the memory that only the open one needs. Before,

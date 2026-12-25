@@ -18,7 +18,7 @@ pub(crate) fn is_on() -> bool {
 pub(crate) fn set(on: bool) -> Result<(), String> {
     let file = file().ok_or("there is no home folder")?;
     let done = if on {
-        let program = env::current_exe().map_err(|error| error.to_string())?;
+        let program = crate::program().map_err(|error| error.to_string())?;
         write(&file, &program.to_string_lossy())
     } else {
         fs::remove_file(&file).or_else(|error| match error.kind() {

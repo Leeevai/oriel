@@ -13,7 +13,19 @@ pub fn program() -> io::Result<PathBuf> {
     if cfg!(windows) {
         return Ok(path);
     }
-    path.canonicalize()
+    without_mark(path).canonicalize()
+}
+
+/// Linux marks the path of a program that an update has replaced while it runs. The new one
+/// is at the place of the old one.
+fn without_mark(path: PathBuf) -> PathBuf {
+    let plain = path
+        .to_str()
+        .and_then(|path| path.strip_suffix(" (deleted)"));
+    match plain {
+        Some(plain) if !path.exists() => plain.into(),
+        _ => path,
+    }
 }
 
 /// The folders that belong to the program.
@@ -113,6 +125,19 @@ mod tests {
             let name = folder.to_string_lossy().to_lowercase();
             assert!(name.contains("oriel"), "{name}");
         }
+    }
+
+    #[test]
+    fn a_program_is_found_after_an_update_has_replaced_it() {
+        let folder = std::env::temp_dir();
+        let there = folder.join(format!("oriel-odd-{} (deleted)", std::process::id()));
+        std::fs::write(&there, "").unwrap();
+        assert_eq!(without_mark(there.clone()), there, "that is its name");
+        std::fs::remove_file(&there).unwrap();
+        let gone = PathBuf::from("/opt/oriel/oriel (deleted)");
+        assert_eq!(without_mark(gone), Path::new("/opt/oriel/oriel"));
+        let plain = PathBuf::from("/opt/oriel/oriel");
+        assert_eq!(without_mark(plain.clone()), plain);
     }
 
     #[test]
