@@ -97,7 +97,7 @@ impl Editing {
         known.unwrap_or_else(|| {
             (
                 key,
-                Paragraph::new(ui.canvas.fonts(), text, style, width, scale),
+                Paragraph::new(ui.canvas.fonts(), text, &[], style, width, scale),
             )
         })
     }
@@ -425,7 +425,8 @@ impl Ui<'_> {
             self.canvas
                 .rect(line.shifted(origin.x, origin.y), look.text);
         }
-        self.canvas.paragraph(origin, paragraph, look.text);
+        self.canvas
+            .paragraph(origin, paragraph, |_| Some(look.text));
         let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
         let place = Rect { w: 1.5, ..cursor }.inset_xy(0.0, 1.0);
         let blinks = ((self.now() - editing.touched) / BLINK) as u64;

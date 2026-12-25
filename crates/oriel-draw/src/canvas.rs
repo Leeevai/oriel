@@ -6,7 +6,7 @@ use crate::{
     paint::{Mapping, Shader},
     pixel,
     shape::{Corner, Shadow, Silhouette},
-    text::{Ink, Line},
+    text::{Ink, Spot},
 };
 use std::{mem::take, ops::Range, rc::Rc};
 use zeno::{Cap, Join, Stroke, Style, Transform};
@@ -420,7 +420,7 @@ impl<'a> Canvas<'a> {
         if self.shows(place) {
             for line in &layout.lines {
                 let left = area.x + (area.w - line.width / self.scale) * share;
-                self.line(Point::new(left, top), line, style.color);
+                self.spots(Point::new(left, top), &line.spots, style.color);
             }
         }
         place
@@ -432,20 +432,47 @@ impl<'a> Canvas<'a> {
         Size::new(layout.width / self.scale, layout.height / self.scale)
     }
 
-    /// Draws text that was laid out for editing, starting at `origin`.
-    pub fn paragraph(&mut self, origin: Point, paragraph: &Paragraph, color: Color) {
-        for line in paragraph.lines() {
-            self.line(origin, &line, color);
+    /// Draws text that was laid out for editing, starting at `origin`. `color` says
+    /// which one the character at an offset has, or that it is left out.
+    pub fn paragraph(
+        &mut self,
+        origin: Point,
+        paragraph: &Paragraph,
+        color: impl Fn(usize) -> Option<Color>,
+    ) {
+        for row in paragraph.rows() {
+            // Some letters reach out a little.
+            let area = row.area.shifted(origin.x, origin.y).inset(-3.0);
+            if !self.shows(area) {
+                continue;
+            }
+            let mut alike: (Vec<Spot>, Option<Color>) = (Vec::new(), None);
+            for (offset, spot) in row.spots() {
+                let color = color(offset);
+                if color != alike.1 {
+                    self.alike(origin, &alike);
+                    alike = (Vec::new(), color);
+                }
+                alike.0.push(spot);
+            }
+            self.alike(origin, &alike);
         }
     }
 
-    /// Draws a line of text whose layout starts at `origin`.
-    fn line(&mut self, origin: Point, line: &Line, color: Color) {
+    /// Draws glyphs that have the same colour.
+    fn alike(&mut self, origin: Point, (spots, color): &(Vec<Spot>, Option<Color>)) {
+        if let Some(color) = color {
+            self.spots(origin, spots, *color);
+        }
+    }
+
+    /// Draws glyphs of text whose layout starts at `origin`.
+    fn spots(&mut self, origin: Point, spots: &[Spot], color: Color) {
         let shader = self.shader(color);
         let shift = self.state.shift;
         let left = (origin.x + shift.x) * self.scale;
         let top = (origin.y + shift.y) * self.scale;
-        for spot in &line.spots {
+        for spot in spots {
             let (key, x, y) = spot.place(left, top);
             let Some(glyph) = self.cache.fonts.glyph(key) else {
                 continue;
@@ -687,6 +714,23 @@ mod tests {
             }
         }
         area
+    }
+
+    #[test]
+    fn characters_can_have_their_own_colours() {
+        let style = TextStyle::new(10.0, Color::WHITE);
+        let show = |color: fn(usize) -> Option<Color>| {
+            draw(1.0, |canvas| {
+                let paragraph = Paragraph::new(canvas.fonts(), "II", &[], &style, None, 1.0);
+                canvas.paragraph(Point::new(2.0, 2.0), &paragraph, color);
+            })
+        };
+        let both = show(|_| Some(RED));
+        let second = show(|offset| (offset == 1).then_some(RED));
+        let (both, second) = (drawn(&both), drawn(&second));
+        assert!(second.x0 > both.x0 && second.x1 == both.x1);
+        assert_eq!((second.y0, second.y1), (both.y0, both.y1));
+        assert!(drawn(&show(|_| None)).is_empty());
     }
 
     #[test]

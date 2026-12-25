@@ -2,9 +2,9 @@
 
 use crate::{Color, Picture, Pixmap, Point, Rect, pixel};
 use cosmic_text::{
-    Align as Edge, Attrs, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize, EllipsizeHeightLimit,
-    Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping,
-    SwashCache, SwashContent, SwashImage, Weight, Wrap, fontdb,
+    Align as Edge, Attrs, AttrsList, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize,
+    EllipsizeHeightLimit, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun,
+    Metrics, Shaping, SwashCache, SwashContent, SwashImage, Weight, Wrap, fontdb,
 };
 use std::{
     borrow::Cow,
@@ -413,7 +413,7 @@ impl Fonts {
     }
 
     fn lay_out(&mut self, text: &str, style: &TextStyle, limit: Option<f32>, scale: f32) -> Layout {
-        let buffer = self.shape(text, style, limit, scale);
+        let buffer = self.shape(text, &[], style, limit, scale);
         let mut layout = Layout::default();
         let most = if style.lines == 0 {
             usize::MAX
@@ -437,7 +437,15 @@ impl Fonts {
         layout
     }
 
-    fn shape(&mut self, text: &str, style: &TextStyle, limit: Option<f32>, scale: f32) -> Buffer {
+    /// Shapes text, with the parts in `bold` in that weight. A part is on one line.
+    fn shape(
+        &mut self,
+        text: &str,
+        bold: &[Range<usize>],
+        style: &TextStyle,
+        limit: Option<f32>,
+        scale: f32,
+    ) -> Buffer {
         let size = style.size * scale;
         let mut buffer = Buffer::new_empty(Metrics::new(size, (size * style.leading).round()));
         let last_line = EllipsizeHeightLimit::Lines(style.lines);
@@ -469,6 +477,18 @@ impl Fonts {
             Shaping::Advanced,
             Some(Edge::Left),
         );
+        let heavy = attrs.clone().weight(Weight::BOLD);
+        let starts = starts(&buffer);
+        for part in bold {
+            let index = starts.partition_point(|start| *start <= part.start);
+            let Some(index) = index.checked_sub(1) else {
+                continue;
+            };
+            let (line, start) = (&mut buffer.lines[index], starts[index]);
+            let mut list = AttrsList::new(&attrs);
+            list.add_span(part.start - start..part.end - start, &heavy);
+            line.set_attrs_list(list);
+        }
         buffer.shape_until_scroll(&mut self.system, false);
         buffer
     }
@@ -516,26 +536,50 @@ pub struct Paragraph {
     scale: f32,
 }
 
+/// A row of a [`Paragraph`].
+pub(crate) struct Row<'a> {
+    /// The part of the paragraph that it covers.
+    pub area: Rect,
+    /// Where the line that it belongs to starts in the text.
+    start: usize,
+    run: LayoutRun<'a>,
+}
+
+impl Row<'_> {
+    /// Every glyph, with the offset of the character that it is for.
+    pub fn spots(&self) -> impl Iterator<Item = (usize, Spot)> {
+        let glyphs = self.run.glyphs.iter();
+        glyphs.map(|glyph| (self.start + glyph.start, Spot::new(glyph, self.run.line_y)))
+    }
+}
+
+/// Where each line of a buffer starts in the text.
+fn starts(buffer: &Buffer) -> Vec<usize> {
+    let mut next = 0;
+    let lines = buffer.lines.iter().map(|line| {
+        let start = next;
+        next += line.text().len() + line.ending().as_str().len();
+        start
+    });
+    lines.collect()
+}
+
 impl Paragraph {
-    /// Lays out `text`, wrapped at `width` if there is one.
+    /// Lays out `text`, wrapped at `width` if there is one. The parts in `bold`
+    /// are, and must not go on over the end of a line.
     pub fn new(
         fonts: &mut Fonts,
         text: &str,
+        bold: &[Range<usize>],
         style: &TextStyle,
         width: Option<f32>,
         scale: f32,
     ) -> Self {
         let limit = width.map(|width| width * scale);
-        let buffer = fonts.shape(text, &style.lines(0), limit, scale);
-        let mut starts = Vec::with_capacity(buffer.lines.len());
-        let mut start = 0;
-        for line in &buffer.lines {
-            starts.push(start);
-            start += line.text().len() + line.ending().as_str().len();
-        }
+        let buffer = fonts.shape(text, bold, &style.lines(0), limit, scale);
         Self {
+            starts: starts(&buffer),
             buffer,
-            starts,
             scale,
         }
     }
@@ -588,8 +632,13 @@ impl Paragraph {
         self.buffer.layout_runs().flat_map(row).collect()
     }
 
-    pub(crate) fn lines(&self) -> impl Iterator<Item = Line> {
-        self.buffer.layout_runs().map(|run| Line::new(&run))
+    /// Every row of the text.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = Row<'_>> {
+        self.buffer.layout_runs().map(|run| Row {
+            area: self.to_units(Rect::new(0.0, run.line_top, run.line_w, run.line_height)),
+            start: self.starts[run.line_i],
+            run,
+        })
     }
 
     fn to_cursor(&self, offset: usize) -> Cursor {
@@ -711,7 +760,23 @@ mod tests {
     }
 
     fn paragraph(text: &str, width: Option<f32>) -> Paragraph {
-        Paragraph::new(&mut Fonts::default(), text, &STYLE, width, 2.0)
+        Paragraph::new(&mut Fonts::default(), text, &[], &STYLE, width, 2.0)
+    }
+
+    #[test]
+    fn parts_can_be_bold() {
+        let text = "normal\nthe heading\nnormal";
+        let mut fonts = Fonts::default();
+        let mut width = |bold: &[Range<usize>]| {
+            let paragraph = Paragraph::new(&mut fonts, text, bold, &STYLE, None, 2.0);
+            let ends = [6, 18, 25].map(|end| paragraph.cursor(end).x);
+            assert_eq!(paragraph.offset_at(Point::new(500.0, 14.0)), 18);
+            ends
+        };
+        let heading = 11..18;
+        let (plain, bold) = (width(&[]), width(std::slice::from_ref(&heading)));
+        assert_eq!((plain[0], plain[2]), (bold[0], bold[2]));
+        assert!(plain[1] < bold[1], "{plain:?} {bold:?}");
     }
 
     #[test]
