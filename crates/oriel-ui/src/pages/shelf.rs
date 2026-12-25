@@ -162,7 +162,9 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
         format::file_size(item.size)
     };
     ui.tip(&response, tile, &format!("{}  ·  {details}", item.path));
-    if response.pressed == Some(2) {
+    // One click only takes hold of it, but Enter opens it.
+    let entered = response.clicked && response.focused;
+    if entered || response.pressed == Some(2) {
         panel.actions.push(Action::Open(item.path.clone()));
     }
     if response.pressed.is_some() {
@@ -260,7 +262,7 @@ fn empty(ui: &mut Ui, area: Rect, panel: &Panel) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, bench::Bench};
+    use crate::{Key, Screen, bench::Bench};
     use oriel_core::settings::Settings;
     use oriel_draw::{Point, Size};
 
@@ -300,6 +302,24 @@ mod tests {
             |ui| draw(ui, AREA, &state, &mut panel),
         );
         assert_eq!(panel.actions, [Action::Open("/tmp/a.txt".into())]);
+    }
+
+    #[test]
+    fn enter_opens_the_file_that_tab_went_to() {
+        let (state, mut panel) = with_files(&["a.txt", "b.txt"]);
+        let mut bench = Bench::new(500, 110);
+        // Before them come the place to send them from and the broom.
+        for key in [Key::Tab, Key::Tab, Key::Tab, Key::Enter] {
+            let held = crate::Modifiers::default();
+            bench.send(crate::Event::Key { key, held }, |ui| {
+                draw(ui, AREA, &state, &mut panel)
+            });
+        }
+        assert_eq!(panel.actions, [Action::Open("/tmp/a.txt".into())]);
+        panel.actions.clear();
+        let tile = LEFT + tile_width(2, ROOM) / 2.0;
+        bench.click(tile, 55.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [], "a click only takes hold of it");
     }
 
     #[test]
