@@ -6,6 +6,7 @@ use oriel_core::{format, stats::DiskInfo};
 use oriel_draw::{Align, Color, Rect};
 
 const DISK_ROW: f32 = 22.0;
+const PROCESS_ROW: f32 = 20.0;
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
     let settings = &state.settings.stats;
@@ -14,6 +15,16 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
         .iter()
         .filter_map(|metric| readings::read(*metric, state, ui.look))
         .collect();
+    if settings.processes
+        && state
+            .stats
+            .as_ref()
+            .is_some_and(|stats| !stats.top_processes.is_empty())
+    {
+        let side = area.cut_right((area.w * 0.3).clamp(120.0, 170.0));
+        area.cut_right(16.0);
+        processes(ui, side, state);
+    }
     if let Some(stats) = &state.stats
         && !stats.disks.is_empty()
     {
@@ -103,6 +114,27 @@ fn disks(ui: &mut Ui, area: Rect, disks: &[DiskInfo]) {
     }
 }
 
+/// The apps that use the processor most.
+fn processes(ui: &mut Ui, mut area: Rect, state: &State) {
+    let look = ui.look;
+    let Some(stats) = &state.stats else {
+        return;
+    };
+    ui.text(area.cut_top(15.0), "Busiest", &look.dim(11.0));
+    area.cut_top(2.0);
+    let count = ((area.h / PROCESS_ROW) as usize).min(stats.top_processes.len());
+    for (row, process) in area.rows(count.max(1), 0.0).zip(&stats.top_processes) {
+        let row = Rect::new(row.x, row.y, row.w, PROCESS_ROW.min(row.h));
+        let mut inside = row;
+        let value = format::percent(f64::from(process.cpu));
+        let style = look.text(11.0).digits().align(Align::Right);
+        let width = ui.canvas.measure(&value, &style, 80.0).w + 2.0;
+        ui.text(inside.cut_right(width), &value, &style);
+        inside.cut_right(6.0);
+        ui.text(inside, &process.name, &look.text(11.0));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +167,12 @@ mod tests {
             total: 1000,
             available: 400,
             ..DiskInfo::default()
+        });
+        snapshot.top_processes.push(oriel_core::stats::ProcessInfo {
+            pid: 1,
+            name: "Oriel".into(),
+            cpu: 0.1,
+            memory: 10,
         });
         state.history.push(&snapshot);
         state.stats = Some(snapshot);
