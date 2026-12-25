@@ -91,6 +91,7 @@ pub struct App {
     counters_file: Kept,
     /// What was opened with the launcher.
     uses_file: Kept,
+    shelf_file: Kept,
     /// Whether to say on the error output what happens.
     pub trace: bool,
     /// Where other Oriels ask for something.
@@ -165,6 +166,7 @@ impl App {
             timers_file: Kept::new(folders.data.join("timers.json")),
             counters_file: Kept::new(folders.data.join("counters.json")),
             uses_file: Kept::new(folders.data.join("launcher.json")),
+            shelf_file: Kept::new(folders.data.join("shelf.json")),
             notes_folder: folders.notes(&state.settings.notes.folder),
             notes_save_at: None,
             feeds: Feeds::new(folders.cache.join("calendars")),
@@ -520,11 +522,11 @@ impl App {
             }
             Action::Unshelve(id) => {
                 self.state.shelf.remove(id);
-                self.shelf_changed();
+                self.shelf_changed(host.now());
             }
             Action::ClearShelf => {
                 self.state.shelf.clear();
-                self.shelf_changed();
+                self.shelf_changed(host.now());
             }
             Action::Share(paths) => host.share(&paths),
             Action::Timer(command) => {
@@ -621,8 +623,9 @@ impl App {
             "shelf.limit" => {
                 let limit = self.state.settings.shelf.limit as usize;
                 self.state.shelf.set_max_items(limit);
-                self.shelf_changed();
+                self.shelf_changed(host.now());
             }
+            "shelf.keep" => self.shelf_file.changed(host.now() + SAVE_DELAY),
             "notes.folder" => {
                 // What was typed belongs into the folder it was typed for.
                 self.save_notes(host.now());
@@ -922,11 +925,13 @@ impl App {
                 host.picture_of(path, FILE_SIDE);
             }
         }
-        self.shelf_changed();
+        self.shelf_changed(host.now());
     }
 
-    /// Lets go of the pictures of files that are no longer on the shelf.
-    fn shelf_changed(&mut self) {
+    /// Has the names of the files on the shelf written, and lets go of the pictures of
+    /// those that are no longer there.
+    fn shelf_changed(&mut self, now: f64) {
+        self.shelf_file.changed(now + SAVE_DELAY);
         let items = self.state.shelf.items();
         self.state
             .pictures
@@ -1039,6 +1044,7 @@ impl App {
             self.timers_file.due(),
             self.counters_file.due(),
             self.uses_file.due(),
+            self.shelf_file.due(),
             self.clips_save_at,
             self.notes_save_at,
             self.playing.due().map(at),
@@ -1073,6 +1079,11 @@ impl App {
         });
         self.uses_file.save(now, || {
             serde_json::to_string(&self.state.uses).unwrap_or_default()
+        });
+        self.shelf_file.save(now, || {
+            let mut paths = self.state.shelf.paths();
+            paths.retain(|_| self.state.settings.shelf.keep);
+            serde_json::to_string(&paths).unwrap_or_default()
         });
         if self.clips_save_at.is_some_and(|at| at <= now) {
             self.clips_save_at = None;
@@ -1183,6 +1194,11 @@ impl Handler for App {
         self.state.uses = uses
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        if let Some(text) = self.shelf_file.read() {
+            let mut paths: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
+            paths.retain(|path| fs::exists(path).unwrap_or(false));
+            self.shelve(host, &paths);
+        }
         host.show_tray(self.state.settings.general.tray_icon);
         self.register_shortcuts(host);
         // The list of login items is the system's, and may have been changed there.
@@ -1242,7 +1258,7 @@ impl Handler for App {
             Message::Taken(files) => {
                 if self.state.settings.shelf.clear_after_use {
                     self.state.shelf.remove_paths(&files);
-                    self.shelf_changed();
+                    self.shelf_changed(host.now());
                 }
             }
             Message::Apps(apps) => self.state.set_apps(apps),
@@ -1332,6 +1348,7 @@ mod tests {
     use oriel_draw::{Picture, Point};
     use oriel_platform::{Answer, Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
+    use std::path::Path;
 
     /// A window system that remembers what it was asked.
     #[derive(Default)]
@@ -2060,6 +2077,30 @@ mod tests {
         let id = app.state.shelf.items()[0].id;
         app.perform(&mut host, Action::Unshelve(id));
         assert!(app.state.pictures.is_empty());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn files_stay_on_the_shelf_between_starts() {
+        let (mut app, mut host, folder) = start("stays");
+        let name = |name: &str| folder.join(name).to_string_lossy().into_owned();
+        let (here, gone) = (name("here.txt"), name("gone.txt"));
+        for path in [&here, &gone] {
+            files::write(Path::new(path), "text").unwrap();
+        }
+        app.perform(&mut host, Action::Shelve(vec![here.clone(), gone.clone()]));
+        app.stop(&mut host);
+        fs::remove_file(&gone).unwrap();
+        let again = |folder: &Path| {
+            let (mut app, mut host) = (App::new(Folders::under(folder)), Recorder::default());
+            app.start(&mut host);
+            (app, host)
+        };
+        let (mut app, mut host) = again(&folder);
+        assert_eq!(app.state.shelf.paths(), [here]);
+        app.perform(&mut host, Action::Set("shelf.keep", false.into()));
+        app.stop(&mut host);
+        assert!(again(&folder).0.state.shelf.is_empty());
         fs::remove_dir_all(&folder).ok();
     }
 

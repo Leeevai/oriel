@@ -918,6 +918,8 @@ settings! {
         enabled: bool = true, "Shelf", Kind::Toggle;
         /// The most files to keep. The oldest one makes room for a new one.
         limit: u32 = 50, "Limit", number(1.0, 500.0, 1.0, "");
+        /// Leave the files on the shelf when Oriel or the computer starts again.
+        keep: bool = true, "Keep between starts", Kind::Toggle;
         /// Open the panel when you drag files to it.
         open_on_drag: bool = true, "Open for dragged files", Kind::Toggle;
         /// Take files off the shelf once they were shared or dragged out.

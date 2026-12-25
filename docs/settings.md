@@ -151,6 +151,7 @@ Files you put aside for a while.
 | --- | --- | --- | --- |
 | **Shelf**<br>Keep files on the shelf by dropping them on the panel. | `shelf.enabled` | On | `on`, `off` |
 | **Limit**<br>The most files to keep. The oldest one makes room for a new one. | `shelf.limit` | 50 | 1 to 500 |
+| **Keep between starts**<br>Leave the files on the shelf when Oriel or the computer starts again. | `shelf.keep` | On | `on`, `off` |
 | **Open for dragged files**<br>Open the panel when you drag files to it. | `shelf.open_on_drag` | On | `on`, `off` |
 | **Clear after use**<br>Take files off the shelf once they were shared or dragged out. | `shelf.clear_after_use` | Off | `on`, `off` |
 | **Show the number**<br>Show the number of files beside the closed shape. | `shelf.badge` | On | `on`, `off` |
