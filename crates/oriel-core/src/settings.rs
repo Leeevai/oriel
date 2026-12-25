@@ -510,6 +510,22 @@ choices! {
         First = "first" "The first one",
     }
 
+    /// Where the launcher searches the web.
+    Engine {
+        #[default]
+        Google = "google" "Google",
+        DuckDuckGo = "duckduckgo" "DuckDuckGo",
+        Bing = "bing" "Bing",
+        Brave = "brave" "Brave",
+        Ecosia = "ecosia" "Ecosia",
+        Startpage = "startpage" "Startpage",
+        Qwant = "qwant" "Qwant",
+        Kagi = "kagi" "Kagi",
+        Perplexity = "perplexity" "Perplexity",
+        Wikipedia = "wikipedia" "Wikipedia",
+        None = "none" "Nothing",
+    }
+
     /// The shape of the artwork.
     ArtworkShape {
         #[default]
@@ -817,6 +833,27 @@ settings! {
         clear_after_use: bool = false, "Clear after use", Kind::Toggle;
         /// Show the number of files beside the closed shape.
         badge: bool = true, "Show the number", Kind::Toggle;
+    }
+
+    /// Finding and opening applications, links and everything else by typing.
+    launcher: Launcher, "Launcher", "rocket-launch" {
+        /// Find applications by a few letters of their names.
+        enabled: bool = true, "Launcher", Kind::Toggle;
+        /// Start the launcher when you type while the panel is open.
+        types: bool = true, "Just type", Kind::Toggle;
+        /// Work out calculations such as 80 + 10%, and amounts such as 10 km in miles.
+        calculate: bool = true, "Calculate and convert", Kind::Toggle;
+        /// Where everything else is searched. It opens in your browser.
+        engine: Engine = Engine::default(), "Search the web with", Kind::Choice(Engine::OPTIONS);
+        /// Links with their names, such as Mail mail.example.org. With %s in a link, its name
+        /// starts a search there.
+        bookmarks: Vec<String> = Vec::new(), "Bookmarks", Kind::List;
+        /// Applications that always come first.
+        pinned: Vec<String> = Vec::new(), "Pinned applications", Kind::List;
+        /// How large the icons of applications are.
+        icons: f32 = 40.0, "Size of the icons", number(28.0, 64.0, 2.0, "pt");
+        /// Write the names of applications below their icons.
+        names: bool = true, "Show names", Kind::Toggle;
     }
 
     /// Counting down, counting up, and working in rounds.

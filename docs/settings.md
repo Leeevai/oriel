@@ -147,6 +147,21 @@ Files you put aside for a while.
 | **Clear after use**<br>Take files off the shelf once they were shared or dragged out. | `shelf.clear_after_use` | Off | `on`, `off` |
 | **Show the number**<br>Show the number of files beside the closed shape. | `shelf.badge` | On | `on`, `off` |
 
+## Launcher
+
+Finding and opening applications, links and everything else by typing.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Launcher**<br>Find applications by a few letters of their names. | `launcher.enabled` | On | `on`, `off` |
+| **Just type**<br>Start the launcher when you type while the panel is open. | `launcher.types` | On | `on`, `off` |
+| **Calculate and convert**<br>Work out calculations such as 80 + 10%, and amounts such as 10 km in miles. | `launcher.calculate` | On | `on`, `off` |
+| **Search the web with**<br>Where everything else is searched. It opens in your browser. | `launcher.engine` | Google | `google` (Google), `duckduckgo` (DuckDuckGo), `bing` (Bing), `brave` (Brave), `ecosia` (Ecosia), `startpage` (Startpage), `qwant` (Qwant), `kagi` (Kagi), `perplexity` (Perplexity), `wikipedia` (Wikipedia), `none` (Nothing) |
+| **Bookmarks**<br>Links with their names, such as Mail mail.example.org. With %s in a link, its name starts a search there. | `launcher.bookmarks` | None | names separated by commas |
+| **Pinned applications**<br>Applications that always come first. | `launcher.pinned` | None | names separated by commas |
+| **Size of the icons**<br>How large the icons of applications are. | `launcher.icons` | 40 pt | 28 to 64 pt |
+| **Show names**<br>Write the names of applications below their icons. | `launcher.names` | On | `on`, `off` |
+
 ## Timers
 
 Counting down, counting up, and working in rounds.
