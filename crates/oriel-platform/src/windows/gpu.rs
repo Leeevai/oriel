@@ -1,6 +1,6 @@
 //! How busy the graphics processors are, by the counters of the system.
 
-use super::screens;
+use super::{counters::Counters, screens};
 use oriel_core::stats::GpuSample;
 use std::{cell::RefCell, cmp::Reverse, collections::BTreeMap};
 use windows::{
@@ -12,12 +12,10 @@ use windows::{
     Win32::{
         Foundation::LUID,
         System::Performance::{
-            PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY,
-            PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
-            PdhOpenQueryW,
+            PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PdhGetFormattedCounterArrayW,
         },
     },
-    core::{Owned, PCWSTR, w},
+    core::{PCWSTR, w},
 };
 
 /// There is one of these for each program and each engine that it uses.
@@ -39,26 +37,16 @@ pub(crate) fn read() -> Vec<GpuSample> {
 }
 
 struct Query {
-    query: Owned<PDH_HQUERY>,
-    counters: PDH_HCOUNTER,
+    counters: Counters<1>,
     names: BTreeMap<u64, String>,
 }
 
 impl Query {
     fn open() -> Option<Self> {
-        let (mut query, mut counters) = (PDH_HQUERY::default(), PDH_HCOUNTER::default());
-        unsafe {
-            if PdhOpenQueryW(None, 0, &mut query) != 0 {
-                return None;
-            }
-            let query = Owned::new(query);
-            let added = PdhAddEnglishCounterW(*query, COUNTERS, 0, &mut counters) == 0;
-            added.then(|| Self {
-                query,
-                counters,
-                names: BTreeMap::new(),
-            })
-        }
+        Some(Self {
+            counters: Counters::open([COUNTERS])?,
+            names: BTreeMap::new(),
+        })
     }
 
     fn read(&mut self) -> Vec<GpuSample> {
@@ -79,23 +67,18 @@ impl Query {
     /// For how much of the time since the last reading each program had an engine.
     fn engines(&self) -> Vec<(String, f64)> {
         let (mut size, mut count) = (0, 0);
+        if !self.counters.collect() {
+            return Vec::new();
+        }
+        let [counters] = self.counters.all;
         unsafe {
-            if PdhCollectQueryData(*self.query) != 0 {
-                return Vec::new();
-            }
             // This fails, but it says how much room there has to be. The names are
             // behind the numbers.
-            PdhGetFormattedCounterArrayW(
-                self.counters,
-                PDH_FMT_DOUBLE,
-                &mut size,
-                &mut count,
-                None,
-            );
+            PdhGetFormattedCounterArrayW(counters, PDH_FMT_DOUBLE, &mut size, &mut count, None);
             let room = (size as usize).div_ceil(size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
             let mut items = vec![PDH_FMT_COUNTERVALUE_ITEM_W::default(); room];
             let read = PdhGetFormattedCounterArrayW(
-                self.counters,
+                counters,
                 PDH_FMT_DOUBLE,
                 &mut size,
                 &mut count,

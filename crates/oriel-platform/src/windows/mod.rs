@@ -3,6 +3,7 @@
 mod apps;
 mod clipboard;
 mod com;
+mod counters;
 mod drag;
 mod drop;
 mod events;
