@@ -1,7 +1,7 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Color, Fonts, Paint, Path, Picture, Pixmap, Point, PxRect, Radii, Rect, Shape,
+    Cache, Color, Fonts, Paint, Path, Picture, Pixmap, Point, PxRect, Radii, Rect, Shape, Size,
     TextStyle,
     paint::{Mapping, Shader},
     pixel,
@@ -268,6 +268,12 @@ impl<'a> Canvas<'a> {
             }
         }
         place
+    }
+
+    /// The size of `text` when it may be at most `width` wide.
+    pub fn measure(&mut self, text: &str, style: &TextStyle, width: f32) -> Size {
+        let layout = self.cache.fonts.layout(text, style, width, self.scale);
+        Size::new(layout.width / self.scale, layout.height / self.scale)
     }
 
     /// Draws a line of text whose layout starts at `origin`.
@@ -718,5 +724,26 @@ mod tests {
         };
         assert_eq!((height(1), height(2), height(3)), (10.0, 20.0, 30.0));
         assert!(height(0) > height(3));
+    }
+
+    #[test]
+    fn measuring_matches_drawing() {
+        let style = TextStyle::new(9.0, RED).weight(600);
+        draw(2.0, |canvas| {
+            let place = canvas.text(Rect::new(0.0, 0.0, 200.0, 20.0), "Measured", &style);
+            let size = canvas.measure("Measured", &style, 200.0);
+            assert_eq!(size, place.size());
+            assert!(canvas.measure("Measured twice", &style, 200.0).w > size.w);
+            assert_eq!(canvas.measure("", &style, 200.0).w, 0.0);
+        });
+    }
+
+    #[test]
+    fn digits_can_be_equally_wide() {
+        let style = TextStyle::new(12.0, RED).digits();
+        draw(1.0, |canvas| {
+            let mut width = |text: &str| canvas.measure(text, &style, 500.0).w;
+            assert_eq!(width("1111"), width("8888"));
+        });
     }
 }
