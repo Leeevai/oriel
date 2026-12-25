@@ -8,6 +8,8 @@ const ROW: f32 = 25.0;
 const MARGIN: f32 = 5.0;
 /// How far the shadow reaches.
 const SHADOW: f32 = 32.0;
+/// The least height that is good enough for a long menu.
+const ENOUGH: f32 = 150.0;
 /// After so many seconds, typing begins with another option.
 const PAUSE: f64 = 1.0;
 
@@ -176,13 +178,7 @@ impl Ui<'_> {
         let bounds = bounds.inset(4.0);
         let width = widest.max(menu.anchor.w).min(bounds.w);
         let rows = menu.labels.len() as f32 * ROW;
-        let height = (rows + 2.0 * MARGIN).min(bounds.h);
-        let below = menu.anchor.bottom() + 4.0;
-        let y = if below + height <= bounds.bottom() {
-            below
-        } else {
-            (menu.anchor.y - 4.0 - height).max(bounds.y)
-        };
+        let (y, height) = place(menu.anchor, rows + 2.0 * MARGIN, bounds);
         let x = if menu.icons.is_empty() {
             menu.anchor.right() - width
         } else {
@@ -302,6 +298,23 @@ impl Ui<'_> {
     }
 }
 
+/// The top and the height of a menu that would like to be `wanted` high. It is
+/// below its anchor, or above it if there is more space. A long one can be scrolled,
+/// so that it does not hide what it belongs to.
+fn place(anchor: Rect, wanted: f32, bounds: Rect) -> (f32, f32) {
+    let (above, below) = (anchor.y - 4.0, anchor.bottom() + 4.0);
+    let (over, under) = (above - bounds.y, bounds.bottom() - below);
+    if wanted <= under || (under >= over && under >= ENOUGH) {
+        (below, wanted.min(under))
+    } else if wanted <= over || over >= ENOUGH {
+        let height = wanted.min(over);
+        (above - height, height)
+    } else {
+        let height = wanted.min(bounds.h);
+        (bounds.bottom() - height, height)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,6 +399,19 @@ mod tests {
         bench.send(Event::Scrolled { dx, dy, exact }, &mut page);
         let is_seen = |event: &Event| matches!(event, Event::Key { .. } | Event::Scrolled { .. });
         assert!(!behind.iter().any(is_seen), "{behind:?}");
+    }
+
+    #[test]
+    fn menus_leave_what_they_belong_to_in_sight() {
+        let bounds = Rect::new(0.0, 0.0, 300.0, 400.0);
+        let at = |y| Rect::new(20.0, y, 80.0, 20.0);
+        assert_eq!(place(at(40.0), 100.0, bounds), (64.0, 100.0));
+        assert_eq!(place(at(320.0), 100.0, bounds), (216.0, 100.0), "above");
+        assert_eq!(place(at(40.0), 900.0, bounds), (64.0, 336.0), "scrolls");
+        assert_eq!(place(at(320.0), 900.0, bounds), (0.0, 316.0));
+        // Where neither side is enough, it covers everything.
+        let small = Rect { h: 120.0, ..bounds };
+        assert_eq!(place(at(50.0), 900.0, small), (0.0, 120.0));
     }
 
     #[test]
