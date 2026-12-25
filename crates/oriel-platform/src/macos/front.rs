@@ -10,14 +10,14 @@ use objc2::rc::Retained;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
 };
-use objc2_foundation::NSNotification;
+use objc2_foundation::{NSBundle, NSNotification};
 use oriel_ui::Keyboard;
 
 #[derive(Default)]
 pub(super) struct Front {
     /// The application that was active last, besides this one.
     before: Option<Retained<NSRunningApplication>>,
-    /// Whether that was asked to be active again.
+    /// Whether another one is about to be active, which takes the keyboard from the panel.
     asked: bool,
 }
 
@@ -54,8 +54,13 @@ pub(super) fn changed(notification: &NSNotification) {
             }
             return;
         }
+        // Somebody opened a second one, which only tells this one to open and ends.
+        let own = NSBundle::mainBundle().bundleIdentifier();
+        if own.is_some() && app.bundleIdentifier() == own {
+            host.front.asked = true;
+            return;
+        }
         host.front.before = Some(app);
-        // It took the keyboard from the panel.
         if std::mem::take(&mut host.front.asked) && host.keyboard != Keyboard::Nothing {
             host.window.take_keys(host.keyboard);
         }
