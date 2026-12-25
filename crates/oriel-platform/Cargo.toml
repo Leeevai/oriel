@@ -24,6 +24,7 @@ resvg = { workspace = true }
 rustix = { workspace = true }
 serde = { workspace = true }
 wayland-client = { workspace = true }
+wayland-cursor = { workspace = true }
 wayland-protocols = { workspace = true }
 wayland-protocols-wlr = { workspace = true }
 x11rb = { workspace = true }

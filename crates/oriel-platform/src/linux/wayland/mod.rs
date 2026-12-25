@@ -1,6 +1,7 @@
 //! Wayland, in sessions that have a place for panels, piece by piece.
 
 mod buffers;
+mod cursor;
 mod outside;
 mod panel;
 mod screens;
