@@ -8,6 +8,8 @@ use std::hash::Hash;
 
 /// How long the cursor is shown, and then hidden, in seconds.
 const BLINK: f64 = 0.55;
+/// How far the cursor can stand out at both ends of a line.
+const BESIDE: f32 = 2.0;
 
 /// How a text field looks.
 #[derive(Clone, Copy, Debug)]
@@ -259,15 +261,10 @@ impl Ui<'_> {
 
         self.point_at_text(editing, paragraph, text, origin, response);
         let edited = self.change_text(editing, paragraph, text, field, area);
-        self.clipped(
-            Rect {
-                w: area.w + 2.0,
-                ..area
-            },
-            |ui| {
-                ui.draw_text(editing, &laid_out, origin, !field.fixed);
-            },
-        );
+        // The cursor needs a bit of room at both ends.
+        self.clipped(area.inset_xy(-BESIDE, 0.0), |ui| {
+            ui.draw_text(editing, &laid_out, origin, !field.fixed);
+        });
         editing.laid_out = Some(laid_out);
         edited
     }
@@ -313,8 +310,9 @@ impl Ui<'_> {
         // The text that was laid out, before anything changes it.
         let shown = editing.shown(text);
         let before = editing.editor.cursor();
-        let (mut edited, boxes) = self.scroll(id, area, paragraph.size().h, |ui, whole| {
-            let origin = Point::new(whole.x, whole.y);
+        let wide = area.inset_xy(-BESIDE, 0.0);
+        let (mut edited, boxes) = self.scroll(id, wide, paragraph.size().h, |ui, whole| {
+            let origin = Point::new(whole.x + BESIDE, whole.y);
             ui.point_at_text(editing, paragraph, text, origin, response);
             let edited = ui.change_text(editing, paragraph, text, field, area);
             ui.draw_text(editing, &laid_out, origin, !field.fixed);
@@ -325,7 +323,7 @@ impl Ui<'_> {
             let text = edited.text.as_deref().unwrap_or(text);
             let laid_out = editing.lay_out(self, text, marks, &style, Some(area.w));
             let cursor = editing.cursor(&laid_out.paragraph);
-            self.scroll_to(id, area, cursor.y, cursor.bottom());
+            self.scroll_to(id, wide, cursor.y, cursor.bottom());
             editing.laid_out = Some(laid_out);
         }
         let on_box = boxes.pressed;
@@ -493,7 +491,13 @@ impl Ui<'_> {
             return;
         }
         let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
-        let place = Rect { w: 1.5, ..cursor }.inset_xy(0.0, 1.0);
+        // Before the letter behind it, and not on top of that.
+        let place = Rect {
+            x: cursor.x - 1.0,
+            w: 1.5,
+            ..cursor
+        };
+        let place = place.inset_xy(0.0, 1.0);
         let blinks = ((self.now() - editing.touched) / BLINK) as u64;
         if blinks.is_multiple_of(2) {
             self.canvas.rect(place, look.accent);
