@@ -65,11 +65,45 @@ impl Ramp {
         std::array::from_fn(|i| from[i] + (to[i] - from[i]) * mix)
     }
 
-    fn table(&self) -> Box<[u32; 256]> {
+    fn table(&self) -> Box<[Wide; 256]> {
         Box::new(std::array::from_fn(|i| {
-            u32::from_be_bytes(self.at(i as f32 / 255.0).map(|c| c.round() as u8))
+            Wide::new(self.at(i as f32 / 255.0))
         }))
     }
+}
+
+/// A premultiplied pixel with 8 more bits for every channel.
+///
+/// The extra bits decide how often [`Wide::narrow`] rounds up. Spread over a
+/// fixed pattern, that hides the steps an 8-bit gradient would show.
+#[derive(Clone, Copy)]
+pub(crate) struct Wide([u16; 4]);
+
+impl Wide {
+    fn new(channels: [f32; 4]) -> Self {
+        Self(channels.map(|c| (c * 256.0).round() as u16))
+    }
+
+    /// Rounds to a normal pixel. `noise` is between 0 and 255.
+    fn narrow(self, noise: u16) -> u32 {
+        u32::from_be_bytes(self.0.map(|c| ((c + noise) >> 8) as u8))
+    }
+}
+
+/// An ordered pattern of thresholds from 2 to 254 that repeats every 8 pixels.
+#[inline]
+fn noise(x: i32, y: i32) -> u16 {
+    const PATTERN: [[u8; 8]; 8] = [
+        [0, 32, 8, 40, 2, 34, 10, 42],
+        [48, 16, 56, 24, 50, 18, 58, 26],
+        [12, 44, 4, 36, 14, 46, 6, 38],
+        [60, 28, 52, 20, 62, 30, 54, 22],
+        [3, 35, 11, 43, 1, 33, 9, 41],
+        [51, 19, 59, 27, 49, 17, 57, 25],
+        [15, 47, 7, 39, 13, 45, 5, 37],
+        [63, 31, 55, 23, 61, 29, 53, 21],
+    ];
+    u16::from(PATTERN[(y & 7) as usize][(x & 7) as usize]) * 4 + 2
 }
 
 /// What a shape is filled with.
@@ -137,7 +171,7 @@ impl Mapping {
 pub(crate) enum Shader {
     Solid(u32),
     Linear {
-        table: Box<[u32; 256]>,
+        table: Box<[Wide; 256]>,
         start: f32,
         across: f32,
         down: f32,
@@ -174,11 +208,19 @@ impl Shader {
             } => {
                 let start = start + y as f32 * down + x as f32 * across;
                 for (i, out) in out.iter_mut().enumerate() {
-                    *out = table[(start + i as f32 * across).mul_add(255.0, 0.5) as u8 as usize];
+                    *out = shade(table, start + i as f32 * across, x + i as i32, y);
                 }
             }
         }
     }
+}
+
+/// The colour at `t`, rounded with the pattern of pixel `x`, `y`.
+#[inline]
+fn shade(table: &[Wide; 256], t: f32, x: i32, y: i32) -> u32 {
+    let noise = noise(x, y);
+    let index = t.clamp(0.0, 1.0) * 255.0 + f32::from(noise) / 256.0;
+    table[(index as usize).min(255)].narrow(noise)
 }
 
 #[cfg(test)]
@@ -226,5 +268,25 @@ mod tests {
         let paint = Paint::vertical(area, &[Color::BLACK, Color::WHITE]);
         let greys: Vec<_> = row(paint, 50, 8).iter().map(|p| p & 0xFF).collect();
         assert!(greys.iter().all(|g| (125..=133).contains(g)), "{greys:?}");
+    }
+
+    #[test]
+    fn rounding_follows_a_pattern_without_changing_the_average() {
+        let quarter = Wide::new([255.0, 10.25, 10.25, 10.25]);
+        let pixels: Vec<_> = (0..64)
+            .map(|i| quarter.narrow(noise(i % 8, i / 8)) & 0xFF)
+            .collect();
+        assert_eq!(pixels.iter().filter(|&&p| p == 11).count(), 16);
+        assert_eq!(pixels.iter().filter(|&&p| p == 10).count(), 48);
+    }
+
+    #[test]
+    fn rounding_keeps_solid_colours_solid() {
+        for value in [0.0, 1.0, 128.0, 255.0] {
+            let wide = Wide::new([value; 4]);
+            for i in 0..64 {
+                assert_eq!(wide.narrow(noise(i % 8, i / 8)), value as u32 * 0x0101_0101);
+            }
+        }
     }
 }
