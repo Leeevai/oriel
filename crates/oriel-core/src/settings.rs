@@ -857,6 +857,18 @@ settings! {
         names: bool = true, "Show names", Kind::Toggle;
     }
 
+    /// Notes, which are text files in a folder.
+    notes: Notes, "Notes", "notepad" {
+        /// Write things down on a page.
+        enabled: bool = true, "Notes", Kind::Toggle;
+        /// The folder they are in, such as ~/Documents/Notes. Empty for a folder of Oriel.
+        folder: String = String::new(), "Folder", Kind::Text;
+        /// How large the text is.
+        size: f32 = 13.0, "Size of the text", number(10.0, 22.0, 1.0, "pt");
+        /// Show how many words a note has.
+        words: bool = true, "Count words", Kind::Toggle;
+    }
+
     /// Counting down, counting up, and working in rounds.
     timers: Timers, "Timers", "timer" {
         /// Keep countdowns, a stopwatch and rounds of work on a page.

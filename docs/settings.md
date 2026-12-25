@@ -162,6 +162,17 @@ Finding and opening applications, links and everything else by typing.
 | **Size of the icons**<br>How large the icons of applications are. | `launcher.icons` | 40 pt | 28 to 64 pt |
 | **Show names**<br>Write the names of applications below their icons. | `launcher.names` | On | `on`, `off` |
 
+## Notes
+
+Notes, which are text files in a folder.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Notes**<br>Write things down on a page. | `notes.enabled` | On | `on`, `off` |
+| **Folder**<br>The folder they are in, such as ~/Documents/Notes. Empty for a folder of Oriel. | `notes.folder` | None | text |
+| **Size of the text**<br>How large the text is. | `notes.size` | 13 pt | 10 to 22 pt |
+| **Count words**<br>Show how many words a note has. | `notes.words` | On | `on`, `off` |
+
 ## Timers
 
 Counting down, counting up, and working in rounds.
