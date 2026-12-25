@@ -5,8 +5,9 @@ mod present;
 mod screens;
 mod window;
 
-use crate::{Display, Handler, Host};
+use crate::{Display, Handler, Host, Message, Proxy};
 use block2::RcBlock;
+use dispatch2::DispatchQueue;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
     runtime::ProtocolObject,
@@ -15,7 +16,12 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationD
 use objc2_foundation::{NSObjectProtocol, NSTimer};
 use objc2_quartz_core::CADisplayLink;
 use oriel_draw::{Pixmap, PxRect, Rect};
-use std::{cell::RefCell, ptr::NonNull, time::Instant};
+use std::{
+    cell::RefCell,
+    ptr::NonNull,
+    sync::mpsc::{Receiver, channel},
+    time::Instant,
+};
 
 /// The program and the window system together, on the main thread.
 struct Runtime {
@@ -67,6 +73,13 @@ impl Runtime {
 
     fn wake(&mut self) {
         self.handler.wake(&mut self.host);
+    }
+
+    /// Hands over what other threads sent.
+    fn deliver(&mut self) {
+        while let Ok(message) = self.host.inbox.try_recv() {
+            self.handler.message(&mut self.host, message);
+        }
     }
 }
 
@@ -140,10 +153,18 @@ struct MacHost {
     placed: Option<(usize, Rect)>,
     timer: Option<Retained<NSTimer>>,
     link: Option<Retained<CADisplayLink>>,
+    proxy: Proxy,
+    inbox: Receiver<Message>,
 }
 
 impl MacHost {
     fn new(mtm: MainThreadMarker) -> Self {
+        let (sender, inbox) = channel();
+        let proxy = Proxy::new(move |message| {
+            if sender.send(message).is_ok() {
+                DispatchQueue::main().exec_async(|| with(Runtime::deliver));
+            }
+        });
         Self {
             mtm,
             started: Instant::now(),
@@ -152,6 +173,8 @@ impl MacHost {
             placed: None,
             timer: None,
             link: None,
+            proxy,
+            inbox,
         }
     }
 
@@ -220,6 +243,10 @@ impl Host for MacHost {
         // The system may group this with other work, to wake up less often.
         timer.setTolerance((wait * 0.1).clamp(0.001, 0.25));
         self.timer = Some(timer);
+    }
+
+    fn proxy(&self) -> Proxy {
+        self.proxy.clone()
     }
 
     fn quit(&mut self) {

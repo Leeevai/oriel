@@ -2,7 +2,7 @@
 
 use oriel_core::settings::Settings;
 use oriel_draw::{Pixmap, Size};
-use oriel_platform::{Display, Event, Folders, Handler, Host};
+use oriel_platform::{Display, Event, Folders, Handler, Host, Message};
 use oriel_ui::{Action, Screen, Shell, State};
 use std::{
     fs, io,
@@ -119,6 +119,14 @@ impl Handler for App {
 
     fn event(&mut self, host: &mut dyn Host, event: Event) {
         self.shell.handle(&self.state, Some(event), host.now());
+        self.flush(host);
+    }
+
+    fn message(&mut self, host: &mut dyn Host, message: Message) {
+        match message {
+            Message::Note(_) => {}
+        }
+        self.shell.handle(&self.state, None, host.now());
         self.flush(host);
     }
 

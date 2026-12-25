@@ -16,6 +16,7 @@ pub use oriel_ui::{Event, Pointer, Screen};
 pub use paths::Folders;
 
 use oriel_draw::{Pixmap, PxRect, Rect};
+use std::sync::Arc;
 
 /// A screen, as the system describes it.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,12 +29,41 @@ pub struct Display {
     pub main: bool,
 }
 
+/// Something that happened on another thread, told on the main thread.
+#[derive(Debug)]
+pub enum Message {
+    /// Something the program sends itself.
+    Note(String),
+}
+
+/// Sends messages to the main thread from anywhere.
+#[derive(Clone)]
+pub struct Proxy {
+    send: Arc<dyn Fn(Message) + Send + Sync>,
+}
+
+impl Proxy {
+    /// A proxy that hands every message to `send`.
+    pub fn new(send: impl Fn(Message) + Send + Sync + 'static) -> Self {
+        Self {
+            send: Arc::new(send),
+        }
+    }
+
+    /// Sends a message. It arrives at [`Handler::message`] a moment later.
+    pub fn send(&self, message: Message) {
+        (self.send)(message);
+    }
+}
+
 /// The program, as the window system sees it. Everything runs on the main thread.
 pub trait Handler: 'static {
     /// The window exists now.
     fn start(&mut self, host: &mut dyn Host);
     /// Something happened to the window.
     fn event(&mut self, host: &mut dyn Host, event: Event);
+    /// Another thread sent something.
+    fn message(&mut self, host: &mut dyn Host, message: Message);
     /// The time asked for with [`Host::wake_at`] has come, or a frame is due.
     fn wake(&mut self, host: &mut dyn Host);
     /// Screens were added, removed or changed.
@@ -54,6 +84,8 @@ pub trait Host {
     fn present(&mut self, pixels: &Pixmap, changed: &[PxRect]);
     /// Asks for [`Handler::wake`] at a time, or never. The last call counts.
     fn wake_at(&mut self, time: Option<f64>);
+    /// A way for other threads to reach the main thread.
+    fn proxy(&self) -> Proxy;
     /// Ends the program.
     fn quit(&mut self);
 }
