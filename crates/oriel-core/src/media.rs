@@ -143,7 +143,9 @@ impl<A: PartialEq> NowPlaying<A> {
         let new_artwork = match artwork {
             Some(new) => {
                 let differs = self.artwork.as_ref() != Some(&new);
-                self.artwork = Some(new);
+                if differs {
+                    self.artwork = Some(new);
+                }
                 self.borrowed = None;
                 differs
             }
@@ -188,6 +190,7 @@ impl<A: PartialEq> NowPlaying<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     fn playing() -> MediaState {
         MediaState {
@@ -360,6 +363,19 @@ mod tests {
         assert!(changes.any && !changes.track && !changes.artwork);
         assert_eq!((playing.artwork(), playing.due()), (Some(&"1"), None));
         assert_eq!(playing.report(paused, Some("1"), 600), Changes::default());
+    }
+
+    #[test]
+    fn the_next_track_of_an_album_changes_no_artwork() {
+        let mut playing = NowPlaying::default();
+        let (first, same) = (Arc::new("1"), Arc::new("1"));
+        playing.report(song("One"), Some(first.clone()), 0);
+        playing.report(song("Two"), None, 10_000);
+        let changes = playing.report(song("Two"), Some(same), 10_200);
+        assert!(!changes.artwork);
+        let shown = playing.artwork().unwrap();
+        assert!(Arc::ptr_eq(shown, &first), "nothing has to change");
+        assert_eq!(playing.due(), None);
     }
 
     #[test]
