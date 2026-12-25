@@ -11,6 +11,9 @@ rm -rf "$work"
 mkdir -p "$work" target/dist
 cargo build --release --locked -p oriel
 
+# Whatever cannot even say its version is not worth shipping.
+test "$(target/release/oriel version)" = "Oriel $version"
+
 name="oriel-$version-linux-$machine"
 mkdir "$work/$name"
 cp target/release/oriel LICENSE README.md \

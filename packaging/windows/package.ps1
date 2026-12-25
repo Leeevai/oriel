@@ -9,6 +9,9 @@ $target = if ($machine -eq "arm64") { "aarch64-pc-windows-msvc" } else { "x86_64
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
 cargo build --release --locked --target $target -p oriel
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+# Whatever cannot even say its version is not worth shipping.
+$said = (& "target/$target/release/oriel.exe" version | Out-String).Trim()
+if ($said -ne "Oriel $version") { throw "It says that it is '$said'" }
 
 $name = "Oriel-$version-windows-$machine"
 $folder = "target/package/$name"

@@ -44,6 +44,8 @@ cp packaging/macos/oriel.icns "$app/Contents/Resources/"
 sed "s/VERSION/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 codesign --force --sign "${ORIEL_IDENTITY:--}" "$app"
 codesign --verify --deep --strict "$app"
+# Whatever cannot even say its version is not worth shipping.
+test "$("$app/Contents/MacOS/oriel" version)" = "Oriel $version"
 echo "$app"
 
 [ "${1:-}" = quick ] && exit
