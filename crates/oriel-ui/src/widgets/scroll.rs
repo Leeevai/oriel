@@ -18,6 +18,13 @@ pub(crate) struct Scroll {
     grab: Option<f32>,
 }
 
+/// Which way content goes on.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Down,
+    Across,
+}
+
 impl Ui<'_> {
     /// Shows content that is `height` high and can be scrolled if that is more
     /// than `area` has room for. `content` gets the area of all of it, most of
@@ -29,8 +36,33 @@ impl Ui<'_> {
         height: f32,
         content: impl FnOnce(&mut Self, Rect) -> R,
     ) -> R {
-        let id = Id::new(id);
-        let furthest = (height - area.h).max(0.0);
+        self.scroll_along(Way::Down, Id::new(id), area, height, content)
+    }
+
+    /// The same for content that is `width` wide and goes from left to right.
+    pub fn scroll_across<R>(
+        &mut self,
+        id: impl Hash,
+        area: Rect,
+        width: f32,
+        content: impl FnOnce(&mut Self, Rect) -> R,
+    ) -> R {
+        self.scroll_along(Way::Across, Id::new(id), area, width, content)
+    }
+
+    fn scroll_along<R>(
+        &mut self,
+        way: Way,
+        id: Id,
+        area: Rect,
+        length: f32,
+        content: impl FnOnce(&mut Self, Rect) -> R,
+    ) -> R {
+        let room = match way {
+            Way::Down => area.h,
+            Way::Across => area.w,
+        };
+        let furthest = (length - room).max(0.0);
         let mut scroll = self.memory.scrolls.get(&id).copied().unwrap_or_default();
         scroll.target = scroll.target.clamp(0.0, furthest);
         if self.is_painting() {
@@ -49,14 +81,30 @@ impl Ui<'_> {
 
         let scale = self.canvas.scale();
         let offset = (scroll.offset * scale).round() / scale;
-        let whole = Rect::new(area.x, area.y - offset, area.w, height.max(area.h));
+        let (before, after) = (
+            scroll.offset.min(12.0),
+            (furthest - scroll.offset).min(12.0),
+        );
+        let (whole, edges) = match way {
+            Way::Down => (
+                Rect::new(area.x, area.y - offset, area.w, length.max(room)),
+                Edges {
+                    top: before,
+                    bottom: after,
+                    ..Edges::default()
+                },
+            ),
+            Way::Across => (
+                Rect::new(area.x - offset, area.y, length.max(room), area.h),
+                Edges {
+                    left: before,
+                    right: after,
+                    ..Edges::default()
+                },
+            ),
+        };
         let result = self.clipped(area, |ui| {
             if furthest > 0.0 {
-                let edges = Edges {
-                    top: scroll.offset.min(12.0),
-                    bottom: (furthest - scroll.offset).min(12.0),
-                    ..Edges::default()
-                };
                 ui.canvas.fade_edges(area, edges);
             }
             content(ui, whole)
@@ -69,12 +117,20 @@ impl Ui<'_> {
             .memory
             .pointer
             .is_some_and(|pointer| area.contains(pointer));
-        if let Some(Event::Scrolled { dy, exact, .. }) = self.event
+        if let Some(Event::Scrolled { dx, dy, exact }) = self.event
             && pointed
             && furthest > 0.0
         {
-            let to = (scroll.target - dy).clamp(0.0, furthest);
-            if to != scroll.target {
+            let by = match way {
+                Way::Down => dy,
+                // A wheel only goes up and down.
+                Way::Across if dx.abs() > dy.abs() => dx,
+                Way::Across => dy,
+            };
+            let to = (scroll.target - by).clamp(0.0, furthest);
+            // What is left of a swipe after the end was reached is not for the pages.
+            let coasts = way == Way::Across && self.now() - scroll.moved < 0.3;
+            if to != scroll.target || coasts {
                 scroll.target = to;
                 if exact {
                     scroll.offset = to;
@@ -84,8 +140,8 @@ impl Ui<'_> {
                 self.redraw(area);
             }
         }
-        if furthest > 0.0 {
-            self.scroll_bar(id, area, height, &mut scroll);
+        if furthest > 0.0 && way == Way::Down {
+            self.scroll_bar(id, area, length, &mut scroll);
         }
         self.memory.scrolls.insert(id, scroll);
         result
@@ -151,6 +207,31 @@ mod tests {
 
     fn turn(dy: f32, exact: bool) -> Event {
         Event::Scrolled { dx: 0.0, dy, exact }
+    }
+
+    #[test]
+    fn a_wheel_moves_content_that_goes_across() {
+        let mut bench = Bench::new(50, 40);
+        let row = |ui: &mut Ui| ui.scroll_across("row", AREA, 80.0, |_, whole| whole.x);
+        bench.send(Event::Moved(Point::new(20.0, 20.0)), row);
+        bench.send(turn(-12.0, true), row);
+        assert_eq!(bench.paint(row), -12.0);
+        let side = Event::Scrolled {
+            dx: -100.0,
+            dy: 3.0,
+            exact: true,
+        };
+        bench.send(side.clone(), row);
+        assert_eq!(bench.paint(row), -30.0, "it stops at the end");
+        let left = |bench: &mut Bench| {
+            bench.send(side.clone(), |ui| {
+                row(ui);
+                ui.event.is_some()
+            })
+        };
+        assert!(!left(&mut bench), "the swipe is still going on");
+        bench.now += 1.0;
+        assert!(left(&mut bench), "a new one may turn the page");
     }
 
     #[test]
