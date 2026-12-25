@@ -499,6 +499,7 @@ choices! {
         Home = "home" "Home",
         Shelf = "shelf" "Shelf",
         Clipboard = "clipboard" "Clipboard",
+        Launcher = "launcher" "Launcher",
         Stats = "stats" "Stats",
         Timers = "timers" "Timers",
     }

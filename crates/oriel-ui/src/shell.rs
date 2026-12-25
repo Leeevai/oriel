@@ -168,6 +168,8 @@ impl Shell {
         self.memory.close_all();
         self.panel.listens = false;
         self.panel.local.clip_row = None;
+        self.panel.local.launcher_text.clear();
+        self.panel.local.launcher_at = None;
         self.panel.presence.close();
         self.handle(state, None, now);
     }

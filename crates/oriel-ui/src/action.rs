@@ -45,4 +45,10 @@ pub enum Action {
     Share(Vec<String>),
     /// Start, pause or change a timer.
     Timer(timers::Command),
+    /// Open an application, by its path.
+    Launch(String),
+    /// Find out what the icon of an application looks like.
+    Icon(String),
+    /// Close the panel.
+    Close,
 }

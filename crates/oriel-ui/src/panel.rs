@@ -89,7 +89,8 @@ impl Panel {
 
     fn open_size(&self, state: &State) -> Size {
         let width = state.settings.panel.width.max(self.place.idle.w);
-        let content = pages::height(self.view, state) + state.settings.appearance.padding;
+        let page = pages::height(self.view, state, &self.local);
+        let content = page + state.settings.appearance.padding;
         Size {
             w: width,
             h: self.header_height() + content,

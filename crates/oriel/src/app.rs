@@ -43,6 +43,8 @@ struct Watching {
     battery: bool,
     clipboard: bool,
     clicks: bool,
+    /// The applications are not watched, but looked for when the launcher opens.
+    apps: bool,
 }
 
 pub struct App {
@@ -54,6 +56,8 @@ pub struct App {
     folders: Folders,
     settings_file: Kept,
     timers_file: Kept,
+    /// What was opened with the launcher.
+    uses_file: Kept,
     /// Whether to say on the error output what happens.
     pub trace: bool,
     playing: NowPlaying,
@@ -99,6 +103,7 @@ impl App {
             display: 0,
             settings_file,
             timers_file: Kept::new(folders.data.join("timers.json")),
+            uses_file: Kept::new(folders.data.join("launcher.json")),
             folders,
             trace: false,
             playing: NowPlaying::default(),
@@ -138,6 +143,9 @@ impl App {
         self.display = index;
         self.state.screens = displays.iter().map(|d| d.name.clone()).collect();
         if let Some(display) = displays.get(index) {
+            if display.screen.scale != self.state.screen.scale {
+                self.state.icons.clear();
+            }
             self.state.screen = display.screen;
         }
     }
@@ -171,6 +179,10 @@ impl App {
                 host.hide();
             } else {
                 host.present(self.display, window, &self.pixels, &changed);
+            }
+            // What came into sight may need something, such as an icon.
+            for action in self.shell.take_actions() {
+                self.perform(host, action);
             }
         }
         host.show_pointer(self.shell.pointer());
@@ -207,6 +219,7 @@ impl App {
             battery: awake && (settings.panel.show_battery || settings.stats.enabled),
             clipboard: awake && settings.clipboard.enabled,
             clicks: self.shell.is_open(),
+            apps: self.shell.is_open() && view == View::Page(Page::Launcher),
         };
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
@@ -219,6 +232,9 @@ impl App {
         }
         if wanted.clicks != self.watching.clicks {
             host.watch_clicks(wanted.clicks);
+        }
+        if wanted.apps && !self.watching.apps {
+            host.find_apps();
         }
         self.watching = wanted;
     }
@@ -304,6 +320,20 @@ impl App {
                 self.state.timers.obey(command, self.state.unix, &plan);
                 self.timers_file.changed(host.now() + SAVE_DELAY);
             }
+            Action::Launch(path) => {
+                self.state.uses.count(&path, self.state.unix);
+                self.uses_file.changed(host.now() + SAVE_DELAY);
+                host.open(&path);
+                self.shell.close(&self.state, host.now());
+            }
+            Action::Icon(path) => {
+                // Until the answer comes, nobody has to ask again.
+                if self.state.icons.insert(path.clone(), None).is_none() {
+                    let side = self.state.settings.launcher.icons * self.state.screen.scale;
+                    host.picture_of(&path, side.ceil() as usize);
+                }
+            }
+            Action::Close => self.shell.close(&self.state, host.now()),
             Action::Drag(paths) => host.drag(&paths),
             Action::Tap => {
                 if self.state.settings.general.haptics {
@@ -332,6 +362,8 @@ impl App {
                 self.state.clips.set_max_entries(limit);
                 self.clips_changed(host);
             }
+            // They are asked for again in the new size.
+            "launcher.icons" => self.state.icons.clear(),
             "general.tray_icon" => host.show_tray(self.state.settings.general.tray_icon),
             key if key.starts_with("shortcuts.") => self.register_shortcuts(host),
             "general.launch_at_login" => {
@@ -564,6 +596,7 @@ impl App {
             self.shell.next_wake(),
             self.settings_file.due(),
             self.timers_file.due(),
+            self.uses_file.due(),
             self.clips_save_at,
             self.playing.due().map(at),
             self.state.timers.next_end(&plan).map(at),
@@ -576,6 +609,9 @@ impl App {
             .save(now, || self.state.settings.to_json());
         self.timers_file.save(now, || {
             serde_json::to_string(&self.state.timers).unwrap_or_default()
+        });
+        self.uses_file.save(now, || {
+            serde_json::to_string(&self.state.uses).unwrap_or_default()
         });
         if self.clips_save_at.is_some_and(|at| at <= now) {
             self.clips_save_at = None;
@@ -668,6 +704,10 @@ impl Handler for App {
         // What ended while Oriel did not run is shown, but it is too late to ring.
         let plan = Plan::new(&self.state.settings.timers);
         self.state.timers.tick(self.state.unix, &plan);
+        let uses = self.uses_file.read();
+        self.state.uses = uses
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
         host.show_tray(self.state.settings.general.tray_icon);
         self.register_shortcuts(host);
         // The list of login items is the system's, and may have been changed there.
@@ -703,6 +743,9 @@ impl Handler for App {
                 self.state.cover = cover;
             }
             Message::FilePicture { path, picture } => {
+                if let Some(icon) = self.state.icons.get_mut(&path) {
+                    icon.clone_from(&picture);
+                }
                 let on_shelf = self
                     .state
                     .shelf

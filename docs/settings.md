@@ -65,7 +65,7 @@ Where the panel is, how large it is and when it opens.
 | **Closing delay**<br>How long the panel stays open after the pointer left it. | `panel.close_delay` | 350 ms | 0 to 3000 ms |
 | **Hide when idle**<br>Hide the closed shape while there is nothing to show in it. | `panel.hide_idle` | Off | `on`, `off` |
 | **Hide in full screen**<br>Stay out of the way of apps that fill the screen. | `panel.hide_fullscreen` | On | `on`, `off` |
-| **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Stats, Timers | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `stats` (Stats), `timers` (Timers) |
+| **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Stats, Timers | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `stats` (Stats), `timers` (Timers) |
 | **Opens with**<br>The page the panel opens with. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
 | **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
 | **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |

@@ -25,6 +25,7 @@ impl View {
             Page::Home => true,
             Page::Shelf => settings.shelf.enabled,
             Page::Clipboard => settings.clipboard.enabled,
+            Page::Launcher => settings.launcher.enabled,
             Page::Stats => settings.stats.enabled,
             Page::Timers => settings.timers.enabled,
         });
@@ -37,6 +38,7 @@ impl View {
             Self::Page(Page::Home) => Icon::House,
             Self::Page(Page::Shelf) => Icon::Tray,
             Self::Page(Page::Clipboard) => Icon::Clipboard,
+            Self::Page(Page::Launcher) => Icon::RocketLaunch,
             Self::Page(Page::Stats) => Icon::ChartBar,
             Self::Page(Page::Timers) => Icon::Timer,
             Self::Settings => Icon::GearSix,
