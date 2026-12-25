@@ -2,7 +2,7 @@
 
 use super::{Local, files, nothing};
 use crate::{
-    Action, Event, Id, Key, Modifiers, Pointer, State, Ui, View,
+    Action, Button, Event, Id, Key, Modifiers, Pointer, State, Ui, View,
     panel::Panel,
     ui::EVERYWHERE,
     widgets::{Field, Tone},
@@ -13,7 +13,7 @@ use oriel_core::{
     kind::{Group, Kind, link_parts},
     settings::Page,
 };
-use oriel_draw::{Align, Color, Icon, Rect, Shape};
+use oriel_draw::{Align, Color, Icon, Point, Rect, Shape};
 use std::rc::Rc;
 
 const SEARCH: &str = "clip-search";
@@ -31,6 +31,58 @@ const APART: f32 = 13.0;
 const LEAST_FIELD: f32 = 130.0;
 /// A row with less room does not say where something was copied.
 const NARROW: f32 = 300.0;
+
+/// The row that the keys act on. It is the one that is lit.
+#[derive(Default)]
+pub(crate) struct Choice {
+    row: Option<usize>,
+    /// Whether the pointer went there last, and not the keyboard.
+    by_pointer: bool,
+    pointer: Option<Point>,
+    /// Where the light was drawn last, in rows from the top.
+    light: f32,
+}
+
+impl Choice {
+    pub fn forget(&mut self) {
+        (self.row, self.by_pointer) = (None, false);
+    }
+
+    fn go_to(&mut self, row: usize) {
+        (self.row, self.by_pointer) = (Some(row), false);
+    }
+
+    /// The row that is lit. While somebody writes in the search field, that is the first
+    /// one, which Enter takes.
+    fn lit(&self, ui: &Ui) -> Option<usize> {
+        self.row.or(ui.is_editing(SEARCH).then_some(0))
+    }
+
+    /// Follows the pointer once it moves over the rows. One that only lies there is no
+    /// reason to leave what the keyboard went to.
+    fn follow(&mut self, ui: &Ui, area: Rect, full: Rect) {
+        let on = ui.memory.pointer.filter(|at| area.contains(*at));
+        let moves = match ui.event {
+            // The first time, it only says where it was when the page came.
+            Some(Event::Moved(at)) => self.pointer.replace(at).is_some_and(|before| before != at),
+            // With the other button, the row stays lit below its menu. A click with the first
+            // one is for the row as it is, without buttons that nobody has seen yet.
+            Some(
+                Event::Scrolled { .. }
+                | Event::Pressed {
+                    button: Button::Secondary,
+                    ..
+                },
+            ) => true,
+            _ => false,
+        };
+        self.by_pointer |= moves && on.is_some();
+        if self.by_pointer && !ui.covered {
+            let row = on.map(|at| ((at.y - full.y) / ROW) as usize);
+            self.row = row.filter(|row| (*row as f32 + 0.5) * ROW < full.h);
+        }
+    }
+}
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let query = panel.local.clip_search.trim().to_string();
@@ -50,10 +102,23 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         return;
     }
     press_keys(ui, area, &entries, panel);
-    let chosen = panel.local.clip_row;
+    list(ui, area, &entries, state, panel);
+}
+
+fn list(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], state: &State, panel: &mut Panel) {
     let height = entries.len() as f32 * ROW;
     ui.scroll("clips", area, height, |ui, full| {
-        cursor(ui, full, chosen);
+        let full = Rect { h: height, ..full };
+        let choice = &mut panel.local.clip_choice;
+        let before = choice.row;
+        choice.follow(ui, area, full);
+        if let (Some(before), Some(row)) = (before, choice.row)
+            && ui.memory.tabbed() == entries.get(before).map(|entry| row_id(entry))
+        {
+            ui.go_along(row_id(entries[row]));
+        }
+        let lit = choice.lit(ui);
+        light(ui, full, lit, choice);
         for (index, entry) in entries.iter().enumerate() {
             let top = index as f32 * ROW;
             let row = Rect::new(full.x, full.y + top, full.w, ROW);
@@ -61,10 +126,10 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
                 // It glides there from where it was before.
                 let id = Id::new(("clip-place", entry.id));
                 let y = full.y + ui.ease_from(id, top, top, 0.22, full);
-                let (row, chosen) = (Rect { y, ..row }, chosen == Some(index));
-                if draw_row(ui, row, entry, chosen, state, panel) {
+                let (row, lit) = (Rect { y, ..row }, lit == Some(index));
+                if draw_row(ui, row, entry, lit, state, panel) {
                     // The other keys are for the row that Tab went to.
-                    panel.local.clip_row = Some(index);
+                    panel.local.clip_choice.go_to(index);
                 }
             }
         }
@@ -74,25 +139,25 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
 /// Chooses a row with the keyboard, and does something with it.
 fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel) {
     let Local {
-        clip_row: row,
+        clip_choice: choice,
         clip_search: search,
         ..
     } = &mut panel.local;
-    *row = row.filter(|row| *row < entries.len());
+    let last = entries.len() - 1;
+    choice.row = choice.row.map(|row| row.min(last));
     let Some(Event::Key { key, held }) = ui.event else {
         return;
     };
     if ui.asks_for_menu() {
         return;
     }
-    let last = entries.len() - 1;
     let page = (area.h / ROW) as usize;
-    let next = match (key, *row) {
-        (Key::Down, None) => 0,
-        (Key::Down, Some(row)) => (row + 1).min(last),
+    let lit = choice.lit(ui);
+    let next = match (key, choice.row) {
+        (Key::Down, _) => lit.map_or(0, |row| (row + 1).min(last)),
         (Key::Up, None | Some(0)) => {
             // Back to the search field.
-            *row = None;
+            choice.forget();
             ui.go_back(SEARCH, search);
             ui.event = None;
             ui.redraw(area);
@@ -101,22 +166,6 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
         (Key::Up, Some(row)) => row - 1,
         (Key::PageDown, row) => (row.unwrap_or(0) + page).min(last),
         (Key::PageUp, row) => row.unwrap_or(0).saturating_sub(page),
-        (Key::Backspace | Key::Delete, Some(row)) if held.shortcut() => {
-            panel.actions.push(Action::ForgetClip(entries[row].id));
-            // The one behind it takes its place.
-            let near = entries.get(row + 1).or(entries[..row].last());
-            if let Some(near) = near {
-                ui.go_along(row_id(near));
-            }
-            ui.event = None;
-            return;
-        }
-        (Key::Character('p'), Some(row)) if held.shortcut() => {
-            let entry = entries[row];
-            panel.actions.push(Action::PinClip(entry.id, !entry.pinned));
-            ui.event = None;
-            return;
-        }
         (Key::Enter, Some(row)) => {
             // Tab may have gone to a button in it.
             let tabbed = ui.memory.tabbed();
@@ -126,9 +175,27 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
             }
             return;
         }
+        (Key::Backspace | Key::Delete, _) if held.shortcut() => {
+            let Some(row) = lit else { return };
+            panel.actions.push(Action::ForgetClip(entries[row].id));
+            // The one behind it takes its place.
+            let near = entries.get(row + 1).or(entries[..row].last());
+            if let Some(near) = near {
+                ui.go_along(row_id(near));
+            }
+            ui.event = None;
+            return;
+        }
+        (Key::Character('p'), _) if held.shortcut() => {
+            let Some(row) = lit else { return };
+            let entry = entries[row];
+            panel.actions.push(Action::PinClip(entry.id, !entry.pinned));
+            ui.event = None;
+            return;
+        }
         _ => return,
     };
-    *row = Some(next);
+    choice.go_to(next);
     ui.go_along(row_id(entries[next]));
     let top = next as f32 * ROW;
     ui.scroll_to("clips", area, top, top + ROW);
@@ -144,18 +211,22 @@ fn choose(entry: &ClipEntry, held: Modifiers) -> Action {
     }
 }
 
-/// Draws the light behind the row that the keyboard chose, which slides there.
-fn cursor(ui: &mut Ui, full: Rect, row: Option<usize>) {
-    let id = Id::new("clip-cursor");
-    let lit = ui.ease_bool(id, row.is_some(), full);
-    let Some(row) = row else {
+/// Draws the light behind the row that is chosen, which slides there.
+fn light(ui: &mut Ui, full: Rect, row: Option<usize>, choice: &mut Choice) {
+    let place = |at: f32| Rect::new(full.x, full.y + at * ROW, full.w, ROW);
+    let to = row.map_or(choice.light, |row| row as f32);
+    let way = place(to).union(place(choice.light));
+    let id = Id::new("clip-light");
+    let lit = ui.ease_bool(id, row.is_some(), way);
+    if lit == 0.0 && row.is_none() {
         return;
-    };
-    let at = row as f32;
-    let at = ui.ease_from(id.part("place"), at, at, 0.14, full);
-    let place = Rect::new(full.x, full.y + at * ROW, full.w, ROW);
+    }
+    let at = ui.ease_from(id.part("place"), to, to, 0.12, way);
+    if ui.is_painting() {
+        choice.light = at;
+    }
     let color = ui.look.fill_strong.faded(lit);
-    ui.exactly(|ui| ui.canvas.rounded(place, 8.0, color));
+    ui.exactly(|ui| ui.canvas.rounded(place(at), 8.0, color));
 }
 
 /// What was found the last time, and for what.
@@ -220,16 +291,8 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         ..Field::default()
     };
     start_search(ui, panel);
-    // Some keys belong to the row that the arrow keys went to, if there is one.
-    let chosen = panel.local.clip_row.is_some();
-    let for_row = |event: &mut Event| match event {
-        Event::Key { key, held } => match key {
-            Key::Enter => chosen,
-            Key::Backspace | Key::Delete => chosen && held.shortcut(),
-            _ => false,
-        },
-        _ => false,
-    };
+    let (choice, blank) = (&panel.local.clip_choice, panel.local.clip_search.is_empty());
+    let for_row = |event: &mut Event| is_for_row(event, choice, blank);
     let kept = ui.event.take_if(for_row);
     let held = match ui.event {
         Some(Event::Key { held, .. }) => held,
@@ -239,7 +302,7 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     ui.event = kept.or(ui.event.take());
     if let Some(text) = edited.text {
         panel.local.clip_search = text;
-        panel.local.clip_row = None;
+        panel.local.clip_choice.forget();
         ui.redraw_everything();
     }
     if edited.entered {
@@ -248,6 +311,21 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         if let Some(first) = first.and_then(|index| state.clips.at(index)) {
             panel.actions.push(choose(first, held));
         }
+    }
+}
+
+/// Whether a key is for the row that is lit, and not for the search field.
+fn is_for_row(event: &Event, choice: &Choice, blank: bool) -> bool {
+    let Event::Key { key, held } = event else {
+        return false;
+    };
+    match key {
+        Key::Enter => choice.row.is_some(),
+        // A pointer that happens to be over a row does not keep the search from ending.
+        Key::Backspace | Key::Delete if held.shortcut() => {
+            blank || (choice.row.is_some() && !choice.by_pointer)
+        }
+        _ => false,
     }
 }
 
@@ -301,7 +379,7 @@ fn filters(ui: &mut Ui, area: &mut Rect, panel: &mut Panel) {
     area.cut_right(6.0);
     if let Some(group) = picked {
         panel.local.clip_group = group;
-        panel.local.clip_row = None;
+        panel.local.clip_choice.forget();
         ui.redraw_everything();
     }
 }
@@ -393,23 +471,26 @@ fn row_id(entry: &ClipEntry) -> Id {
     Id::new(("clip", entry.id))
 }
 
-/// Draws an entry. Returns whether the keyboard acts on it.
+/// Draws an entry. Returns whether the Tab key went to it.
 fn draw_row(
     ui: &mut Ui,
     row: Rect,
     entry: &ClipEntry,
-    chosen: bool,
+    lit: bool,
     state: &State,
     panel: &mut Panel,
 ) -> bool {
     let id = row_id(entry);
-    let mut response = ui.tile(id, row, 8.0);
-    response.focused |= chosen && ui.memory.tabbed().is_none();
-    ui.row(&response, chosen);
-    if chosen {
+    let mut response = ui.interact(id, row);
+    ui.focusable(id, row, &mut response);
+    ui.focus_ring(&response, row, 8.0);
+    ui.row(&response, lit);
+    if lit {
         ui.leads(&response);
     }
     ui.point_with(&response, Pointer::Hand);
+    let tabbed = response.focused;
+    response.focused |= lit && ui.memory.tabbed().is_none();
     if response.clicked {
         panel.actions.push(Action::UseClip(entry.id));
     }
@@ -418,7 +499,7 @@ fn draw_row(
     let mut inside = row.inset_xy(8.0, 0.0);
     mark(ui, inside.cut_left(THUMB), entry, panel);
     inside.cut_left(10.0);
-    if response.hovered {
+    if response.hovered && lit {
         let buttons = inside.cut_right(56.0);
         let (pin, forget) = (buttons.cut_left_of(26.0), buttons.cut_right_of(26.0));
         let pinned = entry.pinned;
@@ -441,7 +522,7 @@ fn draw_row(
         ui.later(|ui| meta(ui, &mut inside, entry, state));
     }
     content(ui, inside, entry);
-    response.focused
+    tabbed
 }
 
 /// What the second button offers for an entry.
@@ -811,24 +892,6 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_page_has_its_filters_in_a_menu() {
-        let (state, mut panel) = with_clips(&["words", "https://example.org"]);
-        let area = Rect::new(0.0, 0.0, 200.0, 230.0);
-        let mut bench = Bench::new(200, 230);
-        let mut page = |ui: &mut Ui| {
-            draw(ui, area, &state, &mut panel);
-            ui.overlays(area);
-        };
-        bench.click(200.0 - FILTER - APART - FILTER / 2.0, 14.0, &mut page);
-        // Everything is chosen, and words come before links.
-        for key in [Key::Down, Key::Down, Key::Enter] {
-            bench.send(press(key), &mut page);
-        }
-        bench.settle(&mut page);
-        assert_eq!(panel.local.clip_group, Some(Group::Links));
-    }
-
-    #[test]
     fn a_filter_ends_with_the_last_thing_it_shows() {
         let (mut state, mut panel) = with_clips(&["words", "https://example.org"]);
         panel.local.clip_group = Some(Group::Links);
@@ -852,16 +915,79 @@ mod tests {
         };
         panel.listens = true;
         panel.local.starts_search = true;
-        for key in [Key::Down, Key::Down, Key::Down, Key::Down, Key::Up] {
+        // Enter would take the first one already.
+        send(&mut panel, press(Key::Down));
+        assert_eq!(panel.local.clip_choice.row, Some(1));
+        for key in [Key::Down, Key::Down, Key::Up] {
             send(&mut panel, press(key));
         }
-        assert_eq!(panel.local.clip_row, Some(1), "it stops at the last one");
+        let row = panel.local.clip_choice.row;
+        assert_eq!(row, Some(1), "it stops at the last one");
         send(&mut panel, press(Key::Enter));
         let second = state.clips.entries(true)[1].id;
         assert_eq!(panel.actions, [Action::UseClip(second)]);
         send(&mut panel, Event::Typed("t".into()));
         assert_eq!(panel.local.clip_search, "t", "typing goes to the field");
-        assert_eq!(panel.local.clip_row, None);
+        assert_eq!(panel.local.clip_choice.row, None);
+    }
+
+    /// The rows that are lit, from what was painted.
+    fn lit_rows(bench: &mut Bench, state: &State, panel: &mut Panel) -> Vec<usize> {
+        bench.paint(|ui| draw(ui, AREA, state, panel));
+        bench.now += 1.0;
+        bench.paint(|ui| draw(ui, AREA, state, panel));
+        let rows = 0..state.clips.len();
+        let beside = |row: usize| (first_row_middle() + row as f32 * ROW) as usize;
+        rows.filter(|row| bench.target.row(beside(*row))[4] != 0)
+            .collect()
+    }
+
+    #[test]
+    fn only_the_row_that_the_keys_act_on_is_lit() {
+        let (state, mut panel) = with_clips(&["four", "three", "two", "one"]);
+        let mut bench = Bench::new(500, 230);
+        let over = |row: usize, x: f32| {
+            let y = first_row_middle() + row as f32 * ROW;
+            Event::Moved(Point::new(x, y))
+        };
+        bench.send(over(3, 200.0), |ui| draw(ui, AREA, &state, &mut panel));
+        assert!(lit_rows(&mut bench, &state, &mut panel).is_empty());
+        (panel.listens, panel.local.starts_search) = (true, true);
+        for (event, row) in [
+            // The pointer was there before the page was.
+            (over(3, 200.0), 0),
+            (press(Key::Down), 1),
+            (over(3, 201.0), 3),
+            (over(2, 201.0), 2),
+            (press(Key::Up), 1),
+            // It lies there still.
+            (Event::Typed("o".into()), 0),
+            (over(1, 201.0), 1),
+            (Event::Left, 0),
+        ] {
+            let said = format!("{event:?}");
+            bench.send(event, |ui| draw(ui, AREA, &state, &mut panel));
+            let lit = lit_rows(&mut bench, &state, &mut panel);
+            assert_eq!(lit, [row], "{said}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_page_has_its_filters_in_a_menu() {
+        let (state, mut panel) = with_clips(&["words", "https://example.org"]);
+        let area = Rect::new(0.0, 0.0, 200.0, 230.0);
+        let mut bench = Bench::new(200, 230);
+        let mut page = |ui: &mut Ui| {
+            draw(ui, area, &state, &mut panel);
+            ui.overlays(area);
+        };
+        bench.click(200.0 - FILTER - APART - FILTER / 2.0, 14.0, &mut page);
+        // Everything is chosen, and words come before links.
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            bench.send(press(key), &mut page);
+        }
+        bench.settle(&mut page);
+        assert_eq!(panel.local.clip_group, Some(Group::Links));
     }
 
     #[test]
@@ -876,8 +1002,8 @@ mod tests {
         };
         (panel.listens, panel.local.starts_search) = (true, true);
         for (key, row, has_ring) in [
-            (Key::Down, 0, false),
             (Key::Down, 1, false),
+            (Key::Down, 2, false),
             // From the field, it goes to the first one.
             (Key::Tab, 0, true),
             (Key::Tab, 1, true),
@@ -885,7 +1011,7 @@ mod tests {
             (Key::Up, 1, true),
         ] {
             let ring = send(&mut panel, press(key));
-            assert_eq!(panel.local.clip_row, Some(row));
+            assert_eq!(panel.local.clip_choice.row, Some(row));
             assert_eq!(ring, has_ring.then(|| row_id(entries[row])));
         }
         send(&mut panel, press(Key::Enter));
@@ -894,7 +1020,7 @@ mod tests {
         for key in [Key::Up, Key::Up] {
             send(&mut panel, press(key));
         }
-        assert_eq!(panel.local.clip_row, None);
+        assert_eq!(panel.local.clip_choice.row, None);
         assert_eq!(send(&mut panel, Event::Typed(" t".into())), None);
         assert_eq!(panel.local.clip_search, " t");
     }
@@ -905,7 +1031,6 @@ mod tests {
         let mut bench = Bench::new(500, 230);
         (panel.listens, panel.local.starts_search) = (true, true);
         for event in [
-            press(Key::Down),
             press(Key::Down),
             press(Key::Menu),
             Event::Typed("p".into()),
@@ -943,10 +1068,12 @@ mod tests {
         send(&mut panel, Event::Typed("t".into()));
         send(&mut panel, press(Key::Down));
         send(&mut panel, forget.clone());
-        let first = state.clips.at(find(&state, &mut panel, "t")[0]).unwrap().id;
-        assert_eq!(panel.actions, [Action::ForgetClip(first)]);
+        let second = state.clips.at(find(&state, &mut panel, "t")[1]).unwrap().id;
+        assert_eq!(panel.actions, [Action::ForgetClip(second)]);
         assert_eq!(panel.local.clip_search, "t", "the search is still there");
-        send(&mut panel, press(Key::Up));
+        for _ in 0..2 {
+            send(&mut panel, press(Key::Up));
+        }
         send(&mut panel, forget);
         assert_eq!(
             panel.local.clip_search, "",
@@ -1028,10 +1155,13 @@ mod tests {
         let mut bench = Bench::new(500, 230);
         let id = state.clips.entries(true)[0].id;
         let y = first_row_middle();
+        let pin = 500.0 - 8.0 - 8.0 - 56.0 + 13.0;
+        // Nobody has seen the buttons before the pointer moves.
+        bench.click(pin, y, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::UseClip(id)]);
+        panel.actions.clear();
         // Hovering brings the buttons; the pin is the left one of the two.
-        bench.click(500.0 - 8.0 - 8.0 - 56.0 + 13.0, y, |ui| {
-            draw(ui, AREA, &state, &mut panel)
-        });
+        bench.click(pin + 1.0, y, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.actions, [Action::PinClip(id, true)]);
         panel.actions.clear();
         bench.click(500.0 - 8.0 - 8.0 - 13.0, y, |ui| {

@@ -35,6 +35,10 @@ Versioning](https://semver.org/).
 - What you add to the closed shape comes and goes gently, such as the next event.
 - In the clipboard history, a line sets the broom, which clears everything, apart from the
   icons that only change what is shown.
+- In the clipboard history, only one row is lit, and that is the one that <kbd>Enter</kbd>
+  and the other keys act on. The pointer moves it, and so do the arrow keys. Before, the row
+  under the pointer was lit as well, and nothing said that <kbd>Enter</kbd> takes the first
+  one after a search.
 
 ### Added
 

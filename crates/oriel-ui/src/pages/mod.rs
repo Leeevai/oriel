@@ -36,8 +36,8 @@ pub(crate) struct Local {
     pub clip_group: Option<oriel_core::kind::Group>,
     /// Until when a second click clears the clipboard.
     pub clears_until: f64,
-    /// The row of the clipboard that the arrow keys went to.
-    pub clip_row: Option<usize>,
+    /// The row of the clipboard that the keys act on.
+    pub clip_choice: clipboard::Choice,
     /// Whether the next clipboard page puts the cursor into its search field.
     pub starts_search: bool,
     /// Where files are held over the panel, if they are.
@@ -88,7 +88,8 @@ impl Local {
     /// Forgets what was looked for. The next time, it is something else.
     pub fn forget(&mut self) {
         self.clip_search.clear();
-        (self.clip_row, self.clip_group) = (None, None);
+        self.clip_choice = clipboard::Choice::default();
+        self.clip_group = None;
         self.launcher_text.clear();
         self.launcher_at = None;
         self.lists_notes = false;
