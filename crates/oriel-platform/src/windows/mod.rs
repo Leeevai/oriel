@@ -47,8 +47,12 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT},
+        Storage::FileSystem::{FILE_TYPE_UNKNOWN, GetFileType},
         System::{
-            Console::{ATTACH_PARENT_PROCESS, AttachConsole},
+            Console::{
+                ATTACH_PARENT_PROCESS, AttachConsole, CONSOLE_MODE, GetConsoleMode, GetStdHandle,
+                STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+            },
             Ole::OleInitialize,
         },
         UI::{
@@ -72,9 +76,23 @@ const CLICK: f64 = 0.6;
 /// For how many seconds what the system said about preferences is good.
 const FRESH: f64 = 30.0;
 
-/// Prints to the console that the program was started from, if there is one.
+/// Prints to the console that the program was started from, if there is one. What
+/// goes to a file or to another program still goes there.
 pub(crate) fn use_console() {
+    let ways = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+    let before = ways.map(|way| unsafe { GetStdHandle(way) });
+    // That turns both to the console, wherever they went before.
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.ok();
+    for (way, handle) in ways.into_iter().zip(before) {
+        let Some(handle) = handle.ok().filter(|handle| !handle.is_invalid()) else {
+            continue;
+        };
+        let mut mode = CONSOLE_MODE::default();
+        let is_console = unsafe { GetConsoleMode(handle, &mut mode) }.is_ok();
+        if !is_console && unsafe { GetFileType(handle) } != FILE_TYPE_UNKNOWN {
+            unsafe { SetStdHandle(way, handle) }.ok();
+        }
+    }
 }
 
 /// Runs the program until its window is closed.
