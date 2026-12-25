@@ -2,7 +2,7 @@
 
 | Page | What it covers |
 | --- | --- |
-| [Architecture](architecture.md) | How the crates, the app and the frontend fit together |
-| [Performance](performance.md) | The CPU, memory and battery budgets and how they are kept |
+| [Architecture](architecture.md) | How Oriel is built, and why it has no webview |
+| [Performance](performance.md) | The CPU and memory targets |
 
 More pages are added as features land.

@@ -1,44 +1,52 @@
 # Architecture
 
-Oriel is a Tauri 2 application. The Rust side owns every integration with
-the operating system; the Svelte frontend only renders state and sends
-intents back.
+> Only `oriel-core` exists today. The rest of this page is the design the
+> project is being built to.
 
-```
-┌──────────────────────────────┐   events (JSON)   ┌──────────────────────┐
-│ src-tauri (Tauri app)        │ ────────────────▶ │ src (Svelte UI)      │
-│  window, tray, commands      │ ◀──────────────── │  notch, panels       │
-└──────────────┬───────────────┘   invoke()        └──────────────────────┘
-               │ uses
-┌──────────────▼───────────────┐
-│ crates/oriel-platform        │  media, clipboard, stats, share, display
-│  traits + per-OS backends    │
-└──────────────┬───────────────┘
-               │ uses
-┌──────────────▼───────────────┐
-│ crates/oriel-core            │  models, settings, history, ring buffers
-│  pure Rust, fully tested     │
-└──────────────────────────────┘
-```
+Oriel is one native Rust program. It draws its own interface in software and
+hands finished frames to the window system. There is no webview and no GUI
+framework.
+
+## Why no webview
+
+The first plan was a webview. The same empty 620 by 260 point panel was
+measured both ways on an Apple silicon Mac mini with macOS 27.3.1, counting
+the physical footprint of every process it started.
+
+| Approach | Processes | Memory |
+| --- | --- | --- |
+| Webview | 4 | 48 MB |
+| Native window showing a bitmap | 1 | 17 MB |
+
+Low memory is a hard requirement, so the interface is drawn natively.
 
 ## Crates
 
-- **`oriel-core`** has no platform code and no I/O. It defines the data
-  model shared with the frontend (media state, clipboard entries, stats
-  samples, settings) and the logic around it (deduplication, pinning,
-  search, ring buffers, formatting). Everything here is unit tested.
-- **`oriel-platform`** defines small traits (`MediaProvider`,
-  `ClipboardWatcher`, `StatsSampler`, `Share`, `Display`) and implements
-  them per operating system behind `cfg(target_os)`. Each backend has a
-  fallback so the app always builds and runs, even where a feature is
-  unavailable.
-- **`src-tauri`** wires the backends to Tauri: it creates and positions
-  the notch window, runs the background workers, exposes commands to the
-  frontend and emits events when state changes.
+| Crate | Role | State |
+| --- | --- | --- |
+| `oriel-core` | Models and logic, no I/O | written |
+| `oriel-draw` | Canvas, text, icons and effects | planned |
+| `oriel-ui` | Widgets and panels, a pure function of state and input | planned |
+| `oriel-platform` | Window, media, clipboard, stats and sharing per system | planned |
+| `oriel-nowplaying` | macOS library that reads now-playing data | planned |
+| `oriel` | The program that ties them together | planned |
 
-## Frontend
+Because the interface is a pure function, any panel can be drawn to an image
+without a screen. That is how it will be tested on every system.
 
-The frontend is a single Svelte 5 application. Stores subscribe to Tauri
-events, components render the stores, and user actions call Tauri
-commands. When the page runs outside Tauri (plain `npm run dev` in a
-browser) a mock backend feeds the same stores with sample data.
+## Now playing on macOS
+
+An ordinary program gets no now-playing data from current macOS. Oriel loads a
+small library into `/usr/bin/perl`, which the system does allow. A prototype was
+checked on macOS 27.3.1 with a test player: title, artist, album, position and
+artwork arrive, and track changes arrive as notifications without polling.
+
+Two details matter for the real implementation:
+
+- After a track change, the first notification can lack the artwork bytes and a
+  second one brings them. Keep waiting for it, and never leave the previous
+  track's artwork up if it does not come.
+- The helper has to serve the main dispatch queue with `dispatch_main`. With a
+  plain run loop no data arrived.
+
+Linux will use MPRIS over D-Bus, and Windows its system media transport controls.
