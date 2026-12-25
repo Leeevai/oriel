@@ -14,13 +14,16 @@ pub(crate) const HEIGHT: f32 = 112.0;
 pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let mut rest = area;
     if state.settings.player.enabled {
-        let place = rest.cut_left(HEIGHT.min(area.h)).centered(HEIGHT, HEIGHT);
+        let place = artwork(area);
+        rest.cut_left(HEIGHT.min(area.h));
         let id = Id::new("artwork");
         let response = ui.interact(id, place);
         // It gives way a little under the finger.
         let pressed = ui.ease_bool(id, response.held && response.hovered, place);
         let shown = place.inset(pressed * 2.0);
-        cover::draw(ui, shown, state, &mut panel.covers);
+        if !panel.carries {
+            cover::draw(ui, shown, state, &mut panel.covers);
+        }
         if state.media.has_content() {
             ui.point_with(&response, Pointer::Hand);
             ui.tip(&response, place, &format!("Show {}", player_name(state)));
@@ -43,6 +46,11 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     if state.settings.player.enabled && rest.w > 60.0 {
         player(ui, rest.centered(rest.w, HEIGHT), state, panel);
     }
+}
+
+/// Where the artwork is on the page.
+pub(crate) fn artwork(mut area: Rect) -> Rect {
+    area.cut_left(HEIGHT.min(area.h)).centered(HEIGHT, HEIGHT)
 }
 
 fn player_name(state: &State) -> &str {

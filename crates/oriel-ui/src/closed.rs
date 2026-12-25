@@ -105,6 +105,15 @@ pub(crate) fn size(state: &State, place: &Place) -> Size {
     Size { w, h: place.idle.h }
 }
 
+/// Where the artwork is on a closed shape, if it is shown there.
+pub(crate) fn artwork(body: Rect, state: &State, place: &Place) -> Option<Rect> {
+    let height = place.idle.h;
+    let side = artwork_side(height);
+    let mut row = Rect { h: height, ..body }.inset_xy(END, 0.0);
+    let shown = Content::of(state).artwork;
+    shown.then(|| row.cut_left(side).centered(side, side))
+}
+
 /// Height of what is left of a hidden shape.
 const STRIP: f32 = 4.0;
 
@@ -120,7 +129,9 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     if content.artwork {
         let side = artwork_side(height);
         let place = row.cut_left(side).centered(side, side);
-        cover::draw(ui, place, state, &mut panel.covers);
+        if !panel.carries {
+            cover::draw(ui, place, state, &mut panel.covers);
+        }
         row.cut_left(8.0);
     }
     if content.visualizer {

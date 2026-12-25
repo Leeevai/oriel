@@ -45,13 +45,26 @@ impl Covers {
     }
 }
 
-/// Draws the artwork, or a sign that there is none.
-pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, covers: &mut Covers) {
-    let radius = match state.settings.player.artwork_shape {
+fn radius(area: Rect, state: &State) -> f32 {
+    match state.settings.player.artwork_shape {
         ArtworkShape::Rounded => area.w * 0.14,
         ArtworkShape::Square => 0.0,
         ArtworkShape::Circle => area.w / 2.0,
-    };
+    }
+}
+
+/// Draws the artwork while it moves and grows.
+pub(crate) fn carry(ui: &mut Ui, area: Rect, state: &State, covers: &Covers) {
+    let radius = radius(area, state);
+    ui.exactly(|ui| match &covers.current {
+        Some(cover) => ui.canvas.growing_picture(area, radius, &cover.picture),
+        None => placeholder(ui, area, radius),
+    });
+}
+
+/// Draws the artwork, or a sign that there is none.
+pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, covers: &mut Covers) {
+    let radius = radius(area, state);
     let glow = state.settings.player.artwork_glow / 100.0;
     if area.w > 40.0 && glow > 0.0 && ui.is_painting() {
         let accent = state.cover.as_ref().and_then(|cover| cover.accent());

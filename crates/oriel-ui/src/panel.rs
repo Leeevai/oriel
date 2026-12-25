@@ -2,14 +2,14 @@
 
 use crate::{
     Action, Event, Key, Place, Presence, Stage, State, Ui, View, backdrop, closed,
-    cover::Covers,
+    cover::{self, Covers},
     header,
     motion::{FRAME, Spring, Tween},
     news::{self, News},
     pages,
     thumbs::Thumbs,
 };
-use oriel_core::settings::Motion;
+use oriel_core::settings::{Motion, Page};
 use oriel_draw::{Rect, Size};
 
 /// Space around the open panel for its shadow.
@@ -31,6 +31,9 @@ pub(crate) struct Panel {
     swiped: (f32, f64),
     pub local: pages::Local,
     pub covers: Covers,
+    /// Whether the artwork moves between the closed shape and the page. Neither of
+    /// them draws it then.
+    pub carries: bool,
     /// Small copies of pictures that were copied.
     pub thumbs: Thumbs,
     /// What is told below the closed shape.
@@ -56,6 +59,7 @@ impl Panel {
             swiped: (0.0, 0.0),
             local: pages::Local::default(),
             covers: Covers::default(),
+            carries: false,
             thumbs: Thumbs::default(),
             news: None,
             width: Spring::resting(place.idle.w),
@@ -177,6 +181,8 @@ impl Panel {
         // While it opens or closes, both can be seen, but only one can be used.
         let open = self.presence.is_open();
         let paints = ui.is_painting();
+        let carried = self.carried(state, body, now);
+        self.carries = carried.is_some();
         ui.clipped(body, |ui| {
             if shown < 1.0 && (paints || !open) {
                 ui.faded(1.0 - shown, |ui| {
@@ -187,21 +193,45 @@ impl Panel {
             if shown > 0.0 && (paints || open) {
                 ui.faded(shown, |ui| self.draw_open(ui, state));
             }
+            if let Some(place) = carried.filter(|_| paints) {
+                cover::carry(ui, place, state, &self.covers);
+            }
         });
         ui.overlays(window);
+    }
+
+    /// Where the artwork is on its way between the closed shape and the home page.
+    fn carried(&self, state: &State, body: Rect, now: f64) -> Option<Rect> {
+        let rests = self.shown.is_done(now) && self.width.is_done(now);
+        if rests || self.view != View::Page(Page::Home) || !state.settings.player.enabled {
+            return None;
+        }
+        let from = closed::artwork(body, state, &self.place)?;
+        let (_, page) = self.areas(state);
+        let (least, most) = (closed::size(state, &self.place).w, self.open_size(state).w);
+        let share = (body.w - least) / (most - least).max(1.0);
+        Some(from.mix(pages::home::artwork(page), share.clamp(0.0, 1.0)))
+    }
+
+    /// The row at the top of the open panel, and the page below it.
+    fn areas(&self, state: &State) -> (Rect, Rect) {
+        let padding = state.settings.appearance.padding;
+        let open = self.place.body(self.open_size(state));
+        let mut area = open.inset_xy(padding, 0.0);
+        let row = area.cut_top(self.header_height());
+        area.cut_bottom(padding);
+        (row, area)
     }
 
     /// The header and the page, already where they are once the shape is open.
     fn draw_open(&mut self, ui: &mut Ui, state: &State) {
         let open = self.place.body(self.open_size(state));
-        let padding = state.settings.appearance.padding;
-        let mut area = open.inset_xy(padding, 0.0);
-        let row = area.cut_top(self.header_height());
+        let (row, _) = self.areas(state);
         if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
             self.turn_to(ui, state, view);
         }
         self.press_keys(ui, state);
-        area.cut_bottom(padding);
+        let (_, area) = self.areas(state);
         // The old page leaves to one side while the new one comes from the other.
         let turn = self.turn.at(ui.now());
         if !self.turn.is_done(ui.now()) {
