@@ -12,4 +12,4 @@ mod color;
 mod geom;
 
 pub use color::Color;
-pub use geom::{Point, Rect, Size};
+pub use geom::{Point, PxRect, Rect, Size};

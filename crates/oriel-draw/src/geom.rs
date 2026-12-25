@@ -217,6 +217,90 @@ impl Rect {
     }
 }
 
+/// A rectangle of whole device pixels. The right and bottom edges are outside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PxRect {
+    /// First column.
+    pub x0: i32,
+    /// First row.
+    pub y0: i32,
+    /// One past the last column.
+    pub x1: i32,
+    /// One past the last row.
+    pub y1: i32,
+}
+
+impl PxRect {
+    /// A rectangle from its edges.
+    pub const fn new(x0: i32, y0: i32, x1: i32, y1: i32) -> Self {
+        Self { x0, y0, x1, y1 }
+    }
+
+    /// Number of columns.
+    pub const fn width(self) -> usize {
+        if self.x1 > self.x0 {
+            (self.x1 - self.x0) as usize
+        } else {
+            0
+        }
+    }
+
+    /// Number of rows.
+    pub const fn height(self) -> usize {
+        if self.y1 > self.y0 {
+            (self.y1 - self.y0) as usize
+        } else {
+            0
+        }
+    }
+
+    /// Whether it holds no pixels.
+    pub const fn is_empty(self) -> bool {
+        self.width() == 0 || self.height() == 0
+    }
+
+    /// The pixels shared with `other`, empty if there are none.
+    pub fn intersect(self, other: Self) -> Self {
+        let shared = Self {
+            x0: self.x0.max(other.x0),
+            y0: self.y0.max(other.y0),
+            x1: self.x1.min(other.x1),
+            y1: self.y1.min(other.y1),
+        };
+        if shared.is_empty() {
+            Self::default()
+        } else {
+            shared
+        }
+    }
+
+    /// The smallest rectangle around both. Empty rectangles do not count.
+    pub fn union(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        Self {
+            x0: self.x0.min(other.x0),
+            y0: self.y0.min(other.y0),
+            x1: self.x1.max(other.x1),
+            y1: self.y1.max(other.y1),
+        }
+    }
+
+    /// Every edge moved outwards by `by` pixels.
+    pub const fn grown(self, by: i32) -> Self {
+        Self::new(self.x0 - by, self.y0 - by, self.x1 + by, self.y1 + by)
+    }
+
+    /// The same rectangle moved by `dx` and `dy` pixels.
+    pub const fn shifted(self, dx: i32, dy: i32) -> Self {
+        Self::new(self.x0 + dx, self.y0 + dy, self.x1 + dx, self.y1 + dy)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +378,19 @@ mod tests {
             ]
         );
         assert_eq!(BOX.columns(0, 1.0).count(), 0);
+    }
+
+    #[test]
+    fn pixel_rectangles() {
+        let a = PxRect::new(0, 0, 10, 10);
+        let b = PxRect::new(5, -5, 20, 5);
+        assert_eq!(a.intersect(b), PxRect::new(5, 0, 10, 5));
+        assert_eq!(a.union(b), PxRect::new(0, -5, 20, 10));
+        assert_eq!(a.intersect(PxRect::new(10, 0, 12, 4)), PxRect::default());
+        assert_eq!(a.union(PxRect::default()), a);
+        assert_eq!(a.grown(2), PxRect::new(-2, -2, 12, 12));
+        assert_eq!(a.shifted(3, -1), PxRect::new(3, -1, 13, 9));
+        assert_eq!((b.width(), b.height()), (15, 10));
+        assert_eq!(PxRect::new(5, 0, 0, 3).width(), 0);
     }
 }
