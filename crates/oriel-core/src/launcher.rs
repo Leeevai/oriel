@@ -78,7 +78,7 @@ impl Choice<'_> {
         let mut translate = None;
         if self.pages.contains(&Page::Translate) {
             translate = words_to_translate(text);
-            if translate.is_none() && hits.is_empty() && text.contains(char::is_whitespace) {
+            if translate.is_none() && hits.is_empty() && is_phrase(text) {
                 // Nobody said so, but it could be meant.
                 translate = Some(text);
             } else {
@@ -209,6 +209,13 @@ fn words_to_translate(text: &str) -> Option<&str> {
     let (verb, words) = text.split_once(char::is_whitespace)?;
     verb.eq_ignore_ascii_case("translate")
         .then_some(words.trim())
+}
+
+/// Whether it has several words, and not only a name with a number.
+fn is_phrase(text: &str) -> bool {
+    let words = text.split_whitespace();
+    let words = words.filter(|word| word.chars().any(char::is_alphabetic));
+    words.count() > 1
 }
 
 fn result(text: &str) -> Option<Hit> {
