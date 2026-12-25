@@ -1,6 +1,6 @@
 //! The home page while nothing plays: the time, the date, and what comes next.
 
-use super::calendar;
+use super::{calendar, home};
 use crate::{Id, Pointer, State, Ui, View, panel::Panel};
 use chrono::{Datelike, TimeDelta, Timelike};
 use oriel_core::{
@@ -20,6 +20,8 @@ const BESIDE: f32 = 130.0;
 pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mut Panel) {
     let mut rest = area;
     let look = ui.look;
+    // It grows with the page, like the artwork.
+    let grown = (side / home::HEIGHT / look.room).max(0.7);
     let time = state.time;
     let date = format!("{} {}", time.day(), month_name(time.month()));
     let day = day_name(time.weekday());
@@ -28,12 +30,12 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mu
         let face = rest.cut_left(side);
         rest.cut_left(18.0);
         clock_face(ui, face.centered(side, side), state);
-        (day.to_string(), 24.0, date)
+        (day.to_string(), 24.0 * grown, date)
     } else {
-        (state.clock(), 46.0, format!("{day}, {date}"))
+        (state.clock(), 46.0 * grown, format!("{day}, {date}"))
     };
     let title_style = look.bold(size).digits();
-    let below_style = look.dim(13.0);
+    let below_style = look.dim(13.0 * grown.sqrt());
     let title_size = ui.canvas.measure(&title, &title_style, rest.w);
     let below_size = ui.canvas.measure(&below, &below_style, rest.w);
     let mut height = title_size.h + below_size.h;
@@ -46,9 +48,9 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mu
             let mut column = rest;
             rest = column.cut_left(width);
             list(ui, column, &events, state, panel);
-        } else if height + ABOVE + NEXT <= rest.h + 4.0 && rest.w > 90.0 {
+        } else if height + ABOVE + NEXT * look.room <= rest.h + 4.0 && rest.w > 90.0 {
             one = Some(first(&events, state));
-            height += ABOVE + NEXT;
+            height += ABOVE + NEXT * look.room;
         }
     }
     let mut rows = rest.centered(rest.w, height);
@@ -58,7 +60,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mu
     ui.text(rows.cut_top(below_size.h), &below, &below_style);
     if let Some(event) = one {
         rows.cut_top(ABOVE);
-        entry(ui, rows.cut_top(NEXT), event, state, panel);
+        entry(ui, rows, event, state, panel);
     }
     // Both the time and what is said about events are right for a minute.
     let left = 60.0 - f64::from(time.second()) - f64::from(time.nanosecond()) / 1e9;
@@ -92,13 +94,13 @@ fn first<'a>(events: &[&'a Event], state: &State) -> &'a Event {
 
 /// Draws as many events as there is room for, below each other.
 fn list(ui: &mut Ui, area: Rect, events: &[&Event], state: &State, panel: &mut Panel) {
-    let gap = 9.0;
-    let room = ((area.h + gap) / (NEXT + gap)).floor().max(1.0) as usize;
-    let shown = &events[..events.len().min(room)];
-    let height = shown.len() as f32 * (NEXT + gap) - gap;
+    let (row, gap) = (NEXT * ui.look.room, 9.0);
+    let fitting = ((area.h + gap) / (row + gap)).floor().max(1.0) as usize;
+    let shown = &events[..events.len().min(fitting)];
+    let height = shown.len() as f32 * (row + gap) - gap;
     let mut rows = area.centered(area.w, height);
     for event in shown {
-        entry(ui, rows.cut_top(NEXT), event, state, panel);
+        entry(ui, rows.cut_top(row), event, state, panel);
         rows.cut_top(gap);
     }
 }

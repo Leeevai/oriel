@@ -10,6 +10,8 @@ use oriel_core::{
 use oriel_draw::{Align, Icon, IconStyle, Paint, Path, Point, Rect};
 
 pub(crate) const HEIGHT: f32 = 112.0;
+/// The share of the page that the artwork may take when the page is high.
+const SHARE: f32 = 0.3;
 /// The least width of the player beside its artwork.
 const PLAYER: f32 = 110.0;
 /// The least width of the position between the times.
@@ -25,11 +27,11 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let seen = ui.ease_bool(Id::new("plays"), plays, area);
     let paints = ui.is_painting();
     if plays {
-        ui.faded(seen, |ui| player(ui, rest, state, panel));
+        ui.faded(seen, |ui| player(ui, rest, side(area), state, panel));
     }
     if seen < 1.0 && (paints || !plays) && state.settings.player.idle != Idle::Player {
         ui.faded(1.0 - seen, |ui| {
-            idle::draw(ui, rest, HEIGHT.min(area.h), state, panel)
+            idle::draw(ui, rest, side(area), state, panel);
         });
     }
 }
@@ -51,23 +53,23 @@ fn readings(ui: &mut Ui, rest: &mut Rect, state: &State) {
         readings::column(ui, std::mem::take(rest), metrics, state);
         return;
     }
-    let (width, gap) = if rest.w - HEIGHT > 318.0 {
+    let side = side(*rest);
+    let (width, gap) = if rest.w - side > 318.0 {
         (116.0, 20.0)
     } else {
         (92.0, 14.0)
     };
     // The player comes first where there is no room for both.
-    if rest.w - HEIGHT - 18.0 - width - gap >= PLAYER {
+    if rest.w - side - 18.0 - width - gap >= PLAYER {
         readings::column(ui, rest.cut_right(width), metrics, state);
         rest.cut_right(gap);
     }
 }
 
 /// The artwork, and the player beside it.
-fn player(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+fn player(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mut Panel) {
     let mut rest = area;
-    let place = artwork(area);
-    rest.cut_left(HEIGHT.min(area.h));
+    let place = rest.cut_left(side).centered(side, side);
     let id = Id::new("artwork");
     let response = ui.interact(id, place);
     // It gives way a little under the finger.
@@ -87,14 +89,11 @@ fn player(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let player = &state.settings.player;
     if state.media.has_content() {
         // Behind the buttons, it has to be quiet. Rings are around the one to play.
-        let bottom = area.center().y + HEIGHT / 2.0;
-        let mut place = Rect {
-            y: bottom - 46.0,
-            h: 46.0,
-            ..rest
-        };
+        let mut place = rest.centered(rest.w, side);
+        place = place.cut_bottom(46.0 * side / HEIGHT);
         if player.home_visualizer == Visualizer::Rings {
-            place = place.shifted(0.0, 6.0).centered(72.0, 72.0);
+            let across = 72.0 * side / HEIGHT;
+            place = place.shifted(0.0, 6.0).centered(across, across);
         }
         let colors = ui.look.tint(player.visualizer_tint);
         let (style, rate) = (player.home_visualizer, player.visualizer_rate);
@@ -103,12 +102,18 @@ fn player(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             ui.visualizer("home", place, style, &colors, playing, rate);
         });
     }
-    controls(ui, rest.centered(rest.w, HEIGHT), state, panel);
+    controls(ui, rest.centered(rest.w, side), state, panel);
+}
+
+/// The length of the sides of the artwork, which grows with the page.
+fn side(area: Rect) -> f32 {
+    area.h.min((area.w * SHARE).max(HEIGHT)).floor()
 }
 
 /// Where the artwork is on the page.
 pub(crate) fn artwork(mut area: Rect) -> Rect {
-    area.cut_left(HEIGHT.min(area.h)).centered(HEIGHT, HEIGHT)
+    let side = side(area);
+    area.cut_left(side).centered(side, side)
 }
 
 fn player_name(state: &State) -> &str {
@@ -116,27 +121,31 @@ fn player_name(state: &State) -> &str {
     if name.is_empty() { "the player" } else { name }
 }
 
-/// The title, and everything to control the player with.
+/// The title, and everything to control the player with. All of it is as large as
+/// the artwork beside it wants, if there is enough room.
 fn controls(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
+    let grown = area.h / HEIGHT;
+    let size = (1.0 + (grown / look.room - 1.0) * 0.8).min((area.w / 160.0).max(1.0));
     let media = &state.media;
     let (title, artist) = if media.has_content() {
         (media.title.as_str(), media.artist.as_str())
     } else {
         ("Nothing is playing", "Play something in any app")
     };
-    let title_style = look.bold(15.0).align(Align::Center);
-    let artist_style = look.dim(12.5).align(Align::Center);
-    let row = area.cut_top(24.0);
+    let title_style = look.bold(15.0 * size).align(Align::Center);
+    let artist_style = look.dim(12.5 * size).align(Align::Center);
+    let row = area.cut_top(24.0 * grown);
     let moves = state.settings.player.scroll_titles;
     ui.changing_text("title", row, title, &title_style, moves);
-    ui.changing_text("artist", area.cut_top(18.0), artist, &artist_style, moves);
-    buttons(ui, area.cut_bottom(34.0), state, panel);
-    position(ui, area.centered(area.w, 16.0), state, panel);
+    let row = area.cut_top(18.0 * grown);
+    ui.changing_text("artist", row, artist, &artist_style, moves);
+    buttons(ui, area.cut_bottom(34.0 * grown), grown, state, panel);
+    position(ui, area.centered(area.w, 16.0), size.max(1.0), state, panel);
 }
 
 /// Previous, play or pause, and next.
-fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+fn buttons(ui: &mut Ui, area: Rect, grown: f32, state: &State, panel: &mut Panel) {
     let play = if state.media.playing {
         (Icon::Pause, "Pause")
     } else {
@@ -161,7 +170,7 @@ fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         buttons.insert(1, (Icon::ArrowCounterClockwise, 16.0, &back, to(-step)));
         buttons.insert(3, (Icon::ArrowClockwise, 16.0, &forward, to(step)));
     }
-    let gap = (area.w / buttons.len() as f32).min(54.0);
+    let gap = (area.w / buttons.len() as f32).min(54.0 * grown);
     let row = area.centered(gap * buttons.len() as f32, area.h);
     let places = row.columns(buttons.len(), 0.0);
     for ((icon, size, name, command), place) in buttons.into_iter().zip(places) {
@@ -169,7 +178,7 @@ fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         let id = Id::new(("player", if play { "play" } else { name }));
         let response = ui.tile(id, place.centered(area.h, area.h), area.h / 2.0);
         ui.tip(&response, place, name);
-        let size = size * (1.0 - 0.14 * ui.pressed(id, &response, place));
+        let size = size * grown * (1.0 - 0.14 * ui.pressed(id, &response, place));
         let color = ui.look.text;
         if play {
             // One grows out of the middle of the other.
@@ -191,7 +200,7 @@ fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
 }
 
 /// Where in the track it is.
-fn position(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+fn position(ui: &mut Ui, area: Rect, size: f32, state: &State, panel: &mut Panel) {
     let media = &state.media;
     let (Some(duration), Some(elapsed)) = (
         media.duration.filter(|length| *length > 0.0),
@@ -203,7 +212,7 @@ fn position(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         Some(share) => f64::from(share) * duration,
         None => elapsed,
     };
-    let style = ui.look.dim(10.5).digits();
+    let style = ui.look.dim(10.5 * size).digits();
     let long = duration >= 3600.0;
     let side = ui
         .canvas
@@ -240,7 +249,8 @@ fn position(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     }
     let lit = ui.ease_bool(id, hovered, bar);
     let bar = ui.canvas.snapped(bar);
-    progress(ui, bar.centered(bar.w, 5.0 + 3.0 * lit), share, state);
+    let height = 5.0 * size + 3.0 * lit;
+    progress(ui, bar.centered(bar.w, height), share, state);
     if media.playing {
         // Paint again when the number of seconds changes, and before the bar has
         // moved so far that it can be seen to jump.
@@ -354,6 +364,18 @@ mod tests {
         };
         let panel = Panel::new(&state);
         (state, panel)
+    }
+
+    #[test]
+    fn the_artwork_grows_with_the_page_and_never_leaves_it() {
+        let place = |w, h| artwork(Rect::new(18.0, 40.0, w, h));
+        let usual = place(504.0, HEIGHT);
+        assert_eq!(usual, Rect::new(18.0, 40.0, HEIGHT, HEIGHT));
+        assert_eq!(place(336.0, 90.0).h, 90.0, "a low page has a small one");
+        let large = place(884.0, 202.0);
+        assert!(large.h > 180.0 && large.bottom() <= 242.0);
+        // On a high and narrow page, the title needs its place too.
+        assert!(place(336.0, 202.0).w < 336.0 / 2.0);
     }
 
     /// The middle of what is between the artwork and the numbers.
