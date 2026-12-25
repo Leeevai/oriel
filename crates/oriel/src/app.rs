@@ -2,6 +2,7 @@
 
 use crate::{
     clips::Store,
+    command::{self, Command},
     feeds::{Feeds, Times},
     files::Kept,
     notes,
@@ -19,7 +20,8 @@ use oriel_core::{
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
-    Clip, Display, Event, Folders, Frame, Handler, Host, Message, Request, SystemEvent, Wanted,
+    Clip, Display, Event, Folders, Frame, Handler, Host, Line, Message, Request, Said, SystemEvent,
+    Wanted,
 };
 use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
 use std::{
@@ -89,6 +91,8 @@ pub struct App {
     uses_file: Kept,
     /// Whether to say on the error output what happens.
     pub trace: bool,
+    /// Where other Oriels ask for something.
+    pub line: Option<Line>,
     playing: NowPlaying,
     /// The artwork that the cover was made from.
     decoded: Option<Arc<[u8]>>,
@@ -159,6 +163,7 @@ impl App {
             folders,
             state,
             trace: false,
+            line: None,
             playing: NowPlaying::default(),
             decoded: None,
             watching: Watching::default(),
@@ -731,6 +736,50 @@ impl App {
         }
     }
 
+    /// Does what another Oriel was started for, and says what became of it.
+    fn told(&mut self, host: &mut dyn Host, words: &[String]) -> Said {
+        match Command::read(words)? {
+            // Whoever starts a second one wants to see the first.
+            Command::Start { .. } | Command::Show => {
+                self.hidden = false;
+                self.shell.open(&self.state, None, true, host.now());
+                self.shell.listen(&self.state, host.now());
+            }
+            Command::Ask(request) => self.asked(host, request),
+            Command::Add(paths) => {
+                if let Some(path) = paths.iter().find(|path| fs::metadata(path).is_err()) {
+                    return Err(format!("there is no file {path}"));
+                }
+                self.shelve(host, &paths);
+            }
+            Command::Timer(name, length) => {
+                let start = oriel_core::timers::Command::Add { name, length };
+                self.perform(host, Action::Timer(start));
+            }
+            Command::Translate(text) if text.is_empty() => self.asked(host, Request::Translate),
+            Command::Translate(text) => {
+                self.hidden = false;
+                self.shell.translate(&self.state, text, host.now());
+                self.shell.listen(&self.state, host.now());
+            }
+            Command::Set(key, value) => self.perform(host, Action::Set(key, value)),
+            Command::Theme(theme) => {
+                for (key, value) in theme.changes(&self.state.settings) {
+                    self.perform(host, Action::Set(key, value));
+                }
+            }
+            Command::Get(entries) => {
+                return Ok(command::describe(&entries, &self.state.settings));
+            }
+            Command::Path(place) => {
+                return Ok(place.path(&self.folders, &self.state.settings));
+            }
+            // These were answered before they came here.
+            Command::Help | Command::Version => {}
+        }
+        Ok(String::new())
+    }
+
     /// Takes in what was copied, unless the settings say to leave it.
     fn copied(&mut self, host: &mut dyn Host, clip: Clip, app: Option<String>, concealed: bool) {
         let settings = &self.state.settings.clipboard;
@@ -1106,6 +1155,9 @@ impl Handler for App {
             self.settings_file.changed(host.now() + SAVE_DELAY);
         }
         host.watch_media(self.state.settings.player.enabled, self.trace);
+        if let Some(line) = &mut self.line {
+            line.listen(host.proxy());
+        }
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
     }
@@ -1179,7 +1231,7 @@ impl Handler for App {
                 concealed,
             } => self.copied(host, clip, app, concealed),
             Message::Asked(request) => self.asked(host, request),
-            Message::Words { answer, .. } => answer.give(Err("it knows no commands yet".into())),
+            Message::Words { words, answer } => answer.give(self.told(host, &words)),
             Message::System(event) => self.system(host, event),
         }
         self.shell.handle(&self.state, None, host.now());
@@ -1209,6 +1261,7 @@ impl Handler for App {
     }
 
     fn stop(&mut self, _host: &mut dyn Host) {
+        self.line = None;
         // Whatever waits to be written cannot wait any longer.
         self.save_if_due(f64::INFINITY);
         // What was kept for a session goes with it, its pictures too.
@@ -1234,7 +1287,7 @@ mod tests {
     use super::*;
     use oriel_core::{counters, translate::Question};
     use oriel_draw::{Picture, Point};
-    use oriel_platform::{Preferences, Proxy};
+    use oriel_platform::{Answer, Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
 
     /// A window system that remembers what it was asked.
@@ -1431,6 +1484,44 @@ mod tests {
         let mut host = Recorder::default();
         app.start(&mut host);
         (app, host, folder)
+    }
+
+    #[test]
+    fn a_second_one_asks_the_first() {
+        let (mut app, mut host, folder) = start("told");
+        let mut ask = |app: &mut App, text: &str| {
+            let (answer, arrives) = Answer::new();
+            let words = text.split(' ').filter(|word| !word.is_empty());
+            let words = words.map(str::to_owned).collect();
+            app.message(&mut host, Message::Words { words, answer });
+            arrives.try_recv().expect("the answer comes right away")
+        };
+        assert_eq!(ask(&mut app, ""), Ok(String::new()));
+        assert!(
+            app.shell.is_open(),
+            "whoever starts it again wants to see it"
+        );
+        ask(&mut app, "toggle").unwrap();
+        assert!(!app.shell.is_open());
+        ask(&mut app, "timer tea 4 min").unwrap();
+        assert_eq!(app.state.timers.countdowns[0].name, "tea");
+        assert!(ask(&mut app, "set stats.interval 3").is_ok());
+        assert_eq!(app.state.settings.stats.interval, 3.0);
+        assert_eq!(ask(&mut app, "get stats.interval"), Ok("3".into()));
+        assert!(ask(&mut app, "theme paper").is_ok());
+        assert_eq!(
+            ask(&mut app, "get appearance.background"),
+            Ok("solid".into())
+        );
+        let missing = ask(&mut app, "add /no/such/file").unwrap_err();
+        assert!(missing.contains("/no/such/file"));
+        let file = folder.join("a.txt");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&file, "a").unwrap();
+        ask(&mut app, &format!("add {}", file.display())).unwrap();
+        assert_eq!(app.state.shelf.items().len(), 1);
+        assert!(ask(&mut app, "dance").is_err());
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]

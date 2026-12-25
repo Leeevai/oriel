@@ -45,7 +45,7 @@ pub enum Kind {
 }
 
 /// One setting.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entry {
     /// Its section and name, such as `appearance.accent`.
     pub key: &'static str,
