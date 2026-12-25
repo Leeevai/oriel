@@ -6,8 +6,12 @@ use chrono::{Utc, Weekday};
 use windows::{
     Win32::{
         Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_SSHORTTIME},
-        UI::WindowsAndMessaging::{
-            SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+        UI::{
+            Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+            WindowsAndMessaging::{
+                SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+            },
         },
     },
     core::BOOL,
@@ -22,6 +26,7 @@ pub(crate) fn read() -> Preferences {
         twelve_hours: has_twelve_hours(&locale(LOCALE_SSHORTTIME)),
         first_day: first_day.unwrap_or(Weekday::Mon),
         reduce_motion: !animates(),
+        more_contrast: has_contrast(),
     }
 }
 
@@ -45,6 +50,19 @@ fn animates() -> bool {
     let flags = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default();
     unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, to, flags) }.ok();
     on.as_bool()
+}
+
+/// Whether one of the themes with more contrast is chosen.
+fn has_contrast() -> bool {
+    let size = size_of::<HIGHCONTRASTW>() as u32;
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: size,
+        ..HIGHCONTRASTW::default()
+    };
+    let to = Some((&raw mut contrast).cast());
+    let flags = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default();
+    let asked = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, to, flags) };
+    asked.is_ok() && contrast.dwFlags.contains(HCF_HIGHCONTRASTON)
 }
 
 #[cfg(test)]

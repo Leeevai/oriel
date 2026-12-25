@@ -37,6 +37,7 @@ pub(crate) enum Order {
 pub(crate) struct Taste {
     pub twelve_hours: Option<bool>,
     pub reduce_motion: bool,
+    pub more_contrast: bool,
     /// Whether things are dark on light.
     pub light: bool,
 }

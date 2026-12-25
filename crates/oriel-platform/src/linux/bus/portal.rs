@@ -77,6 +77,9 @@ impl Taste {
             (APPEARANCE, "reduced-motion", Variant::U32(reduce)) => {
                 self.reduce_motion = *reduce == 1;
             }
+            (APPEARANCE, "contrast", Variant::U32(contrast)) => {
+                self.more_contrast = *contrast == 1;
+            }
             (APPEARANCE, "color-scheme", Variant::U32(scheme)) => self.light = *scheme == 2,
             (KDE, "AnimationDurationFactor", Variant::Str(factor)) => {
                 self.reduce_motion = factor.trim().parse() == Ok(0.0);
@@ -298,9 +301,11 @@ mod tests {
         taste.learn(GNOME, "clock-format", &"12h".into());
         taste.learn(GNOME, "enable-animations", &false.into());
         taste.learn(APPEARANCE, "color-scheme", &2_u32.into());
+        taste.learn(APPEARANCE, "contrast", &1_u32.into());
         let expected = Taste {
             twelve_hours: Some(true),
             reduce_motion: true,
+            more_contrast: true,
             light: true,
         };
         assert_eq!(taste, expected);

@@ -516,10 +516,13 @@ fn preferences(mtm: MainThreadMarker) -> Preferences {
     let _ = mtm;
     let reduce_motion: bool =
         unsafe { msg_send![&*workspace, accessibilityDisplayShouldReduceMotion] };
+    let more_contrast: bool =
+        unsafe { msg_send![&*workspace, accessibilityDisplayShouldIncreaseContrast] };
     Preferences {
         offset,
         twelve_hours,
         first_day,
         reduce_motion,
+        more_contrast,
     }
 }

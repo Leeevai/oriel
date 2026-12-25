@@ -195,6 +195,7 @@ impl Host for LinuxHost {
             twelve_hours: desktop.twelve_hours.unwrap_or(self.locale.twelve_hours),
             first_day: self.locale.first_day,
             reduce_motion: desktop.reduce_motion,
+            more_contrast: desktop.more_contrast,
         }
     }
 

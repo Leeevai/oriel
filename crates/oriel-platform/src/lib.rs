@@ -66,6 +66,8 @@ pub struct Preferences {
     pub first_day: Weekday,
     /// Whether the person asked for less movement.
     pub reduce_motion: bool,
+    /// Whether the person asked for text that stands out more.
+    pub more_contrast: bool,
 }
 
 impl Default for Preferences {
@@ -75,6 +77,7 @@ impl Default for Preferences {
             twelve_hours: false,
             first_day: Weekday::Mon,
             reduce_motion: false,
+            more_contrast: false,
         }
     }
 }
