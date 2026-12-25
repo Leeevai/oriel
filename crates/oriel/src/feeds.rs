@@ -96,6 +96,12 @@ impl Feeds {
         }
     }
 
+    /// Has all of them read again, because what was made of them is not right any more.
+    pub fn read_again(&mut self, unix: u64) {
+        self.good.clear();
+        self.due = (!self.links.is_empty()).then_some(unix);
+    }
+
     /// Reads them on another thread, if it is time to.
     pub fn read(&mut self, unix: u64, days: &Range<NaiveDate>, proxy: Proxy) {
         if self.due.take_if(|due| *due <= unix).is_none() {
@@ -469,6 +475,8 @@ mod tests {
         let later = TIMES.now + 3 * RETRY;
         feeds.refresh(later);
         assert_eq!(feeds.due(), Some(later));
+        feeds.read_again(TIMES.now);
+        assert_eq!(feeds.due(), Some(TIMES.now));
     }
 
     #[test]

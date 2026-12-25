@@ -111,6 +111,8 @@ pub struct App {
     upcoming: Option<NaiveDateTime>,
     /// Everything that begins up to this time was said already.
     reminded: Option<NaiveDateTime>,
+    /// Seconds that clocks here were ahead of UTC when calendars were read.
+    offset: Option<i32>,
 }
 
 impl App {
@@ -155,6 +157,7 @@ impl App {
             asks_calendar: false,
             upcoming: None,
             reminded: None,
+            offset: None,
         }
     }
 
@@ -350,6 +353,12 @@ impl App {
         self.state.set_time(unix, preferences.offset);
         self.state.twelve_hours = preferences.twelve_hours;
         self.state.first_day = preferences.first_day;
+        let known = self.offset.replace(preferences.offset);
+        if known.is_some_and(|known| known != preferences.offset) {
+            // Everything happens at another time on the clocks of another country.
+            self.watching.calendar = None;
+            self.feeds.read_again(self.state.unix);
+        }
         self.state.reduce_motion = preferences.reduce_motion;
     }
 
@@ -1071,6 +1080,7 @@ mod tests {
         /// Whether the display asks for frames.
         in_step: bool,
         time: f64,
+        preferences: Preferences,
         /// How many pixels were different in the last frame.
         changed: usize,
     }
@@ -1081,7 +1091,7 @@ mod tests {
         }
 
         fn preferences(&self) -> Preferences {
-            Preferences::default()
+            self.preferences
         }
 
         fn displays(&self) -> &[Display] {
@@ -1350,6 +1360,14 @@ mod tests {
         assert_eq!(host.asked.last().unwrap(), "calendar true");
         app.message(&mut host, Message::Calendar(Vec::new()));
         assert!(app.state.agenda.is_known());
+
+        // On a journey, everything is at another time.
+        host.asked.clear();
+        app.wake(&mut host);
+        assert!(!asks(&host, "calendar true"));
+        host.preferences.offset = 3600;
+        app.wake(&mut host);
+        assert!(asks(&host, "calendar true"));
 
         // The person can take it back in the settings of the system, and here.
         app.message(&mut host, Message::CalendarAccess(Access::Denied));
