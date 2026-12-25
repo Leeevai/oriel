@@ -2,6 +2,7 @@
 
 use super::{
     CALENDAR, CLIPBOARD, COUNTERS, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS,
+    TRANSLATE,
 };
 use oriel_core::{
     calendar::{Access, Agenda},
@@ -12,6 +13,7 @@ use oriel_core::{
     settings::{Background, Gauge, Graph, Icons, Metric, SECTIONS, Shape},
     stats::DiskInfo,
     timers::{Command, Over, Phase, Plan},
+    translate::{Answer, Problem, Question, Translated},
 };
 use oriel_draw::Point;
 use oriel_ui::{Button, Event, Key, Modifiers, News, Shell, State};
@@ -357,6 +359,64 @@ pub(super) const LOOKS: &[Shot] = &[
     }),
     Shot::new("counters-light", 240.0, COUNTERS).with(light),
     Shot::new("counters-narrow", 240.0, COUNTERS).with(narrow),
+    Shot::new("translate-empty", 280.0, TRANSLATE),
+    Shot::new("translate-short", 280.0, TRANSLATE)
+        .with(|state| translated(state, "de", "en", "Good morning"))
+        .then(|shell, state, now| write(shell, state, "Guten Morgen", now)),
+    Shot::new("translate-long", 280.0, TRANSLATE)
+        .with(|state| translated(state, "de", "en", &[ENGLISH; 6].join("\n\n")))
+        .then(|shell, state, now| write(shell, state, &[GERMAN; 6].join("\n\n"), now)),
+    Shot::new("translate-waits", 280.0, TRANSLATE)
+        .with(|state| state.translation.asked = Some(question(GERMAN)))
+        .then(|shell, state, now| write(shell, state, GERMAN, now)),
+    Shot::new("translate-again", 280.0, TRANSLATE)
+        .with(|state| {
+            translated(state, "de", "en", "Good morning");
+            state.translation.asked = Some(question(GERMAN));
+        })
+        .then(|shell, state, now| write(shell, state, GERMAN, now)),
+    Shot::new("translate-missing", 280.0, TRANSLATE)
+        .with(|state| {
+            let (from, to) = ("uk".into(), "en".into());
+            answer(state, Err(Problem::Missing { from, to }));
+        })
+        .then(|shell, state, now| write(shell, state, "Доброго ранку", now)),
+    Shot::new("translate-old", 280.0, TRANSLATE)
+        .with(|state| answer(state, Err(Problem::TooOld)))
+        .then(|shell, state, now| write(shell, state, "Guten Morgen", now)),
+    Shot::new("translate-unknown", 280.0, TRANSLATE)
+        .with(|state| answer(state, Err(Problem::Unknown)))
+        .then(|shell, state, now| write(shell, state, "xq", now)),
+    Shot::new("translate-nobody", 280.0, TRANSLATE).with(|state| {
+        state.translation.nobody = true;
+    }),
+    Shot::new("translate-server", 280.0, TRANSLATE)
+        .with(|state| {
+            state.settings.translate.server = "https://translate.example.org".into();
+            translated(state, "ja", "en", "The lanterns are already lit.");
+        })
+        .then(|shell, state, now| write(shell, state, "提灯はもう灯っています。", now)),
+    Shot::new("translate-menu", 280.0, TRANSLATE)
+        .with(|state| {
+            state.languages = vec!["en", "fr"];
+            translated(state, "de", "en", ENGLISH);
+        })
+        .then(|shell, state, now| {
+            write(shell, state, GERMAN, now);
+            click(shell, state, (300.0, 58.0), Button::Primary, now);
+        }),
+    Shot::new("translate-light", 280.0, TRANSLATE)
+        .with(|state| {
+            light(state);
+            translated(state, "de", "en", ENGLISH);
+        })
+        .then(|shell, state, now| write(shell, state, GERMAN, now)),
+    Shot::new("translate-narrow", 280.0, TRANSLATE)
+        .with(|state| {
+            narrow(state);
+            translated(state, "de", "en", ENGLISH);
+        })
+        .then(|shell, state, now| write(shell, state, GERMAN, now)),
     Shot::new("settings-appearance", 360.0, SETTINGS)
         .then(|shell, state, now| section(shell, state, "appearance", now)),
     Shot::new("settings-panel", 360.0, SETTINGS)
@@ -404,6 +464,36 @@ pub(super) const LOOKS: &[Shot] = &[
         .then(|shell, state, now| section(shell, state, "stats", now)),
     Shot::new("settings-light", 360.0, SETTINGS).with(light),
 ];
+
+pub(super) const GERMAN: &str = "Guten Morgen! Wie war die Überfahrt? Die Laternen \
+                                 brennen schon.";
+pub(super) const ENGLISH: &str = "Good morning! How was the crossing? The lanterns \
+                                  are already lit.";
+
+fn question(text: &str) -> Question {
+    Question {
+        text: text.into(),
+        ..Question::default()
+    }
+}
+
+/// Answers whatever was asked.
+fn answer(state: &mut State, answer: Answer) {
+    let asked = question("");
+    state.translation.asked = Some(asked.clone());
+    state.translation.answered = Some((asked, answer));
+}
+
+pub(super) fn translated(state: &mut State, from: &str, to: &str, text: &str) {
+    let (text, from, to) = (text.into(), from.into(), to.into());
+    answer(state, Ok(Translated { text, from, to }));
+}
+
+/// Types into the field for the text to translate.
+pub(super) fn write(shell: &mut Shell, state: &State, text: &str, now: f64) {
+    click(shell, state, (100.0, 120.0), Button::Primary, now);
+    shell.handle(state, Some(Event::Pasted(text.into())), now);
+}
 
 /// Notes that were read a moment ago.
 fn known_notes(texts: &[&str]) -> Notes {

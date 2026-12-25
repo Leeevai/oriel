@@ -57,6 +57,7 @@ const NOTES: Option<View> = Some(View::Page(Page::Notes));
 const STATS: Option<View> = Some(View::Page(Page::Stats));
 const TIMERS: Option<View> = Some(View::Page(Page::Timers));
 const COUNTERS: Option<View> = Some(View::Page(Page::Counters));
+const TRANSLATE: Option<View> = Some(View::Page(Page::Translate));
 const SETTINGS: Option<View> = Some(View::Settings);
 
 /// The pictures of the documentation.
@@ -71,6 +72,9 @@ const SHOTS: &[Shot] = &[
     Shot::new("stats", 280.0, STATS),
     Shot::new("timers", 240.0, TIMERS),
     Shot::new("counters", 240.0, COUNTERS),
+    Shot::new("translate", 280.0, TRANSLATE)
+        .with(|state| looks::translated(state, "de", "en", looks::ENGLISH))
+        .then(|shell, state, now| looks::write(shell, state, looks::GERMAN, now)),
     Shot::new("settings", 360.0, SETTINGS),
 ];
 
