@@ -1,0 +1,115 @@
+//! The buffer everything is drawn into.
+
+use crate::PxRect;
+
+/// Premultiplied `0xAARRGGBB` pixels, row by row from the top.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pixmap {
+    width: usize,
+    height: usize,
+    pixels: Vec<u32>,
+}
+
+impl Pixmap {
+    /// A transparent buffer.
+    pub fn new(width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            pixels: vec![0; width * height],
+        }
+    }
+
+    /// A buffer around existing pixels.
+    ///
+    /// # Panics
+    ///
+    /// If there are not exactly `width * height` pixels.
+    pub fn from_pixels(width: usize, height: usize, pixels: Vec<u32>) -> Self {
+        assert_eq!(pixels.len(), width * height, "a {width} by {height} buffer");
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
+    /// Number of columns.
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    /// Number of rows.
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    /// The whole buffer as a rectangle.
+    pub fn bounds(&self) -> PxRect {
+        PxRect::new(0, 0, self.width as i32, self.height as i32)
+    }
+
+    /// All pixels.
+    pub fn pixels(&self) -> &[u32] {
+        &self.pixels
+    }
+
+    /// The pixels of row `y`.
+    pub fn row(&self, y: usize) -> &[u32] {
+        &self.pixels[y * self.width..][..self.width]
+    }
+
+    /// The pixels of row `y`, to change them.
+    pub fn row_mut(&mut self, y: usize) -> &mut [u32] {
+        &mut self.pixels[y * self.width..][..self.width]
+    }
+
+    /// Makes the pixels in `area` transparent.
+    pub fn clear(&mut self, area: PxRect) {
+        let area = area.intersect(self.bounds());
+        for y in area.y0..area.y1 {
+            self.row_mut(y as usize)[area.x0 as usize..area.x1 as usize].fill(0);
+        }
+    }
+
+    /// Changes the size and makes everything transparent.
+    pub fn reset(&mut self, width: usize, height: usize) {
+        self.width = width;
+        self.height = height;
+        self.pixels.clear();
+        self.pixels.resize(width * height, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starts_transparent() {
+        let map = Pixmap::new(3, 2);
+        assert_eq!((map.width(), map.height()), (3, 2));
+        assert_eq!(map.pixels(), [0; 6]);
+    }
+
+    #[test]
+    fn clears_only_the_area() {
+        let mut map = Pixmap::from_pixels(3, 2, vec![7; 6]);
+        map.clear(PxRect::new(1, 1, 99, 99));
+        assert_eq!(map.row(0), [7, 7, 7]);
+        assert_eq!(map.row(1), [7, 0, 0]);
+    }
+
+    #[test]
+    fn reset_changes_the_size() {
+        let mut map = Pixmap::from_pixels(1, 1, vec![9]);
+        map.reset(2, 2);
+        assert_eq!(map, Pixmap::new(2, 2));
+    }
+
+    #[test]
+    #[should_panic(expected = "a 2 by 2 buffer")]
+    fn refuses_the_wrong_number_of_pixels() {
+        Pixmap::from_pixels(2, 2, vec![0; 3]);
+    }
+}

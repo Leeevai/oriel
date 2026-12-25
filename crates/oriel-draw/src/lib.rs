@@ -11,6 +11,8 @@
 mod color;
 mod geom;
 pub mod pixel;
+mod pixmap;
 
 pub use color::Color;
 pub use geom::{Point, PxRect, Rect, Size};
+pub use pixmap::Pixmap;
