@@ -71,6 +71,16 @@ pub(crate) struct Local {
     pub translate: translate::Draft,
 }
 
+impl Local {
+    /// Forgets what was looked for. The next time, it is something else.
+    pub fn forget(&mut self) {
+        self.clip_search.clear();
+        (self.clip_row, self.clip_group) = (None, None);
+        self.launcher_text.clear();
+        self.launcher_at = None;
+    }
+}
+
 /// What a page says when there is nothing to show.
 pub(crate) fn nothing(ui: &mut Ui, area: Rect, icon: Icon, title: &str, hint: &str) {
     let look = ui.look;

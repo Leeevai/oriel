@@ -148,6 +148,7 @@ impl Shell {
 
     /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.
     pub fn open(&mut self, state: &State, view: Option<View>, stays: bool, now: f64) {
+        self.sync(state, now);
         if let Some(view) = view {
             if self.is_open() {
                 self.panel.turn_at(now, self.look.pace, state, view);
@@ -185,9 +186,6 @@ impl Shell {
     pub fn close(&mut self, state: &State, now: f64) {
         self.memory.close_all();
         self.panel.listens = false;
-        self.panel.local.clip_row = None;
-        self.panel.local.launcher_text.clear();
-        self.panel.local.launcher_at = None;
         self.panel.presence.close();
         self.handle(state, None, now);
     }
@@ -379,6 +377,9 @@ impl Shell {
             self.memory.dirty_all();
         }
         self.panel.listens &= self.is_open();
+        if !self.is_open() && self.panel.is_still(now) {
+            self.panel.local.forget();
+        }
         let glances = Glances::new(state, &self.look, &mut self.cache.fonts);
         if glances != self.panel.glances {
             self.panel.glances = glances;
@@ -648,6 +649,26 @@ mod tests {
         desk.shell.listen(&desk.state, desk.now);
         desk.send(Event::Typed("s".into()));
         assert_eq!(desk.shell.view(), home);
+    }
+
+    #[test]
+    fn what_was_looked_for_is_forgotten_when_the_panel_closes() {
+        let mut desk = Desk::new(Settings::default());
+        for page in [Page::Clipboard, Page::Launcher] {
+            desk.shell
+                .open(&desk.state, Some(View::Page(page)), true, desk.now);
+            desk.shell.listen(&desk.state, desk.now);
+            desk.send(Event::Typed("text".into()));
+            let local = &desk.shell.panel.local;
+            assert_eq!(
+                [&*local.clip_search, &*local.launcher_text].concat(),
+                "text"
+            );
+            desk.send(Event::PressedOutside);
+            desk.wait(2.0);
+            let local = &desk.shell.panel.local;
+            assert!(local.clip_search.is_empty() && local.launcher_text.is_empty());
+        }
     }
 
     #[test]
