@@ -8,6 +8,8 @@
 
 #![warn(missing_docs)]
 
+#[cfg(target_os = "macos")]
+mod macos;
 mod paths;
 
 pub use oriel_ui::{Event, Pointer, Screen};
@@ -58,6 +60,11 @@ pub trait Host {
 
 /// Runs a program until it quits.
 pub fn run(handler: impl Handler) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::run(Box::new(handler))
+    }
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = handler;
         Err("there is no window for this system yet".into())

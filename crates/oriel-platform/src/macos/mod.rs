@@ -1,0 +1,143 @@
+//! macOS: an application without a Dock icon, and its one window.
+
+use crate::{Display, Handler, Host};
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+    runtime::ProtocolObject,
+};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
+use objc2_foundation::NSObjectProtocol;
+use oriel_draw::{Pixmap, PxRect, Rect};
+use std::{cell::RefCell, time::Instant};
+
+/// The program and the window system together, on the main thread.
+struct Runtime {
+    host: MacHost,
+    handler: Box<dyn Handler>,
+}
+
+/// Something to do with the runtime.
+type Job = Box<dyn FnOnce(&mut Runtime)>;
+
+thread_local! {
+    static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
+    /// What is to be done once the runtime is free.
+    static LATER: RefCell<Vec<Job>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Runs `job` with the runtime, now or as soon as it is free. Jobs run in order.
+fn with(job: impl FnOnce(&mut Runtime) + 'static) {
+    LATER.with(|later| later.borrow_mut().push(Box::new(job)));
+    drain();
+}
+
+fn drain() {
+    RUNTIME.with(|cell| {
+        // While a job runs, what it asks for waits until it is done.
+        let Ok(mut slot) = cell.try_borrow_mut() else {
+            return;
+        };
+        let Some(runtime) = slot.as_mut() else {
+            return;
+        };
+        loop {
+            let next = LATER.with(|later| {
+                let mut later = later.borrow_mut();
+                (!later.is_empty()).then(|| later.remove(0))
+            });
+            match next {
+                Some(job) => job(runtime),
+                None => break,
+            }
+        }
+    });
+}
+
+/// Runs the program as an application that only lives in its window.
+pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("the program has to start on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let delegate = Delegate::new(mtm, handler);
+    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    app.run();
+    Ok(())
+}
+
+struct DelegateIvars {
+    /// The program, until the application has started.
+    handler: RefCell<Option<Box<dyn Handler>>>,
+}
+
+define_class!(
+    #[unsafe(super(objc2_foundation::NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "OrielDelegate"]
+    #[ivars = DelegateIvars]
+    struct Delegate;
+
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    unsafe impl NSApplicationDelegate for Delegate {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _notification: &objc2_foundation::NSNotification) {
+            let Some(handler) = self.ivars().handler.borrow_mut().take() else {
+                return;
+            };
+            let host = MacHost::new(self.mtm());
+            RUNTIME.with(|cell| *cell.borrow_mut() = Some(Runtime { host, handler }));
+            with(|runtime| runtime.handler.start(&mut runtime.host));
+        }
+
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _notification: &objc2_foundation::NSNotification) {
+            with(|runtime| runtime.handler.stop(&mut runtime.host));
+        }
+    }
+);
+
+impl Delegate {
+    fn new(mtm: MainThreadMarker, handler: Box<dyn Handler>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(DelegateIvars {
+            handler: RefCell::new(Some(handler)),
+        });
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// The window system, for the program.
+struct MacHost {
+    mtm: MainThreadMarker,
+    started: Instant,
+    displays: Vec<Display>,
+}
+
+impl MacHost {
+    fn new(mtm: MainThreadMarker) -> Self {
+        Self {
+            mtm,
+            started: Instant::now(),
+            displays: Vec::new(),
+        }
+    }
+}
+
+impl Host for MacHost {
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    fn displays(&self) -> &[Display] {
+        &self.displays
+    }
+
+    fn place(&mut self, _display: usize, _area: Rect) {}
+
+    fn present(&mut self, _pixels: &Pixmap, _changed: &[PxRect]) {}
+
+    fn wake_at(&mut self, _time: Option<f64>) {}
+
+    fn quit(&mut self) {
+        NSApplication::sharedApplication(self.mtm).terminate(None);
+    }
+}

@@ -11,3 +11,8 @@ rust-version.workspace = true
 oriel-core = { workspace = true }
 oriel-draw = { workspace = true }
 oriel-ui = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-foundation = { workspace = true }
