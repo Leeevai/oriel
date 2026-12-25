@@ -60,7 +60,7 @@ const ENOUGH: usize = 2000;
 impl Kind {
     pub fn of(content: &ClipContent) -> Self {
         match content {
-            ClipContent::Text { text } => Self::of_text(text),
+            ClipContent::Text { text, .. } => Self::of_text(text),
             ClipContent::Image { .. } => Self::Picture,
             ClipContent::Files { .. } => Self::Files,
         }

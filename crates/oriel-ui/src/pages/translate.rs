@@ -320,7 +320,7 @@ fn offer(ui: &mut Ui, mut row: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let last = state.clips.iter().next();
     let last = last.filter(|_| state.settings.clipboard.enabled);
-    let Some(ClipContent::Text { text }) = last
+    let Some(ClipContent::Text { text, .. }) = last
         .filter(|entry| entry.kind == Kind::Words)
         .map(|entry| &entry.content)
     else {
@@ -725,14 +725,14 @@ mod tests {
     #[test]
     fn what_was_copied_is_offered() {
         let mut desk = Desk::new();
-        let text = "Guten Morgen".to_string();
-        desk.state.clips.push(ClipContent::Text { text }, None, 1);
+        let words = ClipContent::plain("Guten Morgen");
+        desk.state.clips.push(words, None, 1);
         let asked = desk.click(30.0, HEIGHT - 17.0);
         assert_eq!(asked, [ask("Guten Morgen", "en", "es")]);
         // A link is nothing to translate.
         let mut desk = Desk::new();
-        let text = "https://example.org".to_string();
-        desk.state.clips.push(ClipContent::Text { text }, None, 1);
+        let link = ClipContent::plain("https://example.org");
+        desk.state.clips.push(link, None, 1);
         assert!(desk.click(30.0, HEIGHT - 17.0).is_empty());
     }
 

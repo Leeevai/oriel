@@ -70,21 +70,15 @@ impl Store {
         files::write(file, &text)
     }
 
-    /// Removes the histories kept in other ways or for other boots, and the
-    /// pictures that `history` does not have.
+    /// Removes the histories kept in other ways or for other boots, and the files
+    /// that `history` does not have.
     pub fn tidy(&self, history: &ClipboardHistory) {
         let Ok(entries) = fs::read_dir(&self.folder) else {
             return;
         };
         let shown: HashSet<&str> = history
             .iter()
-            .filter_map(|entry| match &entry.content {
-                ClipContent::Image {
-                    path, thumbnail, ..
-                } => Some([path.as_str(), thumbnail.as_str()]),
-                _ => None,
-            })
-            .flatten()
+            .flat_map(|entry| entry.content.stored())
             .collect();
         for entry in entries.flatten() {
             let path = entry.path();
@@ -126,22 +120,13 @@ impl Store {
         })
     }
 
-    /// Removes the files of a picture, unless `history` still has an entry with them.
+    /// Removes the files of an entry, unless `history` still has one with them.
     pub fn forget(&self, content: &ClipContent, history: &ClipboardHistory) {
-        let ClipContent::Image {
-            path, thumbnail, ..
-        } = content
-        else {
-            return;
-        };
-        let shown = history.iter().any(|entry| {
-            matches!(&entry.content, ClipContent::Image { path: other, .. } if other == path)
-        });
-        if shown {
-            return;
-        }
-        for file in [path, thumbnail] {
-            fs::remove_file(file).ok();
+        for file in content.stored() {
+            let mut others = history.iter().flat_map(|entry| entry.content.stored());
+            if !others.any(|other| other == file) {
+                fs::remove_file(file).ok();
+            }
         }
     }
 }
@@ -171,7 +156,7 @@ mod tests {
     }
 
     fn text(text: &str) -> ClipContent {
-        ClipContent::Text { text: text.into() }
+        ClipContent::plain(text)
     }
 
     #[test]

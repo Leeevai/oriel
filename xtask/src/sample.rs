@@ -76,9 +76,7 @@ pub fn state(settings: Settings, scale: f32) -> State {
         ("+1 555 0100", "Contacts", 400),
     ];
     for (text, app, minutes_ago) in copied.iter().rev() {
-        let content = ClipContent::Text {
-            text: (*text).to_string(),
-        };
+        let content = ClipContent::plain(*text);
         let then = state.unix - minutes_ago * 60_000;
         state.clips.push(content, Some((*app).to_string()), then);
     }

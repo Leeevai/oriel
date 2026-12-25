@@ -1,8 +1,8 @@
 //! Clipboard history: entries, deduplication, pinning and search.
 //!
-//! The history keeps entries in memory, newest first. Images are stored by
-//! the platform layer as files; the history only keeps their metadata and a
-//! small copy so that an unbounded history stays cheap.
+//! The history keeps entries in memory, newest first. Images and the formatting
+//! of text are stored as files; the history only keeps where they are, so that an
+//! unbounded history stays cheap.
 
 use std::{
     collections::VecDeque,
@@ -23,6 +23,9 @@ use crate::{
 pub enum ClipContent {
     Text {
         text: String,
+        /// Path of the stored file with its formatting, if it had any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        styles: Option<String>,
     },
     Image {
         width: u32,
@@ -42,10 +45,31 @@ pub enum ClipContent {
 }
 
 impl ClipContent {
-    /// A stable hash used to detect duplicates.
+    /// Text without formatting.
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self::Text {
+            text: text.into(),
+            styles: None,
+        }
+    }
+
+    /// The stored files that belong to it.
+    pub fn stored(&self) -> impl Iterator<Item = &str> {
+        let files = match self {
+            Self::Text { styles, .. } => [styles.as_ref(), None],
+            Self::Image {
+                path, thumbnail, ..
+            } => [Some(path), Some(thumbnail)],
+            Self::Files { .. } => [None, None],
+        };
+        files.into_iter().flatten().map(String::as_str)
+    }
+
+    /// A stable hash used to detect duplicates. Text is the same whatever its
+    /// formatting.
     pub fn digest(&self) -> u64 {
         match self {
-            ClipContent::Text { text } => {
+            ClipContent::Text { text, .. } => {
                 let mut hasher = DefaultHasher::new();
                 "text".hash(&mut hasher);
                 text.hash(&mut hasher);
@@ -64,7 +88,7 @@ impl ClipContent {
     /// A short, single-line description for lists.
     pub fn preview(&self, max_chars: usize) -> String {
         match self {
-            ClipContent::Text { text } => {
+            ClipContent::Text { text, .. } => {
                 let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
                 let mut out: String = collapsed.chars().take(max_chars).collect();
                 if collapsed.chars().count() > max_chars {
@@ -84,7 +108,7 @@ impl ClipContent {
     /// Whether the content is empty and should not be recorded.
     pub fn is_empty(&self) -> bool {
         match self {
-            ClipContent::Text { text } => text.trim().is_empty(),
+            ClipContent::Text { text, .. } => text.trim().is_empty(),
             ClipContent::Image { width, height, .. } => *width == 0 || *height == 0,
             ClipContent::Files { paths } => paths.is_empty(),
         }
@@ -93,7 +117,7 @@ impl ClipContent {
     /// Whether a word in lower case is somewhere in it.
     fn has(&self, word: &str) -> bool {
         match self {
-            ClipContent::Text { text } => has_word(text, word),
+            ClipContent::Text { text, .. } => has_word(text, word),
             ClipContent::Image { .. } => "image picture".contains(word),
             ClipContent::Files { paths } => paths.iter().any(|path| has_word(path, word)),
         }
@@ -195,6 +219,8 @@ impl ClipboardHistory {
         let digest = content.digest();
         if let Some(index) = self.entries.iter().position(|e| e.digest == digest) {
             let mut entry = self.entries.remove(index).expect("index from position");
+            // It may have another formatting now.
+            entry.content = content;
             entry.last_used = now;
             if entry.source_app.is_none() {
                 entry.source_app = source_app;
@@ -381,7 +407,7 @@ mod tests {
     use super::*;
 
     fn text(s: &str) -> ClipContent {
-        ClipContent::Text { text: s.into() }
+        ClipContent::plain(s)
     }
 
     fn files(paths: &[&str]) -> ClipContent {
@@ -433,6 +459,25 @@ mod tests {
         assert_eq!(front.last_used, 3);
         assert_eq!(front.source_app.as_deref(), Some("Notes"));
         assert_eq!(h.len(), 2);
+    }
+
+    #[test]
+    fn the_same_text_has_the_formatting_of_its_last_copy() {
+        let styled = |styles: &str| ClipContent::Text {
+            text: "one".into(),
+            styles: Some(styles.into()),
+        };
+        let mut h = ClipboardHistory::new(0);
+        h.push(styled("/tmp/1.styles"), None, 1);
+        assert_eq!(h.push(styled("/tmp/2.styles"), None, 2), Push::Refreshed(1));
+        let stored = |h: &ClipboardHistory| -> Vec<String> {
+            let entry = h.iter().next().unwrap();
+            entry.content.stored().map(str::to_owned).collect()
+        };
+        assert_eq!(stored(&h), ["/tmp/2.styles"]);
+        assert_eq!(h.push(text("one"), None, 3), Push::Refreshed(1));
+        assert!(stored(&h).is_empty());
+        assert_eq!(image(7).stored().count(), 2);
     }
 
     #[test]

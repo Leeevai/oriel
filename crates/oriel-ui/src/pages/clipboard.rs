@@ -348,16 +348,16 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
 fn things_to_do(entry: &ClipEntry, state: &State) -> Vec<(Icon, &'static str, Action)> {
     let mut list = vec![(Icon::Copy, "Copy", Action::UseClip(entry.id))];
     match (&entry.content, entry.kind) {
-        (ClipContent::Text { text }, Kind::Link) => {
+        (ClipContent::Text { text, .. }, Kind::Link) => {
             let link = Action::OpenLink(with_scheme(text.trim()));
             list.push((Icon::ArrowSquareOut, "Open the link", link));
         }
-        (ClipContent::Text { text }, Kind::Email) => {
+        (ClipContent::Text { text, .. }, Kind::Email) => {
             let address = text.trim().trim_start_matches("mailto:");
             let link = Action::OpenLink(format!("mailto:{address}"));
             list.push((Icon::EnvelopeSimple, "Write an email", link));
         }
-        (ClipContent::Text { text }, Kind::Words)
+        (ClipContent::Text { text, .. }, Kind::Words)
             if View::all(state).contains(&View::Page(Page::Translate)) =>
         {
             let translate = Action::ShowTranslation(text.clone());
@@ -428,7 +428,7 @@ fn mark(ui: &mut Ui, area: Rect, entry: &ClipEntry, panel: &mut Panel) {
 fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry) {
     let look = ui.look;
     let style = look.text(12.5);
-    let ClipContent::Text { text } = &entry.content else {
+    let ClipContent::Text { text, .. } = &entry.content else {
         ui.text(area, &preview(entry), &style);
         return;
     };
@@ -568,11 +568,8 @@ mod tests {
         let mut state = State::new(Settings::default(), screen);
         state.unix = 1_000_000_000;
         for (index, text) in texts.iter().enumerate() {
-            let content = ClipContent::Text {
-                text: (*text).to_string(),
-            };
             state.clips.push(
-                content,
+                ClipContent::plain(*text),
                 Some("Notes".into()),
                 state.unix - 60_000 * index as u64,
             );

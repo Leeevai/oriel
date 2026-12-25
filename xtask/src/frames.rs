@@ -99,7 +99,7 @@ impl Desk {
             let then = state.unix - 1_000 * u64::from(2000 - number);
             state
                 .clips
-                .push(ClipContent::Text { text }, Some("Notes".into()), then);
+                .push(ClipContent::plain(text), Some("Notes".into()), then);
         }
         Self {
             shell: Shell::new(&state),

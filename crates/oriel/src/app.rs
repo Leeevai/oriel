@@ -722,7 +722,7 @@ impl App {
                 self.hidden = false;
                 let last = self.state.clips.iter().next();
                 let text = match last.map(|entry| &entry.content) {
-                    Some(ClipContent::Text { text }) => text.clone(),
+                    Some(ClipContent::Text { text, .. }) => text.clone(),
                     _ => String::new(),
                 };
                 self.shell.translate(&self.state, text, now);
@@ -799,7 +799,7 @@ impl App {
             return;
         }
         let content = match clip {
-            Clip::Text(text) => ClipContent::Text { text },
+            Clip::Text(text) => ClipContent::plain(text),
             Clip::Image { png, width, height } => {
                 if !settings.images {
                     return;
@@ -840,7 +840,7 @@ impl App {
             return;
         };
         let clip = match &entry.content {
-            ClipContent::Text { text } => Clip::Text(text.clone()),
+            ClipContent::Text { text, .. } => Clip::Text(text.as_str().into()),
             ClipContent::Files { paths } => Clip::Files(paths.clone()),
             ClipContent::Image {
                 path,
@@ -1918,10 +1918,7 @@ mod tests {
     #[test]
     fn the_clipboard_history_is_written_when_the_program_stops() {
         let (mut app, mut host, folder) = start("stops");
-        let content = oriel_core::clipboard::ClipContent::Text {
-            text: "kept".into(),
-        };
-        app.state.clips.push(content, None, 1);
+        app.state.clips.push(ClipContent::plain("kept"), None, 1);
         let id = app.state.clips.iter().next().unwrap().id;
         app.perform(&mut host, Action::PinClip(id, true));
         app.stop(&mut host);
