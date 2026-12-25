@@ -214,7 +214,10 @@ fn entry(key: &str) -> Result<&'static Entry, String> {
 fn possible(entry: &Entry) -> String {
     match entry.kind {
         Kind::Toggle => "on or off".into(),
-        Kind::Number { min, max, .. } => format!("a number from {min} to {max}"),
+        Kind::Number { min, max, .. } => {
+            let whole = if entry.is_whole() { "whole " } else { "" };
+            format!("a {whole}number from {min} to {max}")
+        }
         Kind::Choice(options) => format!("one of {}", names(options)),
         Kind::Order(options) => format!("some of {}, with commas between them", names(options)),
         Kind::Color => "a colour such as #7c9cff".into(),
@@ -326,7 +329,11 @@ mod tests {
         assert!(said("get no.such").contains("no.such"));
         assert!(said("set clipboard.keep long").contains("session, boot, forever"));
         assert!(said("set clipboard.enabled maybe").contains("on or off"));
-        assert!(said("set stats.interval fast").contains("a number from"));
+        for wrong in ["fast", "0", "31", "5000 s", "inf"] {
+            let said = said(&format!("set stats.interval {wrong}"));
+            assert_eq!(said, "stats.interval is a number from 0.5 to 30");
+        }
+        assert!(said("set timers.rounds 2.5").contains("a whole number from 1 to 8"));
         assert!(said("set appearance.accent x").contains("a colour such as"));
         assert!(said("path home").contains("notes"));
     }

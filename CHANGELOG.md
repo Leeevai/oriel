@@ -279,6 +279,8 @@ Versioning](https://semver.org/).
   and long results get smaller instead of losing their last digits.
 - What the calendar and the mirror say while they are empty is not cut or covered by a button
   any more, however small the panel is and however large the text.
+- `oriel set` refuses a number that a setting cannot have, and says from where to where it
+  goes. Before, it stored the nearest one without a word.
 
 ## [0.2.2] - 2026-12-25
 

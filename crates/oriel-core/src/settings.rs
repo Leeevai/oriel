@@ -199,6 +199,11 @@ impl Entry {
         Settings::default().get(self.key).unwrap_or_default()
     }
 
+    /// Whether it only counts whole things.
+    pub fn is_whole(&self) -> bool {
+        self.default().is_u64()
+    }
+
     /// Turns `value` into one this setting can have: numbers are moved into
     /// their range. Returns nothing for values that make no sense here.
     pub fn accept(&self, value: &Value) -> Option<Value> {
@@ -214,8 +219,7 @@ impl Entry {
                     .as_f64()
                     .filter(|number| number.is_finite())?
                     .clamp(min, max);
-                let whole = self.default().is_u64();
-                Some(if whole {
+                Some(if self.is_whole() {
                     json!(number.round() as u64)
                 } else {
                     json!(number)
@@ -259,6 +263,7 @@ impl Entry {
 
     /// Reads a value the way people type it: `on` or `yes`, a number with or
     /// without its unit, the name of an option or a colour, a list separated by commas.
+    /// Nothing is moved into its range here, since nobody would see that happen.
     pub fn parse(&self, text: &str) -> Option<Value> {
         let text = text.trim();
         let find = |options: &[(&str, &str)], text: &str| {
@@ -284,9 +289,14 @@ impl Entry {
             Kind::Number { zero, .. } if !text.is_empty() && zero.eq_ignore_ascii_case(text) => {
                 json!(0)
             }
-            Kind::Number { unit, .. } => {
+            Kind::Number { min, max, unit, .. } => {
                 let number = text.strip_suffix(unit).unwrap_or(text).trim();
-                number.parse::<f64>().ok()?.into()
+                let number: f64 = number.parse().ok()?;
+                let fits = (min..=max).contains(&number);
+                if !fits || (self.is_whole() && number.fract() != 0.0) {
+                    return None;
+                }
+                number.into()
             }
             Kind::Choice(options) => find(options, text)?,
             Kind::Order(options) => parts()
@@ -1703,6 +1713,12 @@ mod tests {
         assert_eq!(parse("panel.width", " 600 pt"), Some(json!(600.0)));
         assert_eq!(parse("panel.width", "wide"), None);
         assert_eq!(parse("panel.width", ""), None);
+        assert_eq!(parse("panel.width", "900"), Some(json!(900.0)));
+        assert_eq!(parse("panel.width", "901"), None);
+        assert_eq!(parse("panel.width", "-600"), None);
+        assert_eq!(parse("panel.width", "NaN"), None);
+        assert_eq!(parse("panel.open_delay", "250"), Some(json!(250)));
+        assert_eq!(parse("panel.open_delay", "250.4"), None);
         assert_eq!(parse("clipboard.limit", "no limit"), Some(json!(0)));
         assert_eq!(parse("panel.shape", "Island"), Some(json!("island")));
         assert_eq!(

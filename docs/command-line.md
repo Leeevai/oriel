@@ -23,6 +23,9 @@ Oriel that runs, so scripts, other programs and the shortcuts of your desktop ca
 
 `get`, `set`, `reset`, `theme` and `path` also work while Oriel does not run.
 
+What cannot be done changes nothing. The command then says why on the error output, such as
+`panel.open_delay is a whole number from 0 to 1500`, and ends with 1 instead of 0.
+
 ## Where it is
 
 - **macOS:** inside of the application. Give it a short name once:
