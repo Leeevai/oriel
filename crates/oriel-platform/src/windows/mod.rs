@@ -45,7 +45,10 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT},
-        System::Ole::OleInitialize,
+        System::{
+            Console::{ATTACH_PARENT_PROCESS, AttachConsole},
+            Ole::OleInitialize,
+        },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
             Input::KeyboardAndMouse::VK_F4,
@@ -66,6 +69,11 @@ const SOON: f64 = 0.02;
 const CLICK: f64 = 0.6;
 /// For how many seconds what the system said about preferences is good.
 const FRESH: f64 = 30.0;
+
+/// Prints to the console that the program was started from, if there is one.
+pub(crate) fn use_console() {
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.ok();
+}
 
 /// Runs the program until its window is closed.
 pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {

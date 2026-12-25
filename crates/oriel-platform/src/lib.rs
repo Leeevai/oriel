@@ -345,6 +345,13 @@ pub trait Host {
     fn watch_clicks(&mut self, on: bool);
 }
 
+/// Prints to the terminal that the program was started from. Everywhere but on
+/// Windows, programs do so anyway. From then on, closing the terminal ends them.
+pub fn use_terminal() {
+    #[cfg(windows)]
+    windows::use_console();
+}
+
 /// Runs a program until it quits.
 pub fn run(handler: impl Handler) -> Result<(), String> {
     #[cfg(target_os = "macos")]
