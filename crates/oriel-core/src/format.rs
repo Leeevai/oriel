@@ -126,7 +126,12 @@ pub fn ago(then: u64, now: u64) -> String {
     } else if days < 30 {
         format!("{days} days ago")
     } else {
-        format!("{} months ago", (days / 30).max(1))
+        match (days / 30, days / 365) {
+            (1, _) => "last month".into(),
+            (months, 0) => format!("{months} months ago"),
+            (_, 1) => "last year".into(),
+            (_, years) => format!("{years} years ago"),
+        }
     }
 }
 
@@ -172,7 +177,11 @@ mod tests {
         assert_eq!(ago(now - 3_600_000 * 5, now), "5 h ago");
         assert_eq!(ago(now - 86_400_000, now), "yesterday");
         assert_eq!(ago(now - 86_400_000 * 3, now), "3 days ago");
+        assert_eq!(ago(now - 86_400_000 * 40, now), "last month");
         assert_eq!(ago(now - 86_400_000 * 70, now), "2 months ago");
+        assert_eq!(ago(now - 86_400_000 * 364, now), "12 months ago");
+        assert_eq!(ago(now - 86_400_000 * 500, now), "last year");
+        assert_eq!(ago(now - 86_400_000 * 800, now), "2 years ago");
         assert_eq!(ago(now + 5_000, now), "now", "a clock that went back");
     }
 
