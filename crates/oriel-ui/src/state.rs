@@ -31,6 +31,8 @@ pub struct State {
     pub battery: Option<BatteryInfo>,
     /// The last measurement, once there is one.
     pub stats: Option<StatsSnapshot>,
+    /// When it came, on the clock that the interface goes by.
+    pub measured: f64,
     pub history: StatsHistory,
     pub clips: ClipboardHistory,
     pub shelf: Shelf,
@@ -55,6 +57,7 @@ impl State {
             cover: None,
             battery: None,
             stats: None,
+            measured: f64::NEG_INFINITY,
         }
     }
 

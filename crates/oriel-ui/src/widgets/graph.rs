@@ -1,89 +1,140 @@
 //! Measurements over time.
 
-use crate::Ui;
+use crate::{Ui, motion::FRAME};
 use oriel_core::settings::Graph;
-use oriel_draw::{Color, Paint, Path, Point, Rect};
+use oriel_draw::{Color, Edges, Paint, Path, Point, Rect};
+
+/// How long a graph takes to make room for a new value, in seconds.
+const STEP: f32 = 0.4;
+/// The room for the dot at the end of a curve.
+const DOT: f32 = 2.5;
+/// The distance from one bar to the next.
+const PITCH: f32 = 4.0;
+
+/// Measurements over time, for [`Ui::graph`].
+#[derive(Clone, Copy, Debug)]
+pub struct Series<'a> {
+    /// The newest is the last.
+    pub values: &'a [f32],
+    /// How many there can be.
+    pub count: usize,
+    /// The value at the upper edge.
+    pub top: f32,
+    /// When the newest came.
+    pub since: f64,
+    pub style: Graph,
+    pub color: Color,
+}
+
+impl Series<'_> {
+    /// How high a value is. What could not be measured counts as nothing.
+    fn share(&self, value: f32) -> f32 {
+        if value > 0.0 {
+            (value / self.top.max(f32::MIN_POSITIVE)).min(1.0)
+        } else {
+            0.0
+        }
+    }
+}
 
 impl Ui<'_> {
-    /// Draws measurements, the newest at the right. `count` is how many fit into
-    /// `area`, and `top` is the value at its upper edge.
-    pub fn graph(
-        &mut self,
-        area: Rect,
-        values: &[f32],
-        count: usize,
-        top: f32,
-        style: Graph,
-        color: Color,
-    ) {
-        if !self.sees(area) || values.is_empty() || count < 2 {
+    /// Draws measurements, the newest at the right. All of them move on by one
+    /// place when there is a new one.
+    pub fn graph(&mut self, area: Rect, series: &Series) {
+        if !self.sees(area) || series.values.is_empty() || series.count < 3 {
             return;
         }
-        let values = &values[values.len().saturating_sub(count)..];
-        // What could not be measured counts as nothing.
-        let share = |value: f32| {
-            if value > 0.0 {
-                (value / top.max(f32::MIN_POSITIVE)).min(1.0)
+        // How much of its way the newest value still has to go.
+        let seconds = f64::from(STEP * self.look.pace);
+        let gone = (self.now() - series.since) / seconds.max(1e-6);
+        let left = 1.0 - gone.clamp(0.0, 1.0) as f32;
+        let late = left * left * (3.0 - 2.0 * left);
+        if late > 0.0 {
+            if self.is_painting() {
+                self.redraw_at(self.now() + FRAME, area);
             } else {
-                0.0
+                self.redraw(area);
             }
-        };
-        match style {
-            Graph::Area | Graph::Line => {
-                // Leave room for the thickness of the line.
-                let inside = area.inset_xy(0.0, 1.0);
-                let step = inside.w / (count - 1) as f32;
-                let left = inside.right() - step * (values.len() - 1) as f32;
-                let place = |(i, value): (usize, &f32)| {
-                    Point::new(
-                        left + step * i as f32,
-                        inside.bottom() - inside.h * share(*value),
-                    )
-                };
-                let points: Vec<_> = values.iter().enumerate().map(place).collect();
-                if style == Graph::Area {
-                    let mut path = Path::new();
-                    path.smooth_through(&points)
-                        .line_to(Point::new(inside.right(), area.bottom()))
-                        .line_to(Point::new(left, area.bottom()))
-                        .close();
-                    let fade = [color.faded(0.42), color.faded(0.04)];
-                    self.canvas.fill_path(&path, Paint::vertical(area, &fade));
-                }
-                let mut path = Path::new();
-                path.smooth_through(&points);
-                self.canvas.stroke_path(&path, 1.5, color);
-            }
+        }
+        match series.style {
+            Graph::Area | Graph::Line => self.curve(area, series, late),
             Graph::Bars | Graph::Dots => {
-                // As many as can be told apart, each showing the highest value it stands for.
-                let pitch = 4.0;
-                let shown = ((area.w / pitch) as usize).clamp(1, count);
-                let pitch = area.w / shown as f32;
-                let missing = count - values.len();
-                for bar in 0..shown {
-                    let from = (bar * count / shown).saturating_sub(missing);
-                    let to = ((bar + 1) * count / shown).saturating_sub(missing);
-                    let value = values[from..to].iter().copied().fold(-1.0, f32::max);
-                    if value < 0.0 {
-                        continue;
-                    }
-                    let height = (area.h * share(value)).max(1.0);
-                    let x = area.x + pitch * bar as f32;
-                    let width = pitch - 1.5;
-                    if style == Graph::Bars {
-                        let place = Rect::new(x, area.bottom() - height, width, height);
-                        self.canvas.rounded(place, width / 2.0, color);
-                    } else {
-                        let rows = (area.h / pitch) as usize;
-                        let lit = (share(value) * rows as f32).ceil() as usize;
-                        for row in 0..rows {
-                            let y = area.bottom() - pitch * (row as f32 + 0.5);
-                            let color = if row < lit { color } else { color.faded(0.14) };
-                            self.canvas
-                                .circle(Point::new(x + width / 2.0, y), width / 2.0, color);
-                        }
-                    }
-                }
+                self.clipped(area, |ui| ui.columns(area, series, late));
+            }
+        }
+    }
+
+    fn curve(&mut self, area: Rect, series: &Series, late: f32) {
+        // There is room for the dot, and for the thickness of the line.
+        let inside = Rect::new(
+            area.x,
+            area.y + DOT,
+            (area.w - DOT).max(1.0),
+            (area.h - DOT - 1.0).max(1.0),
+        );
+        // The oldest value is only seen while it leaves.
+        let step = inside.w / (series.count - 2) as f32;
+        let last = series.values.len() - 1;
+        let height = |value: f32| inside.bottom() - inside.h * series.share(value);
+        let place = |(i, value): (usize, &f32)| {
+            let ago = (last - i) as f32 - late;
+            Point::new(inside.right() - step * ago, height(*value))
+        };
+        let points: Vec<_> = series.values.iter().enumerate().map(place).collect();
+        let color = series.color;
+        let seen = Rect {
+            y: area.y - 1.0,
+            h: area.h + 2.0,
+            ..inside
+        };
+        self.clipped(seen, |ui| {
+            let edges = Edges {
+                left: (area.w * 0.3).min(28.0),
+                ..Edges::default()
+            };
+            ui.canvas.fade_edges(seen, edges);
+            if series.style == Graph::Area {
+                let (first, last) = (points[0], points[last]);
+                let mut path = Path::new();
+                path.smooth_through(&points)
+                    .line_to(Point::new(last.x, area.bottom()))
+                    .line_to(Point::new(first.x, area.bottom()))
+                    .close();
+                let fade = [color.faded(0.38), color.faded(0.02)];
+                ui.canvas.fill_path(&path, Paint::vertical(area, &fade));
+            }
+            let mut path = Path::new();
+            path.smooth_through(&points);
+            ui.canvas.stroke_path(&path, 1.5, color);
+        });
+        // The dot is where the curve ends.
+        let newest = points[last].y;
+        let before = points[last.saturating_sub(1)].y;
+        let end = Point::new(inside.right(), newest + (before - newest) * late);
+        self.exactly(|ui| ui.canvas.circle(end, DOT, color));
+    }
+
+    fn columns(&mut self, area: Rect, series: &Series, late: f32) {
+        let shown = ((area.w / PITCH) as usize).clamp(1, series.count - 1);
+        let pitch = area.w / shown as f32;
+        let width = pitch - 1.5;
+        // One more, which is leaving.
+        for (ago, value) in series.values.iter().rev().take(shown + 1).enumerate() {
+            let x = area.right() - pitch * (ago as f32 + 1.0 - late) + 1.5;
+            let share = series.share(*value);
+            if series.style == Graph::Bars {
+                let height = (area.h * share).max(width.min(area.h));
+                let place = Rect::new(x, area.bottom() - height, width, height);
+                self.exactly(|ui| ui.canvas.rounded(place, width / 2.0, series.color));
+                continue;
+            }
+            let rows = ((area.h / pitch) as usize).max(1);
+            let lit = (share * rows as f32).ceil() as usize;
+            for row in 0..rows {
+                let y = area.bottom() - pitch * (row as f32 + 0.5);
+                let color = series.color.faded(if row < lit { 1.0 } else { 0.14 });
+                let middle = Point::new(x + width / 2.0, y);
+                self.exactly(|ui| ui.canvas.circle(middle, width / 2.0, color));
             }
         }
     }
@@ -94,26 +145,62 @@ mod tests {
     use super::*;
     use crate::bench::Bench;
 
+    const AREA: Rect = Rect::new(0.0, 0.0, 60.0, 20.0);
+
+    fn series(values: &[f32], style: Graph) -> Series<'_> {
+        Series {
+            values,
+            count: 60,
+            top: 100.0,
+            since: -10.0,
+            style,
+            color: Color::WHITE,
+        }
+    }
+
+    fn seen(bench: &Bench, columns: std::ops::Range<usize>) -> bool {
+        let lit = |x: usize| (0..20).any(|y| bench.target.row(y)[x] >> 24 > 90);
+        columns.into_iter().any(lit)
+    }
+
     #[test]
     fn new_values_come_in_from_the_right() {
         for style in Graph::ALL {
             let mut bench = Bench::new(60, 20);
-            let area = Rect::new(0.0, 0.0, 60.0, 20.0);
-            let values = [90.0, 80.0, 90.0];
-            bench.paint(|ui| ui.graph(area, &values, 60, 100.0, *style, Color::WHITE));
-            let seen = |x: usize| (0..20).any(|y| bench.target.row(y)[x] >> 24 > 90);
-            assert!((55..59).any(seen), "{style:?}");
-            assert!(!(0..40).any(seen), "{style:?}");
+            bench.paint(|ui| ui.graph(AREA, &series(&[90.0, 80.0, 90.0], *style)));
+            assert!(seen(&bench, 55..60), "{style:?}");
+            assert!(!seen(&bench, 0..40), "{style:?}");
+        }
+    }
+
+    #[test]
+    fn a_graph_moves_until_the_newest_value_has_its_place() {
+        for style in Graph::ALL {
+            let mut bench = Bench::new(60, 20);
+            let values = [90.0; 3];
+            let new = |since| Series {
+                since,
+                ..series(&values, *style)
+            };
+            bench.now = 10.0;
+            bench.paint(|ui| ui.graph(AREA, &new(9.8)));
+            assert!(!bench.memory.wakes.is_empty(), "{style:?} goes on");
+            bench.now = 11.0;
+            bench.paint(|ui| ui.graph(AREA, &new(9.8)));
+            assert!(bench.memory.wakes.is_empty(), "{style:?} has arrived");
         }
     }
 
     #[test]
     fn few_or_strange_values_are_no_problem() {
         let mut bench = Bench::new(60, 20);
-        let area = Rect::new(0.0, 0.0, 60.0, 20.0);
         for style in Graph::ALL {
             for values in [&[][..], &[5.0], &[f32::NAN, -3.0, 1e9]] {
-                bench.paint(|ui| ui.graph(area, values, 60, 0.0, *style, Color::WHITE));
+                let strange = Series {
+                    top: 0.0,
+                    ..series(values, *style)
+                };
+                bench.paint(|ui| ui.graph(AREA, &strange));
             }
         }
     }

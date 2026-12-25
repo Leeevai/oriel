@@ -19,6 +19,7 @@ pub use buttons::Tone;
 pub(crate) use changing::Changing;
 pub(crate) use field::Editing;
 pub use field::Field;
+pub use graph::Series;
 pub(crate) use menu::Menu;
 pub(crate) use scroll::Scroll;
 pub(crate) use tip::Tip;

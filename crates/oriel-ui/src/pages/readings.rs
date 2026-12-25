@@ -1,6 +1,6 @@
 //! Measurements in the form people read them.
 
-use crate::{Look, State, Ui};
+use crate::{Id, Look, State, Ui, widgets::Series};
 use oriel_core::{
     format,
     settings::{Gauge, Metric, Temperature},
@@ -15,8 +15,10 @@ pub(crate) struct Reading {
     /// How much of the whole it is, if there is a whole.
     pub share: Option<f32>,
     pub color: Color,
-    /// Earlier values, from 0 to 1.
+    /// Earlier values.
     pub history: Vec<f32>,
+    /// The highest value that a graph of them shows.
+    pub top: f32,
 }
 
 /// Reads one measurement. There is none if the computer does not have what it is about.
@@ -87,24 +89,28 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
         Metric::Memory => view.memory,
         Metric::Gpu => view.gpu,
         Metric::Network => {
-            let sums: Vec<_> = view
-                .net_rx
-                .iter()
-                .zip(&view.net_tx)
-                .map(|(rx, tx)| rx + tx)
-                .collect();
-            // There is no whole, so the highest value takes its place.
-            let top = sums.iter().copied().fold(10_000.0, f32::max);
-            sums.into_iter().map(|sum| sum * 100.0 / top).collect()
+            let sums = view.net_rx.iter().zip(&view.net_tx);
+            sums.map(|(rx, tx)| rx + tx).collect()
         }
         _ => Vec::new(),
+    };
+    let highest = history.iter().copied().fold(0.0, f32::max);
+    let top = if metric == Metric::Network {
+        // There is no whole, so the highest value takes its place.
+        highest.max(10_000.0)
+    } else {
+        // Small shares get a closer look.
+        let steps = [25.0, 50.0];
+        let fits = |top: &f32| highest < top * 0.95;
+        steps.into_iter().find(fits).unwrap_or(100.0)
     };
     Some(Reading {
         name: metric.label(),
         value,
         share,
         color: if alarming { look.bad } else { color },
-        history: history.into_iter().map(|value| value / 100.0).collect(),
+        history,
+        top,
     })
 }
 
@@ -129,7 +135,29 @@ pub(crate) fn degrees(celsius: f32, unit: Temperature) -> String {
 
 /// Moves to a new measurement without a hurry.
 fn settle(ui: &mut Ui, id: (&str, &str), share: f32, area: Rect) -> f32 {
-    ui.ease_from(crate::Id::new(id), share, share, 0.6, area)
+    ui.ease_from(Id::new(id), share, share, 0.6, area)
+}
+
+/// Draws the recent past of a measurement, or how much of the whole it is.
+pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
+    let settings = &state.settings.stats;
+    if reading.history.is_empty() {
+        let share = reading.share.unwrap_or(0.0);
+        let share = settle(ui, ("past", reading.name), share, area);
+        ui.meter(area.centered(area.w, 5.0), share, reading.color);
+        return;
+    }
+    let id = Id::new(("top", reading.name));
+    let top = ui.ease_from(id, reading.top, reading.top, 0.4, area);
+    let series = Series {
+        values: &reading.history,
+        count: settings.history as usize,
+        top,
+        since: state.measured,
+        style: settings.graph,
+        color: reading.color,
+    };
+    ui.graph(area, &series);
 }
 
 /// Draws a few measurements in a narrow column.
@@ -224,25 +252,11 @@ fn number(ui: &mut Ui, area: Rect, reading: &Reading) {
 }
 
 fn graphs(ui: &mut Ui, area: Rect, readings: &[Reading], state: &State) {
-    let settings = &state.settings.stats;
     for (row, reading) in rows(area, readings.len(), 26.0, 48.0).zip(readings) {
         let mut row = row.inset_xy(0.0, 2.0);
         caption(ui, row.cut_top(15.0), reading);
         row.cut_top(1.0);
-        let count = settings.history as usize;
-        if reading.history.is_empty() {
-            let bar = row.centered(row.w, 5.0);
-            ui.meter(bar, reading.share.unwrap_or(0.0), reading.color);
-        } else {
-            ui.graph(
-                row,
-                &reading.history,
-                count,
-                1.0,
-                settings.graph,
-                reading.color,
-            );
-        }
+        past(ui, row, reading, state);
     }
 }
 
@@ -320,6 +334,17 @@ mod tests {
             read(Metric::Battery, &state, &look).unwrap().color,
             look.good
         );
+    }
+
+    #[test]
+    fn graphs_look_closer_at_small_shares() {
+        let (mut state, look) = (state(), look());
+        for (total, top) in [(12.0, 25.0), (40.0, 50.0), (49.0, 100.0), (3.0, 100.0)] {
+            let mut stats = StatsSnapshot::default();
+            stats.cpu.total = total;
+            state.history.push(&stats);
+            assert_eq!(read(Metric::Cpu, &state, &look).unwrap().top, top);
+        }
     }
 
     #[test]

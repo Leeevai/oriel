@@ -651,6 +651,7 @@ impl Handler for App {
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
                 self.state.stats = Some(*snapshot);
+                self.state.measured = host.now();
             }
             Message::Battery(battery) => self.power(host, battery),
             Message::Clipboard {

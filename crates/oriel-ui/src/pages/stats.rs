@@ -69,21 +69,7 @@ fn graph(ui: &mut Ui, mut area: Rect, reading: &Reading, state: &State) {
         &look.bold(11.5).digits().align(Align::Right),
     );
     area.cut_top(2.0);
-    let settings = &state.settings.stats;
-    if reading.history.is_empty() {
-        let bar = area.centered(area.w, 5.0);
-        ui.meter(bar, reading.share.unwrap_or(0.0), reading.color);
-    } else {
-        let count = settings.history as usize;
-        ui.graph(
-            area,
-            &reading.history,
-            count,
-            1.0,
-            settings.graph,
-            reading.color,
-        );
-    }
+    readings::past(ui, area, reading, state);
 }
 
 /// Every disk: its name, how full it is, and what is left.
