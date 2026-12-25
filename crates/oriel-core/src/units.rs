@@ -58,8 +58,14 @@ static UNITS: &[Unit] = &[
     unit(Length, "cm", &["centimeter", "centimetre"], 0.01, "in"),
     unit(Length, "m", &["meter", "metre"], 1.0, "ft"),
     unit(Length, "km", &["kilometer", "kilometre"], 1000.0, "mi"),
-    unit(Length, "in", &["inch", "inches", "\"", "″"], 0.0254, "cm"),
-    unit(Length, "ft", &["foot", "feet", "'", "′"], 0.3048, "m"),
+    unit(
+        Length,
+        "in",
+        &["inch", "inches", "\"", "″", "”"],
+        0.0254,
+        "cm",
+    ),
+    unit(Length, "ft", &["foot", "feet", "'", "′", "’"], 0.3048, "m"),
     unit(Length, "yd", &["yard"], 0.9144, "m"),
     unit(Length, "mi", &["mile"], 1609.344, "km"),
     unit(Length, "nmi", &["nautical mile"], 1852.0, "km"),
@@ -197,6 +203,17 @@ pub struct Converted {
     pub unit: &'static str,
 }
 
+/// Units that a number alone after another unit is in, how many of them make the other one,
+/// and how many digits the number needs. `1 m 5` could be two things.
+const SMALLER: [(&str, &str, f64, usize); 6] = [
+    ("ft", "in", 12.0, 1),
+    ("lb", "oz", 16.0, 1),
+    ("st", "lb", 14.0, 1),
+    ("m", "cm", 100.0, 2),
+    ("h", "min", 60.0, 1),
+    ("min", "s", 60.0, 1),
+];
+
 /// Converts what people type, such as `10 km in miles`, `72 °F` or `5' 11" to cm`.
 pub fn convert(text: &str, region: Region) -> Option<Converted> {
     let text = text.trim();
@@ -211,9 +228,11 @@ pub fn convert(text: &str, region: Region) -> Option<Converted> {
         Some((at, target)) => (&text[..at], Some(target)),
         None => (text, None),
     };
-    let (basic, from) = read(amount, region)?;
+    let (basic, from, last) = read(amount, region)?;
     let target = match target {
         Some(target) => target,
+        // That is how tall somebody is, and nobody says that in metres and inches.
+        None if (from.symbol, last.symbol) == ("ft", "in") => find("cm")?,
         None => find(from.counterpart)?,
     };
     if target.measure != from.measure || std::ptr::eq(target, from) {
@@ -251,36 +270,49 @@ fn find(name: &str) -> Option<&'static Unit> {
     })
 }
 
-/// Reads one amount, or several that belong together, such as `5 ft 11 in`.
-/// Returns how much of the basic unit it is, and the first unit.
-fn read(text: &str, region: Region) -> Option<(f64, &'static Unit)> {
+/// Reads one amount, or several that belong together, such as `5 ft 11 in` or `5 ft 11`.
+/// Returns how much of the basic unit it is, and the first unit and the last one.
+fn read(text: &str, region: Region) -> Option<(f64, &'static Unit, &'static Unit)> {
     let mut rest = text.trim();
-    let mut total: Option<(f64, &Unit)> = None;
+    let mut total: Option<(f64, &Unit, &Unit)> = None;
     while !rest.is_empty() {
         let below = rest.strip_prefix(['-', '−']);
         rest = below.or(rest.strip_prefix('+')).unwrap_or(rest);
         let (number, end) = region.read(rest)?;
         let number = if below.is_some() { -number } else { number };
         rest = rest[end..].trim_start();
-        let end = end_of_unit(rest);
-        let unit = find(&rest[..end])?;
-        rest = rest[end..].trim_start();
+        let unit = match total.filter(|_| rest.is_empty()) {
+            Some((_, _, last)) => smaller(last, number, end)?,
+            None => {
+                let end = end_of_unit(rest);
+                let unit = find(&rest[..end])?;
+                rest = rest[end..].trim_start();
+                unit
+            }
+        };
         let basic = match unit.symbol {
             "°C" => number + 273.15,
             "°F" => (number + 459.67) / 1.8,
             _ => number * unit.size,
         };
         total = match total {
-            None => Some((basic, unit)),
-            Some((sum, first)) if first.measure == unit.measure => {
+            None => Some((basic, unit, unit)),
+            Some((sum, first, _)) if first.measure == unit.measure => {
                 // Temperatures cannot be added like this.
-                (unit.measure != Temperature).then_some((sum + basic, first))
+                (unit.measure != Temperature).then_some((sum + basic, first, unit))
             }
             Some(_) => None,
         };
         total?;
     }
     total
+}
+
+/// The unit that a number with so many digits is in after this one, if nobody says.
+fn smaller(last: &Unit, number: f64, digits: usize) -> Option<&'static Unit> {
+    let (_, smaller, most, least) = SMALLER.iter().find(|(unit, ..)| *unit == last.symbol)?;
+    let fits = (0.0..*most).contains(&number) && digits >= *least;
+    fits.then(|| find(smaller)).flatten()
 }
 
 /// Where the unit at the beginning of `text` ends: at the next number. The digit
@@ -370,11 +402,20 @@ mod tests {
     fn feet_and_inches_belong_together() {
         check("5' 11\" to cm", 180.34, "cm");
         check("5 ft 11 in in cm", 180.34, "cm");
-        check("5'11\"", 1.8034, "m");
+        for text in ["5'11\"", "5 ft 11", "5'11", "5’11”", "5 feet 11"] {
+            check(text, 180.34, "cm");
+        }
+        check("6 ft", 1.8288, "m");
+        check("5 ft 11 to m", 1.8034, "m");
+        check("1 m 80 in ft", 5.90551, "ft");
+        check("1 h 30 in min", 90.0, "min");
+        check("10 st 7", 66.678, "kg");
         check("5ft2in to cm", 157.48, "cm");
         check("1 m 80 cm in ft", 5.90551, "ft");
         check("100 ft2 in m2", 9.2903, "m²");
-        assert_eq!(convert("5 ft 11 kg", Region::USUAL), None);
+        for text in ["5 ft 11 kg", "5 ft 13", "5 ft -1", "1 m 5 in ft", "5 km 11"] {
+            assert_eq!(convert(text, Region::USUAL), None, "{text}");
+        }
     }
 
     #[test]

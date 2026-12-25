@@ -98,6 +98,8 @@ Versioning](https://semver.org/).
   one entry or all of them, and so does <kbd>⌘</kbd><kbd>Z</kbd> or
   <kbd>Ctrl</kbd><kbd>Z</kbd>. After that, or when Oriel quits, it is gone from the disk,
   too. What an app marked as a secret is gone at once.
+- The launcher understands `5 ft 11`, `1 h 30 in min` and `1 m 80 in ft`. Heights in feet and
+  inches turn into centimetres.
 
 ### Fixed
 
