@@ -1,7 +1,7 @@
 //! The row at the top of the open panel.
 
-use crate::{Pointer, State, Ui, View};
-use oriel_draw::Rect;
+use crate::{Id, Pointer, State, Ui, View};
+use oriel_draw::{Icon, Rect};
 
 /// Width of an icon with the space around it.
 const TAB: f32 = 31.0;
@@ -29,14 +29,35 @@ pub(crate) fn draw(
             *settings
         });
     }
+    // What does not fit is in a menu.
     let mut left = Rect {
         x: left.x - 7.0,
         ..left
     };
-    for view in pages {
+    let fitting = (left.w / TAB) as usize;
+    let shown = if pages.len() > fitting {
+        fitting.saturating_sub(1)
+    } else {
+        pages.len()
+    };
+    let (shown, hidden) = pages.split_at(shown);
+    for view in shown {
         if tab(ui, left.cut_left(TAB), *view, current) {
             picked = Some(*view);
         }
+    }
+    if !hidden.is_empty() {
+        let id = Id::new("more pages");
+        let place = left.cut_left(TAB);
+        let chosen = hidden.iter().position(|view| *view == current);
+        if ui
+            .icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some())
+            .clicked
+        {
+            let names: Vec<_> = hidden.iter().map(|view| view.name()).collect();
+            ui.open_menu(id, place.centered(TAB, 24.0), &names, chosen);
+        }
+        picked = ui.picked(id).map(|at| hidden[at]).or(picked);
     }
     picked
 }
@@ -67,7 +88,7 @@ fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, bench::Bench};
+    use crate::{Event, Key, Screen, bench::Bench};
     use oriel_core::settings::{Page, Settings};
     use oriel_draw::Size;
 
@@ -107,5 +128,31 @@ mod tests {
         let (left, right) = sides(ROW, Some(notch));
         assert!(left.right() < notch.x && right.x > notch.right());
         assert_eq!(right.right(), ROW.right());
+    }
+
+    #[test]
+    fn pages_that_do_not_fit_are_in_a_menu() {
+        let (state, mut bench) = (state(), Bench::new(440, 200));
+        let notch = Some(Rect::new(100.0, 0.0, 240.0, 32.0));
+        let page = |ui: &mut Ui| {
+            let picked = draw(ui, ROW, notch, &state, View::default());
+            ui.overlays(Rect::new(0.0, 0.0, 440.0, 200.0));
+            picked
+        };
+        // Two icons fit, so one page and the menu are shown.
+        assert_eq!(bench.click(15.0 + TAB * 1.5, 18.0, page), None);
+        assert!(bench.memory.menu.is_some());
+        bench.paint(page);
+        let down = Event::Key {
+            key: Key::Down,
+            held: Default::default(),
+        };
+        let enter = Event::Key {
+            key: Key::Enter,
+            held: Default::default(),
+        };
+        bench.send(down, page);
+        bench.send(enter, page);
+        assert_eq!(bench.send(Event::Left, page), Some(View::Page(Page::Shelf)));
     }
 }
