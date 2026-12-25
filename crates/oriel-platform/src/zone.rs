@@ -105,21 +105,18 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn clocks_change_when_the_zone_says_so() {
-        // On the last Sunday of a month.
-        let change = |month, hour| SYSTEMTIME {
-            wMonth: month,
-            wDay: 5,
-            wHour: hour,
-            ..SYSTEMTIME::default()
+        use windows::Win32::System::Time::EnumDynamicTimeZoneInformation;
+        // Windows only takes zones that it knows.
+        let known = |index| {
+            let mut zone = DYNAMIC_TIME_ZONE_INFORMATION::default();
+            // SAFETY: what is written to lasts longer than the call.
+            let error = unsafe { EnumDynamicTimeZoneInformation(index, &raw mut zone) };
+            (error == 0).then_some(zone)
         };
-        let paris = DYNAMIC_TIME_ZONE_INFORMATION {
-            Bias: -60,
-            StandardDate: change(10, 3),
-            DaylightDate: change(3, 2),
-            DaylightBias: -60,
-            DynamicDaylightTimeDisabled: true,
-            ..DYNAMIC_TIME_ZONE_INFORMATION::default()
+        let is_paris = |zone: &DYNAMIC_TIME_ZONE_INFORMATION| {
+            String::from_utf16_lossy(&zone.TimeZoneKeyName).starts_with("Romance Standard Time\0")
         };
+        let paris = (0..).map_while(known).find(is_paris).unwrap();
         let ahead = [1, 7].map(|month| offset_in(Some(&paris), noon(month)));
         assert_eq!(ahead, [Some(3600), Some(7200)]);
     }
