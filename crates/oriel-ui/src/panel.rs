@@ -16,6 +16,8 @@ pub(crate) struct Panel {
     pub presence: Presence,
     pub actions: Vec<Action>,
     pub view: View,
+    /// Where the page comes from when it changes: 1 is right, -1 is left.
+    turn: Tween,
     width: Spring,
     height: Spring,
     /// 1 while the panel is open, 0 while it is closed.
@@ -32,6 +34,7 @@ impl Panel {
             presence: Presence::default(),
             actions: Vec::new(),
             view: View::default(),
+            turn: Tween::default(),
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
             shown: Tween::default(),
@@ -155,10 +158,34 @@ impl Panel {
         let mut area = open.inset_xy(padding, 0.0);
         let row = area.cut_top(self.header_height());
         if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
-            self.view = view;
-            ui.redraw_everything();
+            self.turn_to(ui, state, view);
         }
         area.cut_bottom(padding);
-        pages::draw(ui, area, self.view, state, self);
+        let turn = self.turn.at(ui.now());
+        if !self.turn.is_done(ui.now()) {
+            ui.redraw_at(ui.now() + FRAME, open);
+        }
+        let saved = ui.canvas.save();
+        ui.canvas.shift(turn * 26.0, 0.0);
+        ui.faded(1.0 - turn.abs(), |ui| {
+            pages::draw(ui, area, self.view, state, self)
+        });
+        ui.canvas.restore(saved);
+    }
+
+    /// Goes to another page.
+    pub fn turn_to(&mut self, ui: &mut Ui, state: &State, view: View) {
+        if view == self.view {
+            return;
+        }
+        let side = if view.place(state) < self.view.place(state) {
+            -1.0
+        } else {
+            1.0
+        };
+        self.view = view;
+        self.turn = Tween::resting(side);
+        self.turn.go(0.0, 0.24 * ui.look.pace, ui.now());
+        ui.redraw_everything();
     }
 }

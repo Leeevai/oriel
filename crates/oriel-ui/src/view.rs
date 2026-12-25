@@ -48,6 +48,12 @@ impl View {
             Self::Settings => "Settings",
         }
     }
+
+    /// Where it is among the others.
+    pub fn place(self, state: &State) -> usize {
+        let all = Self::all(state);
+        all.iter().position(|view| *view == self).unwrap_or(0)
+    }
 }
 
 #[cfg(test)]
