@@ -14,6 +14,13 @@ pub fn make_folder(path: &Path) -> io::Result<()> {
     maker.create(path)
 }
 
+/// FNV-1a: quick, and the same from one run to the next.
+pub fn digest(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// Writes a file, and makes its folder if there is none. What was in the file
 /// stays whole until the new text is complete.
 pub fn write(path: &Path, text: &str) -> io::Result<()> {

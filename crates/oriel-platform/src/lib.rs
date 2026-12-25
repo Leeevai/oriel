@@ -151,6 +151,15 @@ pub enum Message {
     /// Everything that is in the calendar of the system, for the days that were
     /// asked for.
     Calendar(Vec<calendar::Event>),
+    /// What a calendar says that a link leads to.
+    Feed {
+        /// The link.
+        link: String,
+        /// Everything in it, or why it could not be read.
+        events: Result<Vec<calendar::Event>, String>,
+        /// When it said so, in milliseconds since 1970, if that was some time ago.
+        kept: Option<u64>,
+    },
     /// The notes that were found in their folder.
     Notes(Vec<oriel_core::notes::Note>),
     /// Something the program sends itself.

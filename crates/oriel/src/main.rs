@@ -2,6 +2,7 @@
 
 mod app;
 mod clips;
+mod feeds;
 mod files;
 mod notes;
 

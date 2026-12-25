@@ -105,7 +105,7 @@ impl Store {
     /// Keeps a picture, and a small copy of it, as files.
     pub fn add_image(&self, png: &[u8], width: u32, height: u32) -> io::Result<ClipContent> {
         files::make_folder(&self.folder)?;
-        let digest = digest(png);
+        let digest = files::digest(png);
         let path = self.folder.join(format!("{digest:016x}.png"));
         let thumbnail = self.folder.join(format!("{digest:016x}.thumb.png"));
         if !path.exists() {
@@ -144,13 +144,6 @@ impl Store {
             fs::remove_file(file).ok();
         }
     }
-}
-
-/// FNV-1a: quick, and the same from one run to the next.
-fn digest(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
 
 /// Letters, digits, dots and dashes only, so it can name a file.

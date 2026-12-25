@@ -1,9 +1,14 @@
 //! The program: the interface, the state it shows, and what it does for it.
 
-use crate::{clips::Store, files::Kept, notes};
+use crate::{
+    clips::Store,
+    feeds::{Feeds, Times},
+    files::Kept,
+    notes,
+};
 use chrono::NaiveDate;
 use oriel_core::{
-    calendar::{self, Access},
+    calendar::{self, Access, Event as Happening},
     clipboard::{ClipContent, ClipboardHistory, Push},
     media::{MediaCommand, NowPlaying},
     notes::Notes,
@@ -98,6 +103,8 @@ pub struct App {
     recording: bool,
     /// Whether the person is asked for their calendar right now.
     asks_calendar: bool,
+    /// The calendars that links lead to.
+    feeds: Feeds,
 }
 
 impl App {
@@ -125,6 +132,7 @@ impl App {
             uses_file: Kept::new(folders.data.join("launcher.json")),
             notes_folder: folders.notes(&state.settings.notes.folder),
             notes_save_at: None,
+            feeds: Feeds::new(folders.cache.join("calendars")),
             folders,
             state,
             trace: false,
@@ -268,6 +276,7 @@ impl App {
         }
         if wanted.calendar_page && !self.watching.calendar_page {
             host.check_calendar();
+            self.feeds.refresh(self.state.unix);
         }
         if wanted.calendar != self.watching.calendar {
             if wanted.calendar.is_none() {
@@ -276,6 +285,50 @@ impl App {
             host.watch_calendar(wanted.calendar.clone());
         }
         self.watching = wanted;
+        self.sync_feeds(host);
+    }
+
+    /// Reads the calendars that links lead to, whenever it is time to.
+    fn sync_feeds(&mut self, host: &dyn Host) {
+        let settings = &self.state.settings.calendar;
+        let links = if settings.enabled {
+            settings.links.as_slice()
+        } else {
+            &[]
+        };
+        if self.feeds.want(links, self.state.unix) {
+            let feeds = &self.feeds;
+            let is_known = |name: &str| name == SYSTEM_CALENDAR || feeds.has(name);
+            self.state.agenda.keep(is_known);
+            self.state.lost_calendars = feeds.lost(self.state.unix);
+        }
+        if !self.resting {
+            let days = calendar::known_range(self.state.time.date());
+            self.feeds.read(self.state.unix, &days, host.proxy());
+        }
+    }
+
+    /// Takes in what a calendar says that a link leads to.
+    fn feed(&mut self, link: &str, events: Result<Vec<Happening>, String>, kept: Option<u64>) {
+        if !self.feeds.has(link) {
+            // It is gone since.
+            return;
+        }
+        let times = Times {
+            now: self.state.unix,
+            refresh: u64::from(self.state.settings.calendar.refresh) * 60_000,
+        };
+        if self.trace
+            && let Err(error) = &events
+        {
+            eprintln!("oriel: a calendar could not be read: {error}");
+        }
+        let error = events.as_ref().err().map(String::as_str);
+        self.feeds.heard(link, kept, error, times);
+        if let Ok(events) = events {
+            self.state.agenda.set(link, events);
+        }
+        self.state.lost_calendars = self.feeds.lost(self.state.unix);
     }
 
     fn keep_time(&mut self, host: &dyn Host) {
@@ -696,6 +749,7 @@ impl App {
             self.notes_save_at,
             self.playing.due().map(at),
             self.state.timers.next_end(&plan).map(at),
+            self.feeds.due().filter(|_| !self.resting).map(at),
         ];
         wakes.into_iter().flatten().min_by(f64::total_cmp)
     }
@@ -876,6 +930,7 @@ impl Handler for App {
                 self.state.measured = host.now();
             }
             Message::Battery(battery) => self.power(host, battery),
+            Message::Feed { link, events, kept } => self.feed(&link, events, kept),
             Message::Clipboard {
                 clip,
                 app,
@@ -1234,6 +1289,33 @@ mod tests {
         assert_eq!(host.asked.last().unwrap(), "calendar false");
         assert!(!app.state.agenda.is_known());
         app.message(&mut host, Message::Calendar(Vec::new()));
+        assert!(!app.state.agenda.is_known(), "it comes too late");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn calendars_come_and_go_with_their_links() {
+        let (mut app, mut host, folder) = start("links");
+        let link = "https://example.org/a.ics";
+        let set = |app: &mut App, host: &mut Recorder, links: &[&str]| {
+            app.perform(host, Action::Set("calendar.links", links.into()));
+            app.wake(host);
+        };
+        assert_eq!(app.next_wake(0.0), None);
+        set(&mut app, &mut host, &[link]);
+        let wakes = app.feeds.due().unwrap() - app.state.unix;
+        assert!((1..5000).contains(&wakes), "somebody may still be typing");
+        let feed = |app: &mut App, host: &mut Recorder| {
+            let (link, events) = (link.into(), Ok(Vec::new()));
+            let kept = None;
+            app.message(host, Message::Feed { link, events, kept });
+        };
+        feed(&mut app, &mut host);
+        assert!(app.state.agenda.is_known());
+        set(&mut app, &mut host, &[]);
+        assert!(!app.state.agenda.is_known());
+        assert_eq!(app.feeds.due(), None);
+        feed(&mut app, &mut host);
         assert!(!app.state.agenda.is_known(), "it comes too late");
         fs::remove_dir_all(folder).ok();
     }
