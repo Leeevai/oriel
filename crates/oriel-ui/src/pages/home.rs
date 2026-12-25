@@ -1,8 +1,12 @@
 //! What is playing, with a few numbers beside it.
 
 use crate::{Action, Id, Pointer, State, Ui, cover, panel::Panel};
-use oriel_core::{format, media::MediaCommand, settings::EndTime};
-use oriel_draw::{Align, Icon, IconStyle, Paint, Rect};
+use oriel_core::{
+    format,
+    media::MediaCommand,
+    settings::{EndTime, Progress},
+};
+use oriel_draw::{Align, Icon, IconStyle, Paint, Path, Point, Rect};
 
 pub(crate) const HEIGHT: f32 = 112.0;
 
@@ -148,13 +152,62 @@ fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {
             colors => Paint::horizontal(area, colors),
         }
     };
-    ui.canvas.rounded(area, area.h / 2.0, track);
-    if share > 0.0 {
-        let played = Rect {
-            w: (area.w * share).max(area.h),
-            ..area
-        };
-        ui.canvas.rounded(played, area.h / 2.0, paint(area));
+    let played = Rect {
+        w: (area.w * share).max(area.h),
+        ..area
+    };
+    match state.settings.player.progress {
+        Progress::Bar => {
+            ui.canvas.rounded(area, area.h / 2.0, track);
+            if share > 0.0 {
+                ui.canvas.rounded(played, area.h / 2.0, paint(area));
+            }
+        }
+        Progress::Line => {
+            let thin = |area: Rect| area.centered(area.w, area.h * 0.4);
+            ui.canvas.rounded(thin(area), 1.0, track);
+            ui.canvas.rounded(thin(played), 1.0, paint(area));
+            let at = Point::new(area.x + area.w * share, area.center().y);
+            ui.canvas.circle(at, area.h * 0.75, paint(area));
+        }
+        Progress::Wave => {
+            let middle = area.center().y;
+            let end = area.x + area.w * share;
+            // The wave moves with the track.
+            let phase = share * area.w * 0.6;
+            let mut wave = Path::new();
+            let steps = (area.w * share / 2.0).ceil() as usize;
+            let points: Vec<_> = (0..=steps)
+                .map(|step| {
+                    let x = (area.x + step as f32 * 2.0).min(end);
+                    let calm = ((end - x) / 8.0).min(1.0);
+                    Point::new(
+                        x,
+                        middle + ((x - area.x) * 0.42 - phase).sin() * area.h * 0.45 * calm,
+                    )
+                })
+                .collect();
+            if points.len() > 1 {
+                wave.smooth_through(&points);
+                ui.canvas.stroke_path(&wave, 2.2, paint(area));
+            }
+            let rest = Rect::new(end, middle - 1.0, area.right() - end, 2.0);
+            ui.canvas.rounded(rest, 1.0, track);
+        }
+        Progress::Blocks => {
+            let count = (area.w / 7.0).max(1.0) as usize;
+            for (i, block) in area.columns(count, 2.5).enumerate() {
+                let filled = (share * count as f32 - i as f32).clamp(0.0, 1.0);
+                ui.canvas.rounded(block, 1.5, track);
+                if filled > 0.0 {
+                    let part = Rect {
+                        w: block.w * filled,
+                        ..block
+                    };
+                    ui.canvas.rounded(part, 1.5, paint(area));
+                }
+            }
+        }
     }
 }
 
@@ -214,7 +267,6 @@ mod tests {
     #[test]
     fn the_position_follows_the_pointer_and_is_sent_once() {
         use crate::{Button, Event, Modifiers};
-        use oriel_draw::Point;
         let (state, mut panel) = playing();
         let (middle, mut bench) = (middle(&state), Bench::new(500, 112));
         let mut send = |event, panel: &mut Panel| {
