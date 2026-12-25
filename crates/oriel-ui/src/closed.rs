@@ -2,7 +2,7 @@
 
 use crate::{Place, State, Ui, cover, panel::Panel};
 use oriel_core::settings::Visualizer;
-use oriel_draw::{Rect, Size};
+use oriel_draw::{Align, Rect, Size};
 
 /// How long the player stays after the music stopped, in milliseconds.
 const LINGER: u64 = 30_000;
@@ -15,6 +15,8 @@ struct Content {
     artwork: bool,
     visualizer: bool,
     title: bool,
+    /// The number of files on the shelf, if it is shown.
+    files: usize,
 }
 
 impl Content {
@@ -25,6 +27,11 @@ impl Content {
             artwork: shown && player.closed_artwork,
             visualizer: shown && player.visualizer != Visualizer::Off,
             title: shown && player.closed_title,
+            files: if state.settings.shelf.enabled && state.settings.shelf.badge {
+                state.shelf.len()
+            } else {
+                0
+            },
         }
     }
 
@@ -43,12 +50,16 @@ impl Content {
         if self.visualizer {
             right += VISUALIZER + 8.0;
         }
+        if self.files > 0 {
+            right += BADGE + 6.0;
+        }
         let end = |side: f32| if side > 0.0 { side + END } else { 0.0 };
         (end(left), end(right))
     }
 }
 
 const VISUALIZER: f32 = 21.0;
+const BADGE: f32 = 17.0;
 /// The most a title may take beside a real notch.
 const TITLE: f32 = 96.0;
 
@@ -111,6 +122,18 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         let (style, rate) = (player.visualizer, player.visualizer_rate);
         ui.visualizer("closed", place, style, &colors, state.media.playing, rate);
         row.cut_right(8.0);
+    }
+    if content.files > 0 {
+        let look = ui.look;
+        let place = row.cut_right(BADGE).centered(BADGE, BADGE);
+        ui.canvas.rounded(place, BADGE / 2.0, look.fill_strong);
+        let count = content.files.min(99).to_string();
+        ui.text(
+            place,
+            &count,
+            &look.bold(10.0).digits().align(Align::Center),
+        );
+        row.cut_right(6.0);
     }
     if content.title {
         if let Some(notch) = panel.place.notch {
@@ -183,5 +206,16 @@ mod tests {
         let before = width(&state);
         state.settings.player.closed_title = true;
         assert!(width(&state) > before + 100.0);
+    }
+
+    #[test]
+    fn files_on_the_shelf_are_counted() {
+        let mut state = state(None, true);
+        state.media = MediaState::default();
+        assert!(Content::of(&state).is_empty());
+        state.shelf.add("/tmp/one", 1, false, 0);
+        assert_eq!(Content::of(&state).files, 1);
+        state.settings.shelf.badge = false;
+        assert!(Content::of(&state).is_empty());
     }
 }
