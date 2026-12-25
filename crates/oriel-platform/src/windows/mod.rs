@@ -10,6 +10,7 @@ mod files;
 mod frames;
 mod media;
 mod pictures;
+mod preferences;
 mod programs;
 mod screens;
 mod share;
@@ -27,6 +28,7 @@ use oriel_core::media::MediaCommand;
 use oriel_draw::{Point, Rect};
 use oriel_ui::{Button, Event, Keyboard, Modifiers, Pointer};
 use std::{
+    cell::Cell,
     ops::Range,
     sync::mpsc::{Receiver, channel},
 };
@@ -43,6 +45,9 @@ use windows::Win32::{
 /// What is to happen within this many seconds waits for the next frame. The
 /// timers of the system are not any more exact than this.
 const SOON: f64 = 0.02;
+
+/// For how many seconds what the system said about preferences is good.
+const FRESH: f64 = 30.0;
 
 /// Runs the program until its window is closed.
 pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {
@@ -80,6 +85,8 @@ pub(crate) struct WinHost {
     mouse: events::Mouse,
     keyboard: Keyboard,
     typing: events::Typing,
+    /// What the system said last about preferences, and when.
+    preferences: Cell<Option<(f64, Preferences)>>,
     clipboard: clipboard::Clipboard,
     pictures: pictures::Pictures,
     share: share::Share,
@@ -121,6 +128,7 @@ impl WinHost {
             mouse: events::Mouse::default(),
             keyboard: Keyboard::default(),
             typing: events::Typing::default(),
+            preferences: Cell::new(None),
             sampler: None,
         })
     }
@@ -174,6 +182,12 @@ impl Runtime {
         self.host.places = places;
         self.host.placed = None;
         self.handler.displays_changed(&mut self.host);
+    }
+
+    /// The person changed how the system is set up.
+    fn set_up(&mut self) {
+        self.host.preferences.set(None);
+        self.wake();
     }
 
     /// The pointer is over the window.
@@ -282,7 +296,15 @@ impl Host for WinHost {
     }
 
     fn preferences(&self) -> Preferences {
-        Preferences::default()
+        let now = self.now();
+        if let Some((asked, known)) = self.preferences.get()
+            && now - asked < FRESH
+        {
+            return known;
+        }
+        let preferences = preferences::read();
+        self.preferences.set(Some((now, preferences)));
+        preferences
     }
 
     fn displays(&self) -> &[Display] {
