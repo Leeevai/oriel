@@ -1124,12 +1124,24 @@ mod tests {
             host.time += 1.0 / 60.0;
             app.wake(&mut host);
         }
+        let find = Event::Key {
+            key: Key::Character('f'),
+            held: Modifiers {
+                command: true,
+                control: true,
+                ..Modifiers::default()
+            },
+        };
+        app.event(&mut host, find);
+        app.event(&mut host, Event::Typed("open or close the panel".into()));
+        // The only row that was found is somewhere near the top.
         let body = app.shell.body(host.time);
-        // The last section, and then the first shortcut in it.
-        let section = Point::new(body.x + 80.0, body.y + 280.0);
-        let keys = Point::new(body.right() - 60.0, body.y + 54.0);
-        for at in [section, keys] {
+        for y in (40..160).step_by(10) {
+            if app.shell.keyboard() == Keyboard::Recording {
+                break;
+            }
             let (button, held) = (Button::Primary, Modifiers::default());
+            let at = Point::new(body.right() - 60.0, body.y + y as f32);
             app.event(&mut host, Event::Moved(at));
             let press = Event::Pressed {
                 button,
