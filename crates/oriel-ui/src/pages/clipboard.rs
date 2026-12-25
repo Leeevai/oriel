@@ -47,9 +47,13 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     ui.scroll("clips", area, height, |ui, full| {
         cursor(ui, full, chosen);
         for (index, entry) in entries.iter().enumerate() {
-            let row = Rect::new(full.x, full.y + index as f32 * ROW, full.w, ROW);
+            let top = index as f32 * ROW;
+            let row = Rect::new(full.x, full.y + top, full.w, ROW);
             if ui.sees(row) {
-                draw_row(ui, row, entry, state, panel);
+                // It glides there from where it was before.
+                let id = Id::new(("clip-place", entry.id));
+                let y = full.y + ui.ease_from(id, top, top, 0.22, full);
+                draw_row(ui, Rect { y, ..row }, entry, state, panel);
             }
         }
     });
