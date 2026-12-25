@@ -23,6 +23,10 @@ macOS has not given ordinary programs any now-playing data since version 15.4. O
 small library into `/usr/bin/perl`, which the system does allow, and reads what it writes.
 [The architecture](architecture.md#now-playing-on-macos) has the details.
 
+On macOS 26, Music has no artwork for the system when it plays a file that it has only just
+added, for instance after a double-click. Oriel shows a note instead, and the artwork from
+the next time on. Songs that are in the library already always have theirs.
+
 ## The clipboard
 
 There is no notification for a change of the pasteboard, so Oriel asks for its change count
