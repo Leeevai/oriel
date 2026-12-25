@@ -70,6 +70,14 @@ impl Picture {
     pub fn is_empty(&self) -> bool {
         self.pixels().pixels().is_empty()
     }
+
+    /// The middle of the picture, scaled to fill `width` by `height` pixels.
+    pub(crate) fn filling(&self, width: usize, height: usize) -> Pixmap {
+        let (w, h) = (self.pixels().width() as f32, self.pixels().height() as f32);
+        let ratio = (w / width as f32).min(h / height as f32);
+        let area = Rect::new(0.0, 0.0, w, h).centered(width as f32 * ratio, height as f32 * ratio);
+        resample(self.pixels(), area, width, height)
+    }
 }
 
 impl fmt::Debug for Picture {
@@ -137,5 +145,14 @@ mod tests {
         assert!(Picture::decode(b"definitely not a picture", 10).is_none());
         let png = Pixmap::new(9, 9).to_png();
         assert!(Picture::decode(&png[..png.len() / 2], 10).is_none());
+    }
+
+    #[test]
+    fn filling_keeps_the_middle() {
+        let row = [[0xFFFF_0000; 10], [0xFF00_FF00; 10], [0xFF00_00FF; 10]].concat();
+        let picture = Picture::new(Pixmap::from_pixels(30, 10, row.repeat(10)));
+        let square = picture.filling(4, 4);
+        assert_eq!((square.width(), square.height()), (4, 4));
+        assert!((square.row(1)[1] >> 8 & 0xFF) > 250 && (square.row(2)[2] >> 8 & 0xFF) > 250);
     }
 }

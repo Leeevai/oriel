@@ -1,7 +1,7 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Color, Paint, Path, Pixmap, Point, PxRect, Radii, Rect, Shape,
+    Cache, Color, Paint, Path, Picture, Pixmap, Point, PxRect, Radii, Rect, Shape,
     paint::{Mapping, Shader},
     pixel,
     shape::{Corner, Shadow, Silhouette},
@@ -229,6 +229,17 @@ impl<'a> Canvas<'a> {
         let mut pen = Stroke::new(width);
         pen.cap(Cap::Round).join(Join::Round);
         self.draw_path(path, Style::Stroke(pen), paint);
+    }
+
+    /// Draws a picture that fills `area`, cutting off what does not fit.
+    pub fn picture(&mut self, area: Rect, radii: impl Into<Radii>, picture: &Picture) {
+        if !self.shows(area) || picture.is_empty() {
+            return;
+        }
+        let silhouette = self.silhouette(Shape::Rounded(area, radii.into()), 0);
+        let body = silhouette.body;
+        let scaled = Rc::new(picture.filling(body.width(), body.height()));
+        self.fill_silhouette(&silhouette, &Shader::Copy(scaled, body.x0, body.y0));
     }
 
     fn draw_path(&mut self, path: &Path, style: Style, paint: impl Into<Paint>) {
@@ -579,5 +590,17 @@ mod tests {
         let map = draw(1.0, |canvas| canvas.stroke_path(&path, 4.0, RED));
         assert_eq!(drawn(&map), PxRect::new(3, 8, 17, 12));
         assert!(map.row(8)[3] >> 24 < 128 && map.row(8)[10] >> 24 == 255);
+    }
+
+    #[test]
+    fn pictures_are_cropped_and_rounded() {
+        let row = [[0xFFFF_0000; 20], [0xFF00_FF00; 20], [0xFF00_00FF; 20]].concat();
+        let picture = Picture::new(Pixmap::from_pixels(60, 20, row.repeat(20)));
+        let map = draw(1.0, |canvas| {
+            canvas.picture(Rect::new(0.0, 0.0, 20.0, 20.0), 6.0, &picture);
+        });
+        assert_eq!(map.row(0)[0], 0);
+        assert_eq!(map.row(10)[10], 0xFF00_FF00, "the middle of the picture");
+        assert_eq!(drawn(&map), PxRect::new(0, 0, 20, 20));
     }
 }

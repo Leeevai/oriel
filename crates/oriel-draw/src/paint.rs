@@ -1,6 +1,7 @@
 //! What shapes are filled with.
 
-use crate::{Color, Point, Rect, pixel};
+use crate::{Color, Pixmap, Point, Rect, pixel};
+use std::rc::Rc;
 
 /// Colours along a line from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -191,6 +192,8 @@ pub(crate) enum Shader {
         radius: f32,
         mapping: Mapping,
     },
+    /// Pixels copied from a buffer whose top left corner is at the given place.
+    Copy(Rc<Pixmap>, i32, i32),
 }
 
 impl Shader {
@@ -246,6 +249,10 @@ impl Shader {
                     let x = x + i as i32;
                     *out = shade(table, mapping.middle(x, y).distance(*center) / radius, x, y);
                 }
+            }
+            Self::Copy(source, left, top) => {
+                let row = source.row((y - top) as usize);
+                out.copy_from_slice(&row[(x - left) as usize..][..out.len()]);
             }
         }
     }
