@@ -51,6 +51,12 @@ impl Glances {
         self.left.is_empty() && self.right.is_empty()
     }
 
+    /// Whether they say no more than any clock does.
+    pub fn is_clock(&self) -> bool {
+        let mut items = self.left.iter().chain(&self.right);
+        items.all(|item| matches!(item.what, Glance::Time | Glance::Date))
+    }
+
     /// The width of what is at the left and at the right, with a space behind each.
     pub fn sides(&self) -> (f32, f32) {
         let width = |items: &[Item]| items.iter().map(|item| item.width + GAP).sum();
@@ -211,6 +217,15 @@ mod tests {
         assert!((120.0..120.1).contains(&due), "{due}");
         let processor = state(&[Glance::Cpu]);
         assert_eq!(read(&processor).due(&processor, 100.0), None);
+    }
+
+    #[test]
+    fn a_clock_is_no_reason_to_be_there() {
+        let mut state = state(&[Glance::Time, Glance::Date]);
+        assert!(read(&state).is_clock());
+        state.battery = Some(BatteryInfo::default());
+        state.settings.panel.closed_right = vec![Glance::Battery];
+        assert!(!read(&state).is_clock());
     }
 
     #[test]

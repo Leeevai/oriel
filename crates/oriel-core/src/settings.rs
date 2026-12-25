@@ -761,7 +761,7 @@ settings! {
         open_delay: u32 = 90, "Opening delay", number(0.0, 1500.0, 10.0, "ms");
         /// How long the panel stays open after the pointer left it.
         close_delay: u32 = 350, "Closing delay", number(0.0, 3000.0, 50.0, "ms");
-        /// Hide the closed shape while there is nothing to show in it.
+        /// Hide the closed shape while there is nothing but the time to show in it.
         hide_idle: bool = false, "Hide when idle", Kind::Toggle;
         /// Stay out of the way of apps that fill the screen.
         hide_fullscreen: bool = true, "Hide in full screen", Kind::Toggle;

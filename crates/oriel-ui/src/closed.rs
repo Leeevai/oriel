@@ -127,7 +127,7 @@ pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> Size {
     let content = Content::of(state);
     let (left, right) = content.sides(place.idle.h, glances);
     if content.is_empty()
-        && glances.is_empty()
+        && glances.is_clock()
         && state.settings.panel.hide_idle
         && place.notch.is_none()
     {
