@@ -242,6 +242,8 @@ pub(crate) struct Shadow {
     reach: i32,
     /// Strength in half pixel steps, from `reach` inside to `reach` outside.
     fall: Vec<u8>,
+    /// The left end of a row that is far from the corners. Most rows are.
+    side: Vec<u8>,
 }
 
 impl Shadow {
@@ -256,12 +258,27 @@ impl Shadow {
             .collect();
         // Blurring also rounds the corners.
         let limit = body.width().min(body.height()) as f32 / 2.0;
-        Self {
+        let mut shadow = Self {
             body,
             radius: (radius + blur / 3.0).min(limit),
             reach,
             fall,
-        }
+            side: Vec::new(),
+        };
+        let start = shadow.start();
+        let ends = (0..shadow.bend()).map(|i| shadow.at(start - i as f32 - 0.5, f32::MIN));
+        shadow.side = ends.collect();
+        shadow
+    }
+
+    /// How far the centre of a corner is from the end of a row.
+    fn start(&self) -> f32 {
+        self.reach as f32 + self.radius
+    }
+
+    /// Further in than this, the left and right edges no longer matter.
+    fn bend(&self) -> usize {
+        (self.start() + self.reach as f32).ceil() as usize
     }
 
     /// The pixels it can touch.
@@ -275,13 +292,17 @@ impl Shadow {
         let y = y as f32 + 0.5;
         let (top, bottom) = (self.body.y0 as f32, self.body.y1 as f32);
         let down = (top + self.radius - y).max(y - bottom + self.radius);
-        let start = self.reach as f32 + self.radius;
-        // Further in than this, the left and right edges no longer matter.
-        let bend = (start + self.reach as f32).ceil() as usize;
+        let start = self.start();
         let width = cover.len();
-        let ends = bend.min(width.div_ceil(2));
+        let ends = self.bend().min(width.div_ceil(2));
+        // Neither the top nor the bottom reaches this far.
+        let straight = down < -start;
         for i in 0..ends {
-            let value = self.at(start - i as f32 - 0.5, down);
+            let value = if straight {
+                self.side[i]
+            } else {
+                self.at(start - i as f32 - 0.5, down)
+            };
             cover[i] = value;
             cover[width - 1 - i] = value;
         }
@@ -407,6 +428,17 @@ mod tests {
         assert!(row.iter().eq(row.iter().rev()));
         shape.row(10, &mut row);
         assert_eq!((row[5], row[6], row[25], row[26]), (0, 255, 255, 0));
+    }
+
+    #[test]
+    fn rows_far_from_the_corners_are_all_the_same() {
+        let shadow = Shadow::new(PxRect::new(0, 0, 200, 400), 10.0, 20.0);
+        let (mut far, mut near) = ([0; 240], [0; 240]);
+        shadow.row(200, &mut far);
+        // The last row that is worked out on its own.
+        let y = (shadow.start() + shadow.radius) as i32 - 1;
+        shadow.row(y, &mut near);
+        assert_eq!(far, near);
     }
 
     #[test]

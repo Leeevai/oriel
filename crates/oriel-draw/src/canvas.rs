@@ -270,13 +270,26 @@ impl<'a> Canvas<'a> {
         cut.resize(solid.width(), 0);
         for y in rows.y0..rows.y1 {
             shadow.row(y, &mut cover);
-            silhouette.row(y, &mut cut);
-            for (&covered, x) in cut.iter().zip(solid.x0 - bounds.x0..) {
-                if let Some(c) = usize::try_from(x).ok().and_then(|x| cover.get_mut(x)) {
-                    *c = (u32::from(*c) * u32::from(255 - covered) / 255) as u8;
+            let hidden = silhouette.row(y, &mut cut);
+            let column = |i: usize| solid.x0 - bounds.x0 + i as i32;
+            for i in (0..hidden.start).chain(hidden.end..cut.len()) {
+                let covered = u32::from(255 - cut[i]);
+                if let Some(c) = usize::try_from(column(i))
+                    .ok()
+                    .and_then(|x| cover.get_mut(x))
+                {
+                    *c = (u32::from(*c) * covered / 255) as u8;
                 }
             }
-            self.blend(bounds.x0, y, Cover::Mask(&cover), &shader);
+            // Nothing is drawn where the shape hides all of it.
+            let place = |i: usize| column(i).clamp(0, cover.len() as i32) as usize;
+            let (from, to) = if hidden.is_empty() {
+                (cover.len(), cover.len())
+            } else {
+                (place(hidden.start), place(hidden.end))
+            };
+            self.blend(bounds.x0, y, Cover::Mask(&cover[..from]), &shader);
+            self.blend(bounds.x0 + to as i32, y, Cover::Mask(&cover[to..]), &shader);
         }
         self.cache.cover = cover;
         self.cache.cut = cut;
