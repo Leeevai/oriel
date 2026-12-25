@@ -94,6 +94,13 @@ Pictures come straight from the camera's device, such as `/dev/video0`, as YUYV,
 JPEG. Desktops give people access to it when they sign in. Elsewhere, your user may have to
 be in the group `video`. Another program that uses the camera keeps it for itself.
 
+## Screen readers
+
+Oriel speaks AT-SPI itself. It connects to the bus of the screen readers while the desktop
+says that they are switched on, which is `org.a11y.Status`, and does not start that bus. If
+Orca says nothing on the panel, look whether *IsEnabled* there is on. On Wayland, no program
+knows where its window is on the screen, so places count from the corner of the display.
+
 ## The rest
 
 - Applications are the `.desktop` files, and their icons come from the icon theme.

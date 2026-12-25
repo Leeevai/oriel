@@ -1,7 +1,7 @@
 //! The portal, where programs ask the desktop for things: how it should look, and
 //! shortcuts in Wayland sessions.
 
-use super::{Taste, lock};
+use super::{Taste, has_owner, lock};
 use crate::{Message, Proxy, Request, linux::ID};
 use futures_util::StreamExt;
 use oriel_core::keys::Chord;
@@ -27,18 +27,8 @@ type Values = HashMap<String, OwnedVariant>;
 
 /// Finds out how the desktop is set up, now and whenever that changes.
 pub(crate) async fn watch_taste(conn: Connection, taste: Arc<Mutex<Taste>>) -> zbus::Result<()> {
-    let bus = "org.freedesktop.DBus";
     // A desktop without a portal would try to start one, which takes long.
-    let there = conn
-        .call_method(
-            Some(bus),
-            "/org/freedesktop/DBus",
-            Some(bus),
-            "NameHasOwner",
-            &PORTAL,
-        )
-        .await?;
-    if !there.body().deserialize::<bool>()? {
+    if !has_owner(&conn, PORTAL).await? {
         return Ok(());
     }
     let changes = MatchRule::builder()

@@ -239,6 +239,10 @@ impl Desktop for Wayland {
         &self.state.screens.displays
     }
 
+    fn corner(&self, _display: usize) -> Option<(i32, i32)> {
+        None
+    }
+
     fn present(&mut self, frame: &Frame) {
         let (state, queue) = (&mut self.state, self.queue.handle());
         state

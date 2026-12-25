@@ -64,7 +64,7 @@ shortcuts for all of it. Every change can be seen right away.
 
 ## With a screen reader
 
-VoiceOver and Narrator read everything on the panel, press its buttons and fill in its
+VoiceOver, Narrator and Orca read everything on the panel, press its buttons and fill in its
 fields. They also say what comes by itself, such as a timer that is over. [What works, and
 what does not](docs/guide.md#screen-readers)
 

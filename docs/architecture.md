@@ -114,12 +114,16 @@ reached with <kbd>Tab</kbd> and has no name, or the same id as something else. `
 heard` prints what a screen reader finds on each of them.
 
 `oriel-platform` translates `Spoken` for the system. On macOS and Windows,
-[AccessKit](https://accesskit.dev) does the larger part of that.
+[AccessKit](https://accesskit.dev) does the larger part of that. On Linux, the program
+speaks AT-SPI itself, over the library for D-Bus that it has anyway, because the adapter
+there would have made it a fifth larger.
 
 Nobody who has no screen reader pays for this:
 
 - The first question about the window makes the adapter, and only then is anything written
   down. On Windows, the library for this is loaded at that moment, too.
+- On Linux, the program connects to the bus of the screen readers once the desktop says that
+  there are any. It does not start that bus.
 - After that, it is written down again when something has changed, ten times a second at
   most.
 - When nobody has asked for two minutes and no screen reader runs, all of it goes.

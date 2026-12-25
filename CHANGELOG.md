@@ -65,8 +65,8 @@ Versioning](https://semver.org/).
   <kbd>⌃</kbd><kbd>Enter</kbd> on a Mac, and with <kbd>Menu</kbd> or
   <kbd>Shift</kbd><kbd>F10</kbd> elsewhere. It is for what <kbd>Tab</kbd> or the arrow keys
   went to.
-- VoiceOver and Narrator read everything on the panel and use it: every button, switch,
-  slider and field has a name, and news such as a timer that is over are said. [The
+- VoiceOver, Narrator and Orca read everything on the panel and use it: every button,
+  switch, slider and field has a name, and news such as a timer that is over are said. [The
   guide](docs/guide.md#screen-readers) says what works. Nobody who uses no screen reader
   pays for it.
 - The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.

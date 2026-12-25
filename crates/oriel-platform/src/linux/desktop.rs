@@ -31,6 +31,8 @@ pub(crate) trait Desktop {
     /// When to read again even if nothing arrives.
     fn due(&self) -> Option<Instant>;
     fn displays(&self) -> &[Display];
+    /// The top left of a display among all of them in pixels, if programs may know that.
+    fn corner(&self, display: usize) -> Option<(i32, i32)>;
     fn present(&mut self, frame: &Frame);
     fn hide(&mut self, display: usize);
     /// Tells when somebody goes to another window, or stops doing so.

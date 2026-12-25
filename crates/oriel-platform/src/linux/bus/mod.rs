@@ -1,15 +1,19 @@
 //! What programs on Linux tell each other over D-Bus: what plays, that the
 //! computer sleeps, how things should look. A thread of its own listens to that.
 
+mod atspi;
 mod media;
 mod portal;
+mod reader;
 mod session;
 mod tray;
 
 use super::files;
 use crate::{Proxy, Request};
+pub(crate) use atspi::Page;
 use media::Players;
 use oriel_core::{keys::Chord, media::MediaCommand};
+use reader::{Desk, Reading};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tray::Tray;
 use zbus::Connection;
@@ -45,21 +49,35 @@ pub(crate) struct Taste {
 pub(crate) struct Bus {
     orders: mpmc::Sender<Order>,
     taste: Arc<Mutex<Taste>>,
+    /// Whether screen readers want to know what is there, and where that goes.
+    reading: Arc<Reading>,
+    pages: mpmc::Sender<Page>,
 }
 
 impl Bus {
     pub fn new(proxy: Proxy) -> Self {
         let (orders, inbox) = mpmc::unbounded();
         let taste = Arc::new(Mutex::new(Taste::default()));
-        let known = taste.clone();
+        let (pages, read) = mpmc::unbounded();
+        let desk = Desk {
+            proxy,
+            reading: Arc::default(),
+            pages: read,
+        };
+        let (known, reading) = (taste.clone(), desk.reading.clone());
         let work = move || {
-            if let Err(error) = zruntime::block_on(work(&inbox, &proxy, &known)) {
+            if let Err(error) = zruntime::block_on(work(&inbox, &known, &desk)) {
                 eprintln!("oriel: cannot talk to other programs: {error}");
             }
         };
         let thread = std::thread::Builder::new().name("bus".into());
         thread.spawn(work).ok();
-        Self { orders, taste }
+        Self {
+            orders,
+            taste,
+            reading,
+            pages,
+        }
     }
 
     pub fn send(&self, order: Order) {
@@ -68,6 +86,16 @@ impl Bus {
 
     pub fn taste(&self) -> Taste {
         *lock(&self.taste)
+    }
+
+    /// Whether a screen reader listens.
+    pub fn is_read(&self) -> bool {
+        self.reading.is_on()
+    }
+
+    /// Has screen readers find this in the window.
+    pub fn read_out(&self, page: Page) {
+        self.pages.try_send(page).ok();
     }
 }
 
@@ -91,9 +119,10 @@ fn listen(work: impl Future<Output = zbus::Result<()>> + Send + 'static) -> Watc
 /// Does what is asked for, until nobody asks any more.
 async fn work(
     orders: &mpmc::Receiver<Order>,
-    proxy: &Proxy,
     taste: &Arc<Mutex<Taste>>,
+    desk: &Desk,
 ) -> zbus::Result<()> {
+    let proxy = &desk.proxy;
     let conn = Connection::session().await?;
     let players = Players::new(conn.clone());
     let mut plays: Option<Watch> = None;
@@ -102,6 +131,7 @@ async fn work(
     let _session = [
         listen(session::watch(conn.clone(), proxy.clone())),
         listen(portal::watch_taste(conn.clone(), taste.clone())),
+        listen(reader::watch(conn.clone(), desk.clone())),
     ];
     while let Ok(order) = orders.recv().await {
         match order {
@@ -127,6 +157,15 @@ async fn work(
         }
     }
     Ok(())
+}
+
+/// Whether somebody on the bus has this name.
+async fn has_owner(conn: &Connection, name: &str) -> zbus::Result<bool> {
+    let (bus, path) = ("org.freedesktop.DBus", "/org/freedesktop/DBus");
+    let there = conn
+        .call_method(Some(bus), path, Some(bus), "NameHasOwner", &name)
+        .await?;
+    there.body().deserialize()
 }
 
 /// Shows a file in the file manager, or at least the folder it is in.

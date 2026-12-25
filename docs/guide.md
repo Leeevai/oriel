@@ -260,9 +260,9 @@ programs.
 
 ## Screen readers
 
-The panel works with VoiceOver on macOS and Narrator on Windows. There is nothing to switch
-on. Open the panel with its shortcut, which also gives it the keyboard, and use the keys
-above. The closed shape is a button called *Oriel*.
+The panel works with VoiceOver on macOS, Narrator on Windows and Orca on Linux. There is
+nothing to switch on. Open the panel with its shortcut, which also gives it the keyboard,
+and use the keys above. The closed shape is a button called *Oriel*.
 
 - Every tab, button, switch, slider, field and menu has a name, and says how it is set. In
   the settings, it also says what a setting does.
@@ -276,10 +276,13 @@ What does not work, or works in another way:
 
 - What a right-click offers is not among the actions that VoiceOver and Narrator list. Go to
   the thing with <kbd>Tab</kbd> or the arrow keys, and open it with
-  <kbd>⌃</kbd><kbd>Enter</kbd>, or <kbd>Shift</kbd><kbd>F10</kbd> on Windows.
+  <kbd>⌃</kbd><kbd>Enter</kbd>, or <kbd>Shift</kbd><kbd>F10</kbd> on Windows. Orca has it as
+  the action *menu*.
 - Files can only be dragged with a pointer. What lies on the shelf can be opened, shared and
   copied without one.
 - Graphs only say their latest value.
+- On Linux, a long text is read by the lines it was written in, and not by those on the
+  screen.
 - While the panel is hidden, screen readers do not find it either.
 
 Without a screen reader, none of this is there: it takes no memory and no time.

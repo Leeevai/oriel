@@ -308,6 +308,11 @@ impl Desktop for X11 {
         &self.screens.displays
     }
 
+    fn corner(&self, display: usize) -> Option<(i32, i32)> {
+        let place = self.screens.place(display)?;
+        Some((place.x, place.y))
+    }
+
     fn present(&mut self, frame: &Frame) {
         let Some(screen) = self.screens.place(frame.display) else {
             return;

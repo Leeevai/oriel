@@ -25,13 +25,14 @@ use crate::{
     Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock, sampler::Sampler, zone,
 };
-use bus::{Bus, Order};
+use bus::{Bus, Order, Page};
 use clipboard::{Clipboard, Keeper};
 use desktop::{Desktop, News};
 use jiff::civil::Date;
 use mail::{Inbox, mailbox};
 use oriel_core::{keys::Chord, launcher::App, media::MediaCommand};
-use oriel_ui::{Keyboard, Pointer};
+use oriel_draw::Point;
+use oriel_ui::{Keyboard, Pointer, spoken::Spoken};
 use serde_json::Value;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use std::{
@@ -98,6 +99,9 @@ fn turn(host: &mut LinuxHost, handler: &mut dyn Handler) -> Result<(), String> {
 struct LinuxHost {
     clock: Clock,
     desktop: Box<dyn Desktop>,
+    /// The display that the window is on, and the place of its top left there.
+    display: usize,
+    from: Point,
     /// When the program wants to be woken, unless the display does it.
     wake: Option<f64>,
     proxy: Proxy,
@@ -146,6 +150,8 @@ impl LinuxHost {
         Ok(Self {
             clock: Clock::new(),
             desktop,
+            display: 0,
+            from: Point::default(),
             wake: None,
             bus: Bus::new(proxy.clone()),
             clipboard: Clipboard::new(keeper, proxy.clone()),
@@ -207,7 +213,7 @@ impl Host for LinuxHost {
             first_day: self.locale.first_day,
             reduce_motion: desktop.reduce_motion,
             more_contrast: desktop.more_contrast,
-            ..Preferences::default()
+            screen_reader: self.bus.is_read(),
         }
     }
 
@@ -216,6 +222,8 @@ impl Host for LinuxHost {
     }
 
     fn present(&mut self, frame: &Frame) {
+        self.display = frame.display;
+        self.from = Point::new(frame.area.x, frame.area.y);
         self.desktop.present(frame);
     }
 
@@ -233,6 +241,23 @@ impl Host for LinuxHost {
 
     fn pointer_display(&mut self) -> Option<usize> {
         self.desktop.pointer_display()
+    }
+
+    fn is_read(&self) -> bool {
+        self.bus.is_read()
+    }
+
+    fn read_out(&mut self, spoken: Spoken) {
+        let corner = self.desktop.corner(self.display);
+        let scale = self.displays().get(self.display).map(|on| on.screen.scale);
+        self.bus.read_out(Page {
+            spoken,
+            from: self.from,
+            // Without that corner, the desktop does not count in pixels either.
+            scale: scale.filter(|_| corner.is_some()).unwrap_or(1.0),
+            corner: corner.unwrap_or_default(),
+            has_keys: self.keyboard != Keyboard::Nothing,
+        });
     }
 
     fn in_step(&self) -> bool {
