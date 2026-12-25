@@ -3,10 +3,10 @@
 use crate::{Look, State, Ui};
 use oriel_core::{
     format,
-    settings::{Metric, Temperature},
+    settings::{Gauge, Metric, Temperature},
     stats::{BatteryState, DiskInfo},
 };
-use oriel_draw::{Align, Color, Rect};
+use oriel_draw::{Align, Color, Rect, TextStyle};
 
 /// A measurement, ready to be drawn.
 pub(crate) struct Reading {
@@ -15,6 +15,8 @@ pub(crate) struct Reading {
     /// How much of the whole it is, if there is a whole.
     pub share: Option<f32>,
     pub color: Color,
+    /// Earlier values, from 0 to 1.
+    pub history: Vec<f32>,
 }
 
 /// Reads one measurement. There is none if the computer does not have what it is about.
@@ -79,11 +81,30 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
         (_, Some(share)) => share * 100.0 > settings.warn_above,
         _ => false,
     };
+    let view = state.history.view();
+    let history = match metric {
+        Metric::Cpu => view.cpu,
+        Metric::Memory => view.memory,
+        Metric::Gpu => view.gpu,
+        Metric::Network => {
+            let sums: Vec<_> = view
+                .net_rx
+                .iter()
+                .zip(&view.net_tx)
+                .map(|(rx, tx)| rx + tx)
+                .collect();
+            // There is no whole, so the highest value takes its place.
+            let top = sums.iter().copied().fold(10_000.0, f32::max);
+            sums.into_iter().map(|sum| sum * 100.0 / top).collect()
+        }
+        _ => Vec::new(),
+    };
     Some(Reading {
         name: metric.label(),
         value,
         share,
         color: if alarming { look.bad } else { color },
+        history: history.into_iter().map(|value| value / 100.0).collect(),
     })
 }
 
@@ -113,7 +134,12 @@ pub(crate) fn column(ui: &mut Ui, area: Rect, metrics: &[Metric], state: &State)
     if readings.is_empty() {
         return;
     }
-    bars(ui, area, &readings);
+    match state.settings.stats.home_style {
+        Gauge::Bars => bars(ui, area, &readings),
+        Gauge::Rings => cells(ui, area, &readings, ring),
+        Gauge::Numbers => cells(ui, area, &readings, number),
+        Gauge::Graphs => graphs(ui, area, &readings, state),
+    }
 }
 
 /// As many rows as fit, in the middle of an area.
@@ -147,10 +173,78 @@ fn bars(ui: &mut Ui, area: Rect, readings: &[Reading]) {
     }
 }
 
+/// Puts readings side by side, two in a row if there are several.
+fn cells(ui: &mut Ui, area: Rect, readings: &[Reading], draw: fn(&mut Ui, Rect, &Reading)) {
+    let columns = if readings.len() > 1 { 2 } else { 1 };
+    let lines = rows(area, readings.len().div_ceil(columns), 40.0, 60.0);
+    for (line, pair) in lines.zip(readings.chunks(columns)) {
+        for (cell, reading) in line.columns(pair.len(), 6.0).zip(pair) {
+            draw(ui, cell, reading);
+        }
+    }
+}
+
+fn ring(ui: &mut Ui, area: Rect, reading: &Reading) {
+    let look = ui.look;
+    let side = area.w.min(area.h - 4.0);
+    let place = area.centered(side, side);
+    if let Some(share) = reading.share {
+        let share = ui.ease(crate::Id::new(("ring", reading.name)), share, place);
+        ui.ring(place, 4.5, share, reading.color);
+    }
+    let middle = place.center();
+    let line = |y: f32, h: f32| Rect::new(place.x + 5.0, middle.y + y, side - 10.0, h);
+    let value = reading.value.replace(' ', "");
+    ui.text(
+        line(-10.0, 12.0),
+        &value,
+        &look.bold(10.5).digits().align(Align::Center),
+    );
+    ui.text(
+        line(1.0, 9.0),
+        reading.name,
+        &look.dim(7.5).align(Align::Center),
+    );
+}
+
+fn number(ui: &mut Ui, area: Rect, reading: &Reading) {
+    let look = ui.look;
+    let mut area = area.centered(area.w, 38.0);
+    let style = TextStyle {
+        color: reading.color,
+        ..look.bold(18.0)
+    };
+    ui.text(area.cut_top(24.0), &reading.value, &style.digits());
+    ui.text(area, reading.name, &look.dim(10.5));
+}
+
+fn graphs(ui: &mut Ui, area: Rect, readings: &[Reading], state: &State) {
+    let settings = &state.settings.stats;
+    for (row, reading) in rows(area, readings.len(), 26.0, 48.0).zip(readings) {
+        let mut row = row.inset_xy(0.0, 2.0);
+        caption(ui, row.cut_top(15.0), reading);
+        row.cut_top(1.0);
+        let count = settings.history as usize;
+        if reading.history.is_empty() {
+            let bar = row.centered(row.w, 5.0);
+            ui.meter(bar, reading.share.unwrap_or(0.0), reading.color);
+        } else {
+            ui.graph(
+                row,
+                &reading.history,
+                count,
+                1.0,
+                settings.graph,
+                reading.color,
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Screen;
+    use crate::{Screen, bench::Bench};
     use oriel_core::{
         settings::{Appearance, Settings},
         stats::{BatteryInfo, CpuSample, StatsSnapshot},
@@ -246,5 +340,24 @@ mod tests {
     fn temperatures_are_in_the_unit_people_chose() {
         assert_eq!(degrees(54.4, Temperature::Celsius), "54 °C");
         assert_eq!(degrees(100.0, Temperature::Fahrenheit), "212 °F");
+    }
+
+    #[test]
+    fn every_style_draws_something() {
+        let mut state = state();
+        state.stats = Some(StatsSnapshot::default());
+        for style in Gauge::ALL {
+            state.settings.stats.home_style = *style;
+            let mut bench = Bench::new(116, 112);
+            let area = Rect::new(0.0, 0.0, 116.0, 112.0);
+            bench.paint(|ui| column(ui, area, Metric::ALL, &state));
+            let drawn = bench
+                .target
+                .pixels()
+                .iter()
+                .filter(|pixel| **pixel != 0)
+                .count();
+            assert!(drawn > 300, "{style:?} covers {drawn} pixels");
+        }
     }
 }
