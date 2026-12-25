@@ -56,6 +56,7 @@ Versioning](https://semver.org/).
   things, it has a result in radians and one in degrees, and says which is which.
 - Very large and very small results are short, such as `1e20`, and the launcher can read them
   as well.
+- `20% off 80` in the launcher is 64.
 
 ### Fixed
 

@@ -112,7 +112,7 @@ Press the shortcut and type. You do not have to open this page first.
 | Type | To get |
 | --- | --- |
 | `saf` | Applications whose names have these letters |
-| `80 + 10%`, `sqrt(16) * 3`, `sin(90°)` | The result, ready to be copied |
+| `80 + 10%`, `20% off 80`, `sqrt(16) * 3`, `sin(90°)` | The result, ready to be copied |
 | `10 km in miles`, `72 °F`, `5'11" to cm` | Other units |
 | `tea 4 min` | A countdown |
 | `translate good morning` | The page for translations, with the text |

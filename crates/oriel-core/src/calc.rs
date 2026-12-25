@@ -90,9 +90,11 @@ enum Token {
     /// One of the signs below, or a bracket.
     Sign(char),
     Function(Function),
-    /// Between two numbers: the rest of a division, or a part of something.
+    /// Between two numbers: the rest of a division, a part of something, or what is left
+    /// without that part.
     Rest,
     Of,
+    Off,
 }
 
 #[derive(Clone, Copy)]
@@ -172,6 +174,7 @@ fn tokens(text: &str, region: Region) -> Option<Vec<Token>> {
         } else if let Some((name, token)) = [
             ("mod", Token::Rest),
             ("of", Token::Of),
+            ("off", Token::Off),
             ("pi", Token::Number(PI)),
             ("π", Token::Number(PI)),
             ("tau", Token::Number(TAU)),
@@ -305,6 +308,7 @@ impl Parser<'_> {
                 Some(Token::Sign('*') | Token::Of) => |a, b| a * b,
                 Some(Token::Sign('/')) => |a, b| a / b,
                 Some(Token::Rest) => f64::rem_euclid,
+                Some(Token::Off) if left.percent => |a, b| b * (1.0 - a),
                 // Nothing in between means times: 2pi, 3(4 + 5).
                 Some(Token::Number(_) | Token::Function(_) | Token::Sign('(')) => {
                     if matches!(self.tokens[self.at - 1], Token::Number(_))
@@ -458,6 +462,8 @@ mod tests {
         check("50 * 10%", 5.0);
         check("10% + 5%", 0.15);
         check("19%", 0.19);
+        check("20% off 80", 64.0);
+        check("20% off 80 + 6", 70.0);
     }
 
     #[test]
@@ -521,6 +527,8 @@ mod tests {
             "-",
             "171!",
             "2.5!",
+            "20 off 80",
+            "20% offer 80",
         ] {
             assert_eq!(result(text, Region::USUAL), None, "{text}");
         }
