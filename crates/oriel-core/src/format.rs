@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn ago_is_said_the_way_people_say_it() {
-        let now = 10_000_000_000;
+        let now = 1_700_000_000_000;
         assert_eq!(ago(now - 10_000, now), "now");
         assert_eq!(ago(now - 60_000, now), "1 min ago");
         assert_eq!(ago(now - 3_600_000 * 5, now), "5 h ago");
