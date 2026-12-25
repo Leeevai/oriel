@@ -3,7 +3,7 @@
 use super::pasteboard;
 use crate::{Clip, Message, Proxy, Text};
 use block2::RcBlock;
-use dispatch2::DispatchQueue;
+use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::{
     ClassType,
     rc::{Retained, autoreleasepool},
@@ -19,6 +19,11 @@ use std::{cell::Cell, ptr::NonNull, rc::Rc};
 
 /// How often the pasteboard is asked whether it changed, in seconds.
 const EVERY: f64 = 0.75;
+/// How long it is left alone after a change, in seconds. Programs clear it, which is the
+/// change, and then put one kind after the other on it. What it is may come last.
+const SETTLES: f64 = 0.1;
+/// How often it is read before nothing is expected to come any more.
+const TRIES: u8 = 8;
 /// What password managers mark their copies with.
 const CONCEALED: &str = "org.nspasteboard.ConcealedType";
 /// What marks a copy that is not meant to be kept.
@@ -41,54 +46,105 @@ unsafe impl Send for File {}
 /// Watches the pasteboard, and tells the program what comes on it.
 pub(crate) struct Watcher {
     timer: Retained<NSTimer>,
-    /// The count the pasteboard had when it was last read.
-    seen: Rc<Cell<isize>>,
+    board: Rc<Board>,
 }
 
 impl Watcher {
     pub fn start(proxy: Proxy) -> Self {
-        let seen = Rc::new(Cell::new(NSPasteboard::generalPasteboard().changeCount()));
-        let watched = seen.clone();
-        // Large pictures take a while, and what is copied after them comes after them.
-        let queue = DispatchQueue::new("oriel.clipboard", None);
-        let block = RcBlock::new(move |_: NonNull<NSTimer>| {
-            let pasteboard = NSPasteboard::generalPasteboard();
-            let count = pasteboard.changeCount();
-            if count == watched.get() {
-                return;
-            }
-            watched.set(count);
-            let Some((found, concealed)) = look(&pasteboard) else {
-                return;
-            };
-            let (app, proxy) = (in_front(), proxy.clone());
-            queue.exec_async(move || {
-                if let Some(clip) = found.clip() {
-                    proxy.send(Message::Clipboard {
-                        clip,
-                        app,
-                        concealed,
-                    });
-                }
-            });
-        });
-        let timer =
-            unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(EVERY, true, &block) };
+        let board = Rc::new(Board::new(NSPasteboard::generalPasteboard(), proxy));
+        let watched = board.clone();
+        let timer = after(EVERY, true, move || watched.look());
         // Waking up a little late is fine, and lets the system group wake-ups.
         timer.setTolerance(EVERY / 3.0);
-        Self { timer, seen }
+        Self { timer, board }
     }
 
     /// Takes note that Oriel itself changed the pasteboard, so that is not read back.
     pub fn skip(&self) {
-        self.seen
-            .set(NSPasteboard::generalPasteboard().changeCount());
+        self.board.seen.set(self.board.pasteboard.changeCount());
     }
 }
 
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.timer.invalidate();
+    }
+}
+
+/// Does something after so many seconds, once or again and again.
+fn after(seconds: f64, again: bool, what: impl Fn() + 'static) -> Retained<NSTimer> {
+    let block = RcBlock::new(move |_: NonNull<NSTimer>| what());
+    unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, again, &block) }
+}
+
+/// A pasteboard, and how much of it the program knows.
+struct Board {
+    pasteboard: Retained<NSPasteboard>,
+    /// The count it had when the program last heard of it.
+    seen: Cell<isize>,
+    /// How often it was read in vain, and the count it had then.
+    tried: Cell<(isize, u8)>,
+    /// Large pictures take a while, and what is copied after them comes after them.
+    queue: DispatchRetained<DispatchQueue>,
+    proxy: Proxy,
+}
+
+impl Board {
+    fn new(pasteboard: Retained<NSPasteboard>, proxy: Proxy) -> Self {
+        let count = pasteboard.changeCount();
+        Self {
+            pasteboard,
+            seen: Cell::new(count),
+            tried: Cell::new((count, 0)),
+            queue: DispatchQueue::new("oriel.clipboard", None),
+            proxy,
+        }
+    }
+
+    fn has_news(&self) -> bool {
+        self.pasteboard.changeCount() != self.seen.get()
+    }
+
+    /// Has the pasteboard read in a moment, if it changed.
+    fn look(self: &Rc<Self>) {
+        if self.has_news() {
+            let (board, count) = (self.clone(), self.pasteboard.changeCount());
+            after(SETTLES, false, move || board.read(count));
+        }
+    }
+
+    /// Tells the program what is there, if it is still what came with this count.
+    fn read(self: &Rc<Self>, count: isize) {
+        if !self.has_news() {
+            return;
+        }
+        let found = look(&self.pasteboard);
+        if self.pasteboard.changeCount() != count {
+            // Something else has come in the meantime. It needs its moment, too.
+            self.look();
+            return;
+        }
+        let Some((found, concealed)) = found else {
+            // It may be cleared already for something large that is still on its way.
+            let (before, tries) = self.tried.get();
+            let tries = if before == count { tries + 1 } else { 1 };
+            self.tried.set((count, tries));
+            if tries == TRIES {
+                self.seen.set(count);
+            }
+            return;
+        };
+        self.seen.set(count);
+        let (app, proxy) = (in_front(), self.proxy.clone());
+        self.queue.exec_async(move || {
+            if let Some(clip) = found.clip() {
+                proxy.send(Message::Clipboard {
+                    clip,
+                    app,
+                    concealed,
+                });
+            }
+        });
     }
 }
 
@@ -223,6 +279,9 @@ mod tests {
     use super::*;
     use objc2_foundation::ns_string;
     use oriel_draw::{Picture, Pixmap};
+    use std::{sync::mpsc::channel, time::Duration};
+
+    const SOON: Duration = Duration::from_secs(20);
 
     fn dots() -> Pixmap {
         let red = 0xFFFF_0000;
@@ -232,7 +291,7 @@ mod tests {
     }
 
     /// A pasteboard that only the test has.
-    fn with_pasteboard(test: impl FnOnce(&NSPasteboard)) {
+    fn with_pasteboard(test: impl FnOnce(&Retained<NSPasteboard>)) {
         let own = NSPasteboard::pasteboardWithUniqueName();
         own.clearContents();
         test(&own);
@@ -261,6 +320,47 @@ mod tests {
         }
         let nothing = File(NSData::with_bytes(b"nothing"));
         assert!(Found::Picture(nothing).clip().is_none());
+    }
+
+    #[test]
+    fn what_comes_a_while_after_the_change_is_not_missed() {
+        with_pasteboard(|own| {
+            let (sender, receiver) = channel();
+            let proxy = Proxy::new(move |message| sender.send(message).unwrap());
+            let board = Rc::new(Board::new(own.clone(), proxy));
+            let copy = |text| own.setString_forType(text, unsafe { NSPasteboardTypeString });
+            assert!(!board.has_news());
+            let first = own.clearContents();
+            board.read(first);
+            assert!(board.has_news(), "it is not over yet");
+            copy(ns_string!("late"));
+            board.read(first);
+            assert!(!board.has_news());
+            let Ok(Message::Clipboard { clip, .. }) = receiver.recv_timeout(SOON) else {
+                panic!("the program has to know");
+            };
+            assert!(matches!(clip, Clip::Text(text) if text.plain == "late"));
+            let hears_nothing = || {
+                board.queue.exec_sync(|| {});
+                receiver.try_recv().is_err()
+            };
+            board.read(first);
+            assert!(hears_nothing(), "once is enough");
+
+            // Some programs clear it and leave it at that.
+            let empty = own.clearContents();
+            for _ in 0..TRIES {
+                assert!(board.has_news());
+                board.read(empty);
+            }
+            assert!(!board.has_news());
+
+            // It may say in a moment that this is a secret.
+            own.clearContents();
+            copy(ns_string!("too early"));
+            board.read(empty);
+            assert!(board.has_news() && hears_nothing(), "it was read too early");
+        });
     }
 
     #[test]

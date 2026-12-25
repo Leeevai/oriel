@@ -31,7 +31,9 @@ the next time on. Songs that are in the library already always have theirs.
 
 There is no notification for a change of the pasteboard, so Oriel asks for its change count
 every three quarters of a second, and lets the system group that with other wake-ups. Only
-when the count is different is anything read.
+when the count is different is anything read, a tenth of a second later. Programs clear the
+pasteboard first, which is all that counts, and fill it after that. While there is nothing
+on it, Oriel looks again, for six seconds at most.
 
 - A copy marked `org.nspasteboard.TransientType` is not kept.
 - A copy marked `org.nspasteboard.ConcealedType`, which password managers use, is skipped
