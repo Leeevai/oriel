@@ -1,5 +1,6 @@
 //! The pages of the open panel.
 
+mod clipboard;
 mod home;
 mod readings;
 
@@ -29,6 +30,7 @@ pub(crate) fn height(view: View, state: &State) -> f32 {
 pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &mut Panel) {
     match view {
         View::Page(Page::Home) => home::draw(ui, area, state, panel),
-        View::Page(Page::Shelf | Page::Clipboard | Page::Stats) | View::Settings => {}
+        View::Page(Page::Clipboard) => clipboard::draw(ui, area, state, panel),
+        View::Page(Page::Shelf | Page::Stats) | View::Settings => {}
     }
 }
