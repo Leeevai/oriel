@@ -45,11 +45,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+      # The files are named after this version, so the tag has to be the same.
+      - run: grep "^version = \"${GITHUB_REF_NAME#v}\"$" Cargo.toml
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
       - run: cd dist && sha256sum * | tee ../SHA256SUMS && mv ../SHA256SUMS .
-      # What the changelog says about this version.
-      - run: awk -v version="${GITHUB_REF_NAME#v}" '/^## /{on = index($0, "[" version "]")} on && !/^## /' CHANGELOG.md | tee notes.md
+      - run: packaging/notes.sh "${GITHUB_REF_NAME#v}" > notes.md
       - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Oriel ${GITHUB_REF_NAME#v}" --notes-file notes.md
