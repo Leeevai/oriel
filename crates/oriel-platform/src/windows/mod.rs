@@ -11,6 +11,7 @@ mod frames;
 mod pictures;
 mod programs;
 mod screens;
+mod share;
 mod surface;
 mod window;
 
@@ -80,6 +81,7 @@ pub(crate) struct WinHost {
     typing: events::Typing,
     clipboard: clipboard::Clipboard,
     pictures: pictures::Pictures,
+    share: share::Share,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
 }
@@ -87,34 +89,35 @@ pub(crate) struct WinHost {
 impl WinHost {
     fn new() -> windows::core::Result<Self> {
         let window = window::Window::new()?;
+        let handle = window.handle();
+        drop::allow(handle)?;
         let (sender, inbox) = channel();
-        let handle = window.handle().0 as isize;
+        let number = handle.0 as isize;
         let proxy = Proxy::new(move |message| {
             if sender.send(message).is_ok() {
-                let window = HWND(handle as *mut _);
+                let window = HWND(number as *mut _);
                 let (one, other) = (WPARAM(0), LPARAM(0));
                 unsafe { PostMessageW(Some(window), window::DELIVER, one, other) }.ok();
             }
         });
-        drop::allow(window.handle())?;
         let (displays, places) = screens::find();
-        let clipboard = clipboard::Clipboard::new(window.handle(), proxy.clone());
         Ok(Self {
             clock: Clock::new(),
             displays,
             places,
-            frames: frames::Frames::new(window.handle()),
             window,
+            frames: frames::Frames::new(handle),
             placed: None,
             body: Rect::default(),
+            clipboard: clipboard::Clipboard::new(handle, proxy.clone()),
             pictures: pictures::Pictures::new(proxy.clone()),
+            share: share::Share::new(handle),
             proxy,
             inbox,
             pointer: Pointer::Arrow,
             mouse: events::Mouse::default(),
             keyboard: Keyboard::default(),
             typing: events::Typing::default(),
-            clipboard,
             sampler: None,
         })
     }
@@ -418,7 +421,9 @@ impl Host for WinHost {
         self.pictures.ask(path, side);
     }
 
-    fn share(&mut self, _paths: &[String]) {}
+    fn share(&mut self, paths: &[String]) {
+        self.share.offer(paths);
+    }
 
     fn drag(&mut self, paths: &[String]) {
         drag::begin(self.window.handle(), paths);

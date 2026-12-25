@@ -1152,6 +1152,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "windows",
+ "windows-collections",
  "windows-core",
  "x11rb 0.14.0",
  "xkbcommon-dl",
