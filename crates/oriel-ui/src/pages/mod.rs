@@ -131,7 +131,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Shelf) => 130.0,
         View::Page(Page::Clipboard) => 230.0,
         View::Page(Page::Launcher) => launcher::height(local),
-        View::Page(Page::Calendar) => calendar::HEIGHT,
+        View::Page(Page::Calendar) => calendar::height(state),
         View::Page(Page::Notes) => notes::HEIGHT,
         View::Page(Page::Stats) => 210.0,
         View::Page(Page::Timers) => timers::HEIGHT,

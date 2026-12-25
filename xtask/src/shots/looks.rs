@@ -510,6 +510,15 @@ pub(super) const LOOKS: &[Shot] = &[
         state.access = Access::Denied;
     }),
     Shot::new("calendar-narrow", 280.0, CALENDAR).with(narrow),
+    Shot::new("calendar-stacked", 370.0, CALENDAR).with(|state| {
+        state.settings.panel.width = NARROWEST;
+        light(state);
+    }),
+    Shot::new("calendar-stacked-new", 370.0, CALENDAR).with(|state| {
+        state.settings.panel.width = NARROWEST;
+        state.settings.panel.height = 80.0;
+        state.agenda = Agenda::default();
+    }),
     Shot::new("calendar-light", 280.0, CALENDAR).with(light),
     Shot::new("notes-empty", 310.0, NOTES).with(|state| state.notes = known_notes(&[])),
     Shot::new("notes-new", 310.0, NOTES).then(|shell, state, now| {

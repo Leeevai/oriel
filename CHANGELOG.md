@@ -202,6 +202,8 @@ Versioning](https://semver.org/).
   path, and often only its beginning could be read.
 - The words on the welcome page fit where the panel is low, narrow or has large text. They
   ran over the buttons before.
+- On a narrow panel, the calendar has the events below the month, where there is room to
+  read them. On a low one, the points below a day keep away from the days in the next row.
 
 ## [0.2.2] - 2026-12-25
 

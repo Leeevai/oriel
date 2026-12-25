@@ -9,7 +9,17 @@ use jiff::{ToSpan, civil::Date};
 use oriel_core::calendar::{self, Access, Event, SHOWN_WEEKS};
 use oriel_draw::{Align, Color, Icon, Rect, TextStyle};
 
-pub(crate) const HEIGHT: f32 = 212.0;
+const HEIGHT: f32 = 212.0;
+/// The width that the month and the list need beside each other.
+const BESIDE: f32 = 340.0;
+/// Height of the page with the list below the month, the share of it that the month takes,
+/// and the least height of its rows.
+const STACKED: f32 = 296.0;
+const SHARE: f32 = 0.6;
+const LEAST: f32 = 20.0;
+/// Height of what is above the days: the name of the month, and those of the days.
+const NAME: f32 = 24.0;
+const NAMES: f32 = 17.0;
 /// How many days the list goes on after the chosen one.
 const AHEAD: i32 = 45;
 /// How many events are listed at most.
@@ -18,6 +28,10 @@ const MOST: usize = 80;
 const SLIDE: f32 = 0.26;
 /// How long before a call its button is there, in minutes.
 const SOON: i64 = 10;
+/// How much the number of a day is above the middle, for the points below it, and the size
+/// of those.
+const RAISED: f32 = 1.5;
+const POINT: f32 = 3.0;
 /// The page in the settings of macOS where people say who can see their calendar.
 const PRIVACY: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars";
 
@@ -55,13 +69,30 @@ fn turned(month: Date, by: i32) -> Date {
     month.first_of_month().saturating_add(by.months())
 }
 
+pub(crate) fn height(state: &State) -> f32 {
+    if is_stacked(state) { STACKED } else { HEIGHT }
+}
+
+/// Whether the list is below the month, because there is no room beside it.
+fn is_stacked(state: &State) -> bool {
+    super::width(state) < BESIDE
+}
+
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let today = state.time.date();
     press_keys(ui, &mut panel.local.calendar, today);
     let whole = area;
-    let side = area.cut_left((area.w * 0.42).clamp(168.0, 232.0));
-    area.cut_left(16.0);
-    month(ui, side, state, &mut panel.local.calendar, today);
+    let place = if is_stacked(state) {
+        let least = NAME + NAMES + SHOWN_WEEKS as f32 * LEAST * ui.look.room;
+        let place = area.cut_top((area.h * SHARE).max(least));
+        area.cut_top(6.0);
+        place
+    } else {
+        let place = area.cut_left((area.w * 0.42).clamp(168.0, 232.0));
+        area.cut_left(16.0);
+        place
+    };
+    month(ui, place, state, &mut panel.local.calendar, today);
     if state.agenda.is_known() {
         agenda(ui, area, state, panel, today);
     } else {
@@ -97,7 +128,7 @@ fn press_keys(ui: &mut Ui, shown: &mut Shown, today: Date) {
 fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: Date) {
     let look = ui.look;
     let first = shown.month.unwrap_or(today.first_of_month());
-    let mut top = area.cut_top(24.0);
+    let mut top = area.cut_top(NAME);
     let arrows = [
         (Icon::CaretRight, "Next month", 1),
         (Icon::CaretLeft, "Last month", -1),
@@ -134,7 +165,7 @@ fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: D
     }
     ui.changing_text("month", top, &name, &style, false);
 
-    let mut names = area.cut_top(17.0);
+    let mut names = area.cut_top(NAMES);
     let numbered = state.settings.calendar.week_numbers;
     if numbered {
         names.cut_left(22.0);
@@ -272,13 +303,23 @@ fn grid(ui: &mut Ui, mut area: Rect, month: Date, state: &State, shown: &mut Sho
         let events = events.map_or(&[][..], |(_, events)| events.as_slice());
         let style = TextStyle { size, ..style }.digits().align(Align::Center);
         // There is always room for the points, so that all numbers are in line.
-        ui.text(cell.shifted(0.0, -1.5), &day.day().to_string(), &style);
+        ui.text(cell.shifted(0.0, -RAISED), &day.day().to_string(), &style);
         let outside = if day.month() == month.month() {
             1.0
         } else {
             0.4
         };
-        dots(ui, cell, events, outside);
+        // Digits are not as high as the size of the text. The points belong to those above
+        // them, so they have to be much closer to them than to the next ones.
+        let digits = size * 0.73;
+        let above = (height - digits - POINT) * 0.25;
+        let below = digits / 2.0 - RAISED + above.clamp(1.0, 3.6);
+        let row = Rect {
+            y: cell.center().y + below,
+            h: POINT,
+            ..cell
+        };
+        dots(ui, row, events, outside);
     }
 }
 
@@ -299,8 +340,8 @@ fn called(day: Date, state: &State, busy: &[(Date, Vec<&Event>)]) -> String {
     words
 }
 
-/// Points in the colours of what happens on a day, three at most.
-fn dots(ui: &mut Ui, cell: Rect, events: &[&Event], opacity: f32) {
+/// Points in the colours of what happens on a day, three at most, in the middle of a row.
+fn dots(ui: &mut Ui, row: Rect, events: &[&Event], opacity: f32) {
     let mut colors: Vec<Color> = Vec::new();
     for event in events {
         let color = color_of(ui, event);
@@ -309,16 +350,10 @@ fn dots(ui: &mut Ui, cell: Rect, events: &[&Event], opacity: f32) {
         }
     }
     colors.truncate(3);
-    let (size, gap) = (3.0, 1.5);
-    let width = colors.len() as f32 * (size + gap) - gap;
-    let row = Rect::new(
-        cell.center().x - width / 2.0,
-        cell.center().y + 6.5,
-        width,
-        size,
-    );
+    let gap = 1.5;
+    let row = row.centered(colors.len() as f32 * (POINT + gap) - gap, POINT);
     for (place, color) in row.columns(colors.len().max(1), gap).zip(colors) {
-        ui.canvas.rounded(place, size / 2.0, color.faded(opacity));
+        ui.canvas.rounded(place, POINT / 2.0, color.faded(opacity));
     }
 }
 
@@ -428,13 +463,16 @@ fn draw_line(ui: &mut Ui, place: Rect, line: &Line, state: &State, panel: &mut P
             // Nothing is said twice.
             let more = match name.as_str() {
                 name if name == date => weekday.into(),
-                name if name == weekday => date,
+                name if name == weekday => date.clone(),
                 _ => format!("{weekday}, {date}"),
             };
+            let short = if name == date { "" } else { &date };
             ui.together_as(Kind::Heading, place, |ui| {
                 let width = ui.text(row, &name, &look.bold(12.5)).w;
                 row.cut_left(width + 8.0);
-                ui.text(row, &more, &look.dim(11.0).align(Align::Right));
+                let style = look.dim(11.0).align(Align::Right);
+                let more = ui.fitting(&[&more, short], &style, row.w);
+                ui.text(row, more, &style);
             });
         }
         Line::Earlier(count) => {
@@ -658,7 +696,14 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         ),
     };
     let mut rows = area.centered(area.w, 112.0);
-    super::nothing(ui, rows.cut_top(70.0), Icon::CalendarBlank, title, hint);
+    if area.h < rows.h {
+        // The buttons are more important than the rest.
+        rows = area.centered(area.w, 54.0);
+        let style = ui.look.bold(12.5).align(Align::Center);
+        ui.text(rows.cut_top(20.0), title, &style);
+    } else {
+        super::nothing(ui, rows.cut_top(70.0), Icon::CalendarBlank, title, hint);
+    }
     if state.access == Access::Asked {
         return;
     }
@@ -753,6 +798,35 @@ mod tests {
         click((150.0, TOP), &mut panel);
         assert_eq!(panel.local.calendar.day, None);
         assert_eq!(panel.local.calendar.month, None);
+    }
+
+    #[test]
+    fn on_a_narrow_page_the_list_is_below_the_month() {
+        let (mut state, mut panel) = fresh();
+        assert_eq!(height(&state), HEIGHT);
+        state.settings.panel.width = 280.0;
+        assert_eq!(height(&state), STACKED);
+        let soon = Event {
+            link: "https://meet.google.com/abc-defg-hij".into(),
+            ..event("Soon", at(8, 14, 35), at(8, 15, 0))
+        };
+        state.agenda.set("a", vec![soon]);
+        let mut bench = Bench::new(244, STACKED as usize);
+        // Also with the least height that the settings allow.
+        for h in [STACKED, STACKED * 0.8] {
+            let area = Rect::new(0.0, 0.0, 244.0, h);
+            let month = (h * SHARE).max(41.0 + 6.0 * LEAST);
+            let y = month + 6.0 + 24.0 + 20.0;
+            assert!(y + 20.0 < h, "all of it can be seen");
+            bench.click(212.0, y, |ui| draw(ui, area, &state, &mut panel));
+            assert_eq!(std::mem::take(&mut panel.actions).len(), 2, "it opens");
+            // The last day that is shown is far to the right.
+            bench.click(230.0, month - 8.0, |ui| {
+                draw(ui, area, &state, &mut panel);
+            });
+            assert_eq!(panel.local.calendar.day, Some(day(2027, 1, 10)));
+            panel.local.calendar = Shown::default();
+        }
     }
 
     #[test]
