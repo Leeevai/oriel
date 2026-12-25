@@ -1,8 +1,8 @@
 //! Everything that can be changed, section by section.
 
-use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
+use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::Field};
 use oriel_core::settings::{Entry, Kind, SECTIONS, Section};
-use oriel_draw::{Align, Icon, Rect};
+use oriel_draw::{Align, Color, Icon, Rect};
 use serde_json::{Value, json};
 
 const SECTION_ROW: f32 = 28.0;
@@ -161,6 +161,39 @@ fn draw_entry(ui: &mut Ui, row: Rect, entry: &Entry, state: &State, panel: &mut 
             ui.menu(id, place, &labels, chosen)
                 .map(|index| Value::String(options[index].0.to_string()))
         }
+        Kind::Color => color(ui, id, inside, &value),
+        Kind::Text | Kind::List | Kind::Font | Kind::Screen | Kind::Shortcut => {
+            let text = match &value {
+                Value::Array(items) => items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                Value::String(text) => text.clone(),
+                _ => String::new(),
+            };
+            let hint = match entry.kind {
+                Kind::List => "Names, with commas between",
+                Kind::Font => "Inter",
+                Kind::Screen => "Main screen",
+                Kind::Shortcut => "None",
+                _ => "",
+            };
+            let field = Field {
+                hint,
+                ..Field::default()
+            };
+            let edited = ui.field(id, inside, &text, field);
+            edited.text.map(|text| match entry.kind {
+                Kind::List => json!(
+                    text.split(',')
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .collect::<Vec<_>>()
+                ),
+                _ => Value::String(text.trim().to_string()),
+            })
+        }
         _ => {
             let shown = match &value {
                 Value::String(text) => text.clone(),
@@ -174,6 +207,26 @@ fn draw_entry(ui: &mut Ui, row: Rect, entry: &Entry, state: &State, panel: &mut 
     if let Some(value) = changed {
         panel.actions.push(Action::Set(entry.key, value));
     }
+}
+
+/// A swatch and the hex code, which can be typed.
+fn color(ui: &mut Ui, id: Id, mut area: Rect, value: &Value) -> Option<Value> {
+    let hex = value.as_str().unwrap_or("#000000");
+    let swatch = area.cut_right(26.0);
+    area.cut_right(6.0);
+    let look = ui.look;
+    let shown = Color::from_hex(hex).unwrap_or(look.accent);
+    ui.canvas.rounded(swatch.centered(22.0, 22.0), 6.0, shown);
+    ui.canvas.outline(
+        oriel_draw::Shape::Rounded(swatch.centered(22.0, 22.0), 6.0.into()),
+        1.0,
+        look.line,
+    );
+    let field = area.cut_right(92.0);
+    let edited = ui.field(id, field, hex, Field::default());
+    let text = edited.text?;
+    let text = text.trim();
+    Color::from_hex(text).map(|_| Value::String(text.to_lowercase()))
 }
 
 #[cfg(test)]
