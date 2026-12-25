@@ -882,6 +882,10 @@ settings! {
         show_battery: bool = true, "Show the battery", Kind::Toggle;
         /// Show the charge for a moment when the charger comes or goes.
         announce_power: bool = true, "Announce the charger", Kind::Toggle;
+        /// Say so when only this much is left in the battery, in full screen as well.
+        low_battery: u32 = 20, "Low battery", Kind::Number { min: 0.0, max: 50.0, step: 5.0, unit: "%", zero: "Off" };
+        /// Say so once more when only this much is left.
+        very_low_battery: u32 = 10, "Very low battery", Kind::Number { min: 0.0, max: 50.0, step: 5.0, unit: "%", zero: "Off" };
     }
 
     /// What is playing, whichever app it comes from.

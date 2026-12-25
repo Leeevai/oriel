@@ -107,6 +107,7 @@ be in the group `video`. Another program that uses the camera keeps it for itsel
 - The compositor or window manager says when an application takes the whole screen. The
   panel hides while *Hide in full screen* is on, and stays away when you work on another
   screen. A shortcut or the icon brings it back. Where nobody says so, as on KDE Plasma, the
-  panel is always behind such an application. Sway does not say which screen it is. So the
-  one that the application was on counts, and every screen for one that starts like that.
+  panel is always behind such an application, and so is the notice about a low battery. Sway
+  does not say which screen it is. So the one that the application was on counts, and every
+  screen for one that starts like that.
 - The calendar only reads links and files. There is no common calendar on Linux.

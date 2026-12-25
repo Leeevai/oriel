@@ -68,7 +68,12 @@ pub(super) const LIMITS: &[(&str, Change)] = &[
 /// The least width of the panel.
 const NARROWEST: f32 = 280.0;
 /// What is drawn at the limits besides the pictures of the documentation.
-pub(super) const LIMITED: &[&str] = &["timers-rounds", "settings-panel", "welcome"];
+pub(super) const LIMITED: &[&str] = &[
+    "closed-battery-low",
+    "timers-rounds",
+    "settings-panel",
+    "welcome",
+];
 
 pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-idle", 60.0, None).with(nothing_plays),
@@ -122,6 +127,28 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-power", 100.0, None).then(|shell, state, now| {
         shell.tell(state, News::Power, 60.0, now);
     }),
+    Shot::new("closed-battery-low", 100.0, None)
+        .with(|state| drain(state, 20.0, 6120))
+        .then(|shell, state, now| {
+            shell.tell(state, News::LowBattery, 60.0, now);
+        }),
+    Shot::new("closed-battery-very-low", 100.0, None)
+        .with(|state| {
+            nothing_plays(state);
+            light(state);
+            drain(state, 10.0, 2520);
+        })
+        .then(|shell, state, now| {
+            shell.tell(state, News::LowBattery, 60.0, now);
+        }),
+    Shot::new("closed-battery-low-notch", 100.0, None)
+        .with(|state| {
+            notch(state);
+            drain(state, 19.0, 0);
+        })
+        .then(|shell, state, now| {
+            shell.tell(state, News::LowBattery, 60.0, now);
+        }),
     Shot::new("closed-timer", 60.0, None).with(|state| {
         nothing_plays(state);
         count(state, &[("Tea", 240, 61)]);
@@ -800,6 +827,14 @@ fn known_notes(texts: &[&str]) -> Notes {
 fn nothing_plays(state: &mut State) {
     state.media = MediaState::default();
     state.cover = None;
+}
+
+/// Uses the battery up to a percentage. If they are known, some seconds are left.
+fn drain(state: &mut State, percent: f32, seconds: u64) {
+    if let Some(battery) = &mut state.battery {
+        battery.percent = percent;
+        battery.time_to_empty = Some(seconds).filter(|seconds| *seconds > 0);
+    }
 }
 
 fn light(state: &mut State) {

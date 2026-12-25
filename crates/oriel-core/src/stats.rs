@@ -102,6 +102,36 @@ pub struct BatteryInfo {
     pub power: Option<f32>,
 }
 
+/// How much a battery has to gain above a level until it is news again that it comes down
+/// to it, in percent.
+const GAIN: u32 = 5;
+
+/// Notices when a battery runs low, once at every level, however often its charge goes back
+/// and forth around that.
+#[derive(Debug, Default)]
+pub struct LowBattery {
+    /// The levels it came down to, or 0.
+    reached: [u32; 2],
+}
+
+impl LowBattery {
+    /// Takes in the charge. Says whether that came down to one of the `levels`, of which 0
+    /// is none. While the battery is not `used`, it does not.
+    pub fn falls(&mut self, percent: f32, used: bool, levels: [u32; 2]) -> bool {
+        // The number that people read counts.
+        let percent = percent.round() as u32;
+        let mut news = false;
+        for (level, reached) in levels.into_iter().zip(&mut self.reached) {
+            if percent >= level + GAIN {
+                *reached = 0;
+            } else if used && level > 0 && percent <= level {
+                news |= std::mem::replace(reached, level) != level;
+            }
+        }
+        news
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProcessInfo {
     pub pid: u32,
@@ -252,6 +282,56 @@ mod tests {
         assert_eq!(disk(100, 43).used(), 57);
         assert_eq!(disk(100, 43).percent(), 57.0);
         assert_eq!(disk(10, 20).used(), 0);
+    }
+
+    /// The charges at which a battery is said to be low, one after the other.
+    fn low(levels: [u32; 2], charges: &[(f32, bool)]) -> Vec<f32> {
+        let mut battery = LowBattery::default();
+        let mut falls = |(percent, used): &(f32, bool)| battery.falls(*percent, *used, levels);
+        let news = charges.iter().filter(|charge| falls(charge));
+        news.map(|(percent, _)| *percent).collect()
+    }
+
+    #[test]
+    fn a_battery_is_low_once_at_every_level() {
+        let down: Vec<_> = (0..=50)
+            .rev()
+            .map(|percent| (percent as f32, true))
+            .collect();
+        assert_eq!(low([20, 10], &down), [20.0, 10.0]);
+        assert_eq!(low([0, 10], &down), [10.0], "one is switched off");
+        assert!(low([0, 0], &down).is_empty());
+        assert_eq!(low([15, 15], &down), [15.0]);
+        // It is read twice a minute, and the computer may have slept in between.
+        let read = [(20.6, true), (20.4, true), (19.8, true), (6.0, true)];
+        assert_eq!(low([20, 10], &read), [20.4, 6.0]);
+        assert_eq!(
+            low([20, 10], &[(60.0, true), (4.0, true)]),
+            [4.0],
+            "both at once"
+        );
+    }
+
+    #[test]
+    fn a_loose_charger_does_not_say_it_again_and_again() {
+        let around = [(20.0, true), (21.0, false), (22.0, false), (20.0, true)];
+        assert_eq!(low([20, 10], &around), [20.0]);
+        let charged = [(20.0, true), (26.0, false), (20.0, false), (19.0, true)];
+        assert_eq!(low([20, 10], &charged), [20.0, 19.0]);
+        let plugged_in = [(12.0, false), (9.0, false)];
+        assert!(low([20, 10], &plugged_in).is_empty());
+    }
+
+    #[test]
+    fn a_battery_is_low_at_another_level_as_well() {
+        let mut battery = LowBattery::default();
+        assert!(battery.falls(19.0, true, [20, 10]));
+        assert!(!battery.falls(18.0, true, [15, 10]));
+        assert!(
+            battery.falls(15.0, true, [15, 10]),
+            "the level was moved below it"
+        );
+        assert!(!battery.falls(0.0, true, [0, 0]));
     }
 
     #[test]

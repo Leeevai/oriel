@@ -22,6 +22,9 @@ Versioning](https://semver.org/).
 
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
   goes.
+- A notice when the battery is low: at 20% and once more at 10%, with the time that is left.
+  It also comes through while an app is in full screen. *Low battery* and *Very low battery*
+  in the settings of the panel change the levels or switch them off.
 - What a right-click offers opens with the keyboard as well: with
   <kbd>⌃</kbd><kbd>Enter</kbd> on a Mac, and with <kbd>Menu</kbd> or
   <kbd>Shift</kbd><kbd>F10</kbd> elsewhere. It is for what <kbd>Tab</kbd> or the arrow keys

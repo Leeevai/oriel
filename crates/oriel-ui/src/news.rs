@@ -16,6 +16,8 @@ pub enum News {
     Track,
     /// The computer was plugged in or unplugged.
     Power,
+    /// Little is left in the battery.
+    LowBattery,
     /// This was copied.
     Copied(String),
     /// A countdown, a round or a break is over.
@@ -44,6 +46,7 @@ impl News {
         match self {
             Self::Track => Some(Page::Home),
             Self::Power => None,
+            Self::LowBattery => Some(Page::Stats),
             Self::Copied(_) => Some(Page::Clipboard),
             Self::Timer(_) => Some(Page::Timers),
             Self::Event { .. } => Some(Page::Calendar),
@@ -102,6 +105,29 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
             };
             line(ui, row, icon, title, &percent);
         }
+        News::LowBattery => {
+            let Some(battery) = &state.battery else {
+                return;
+            };
+            let look = ui.look;
+            let very = battery.percent.round() <= state.settings.panel.very_low_battery as f32;
+            let color = if very { look.bad } else { look.warning };
+            let percent = format!("{:.0}%", battery.percent);
+            let left = battery.time_to_empty.map(format::span);
+            let longer = left.map(|left| {
+                [
+                    format!("{percent}, {left} left"),
+                    format!("{percent}, {left}"),
+                ]
+            });
+            // Large text has no room for all of it.
+            let mut fitting = longer.into_iter().flatten().filter(|more| {
+                let [title, more] = widths(ui, "Low battery", more);
+                ICON + title + GAP + more <= row.w
+            });
+            let more = fitting.next().unwrap_or(percent);
+            line(ui, row, (Icon::BatteryLow, color), "Low battery", &more);
+        }
         News::Copied(text) => {
             let accent = ui.look.accent;
             line(ui, row, (Icon::CopySimple, accent), "Copied", text);
@@ -156,18 +182,29 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     }
 }
 
+/// What a line needs for its icon.
+const ICON: f32 = 24.0;
+/// What is between the two parts of its text.
+const GAP: f32 = 7.0;
+
+/// How wide the two parts of a line are.
+fn widths(ui: &mut Ui, title: &str, more: &str) -> [f32; 2] {
+    let (bold, dim) = (ui.look.bold(12.5), ui.look.dim(12.5));
+    [(title, bold), (more, dim)]
+        .map(|(text, style)| ui.canvas.measure(text, &style, f32::MAX).w.ceil() + 1.0)
+}
+
 /// An icon, something important, and something less important, in the middle.
 fn line(ui: &mut Ui, area: Rect, (icon, color): (Icon, Color), title: &str, more: &str) {
     let look = ui.look;
     let (bold, dim) = (look.bold(12.5), look.dim(12.5));
-    let room = area.w - 24.0;
-    let title_width = ui.canvas.measure(title, &bold, f32::MAX).w.ceil() + 1.0;
-    let more_width = ui.canvas.measure(more, &dim, f32::MAX).w.ceil() + 1.0;
-    let gap = if more.is_empty() { 0.0 } else { 7.0 };
+    let room = area.w - ICON;
+    let [title_width, more_width] = widths(ui, title, more);
+    let gap = if more.is_empty() { 0.0 } else { GAP };
     // What is important gets its room first.
     let title_width = title_width.min(if more.is_empty() { room } else { room * 0.7 });
     let more_width = more_width.min(room - title_width - gap);
-    let mut row = area.centered(24.0 + title_width + gap + more_width, area.h);
+    let mut row = area.centered(ICON + title_width + gap + more_width, area.h);
     ui.canvas.icon(
         row.cut_left(15.0).centered(15.0, 15.0),
         icon,

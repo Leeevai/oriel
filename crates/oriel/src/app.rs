@@ -18,7 +18,7 @@ use oriel_core::{
     media::{MediaCommand, MediaState, NowPlaying},
     notes::Notes,
     settings::{Glance, Keep, Metric, Page, Settings},
-    stats::{BatteryInfo, BatteryState},
+    stats::{BatteryInfo, BatteryState, LowBattery},
     timers::Plan,
 };
 use oriel_draw::{Pixmap, Size};
@@ -44,6 +44,8 @@ const CLIPS_SAVE_DELAY: f64 = 5.0;
 const FILE_SIDE: usize = 128;
 /// How long a change of power is announced, in seconds.
 const POWER_SECONDS: f64 = 2.0;
+/// How long it is announced that the battery is low, in seconds.
+const LOW_BATTERY_SECONDS: f64 = 8.0;
 /// How long to wait after notes could not be written, in seconds.
 const RETRY_DELAY: f64 = 30.0;
 /// How long the end of a timer is announced, in seconds.
@@ -111,6 +113,7 @@ pub struct App {
     watching: Watching,
     /// Whether the computer is plugged in, once its battery has said so.
     plugged_in: Option<bool>,
+    low_battery: LowBattery,
     /// Where the clipboard history is kept.
     store: Store,
     /// When the clipboard history is to be written, if it changed.
@@ -196,6 +199,7 @@ impl App {
             playing: NowPlaying::default(),
             watching: Watching::default(),
             plugged_in: None,
+            low_battery: LowBattery::default(),
             store: Store::nowhere(),
             clips_save_at: None,
             copies: VecDeque::new(),
@@ -272,8 +276,8 @@ impl App {
             self.state.unsent = None;
         }
         let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
-        self.shell
-            .hide(self.hidden || (covered && !self.shell.is_open()));
+        let shows = self.shell.is_open() || self.shell.insists(now);
+        self.shell.hide(self.hidden || (covered && !shows));
         self.sync_watching(host);
         if paint {
             let window = self.shell.window(&self.state, now);
@@ -336,6 +340,8 @@ impl App {
         let awake = !self.resting;
         let battery = settings.panel.show_battery
             || settings.panel.announce_power
+            || settings.panel.low_battery > 0
+            || settings.panel.very_low_battery > 0
             || settings.stats.enabled
             || glances().any(|glance| glance == Glance::Battery);
         let wanted = Watching {
@@ -984,7 +990,8 @@ impl App {
             .tell(&self.state, News::Copied(preview), COPIED_SECONDS, now);
     }
 
-    /// Takes in what the battery says. Plugging in and out can be announced.
+    /// Takes in what the battery says. Notices tell when the charger comes or goes, and
+    /// when little is left.
     fn power(&mut self, host: &mut dyn Host, battery: Option<BatteryInfo>) {
         let before = self.plugged_in.filter(|_| battery.is_some());
         let state = battery.as_ref().map(|battery| battery.state);
@@ -992,9 +999,19 @@ impl App {
         self.plugged_in = state.and_then(BatteryState::plugged_in).or(before);
         let flipped = before.is_some() && self.plugged_in != before;
         self.state.battery = battery;
-        if flipped && self.state.settings.panel.announce_power {
-            self.shell
-                .tell(&self.state, News::Power, POWER_SECONDS, host.now());
+        let panel = &self.state.settings.panel;
+        let levels = [panel.low_battery, panel.very_low_battery];
+        // Nobody would see it now, so it is said later.
+        let unseen = self.hidden || self.shell.is_open();
+        let used = self.plugged_in == Some(false) && !unseen;
+        let percent = self.state.battery.as_ref().map(|battery| battery.percent);
+        let news = if percent.is_some_and(|percent| self.low_battery.falls(percent, used, levels)) {
+            Some((News::LowBattery, LOW_BATTERY_SECONDS))
+        } else {
+            (flipped && panel.announce_power).then_some((News::Power, POWER_SECONDS))
+        };
+        if let Some((news, seconds)) = news {
+            self.shell.tell(&self.state, news, seconds, host.now());
         }
     }
 
@@ -1932,6 +1949,7 @@ mod tests {
             }
             let closed = app.shell.body(host.time).h;
             let battery = state.map(|state| BatteryInfo {
+                percent: 50.0,
                 state,
                 ..BatteryInfo::default()
             });
@@ -1960,6 +1978,65 @@ mod tests {
         assert!(!says(&mut app, &mut host, unplugged), "not wanted");
         app.message(&mut host, Message::System(SystemEvent::Power));
         assert_eq!(host.asked.last().unwrap(), "check battery");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    /// Tells the charge of a battery that is used.
+    fn drain(app: &mut App, host: &mut Recorder, percent: f32) {
+        let battery = BatteryInfo {
+            percent,
+            state: BatteryState::Discharging,
+            ..BatteryInfo::default()
+        };
+        app.message(host, Message::Battery(Some(battery)));
+    }
+
+    /// Goes on until nothing is left to do.
+    fn settle(app: &mut App, host: &mut Recorder) {
+        while let Some(wake) = app.shell.next_wake() {
+            host.time = wake.max(host.time + 0.016);
+            app.wake(host);
+        }
+    }
+
+    #[test]
+    fn a_low_battery_is_seen_in_full_screen() {
+        for motion in [Motion::Smooth, Motion::Off] {
+            let (mut app, mut host, folder) = start("low-battery");
+            app.state.settings.appearance.motion = motion;
+            app.message(&mut host, Message::System(SystemEvent::FullScreen(true)));
+            drain(&mut app, &mut host, 21.0);
+            assert!(app.shell.is_hidden());
+            drain(&mut app, &mut host, 20.0);
+            assert!(!app.shell.is_hidden());
+            let begin = host.time;
+            settle(&mut app, &mut host);
+            assert!(app.shell.is_hidden(), "it goes when it was seen");
+            assert!(host.time - begin >= LOW_BATTERY_SECONDS);
+            // Whatever moves on the closed shape later does not bring it back.
+            drain(&mut app, &mut host, 19.0);
+            app.state.settings.panel.closed_left = vec![Glance::Date];
+            app.wake(&mut host);
+            assert!(app.shell.is_hidden());
+            drain(&mut app, &mut host, 9.0);
+            assert!(!app.shell.is_hidden(), "the second level");
+            fs::remove_dir_all(folder).ok();
+        }
+    }
+
+    #[test]
+    fn a_low_battery_waits_until_it_can_be_seen() {
+        let (mut app, mut host, folder) = start("low-battery-later");
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        drain(&mut app, &mut host, 20.0);
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        app.message(&mut host, Message::Asked(Request::Hide));
+        drain(&mut app, &mut host, 19.0);
+        assert!(app.shell.is_hidden(), "nobody wants to see it");
+        app.message(&mut host, Message::Asked(Request::Hide));
+        assert!(!app.shell.insists(host.time));
+        drain(&mut app, &mut host, 18.0);
+        assert!(app.shell.insists(host.time));
         fs::remove_dir_all(folder).ok();
     }
 

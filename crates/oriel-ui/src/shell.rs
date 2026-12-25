@@ -259,6 +259,12 @@ impl Shell {
         }
     }
 
+    /// Whether there is a notice that has to be seen, also where the panel stays away.
+    pub fn insists(&self, now: f64) -> bool {
+        let gone = self.panel.presence.stage() == Stage::Closed && self.panel.is_still(now);
+        self.panel.news == Some(News::LowBattery) && !gone
+    }
+
     pub fn is_open(&self) -> bool {
         self.panel.presence.is_open()
     }
@@ -480,6 +486,7 @@ impl Shell {
                 self.memory.close_all();
             }
             self.memory.dirty_all();
+            self.panel.aim(state, self.look.pace, now);
         }
     }
 
