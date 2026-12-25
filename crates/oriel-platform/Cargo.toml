@@ -13,6 +13,7 @@ oriel-draw = { workspace = true }
 oriel-ui = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }
 objc2-core-foundation = { workspace = true }

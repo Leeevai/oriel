@@ -17,6 +17,7 @@ repository = "https://github.com/Leeevai/oriel"
 rust-version = "1.88"
 
 [workspace.dependencies]
+block2 = "0.6"
 chrono = { version = "0.4", default-features = false }
 cosmic-text = "0.19"
 objc2 = "0.6"

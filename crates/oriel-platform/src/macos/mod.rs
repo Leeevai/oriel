@@ -6,14 +6,15 @@ mod screens;
 mod window;
 
 use crate::{Display, Handler, Host};
+use block2::RcBlock;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
     runtime::ProtocolObject,
 };
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
-use objc2_foundation::NSObjectProtocol;
+use objc2_foundation::{NSObjectProtocol, NSTimer};
 use oriel_draw::{Pixmap, PxRect, Rect};
-use std::{cell::RefCell, time::Instant};
+use std::{cell::RefCell, ptr::NonNull, time::Instant};
 
 /// The program and the window system together, on the main thread.
 struct Runtime {
@@ -61,6 +62,10 @@ fn drain() {
 impl Runtime {
     fn event(&mut self, event: crate::Event) {
         self.handler.event(&mut self.host, event);
+    }
+
+    fn wake(&mut self) {
+        self.handler.wake(&mut self.host);
     }
 }
 
@@ -124,6 +129,7 @@ struct MacHost {
     window: window::Window,
     /// Where the window is: the display, and the area on it.
     placed: Option<(usize, Rect)>,
+    timer: Option<Retained<NSTimer>>,
 }
 
 impl MacHost {
@@ -134,6 +140,13 @@ impl MacHost {
             displays: screens::displays(mtm),
             window: window::Window::new(mtm),
             placed: None,
+            timer: None,
+        }
+    }
+
+    fn stop_timer(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            timer.invalidate();
         }
     }
 }
@@ -166,7 +179,20 @@ impl Host for MacHost {
         self.window.show(pixels, scale);
     }
 
-    fn wake_at(&mut self, _time: Option<f64>) {}
+    fn wake_at(&mut self, time: Option<f64>) {
+        self.stop_timer();
+        let Some(time) = time else {
+            return;
+        };
+        let wait = time - self.now();
+        let block = RcBlock::new(|_timer: NonNull<NSTimer>| with(Runtime::wake));
+        let timer = unsafe {
+            NSTimer::scheduledTimerWithTimeInterval_repeats_block(wait.max(0.0), false, &block)
+        };
+        // The system may group this with other work, to wake up less often.
+        timer.setTolerance((wait * 0.1).clamp(0.001, 0.25));
+        self.timer = Some(timer);
+    }
 
     fn quit(&mut self) {
         NSApplication::sharedApplication(self.mtm).terminate(None);
