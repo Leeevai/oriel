@@ -731,7 +731,7 @@ impl App {
                     self.shell.close(&self.state, now);
                 } else {
                     self.shell.open(&self.state, None, true, now);
-                    self.shell.listen(&self.state, now);
+                    self.shell.listen_to_launch(&self.state, now);
                 }
             }
             Request::Show(view) => {
@@ -767,7 +767,7 @@ impl App {
             Command::Start { .. } | Command::Show => {
                 self.hidden = false;
                 self.shell.open(&self.state, None, true, host.now());
-                self.shell.listen(&self.state, host.now());
+                self.shell.listen_to_launch(&self.state, host.now());
             }
             Command::Ask(request) => self.asked(host, request),
             Command::Add(paths) => {

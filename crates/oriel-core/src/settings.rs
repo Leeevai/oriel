@@ -1052,7 +1052,7 @@ settings! {
 
     /// Keys that work in every app.
     shortcuts: Shortcuts, "Shortcuts", "keyboard" {
-        /// Open or close the panel.
+        /// Open or close the panel. What you type then finds apps, or calculates.
         toggle: String = "CmdOrCtrl+Shift+Space".into(), "Open the panel", Kind::Shortcut;
         /// Open the clipboard history.
         clipboard: String = "CmdOrCtrl+Shift+V".into(), "Open the clipboard", Kind::Shortcut;

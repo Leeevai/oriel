@@ -34,6 +34,8 @@ pub(crate) struct Panel {
     pub actions: Vec<Action>,
     /// Whether it was opened with the keyboard, and has it until it closes.
     pub listens: bool,
+    /// Whether typing starts the launcher, also on a page that has a field itself.
+    pub launches: bool,
     pub view: View,
     /// The page that people chose, while something else showed them another one.
     pub visits: Option<View>,
@@ -74,6 +76,7 @@ impl Panel {
             presence: Presence::default(),
             actions: Vec::new(),
             listens: false,
+            launches: false,
             view: View::default(),
             visits: None,
             turn: Tween::default(),
@@ -236,13 +239,16 @@ impl Panel {
                     news::draw(ui, body, state, self);
                 });
             }
-
+            let typed = matches!(
+                ui.event,
+                Some(Event::Typed(_) | Event::Composing(_) | Event::Pasted(_) | Event::Key { .. })
+            );
             // The rest comes once there is enough room for it.
             let room = smooth((self.grown(state, body) - 0.3) / 0.6);
             let seen = shown * room;
             if seen > 0.0 && (paints || open) {
                 ui.faded(seen, |ui| self.draw_open(ui, state, body));
-            } else if open && matches!(ui.event, Some(Event::Typed(_) | Event::Key { .. })) {
+            } else if open && typed {
                 // People type as soon as they have pressed a shortcut.
                 let body = self.place.body(self.open_size(state));
                 self.draw_open(ui, state, body);
@@ -301,6 +307,9 @@ impl Panel {
             self.turn_to(ui, state, view);
         }
         self.press_keys(ui, state);
+        if self.launches && ui.memory.editing.is_none() {
+            self.just_type(ui, state);
+        }
         let (_, area) = self.areas(state, body);
         // The old page leaves to one side while the new one comes from the other.
         let turn = self.turn.at(ui.now());
@@ -331,18 +340,30 @@ impl Panel {
         if !can || self.view == launcher {
             return;
         }
-        let blank = |text: &str| text.trim().is_empty();
-        let typed = |event: &mut Event| matches!(event, Event::Typed(text) if !blank(text));
-        if let Some(Event::Typed(text)) = ui.event.take_if(typed) {
-            self.local.launcher_text = text;
-            self.local.launcher_at = None;
-            self.local.starts_search = true;
-            let chosen = self.visits.unwrap_or(self.view);
-            self.turn_to(ui, state, launcher);
-            self.visits = Some(chosen);
-            // The next letter may already wait for the field to be there.
-            ui.memory.again = true;
+        let text = match &ui.event {
+            Some(Event::Typed(text)) if text.trim().is_empty() => {
+                // Perhaps the shortcut was held for long. No page should write that down.
+                if self.launches && ui.memory.focus.is_none() {
+                    ui.event = None;
+                }
+                return;
+            }
+            Some(Event::Typed(text)) => text.clone(),
+            // The field of the launcher shows that.
+            Some(Event::Composing(text)) if !text.is_empty() => String::new(),
+            _ => return,
+        };
+        if !text.is_empty() {
+            ui.event = None;
         }
+        self.local.launcher_text = text;
+        self.local.launcher_at = None;
+        self.local.starts_search = true;
+        let chosen = self.visits.unwrap_or(self.view);
+        self.turn_to(ui, state, launcher);
+        self.visits = Some(chosen);
+        // The next letter may already wait for the field to be there.
+        ui.memory.again = true;
     }
 
     /// Draws a page of which some share can be seen. The less that is, the further
@@ -357,7 +378,7 @@ impl Panel {
 
     /// Goes to another page that somebody chose.
     pub fn turn_to(&mut self, ui: &mut Ui, state: &State, view: View) {
-        self.visits = None;
+        (self.launches, self.visits) = (false, None);
         self.turn_at(ui.now(), ui.look.pace, state, view);
         ui.redraw_everything();
     }

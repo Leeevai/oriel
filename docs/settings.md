@@ -243,7 +243,7 @@ Keys that work in every app.
 
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
-| **Open the panel**<br>Open or close the panel. | `shortcuts.toggle` | CmdOrCtrl+Shift+Space | keys such as `Ctrl+Shift+V` |
+| **Open the panel**<br>Open or close the panel. What you type then finds apps, or calculates. | `shortcuts.toggle` | CmdOrCtrl+Shift+Space | keys such as `Ctrl+Shift+V` |
 | **Open the clipboard**<br>Open the clipboard history. | `shortcuts.clipboard` | CmdOrCtrl+Shift+V | keys such as `Ctrl+Shift+V` |
 | **Open the launcher**<br>Open the launcher. | `shortcuts.launcher` | None | keys such as `Ctrl+Shift+V` |
 | **Translate copied text**<br>Translate what was copied last. | `shortcuts.translate` | None | keys such as `Ctrl+Shift+V` |

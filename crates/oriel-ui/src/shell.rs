@@ -194,11 +194,25 @@ impl Shell {
         self.open(state, Some(View::Page(Page::Translate)), stays, now);
     }
 
-    /// Lets the open panel have the keyboard until it closes.
+    /// Lets the open panel have the keyboard until it closes. The cursor goes to the
+    /// field of its page.
     pub fn listen(&mut self, state: &State, now: f64) {
+        self.listen_for(false, state, now);
+    }
+
+    /// The same, but typing starts the launcher on every page. After the shortcut of the
+    /// panel, people type without a look at it.
+    pub fn listen_to_launch(&mut self, state: &State, now: f64) {
+        let launcher = View::Page(Page::Launcher);
+        let can = state.settings.launcher.types && View::all(state).contains(&launcher);
+        self.listen_for(can && self.panel.view != launcher, state, now);
+    }
+
+    fn listen_for(&mut self, launches: bool, state: &State, now: f64) {
         if self.is_open() {
             self.panel.listens = true;
-            self.panel.local.starts_search = true;
+            self.panel.launches = launches;
+            self.panel.local.starts_search = !launches;
             self.handle(state, None, now);
         }
     }
@@ -417,6 +431,7 @@ impl Shell {
             self.memory.dirty_all();
         }
         self.panel.listens &= self.is_open();
+        self.panel.launches &= self.is_open();
         if !self.is_open() && self.panel.is_still(now) {
             self.panel.rest(state);
         }
@@ -919,6 +934,34 @@ mod tests {
         desk.shell.listen(&desk.state, desk.now);
         desk.send(Event::Typed("s".into()));
         assert_eq!(desk.shell.view(), home);
+    }
+
+    #[test]
+    fn typing_after_the_shortcut_finds_apps_on_every_page() {
+        let launcher = View::Page(Page::Launcher);
+        let views = View::all(&Desk::new(Settings::default()).state);
+        for view in views.into_iter().filter(|view| *view != launcher) {
+            let mut desk = Desk::new(Settings::default());
+            desk.shell.panel.view = view;
+            desk.shell.open(&desk.state, None, true, desk.now);
+            desk.shell.listen_to_launch(&desk.state, desk.now);
+            for typed in [" ", "s", "af"] {
+                desk.send(Event::Typed(typed.into()));
+            }
+            let found = &desk.shell.panel.local.launcher_text;
+            assert_eq!((desk.shell.view(), &**found), (launcher, "saf"), "{view:?}");
+            desk.shell.close(&desk.state, desk.now);
+            desk.wait(2.0);
+            assert_eq!(desk.shell.view(), view, "there it is again");
+            // Some letters are composed first.
+            desk.shell.open(&desk.state, None, true, desk.now);
+            desk.shell.listen_to_launch(&desk.state, desk.now);
+            desk.send(Event::Composing("ka".into()));
+            desk.send(Event::Composing(String::new()));
+            desk.send(Event::Typed("か".into()));
+            let found = &desk.shell.panel.local.launcher_text;
+            assert_eq!((desk.shell.view(), &**found), (launcher, "か"), "{view:?}");
+        }
     }
 
     #[test]
