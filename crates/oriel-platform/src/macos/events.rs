@@ -3,6 +3,9 @@
 use objc2_app_kit::{NSEvent, NSEventModifierFlags};
 use oriel_ui::{Button, Event, Key, Modifiers};
 
+/// How far things scroll when a wheel turns by one line, in points.
+const LINE: f32 = 40.0;
+
 pub(crate) fn pressed(event: &NSEvent, button: Button) -> Event {
     Event::Pressed {
         button,
@@ -22,11 +25,18 @@ fn modifiers(event: &NSEvent) -> Modifiers {
 }
 
 pub(crate) fn scrolled(event: &NSEvent) -> Event {
-    Event::Scrolled {
-        dx: event.scrollingDeltaX() as f32,
-        dy: event.scrollingDeltaY() as f32,
-        exact: event.hasPreciseScrollingDeltas(),
-    }
+    let exact = event.hasPreciseScrollingDeltas();
+    let way = [event.scrollingDeltaX(), event.scrollingDeltaY()].map(|way| way as f32);
+    // Fingers move by points, but a wheel turns by lines. When it turns slowly, the
+    // system says a tenth of one, which nobody would see.
+    let [dx, dy] = way.map(|way| {
+        if exact || way == 0.0 {
+            way
+        } else {
+            way.signum() * way.abs().max(1.0) * LINE
+        }
+    });
+    Event::Scrolled { dx, dy, exact }
 }
 
 /// A key press as something to type, or as a key that does something.
@@ -105,6 +115,21 @@ fn function(code: u16) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2_core_graphics::{CGEvent, CGScrollEventUnit};
+
+    #[test]
+    fn wheels_turn_by_lines_and_fingers_move_by_points() {
+        let turned = |unit, by| {
+            let event = CGEvent::new_scroll_wheel_event2(None, unit, 1, by, 0, 0).unwrap();
+            scrolled(&NSEvent::eventWithCGEvent(&event).unwrap())
+        };
+        let down = |dy, exact| Event::Scrolled { dx: 0.0, dy, exact };
+        assert_eq!(
+            turned(CGScrollEventUnit::Line, -3),
+            down(-3.0 * LINE, false)
+        );
+        assert_eq!(turned(CGScrollEventUnit::Pixel, 7), down(7.0, true));
+    }
 
     #[test]
     fn digits_and_function_keys_have_their_codes() {
