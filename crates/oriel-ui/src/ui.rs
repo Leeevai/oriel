@@ -87,7 +87,7 @@ pub struct Memory {
 }
 
 /// Covers any screen.
-const EVERYWHERE: Rect = Rect::new(-1e5, -1e5, 2e5, 2e5);
+pub(crate) const EVERYWHERE: Rect = Rect::new(-1e5, -1e5, 2e5, 2e5);
 
 impl Memory {
     /// Asks for everything to be painted again.

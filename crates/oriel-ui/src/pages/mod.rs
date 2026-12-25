@@ -23,6 +23,8 @@ pub(crate) struct Local {
     pub found: clipboard::Found,
     /// The only kind of copied thing that is shown, if there is just one.
     pub clip_group: Option<oriel_core::kind::Group>,
+    /// Until when a second click clears the clipboard.
+    pub clears_until: f64,
     /// The row of the clipboard that the arrow keys went to.
     pub clip_row: Option<usize>,
     /// Whether the next clipboard page puts the cursor into its search field.

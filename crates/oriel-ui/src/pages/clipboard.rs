@@ -4,6 +4,7 @@ use super::files;
 use crate::{
     Action, Event, Id, Key, Pointer, State, Ui,
     panel::Panel,
+    ui::EVERYWHERE,
     widgets::{Field, Tone},
 };
 use oriel_core::{
@@ -18,6 +19,8 @@ const ROW: f32 = 34.0;
 /// How many characters of a text are shown.
 const PREVIEW: usize = 90;
 const THUMB: f32 = 26.0;
+/// How long the button to clear everything waits for a second click, in seconds.
+const SURE: f64 = 3.0;
 /// Width of an icon that filters.
 const FILTER: f32 = 28.0;
 
@@ -154,15 +157,9 @@ fn find(state: &State, panel: &mut Panel, query: &str) -> Rc<[usize]> {
 
 /// The field to look for something with. Enter uses the first match.
 fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    if !state.clips.is_empty() {
-        let width = ui.button_width("Clear") + 4.0;
-        let clear = area.cut_right(width);
-        area.cut_right(8.0);
-        if ui.button("clear-clips", clear, "Clear", Tone::Danger) {
-            panel.actions.push(Action::ClearClips);
-        }
+    if !clear(ui, &mut area, state, panel) {
+        filters(ui, &mut area, panel);
     }
-    filters(ui, &mut area, panel);
     let field = Field {
         hint: "Search",
         icon: Some(Icon::MagnifyingGlass),
@@ -196,6 +193,34 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
             panel.actions.push(Action::UseClip(first.id));
         }
     }
+}
+
+/// Clears the history after a second click. Returns whether it waits for that.
+fn clear(ui: &mut Ui, area: &mut Rect, state: &State, panel: &mut Panel) -> bool {
+    let count = state.clips.iter().filter(|entry| !entry.pinned).count();
+    if count == 0 {
+        return false;
+    }
+    let waits = ui.now() < panel.local.clears_until;
+    if waits {
+        let label = format!("Clear {count}");
+        let place = area.cut_right(ui.button_width(&label));
+        area.cut_right(8.0);
+        ui.redraw_at(panel.local.clears_until, EVERYWHERE);
+        if ui.button("clear-clips", place, &label, Tone::Danger) {
+            panel.local.clears_until = 0.0;
+            panel.actions.push(Action::ClearClips);
+        }
+    } else {
+        let place = area.cut_right(FILTER);
+        let response = ui.icon_button("clear", place, Icon::Broom, 15.0, false);
+        ui.tip(&response, place, "Clear all that is not pinned");
+        if response.clicked {
+            panel.local.clears_until = ui.now() + SURE;
+            ui.redraw_everything();
+        }
+    }
+    waits
 }
 
 /// Icons to see just one kind of thing. They take their room from the right of `area`.
@@ -557,8 +582,7 @@ mod tests {
         let (state, mut panel) = with_clips(&["words", "https://example.org", "more words"]);
         let mut bench = Bench::new(500, 230);
         // The clear button is at the right, and the two icons are beside it.
-        let clear = bench.paint(|ui| ui.button_width("Clear")) + 4.0 + 8.0;
-        let links = 500.0 - clear - FILTER / 2.0;
+        let links = 500.0 - FILTER - FILTER / 2.0;
         bench.click(links, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.local.clip_group, Some(Group::Links));
         assert_eq!(*find(&state, &mut panel, ""), [1]);
@@ -643,10 +667,24 @@ mod tests {
     }
 
     #[test]
-    fn clearing_asks_for_it() {
-        let (state, mut panel) = with_clips(&["one"]);
+    fn clearing_takes_two_clicks() {
+        let (mut state, mut panel) = with_clips(&["one"]);
         let mut bench = Bench::new(500, 230);
-        bench.click(500.0 - 20.0, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
+        let click = |bench: &mut Bench, state: &State, panel: &mut Panel| {
+            bench.click(500.0 - 14.0, 14.0, |ui| draw(ui, AREA, state, panel));
+        };
+        click(&mut bench, &state, &mut panel);
+        assert!(panel.actions.is_empty());
+        bench.now += SURE + 1.0;
+        click(&mut bench, &state, &mut panel);
+        assert!(panel.actions.is_empty(), "the first click was long ago");
+        click(&mut bench, &state, &mut panel);
         assert_eq!(panel.actions, [Action::ClearClips]);
+        let id = state.clips.at(0).unwrap().id;
+        state.clips.set_pinned(id, true);
+        panel.actions.clear();
+        click(&mut bench, &state, &mut panel);
+        click(&mut bench, &state, &mut panel);
+        assert!(panel.actions.is_empty(), "nothing would go");
     }
 }
