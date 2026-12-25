@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 mod entries;
+mod files;
 mod formats;
 mod icons;
 mod locale;
