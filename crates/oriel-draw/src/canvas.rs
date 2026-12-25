@@ -1,7 +1,7 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Paint, Pixmap, PxRect, Radii, Rect, Shape,
+    Cache, Paint, Pixmap, Point, PxRect, Radii, Rect, Shape,
     paint::Shader,
     pixel,
     shape::{Corner, Silhouette},
@@ -33,13 +33,21 @@ impl Cover<'_> {
     }
 }
 
+/// Where and how strongly a canvas draws. [`Canvas::scoped`] restores it.
+#[derive(Clone, Copy, Debug)]
+struct State {
+    clip: PxRect,
+    shift: Point,
+    opacity: f32,
+}
+
 /// Draws into a [`Pixmap`] with positions and sizes in logical units.
 pub struct Canvas<'a> {
     target: &'a mut Pixmap,
     cache: &'a mut Cache,
     scale: f32,
     smooth: f32,
-    clip: PxRect,
+    state: State,
 }
 
 impl<'a> Canvas<'a> {
@@ -49,12 +57,17 @@ impl<'a> Canvas<'a> {
     pub fn new(target: &'a mut Pixmap, cache: &'a mut Cache, scale: f32, area: PxRect) -> Self {
         let clip = area.intersect(target.bounds());
         target.clear(clip);
+        let state = State {
+            clip,
+            shift: Point::default(),
+            opacity: 1.0,
+        };
         Self {
             target,
             cache,
             scale,
             smooth: 0.0,
-            clip,
+            state,
         }
     }
 
@@ -68,6 +81,36 @@ impl<'a> Canvas<'a> {
         self.smooth = smooth.clamp(0.0, 1.0);
     }
 
+    /// Runs `draw`, then undoes its [`clip`](Self::clip),
+    /// [`shift`](Self::shift) and [`fade`](Self::fade).
+    pub fn scoped<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let state = self.state;
+        let result = draw(self);
+        self.state = state;
+        result
+    }
+
+    /// Leaves out everything outside `area` from now on.
+    pub fn clip(&mut self, area: Rect) {
+        self.state.clip = self.state.clip.intersect(self.pixels(area));
+    }
+
+    /// Moves everything drawn from now on.
+    pub fn shift(&mut self, dx: f32, dy: f32) {
+        self.state.shift.x += dx;
+        self.state.shift.y += dy;
+    }
+
+    /// Makes everything drawn from now on more transparent.
+    pub fn fade(&mut self, opacity: f32) {
+        self.state.opacity *= opacity.clamp(0.0, 1.0);
+    }
+
+    /// Whether anything drawn in `area` could be seen.
+    pub fn shows(&self, area: Rect) -> bool {
+        self.state.opacity > 0.0 && !self.pixels(area).intersect(self.state.clip).is_empty()
+    }
+
     /// The device pixels of a rectangle. Its size stays the same wherever it is,
     /// so moving things do not flicker, and nothing gets too thin to see.
     pub fn pixels(&self, area: Rect) -> PxRect {
@@ -75,10 +118,8 @@ impl<'a> Canvas<'a> {
             0 if length > 0.0 => 1,
             pixels => pixels.max(0),
         };
-        let (x, y) = (
-            (area.x * self.scale).round() as i32,
-            (area.y * self.scale).round() as i32,
-        );
+        let x = ((area.x + self.state.shift.x) * self.scale).round() as i32;
+        let y = ((area.y + self.state.shift.y) * self.scale).round() as i32;
         PxRect::new(x, y, x + length(area.w), y + length(area.h))
     }
 
@@ -126,7 +167,7 @@ impl<'a> Canvas<'a> {
 
     fn fill_silhouette(&mut self, shape: &Silhouette, shader: &Shader) {
         let bounds = shape.bounds();
-        let rows = bounds.intersect(self.clip);
+        let rows = bounds.intersect(self.state.clip);
         let mut cover = take(&mut self.cache.cover);
         cover.resize(bounds.width(), 0);
         for y in rows.y0..rows.y1 {
@@ -141,16 +182,17 @@ impl<'a> Canvas<'a> {
 
     /// Every pixel goes through here. `cover` starts at `x`.
     fn blend(&mut self, x: i32, y: i32, cover: Cover, shader: &Shader) {
-        let clip = self.clip;
+        let State { clip, opacity, .. } = self.state;
         let from = x.max(clip.x0);
         let to = (x + cover.len() as i32).min(clip.x1);
         if from >= to || !(clip.y0..clip.y1).contains(&y) {
             return;
         }
+        let opacity = (opacity * 255.0).round() as u32;
         let cover = cover.part((from - x) as usize..(to - x) as usize);
         let target = &mut self.target.row_mut(y as usize)[from as usize..to as usize];
         let Shader::Solid(pixel) = shader;
-        blend_solid(target, *pixel, cover);
+        blend_solid(target, pixel::scale(*pixel, opacity), cover);
     }
 }
 
@@ -260,5 +302,26 @@ mod tests {
             (map.row(19)[0], map.row(19)[19]),
             (0xFFFF_0000, 0xFFFF_0000)
         );
+    }
+
+    #[test]
+    fn a_scope_ends() {
+        let map = draw(1.0, |canvas| {
+            canvas.scoped(|canvas| {
+                canvas.shift(10.0, 0.0);
+                canvas.clip(Rect::new(0.0, 0.0, 2.0, 2.0));
+                canvas.fade(0.5);
+                assert!(canvas.shows(Rect::new(1.0, 1.0, 9.0, 9.0)));
+                assert!(!canvas.shows(Rect::new(2.0, 2.0, 9.0, 9.0)));
+                canvas.rect(Rect::new(0.0, 0.0, 9.0, 9.0), RED);
+            });
+            canvas.rect(Rect::new(0.0, 0.0, 1.0, 1.0), RED);
+        });
+        assert_eq!((map.row(0)[0], map.row(1)[1]), (0xFFFF_0000, 0));
+        assert_eq!(
+            (map.row(1)[10], map.row(1)[11], map.row(1)[12]),
+            (0x8080_0000, 0x8080_0000, 0)
+        );
+        assert_eq!(map.row(2)[10], 0);
     }
 }
