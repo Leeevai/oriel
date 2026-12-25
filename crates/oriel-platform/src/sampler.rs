@@ -190,6 +190,15 @@ fn hidden_mount(mount: &str) -> bool {
     HIDDEN.iter().any(|prefix| mount.starts_with(prefix))
 }
 
+/// The name of a program. On Windows, all of them end with the same.
+fn short(name: &str) -> &str {
+    let end = name.len().saturating_sub(4);
+    match name.split_at_checked(end) {
+        Some((stem, end)) if end.eq_ignore_ascii_case(".exe") => stem,
+        _ => name,
+    }
+}
+
 fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -342,13 +351,14 @@ impl Meter {
             .values()
             .map(|process| {
                 // The name is cut short by the system; the program's file is not.
-                let exe = process
+                let name = process
                     .exe()
                     .and_then(|exe| exe.file_name())
-                    .map(|name| name.to_string_lossy().into_owned());
+                    .unwrap_or(process.name())
+                    .to_string_lossy();
                 ProcessInfo {
                     pid: process.pid().as_u32(),
-                    name: exe.unwrap_or_else(|| process.name().to_string_lossy().into_owned()),
+                    name: short(&name).to_owned(),
                     cpu: process.cpu_usage() / cores,
                     memory: process.memory(),
                 }
@@ -440,5 +450,19 @@ mod tests {
         assert!(all.all(|process| process.thread_kind() != Some(sysinfo::ThreadKind::Userland)));
         drop(stop);
         other.join().unwrap();
+    }
+
+    #[test]
+    fn programs_are_named_without_their_ending() {
+        for (name, shown) in [
+            ("explorer.exe", "explorer"),
+            ("Setup.EXE", "Setup"),
+            ("Finder", "Finder"),
+            ("exe", "exe"),
+            ("läuft", "läuft"),
+            ("", ""),
+        ] {
+            assert_eq!(short(name), shown);
+        }
     }
 }
