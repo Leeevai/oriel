@@ -77,6 +77,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- An accent colour that you choose is used from then on: *Accent* turns to *Own colour* by
+  itself. Before, nothing changed while music was playing.
 - The speed of the network and the disks, and the total traffic, count as Finder and other
   file managers do. Before, a file of 1 GB was only 0.93 GB of traffic.
 - On a narrow panel, there is one of the two at a time: the note, or the list of all notes.

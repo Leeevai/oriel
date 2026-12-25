@@ -433,6 +433,8 @@ fn draw_entry(
         let mut control = control(ui, id, &mut line, entry, value, state, &response);
         if entry.kind == Kind::Color {
             control = control.or_else(|| color::pick(ui, id, (row, ROW), entry, values, state));
+            let along = control.iter().filter_map(|_| color::along(entry, values));
+            panel.actions.extend(along);
         }
         reset(ui, id, &mut line, entry, value).or(control)
     };
@@ -751,7 +753,7 @@ fn nearest(chips: &[Chip], on: usize, index: usize, at: Point) -> Option<usize> 
 mod tests {
     use super::*;
     use crate::{Button, Modifiers, Screen, bench::Bench};
-    use oriel_core::settings::Settings;
+    use oriel_core::settings::{Accent, Settings};
     use oriel_draw::Size;
 
     const AREA: Rect = Rect::new(0.0, 0.0, 500.0, 290.0);
@@ -1150,6 +1152,25 @@ mod tests {
         assert!(row.state.settings.set(row.entry.key, &json!("#112233")));
         row.types("<5");
         assert_eq!(row.value(), "#112235");
+    }
+
+    #[test]
+    fn whoever_chooses_an_accent_gets_it() {
+        let mut row = Row::new("appearance.accent");
+        let from = |row: &Row| row.state.settings.appearance.accent_from;
+        assert_eq!(from(&row), Accent::Artwork);
+        row.types("<0");
+        assert_eq!(
+            (row.value(), from(&row)),
+            (json!("#7c9cf0"), Accent::Custom)
+        );
+        // Setting it back says nothing about where the accent should come from.
+        row.state.settings.appearance.accent_from = Accent::Artwork;
+        row.click(500.0 - MARGIN - 112.0 - 13.0, ROW / 2.0);
+        assert_eq!(
+            (row.value(), from(&row)),
+            (json!("#7c9cff"), Accent::Artwork)
+        );
     }
 
     #[test]

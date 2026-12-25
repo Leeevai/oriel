@@ -869,7 +869,7 @@ settings! {
         opacity: f32 = 100.0, "Opacity", percent(30.0, 100.0);
         /// Where the accent colour comes from. Artwork picks one that suits what is playing.
         accent_from: Accent = Accent::default(), "Accent", Kind::Choice(Accent::OPTIONS);
-        /// The accent colour when nothing is playing, or always if you chose your own.
+        /// The accent colour while nothing plays. Once you change it, it is your own and always used.
         accent: String = "#7c9cff".into(), "Accent colour", Kind::Color;
         /// Radius of the bottom corners of the open panel.
         corner_radius: f32 = 26.0, "Corner radius", number(0.0, 48.0, 1.0, "pt");

@@ -34,7 +34,7 @@ Themes set several of these at once: Midnight, Artwork, Graphite, Snow, Paper, O
 | **Colour strength**<br>How strongly aurora and blurred artwork colour the background. | `appearance.artwork_strength` | 45% | 5 to 100% |
 | **Opacity**<br>How solid the open panel is. The screen shines through below 100%. | `appearance.opacity` | 100% | 30 to 100% |
 | **Accent**<br>Where the accent colour comes from. Artwork picks one that suits what is playing. | `appearance.accent_from` | Artwork | `artwork` (Artwork), `custom` (Own colour) |
-| **Accent colour**<br>The accent colour when nothing is playing, or always if you chose your own. | `appearance.accent` | #7c9cff | a colour such as `#7c9cff` or `orange` |
+| **Accent colour**<br>The accent colour while nothing plays. Once you change it, it is your own and always used. | `appearance.accent` | #7c9cff | a colour such as `#7c9cff` or `orange` |
 | **Corner radius**<br>Radius of the bottom corners of the open panel. | `appearance.corner_radius` | 26 pt | 0 to 48 pt |
 | **Corner smoothing**<br>How gradually corners bend. 0% gives plain quarter circles. | `appearance.corner_smoothing` | 60% | 0 to 100% |
 | **Top curves**<br>Size of the curves that join the panel to the edge of the screen. | `appearance.flare` | 12 pt | 0 to 28 pt |

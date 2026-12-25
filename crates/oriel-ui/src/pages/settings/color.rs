@@ -1,9 +1,9 @@
 //! Settings that are colours.
 
 use super::written;
-use crate::{Id, State, Ui, widgets::Start};
+use crate::{Action, Id, State, Ui, widgets::Start};
 use oriel_core::{
-    settings::{Entry, Kind, SECTIONS, Values},
+    settings::{Accent, Entry, Kind, SECTIONS, Values},
     themes::THEMES,
 };
 use oriel_draw::{Color, Rect};
@@ -58,6 +58,14 @@ pub(super) fn pick(
 fn shown(ui: &Ui, value: &Value) -> Color {
     let color = value.as_str().and_then(Color::from_hex);
     color.unwrap_or(ui.look.accent)
+}
+
+/// What else has to change if somebody chooses a colour, or it would do nothing.
+pub(super) fn along(entry: &Entry, values: &Values) -> Option<Action> {
+    let from = "appearance.accent_from";
+    let own = json!(Accent::Custom);
+    let hidden = entry.key == "appearance.accent" && values.get(from) != Some(&own);
+    hidden.then_some(Action::Set(from, own))
 }
 
 /// Colours that somebody may want: the one of what is playing, those of other settings, and
