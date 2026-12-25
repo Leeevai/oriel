@@ -11,7 +11,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::file_name;
+use crate::{kind::Kind, paths::file_name};
 
 /// What a clipboard entry holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +113,9 @@ pub struct ClipEntry {
     pub preview: String,
     #[serde(skip)]
     pub digest: u64,
+    /// What it is. This is found out again when a history is read.
+    #[serde(skip)]
+    pub kind: Kind,
 }
 
 /// Number of characters kept in previews.
@@ -166,8 +169,10 @@ impl ClipboardHistory {
         let id = self.next_id;
         self.next_id += 1;
         let preview = content.preview(PREVIEW_CHARS);
+        let kind = Kind::of(&content);
         self.entries.push_front(ClipEntry {
             id,
+            kind,
             content,
             created: now,
             last_used: now,
@@ -288,10 +293,11 @@ impl ClipboardHistory {
         self.entries.iter()
     }
 
-    /// Recomputes digests after deserialization, since they are not stored.
+    /// Works out what is not stored, after a history was read.
     pub fn rehash(&mut self) {
         for entry in &mut self.entries {
             entry.digest = entry.content.digest();
+            entry.kind = Kind::of(&entry.content);
         }
         let max_id = self.entries.iter().map(|e| e.id).max().unwrap_or(0);
         if self.next_id <= max_id {
@@ -486,6 +492,7 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert_eq!(back.iter().next().unwrap().digest, 0);
         back.rehash();
+        assert_eq!(back.iter().next().unwrap().kind, Kind::Files);
         assert_eq!(back.push(text("a"), None, 3), Push::Refreshed(1));
         assert_eq!(back.push(text("b"), None, 4), Push::Added(3));
     }
