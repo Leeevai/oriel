@@ -1,6 +1,6 @@
 //! Colours, sizes and speeds, worked out from the settings.
 
-use oriel_core::settings::{self, Appearance, Icons, Motion, Tint};
+use oriel_core::settings::{self, Appearance, Background, Icons, Motion, Tint};
 use oriel_draw::{Color, IconStyle, TextStyle};
 
 /// How everything on the panel looks.
@@ -47,19 +47,13 @@ impl Look {
             settings::Accent::Artwork => artwork.unwrap_or(own),
             settings::Accent::Custom => own,
         };
+        let dark = text == Color::WHITE;
         // Keep the accent apart from the background, whatever it was picked from.
-        let accent = if text == Color::WHITE {
-            accent.with_lightness(0.55, 0.85)
-        } else {
-            accent.with_lightness(0.25, 0.5)
-        };
+        let accent = accent.with_lightness(0.2, 0.85);
+        let accent = accent.seen_on(behind(appearance, background), 4.5);
         let moves = appearance.motion != Motion::Off && !still;
         // Dark on light is seen more easily than light on dark.
-        let (fill, fill_strong) = if text == Color::WHITE {
-            (0.09, 0.17)
-        } else {
-            (0.055, 0.11)
-        };
+        let (fill, fill_strong) = if dark { (0.09, 0.17) } else { (0.055, 0.11) };
         Self {
             background,
             text,
@@ -102,11 +96,7 @@ impl Look {
 
     /// A colour from somewhere else, light or dark enough to be seen here.
     pub fn visible(&self, color: Color) -> Color {
-        if self.text == Color::WHITE {
-            color.with_lightness(0.5, 1.0)
-        } else {
-            color.with_lightness(0.0, 0.55)
-        }
+        color.seen_on(self.background, 3.0)
     }
 
     /// The style of normal text.
@@ -122,6 +112,15 @@ impl Look {
     /// The style of text that is less important.
     pub fn dim(&self, size: f32) -> TextStyle {
         TextStyle::new(size * self.type_scale, self.dim)
+    }
+}
+
+/// What most of the text has behind it.
+fn behind(appearance: &Appearance, background: Color) -> Color {
+    let second = Color::from_hex(&appearance.gradient_color);
+    match second.filter(|_| appearance.background == Background::Gradient) {
+        Some(second) => background.mix(second, 0.6),
+        None => background,
     }
 }
 
@@ -175,7 +174,11 @@ mod tests {
         let mut appearance = Appearance::default();
         let nearly_black = Color::rgb(20, 0, 0);
         let look = Look::new(&appearance, Some(nearly_black), false);
-        assert!(look.accent.luminance() > 0.1, "{:?}", look.accent);
+        assert!(
+            look.accent.contrast(Color::BLACK) >= 4.5,
+            "{:?}",
+            look.accent
+        );
         appearance.accent_from = settings::Accent::Custom;
         let own = Look::new(&appearance, Some(nearly_black), false).accent;
         assert_ne!(own, look.accent);
