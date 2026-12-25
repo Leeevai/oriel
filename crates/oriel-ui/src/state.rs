@@ -8,7 +8,7 @@ use jiff::{
 };
 use oriel_core::{
     calendar::{Access, Agenda},
-    clipboard::ClipboardHistory,
+    clipboard::{ClipEntry, ClipboardHistory},
     counters::Counters,
     format,
     launcher::{App, Uses},
@@ -51,6 +51,8 @@ pub struct State {
     pub measured: f64,
     pub history: StatsHistory,
     pub clips: ClipboardHistory,
+    /// What was taken out of it just now, the last thing at the end.
+    pub forgotten: Vec<Forgotten>,
     pub shelf: Shelf,
     /// What the files on the shelf look like, by their paths.
     pub pictures: HashMap<String, Picture>,
@@ -88,6 +90,14 @@ pub struct State {
     pub used: String,
 }
 
+/// Clipboard entries that can still be brought back.
+#[derive(Clone, Debug)]
+pub struct Forgotten {
+    pub entries: Vec<ClipEntry>,
+    /// When they are gone for good, on the clock that the interface goes by.
+    pub until: f64,
+}
+
 /// What the camera does. It is only needed for the mirror.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Camera {
@@ -112,6 +122,7 @@ impl State {
         Self {
             history: StatsHistory::new(settings.stats.history as usize),
             clips: ClipboardHistory::new(settings.clipboard.limit as usize),
+            forgotten: Vec::new(),
             shelf: Shelf::new(settings.shelf.limit as usize),
             pictures: HashMap::new(),
             unsent: None,

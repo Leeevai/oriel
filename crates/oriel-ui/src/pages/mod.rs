@@ -38,6 +38,8 @@ pub(crate) struct Local {
     pub clears_until: f64,
     /// The row of the clipboard that the keys act on.
     pub clip_choice: clipboard::Choice,
+    /// How many entries of the clipboard were deleted last.
+    pub regretted: usize,
     /// Whether the next clipboard page puts the cursor into its search field.
     pub starts_search: bool,
     /// Where files are held over the panel, if they are.

@@ -4,6 +4,7 @@ use super::{Local, files, nothing};
 use crate::{
     Action, Button, Event, Id, Key, Modifiers, Pointer, State, Ui, View,
     panel::Panel,
+    spoken,
     ui::EVERYWHERE,
     widgets::{Field, Tone},
 };
@@ -60,8 +61,9 @@ impl Choice {
 
     /// Follows the pointer once it moves over the rows. One that only lies there is no
     /// reason to leave what the keyboard went to.
-    fn follow(&mut self, ui: &Ui, area: Rect, full: Rect) {
-        let on = ui.memory.pointer.filter(|at| area.contains(*at));
+    fn follow(&mut self, ui: &Ui, area: Rect, hole: Option<Rect>, full: Rect) {
+        let at = ui.memory.pointer;
+        let on = at.filter(|at| area.contains(*at) && !hole.is_some_and(|hole| hole.contains(*at)));
         let moves = match ui.event {
             // The first time, it only says where it was when the page came.
             Some(Event::Moved(at)) => self.pointer.replace(at).is_some_and(|before| before != at),
@@ -89,6 +91,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     find(state, panel, &query);
     let top = area.cut_top(28.0);
     area.cut_top(8.0);
+    take_back(ui, state, panel);
     search(ui, top, state, panel);
     // The search may be another one now.
     let query = panel.local.clip_search.trim().to_string();
@@ -99,19 +102,21 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         .collect();
     if entries.is_empty() {
         empty(ui, area, state, &query);
-        return;
+    } else {
+        press_keys(ui, area, &entries, panel);
+        list(ui, area, &entries, state, panel);
     }
-    press_keys(ui, area, &entries, panel);
-    list(ui, area, &entries, state, panel);
+    regrets(ui, area, state, panel);
 }
 
 fn list(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], state: &State, panel: &mut Panel) {
+    let hole = (!state.forgotten.is_empty()).then(|| regrets_place(ui, area, panel));
     let height = entries.len() as f32 * ROW;
     ui.scroll("clips", area, height, |ui, full| {
         let full = Rect { h: height, ..full };
         let choice = &mut panel.local.clip_choice;
         let before = choice.row;
-        choice.follow(ui, area, full);
+        choice.follow(ui, area, hole, full);
         if let (Some(before), Some(row)) = (before, choice.row)
             && ui.memory.tabbed() == entries.get(before).map(|entry| row_id(entry))
         {
@@ -514,7 +519,7 @@ fn draw_row(
             panel.actions.push(Action::PinClip(entry.id, !pinned));
         }
         let forget_response = ui.icon_button(id.part("forget"), forget, Icon::Trash, 14.0, false);
-        ui.tip(&forget_response, forget, "Forget");
+        ui.tip(&forget_response, forget, "Delete");
         if forget_response.clicked {
             panel.actions.push(Action::ForgetClip(entry.id));
         }
@@ -574,7 +579,7 @@ fn things_to_do(entry: &ClipEntry, state: &State) -> Vec<(Icon, &'static str, Ac
     } else {
         (Icon::PushPin, "Pin", pin)
     });
-    list.push((Icon::Trash, "Forget", Action::ForgetClip(entry.id)));
+    list.push((Icon::Trash, "Delete", Action::ForgetClip(entry.id)));
     list
 }
 
@@ -706,6 +711,76 @@ fn icon(entry: &ClipEntry) -> Icon {
     }
 }
 
+/// Brings back what was deleted last when somebody asks for that with the keyboard.
+fn take_back(ui: &mut Ui, state: &State, panel: &mut Panel) {
+    let undoes = matches!(
+        ui.event,
+        Some(Event::Key { key: Key::Character('z'), held }) if held.shortcut() && !held.shift
+    );
+    // What was typed can be taken back too, and that is closer.
+    let local = &panel.local;
+    let free = local.clip_search.is_empty() || local.clip_choice.row.is_some();
+    if undoes && free && !state.forgotten.is_empty() {
+        panel.actions.push(Action::RestoreClips);
+        ui.event = None;
+    }
+}
+
+const UNDO: &str = "Undo";
+
+/// What is said about what was deleted, and where.
+fn regrets_place(ui: &mut Ui, area: Rect, panel: &Panel) -> Rect {
+    let label = deleted(panel.local.regretted);
+    let style = ui.look.text(12.0);
+    let label = ui.canvas.measure(&label, &style, area.w).w.ceil();
+    let width = 14.0 + label + 12.0 + ui.button_width(UNDO) + 5.0;
+    Rect::new(area.x, area.bottom() - 40.0, area.w, 34.0).centered(width, 34.0)
+}
+
+fn deleted(count: usize) -> String {
+    match count {
+        0 | 1 => "Deleted".into(),
+        _ => format!("{count} deleted"),
+    }
+}
+
+/// Offers to bring back what was deleted just now.
+fn regrets(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    if let Some(last) = state.forgotten.last() {
+        panel.local.regretted = last.entries.len();
+    }
+    let place = regrets_place(ui, area, panel);
+    let shadow = place.inset(-14.0);
+    let id = Id::new("clip-regrets");
+    let there = f32::from(!state.forgotten.is_empty());
+    let shown = ui.ease_from(id, 0.0, there, 0.18, shadow);
+    if shown == 0.0 {
+        return;
+    }
+    let mut place = place;
+    place.y += (1.0 - shown) * 8.0;
+    // What is below it does not notice the pointer.
+    ui.interact(id, place);
+    let look = ui.look;
+    ui.faded(shown, |ui| {
+        let shape = Shape::Rounded(place, 12.0.into());
+        ui.canvas.shadow(shape, 7.0, Color::BLACK.faded(0.4));
+        ui.canvas.fill(shape, look.background.mix(look.text, 0.13));
+        ui.canvas.outline(shape, 0.5, look.line);
+        let mut inside = place.inset(5.0);
+        let button = inside.cut_right(ui.button_width(UNDO));
+        if ui.button(id.part("undo"), button, UNDO, Tone::Plain) {
+            panel.actions.push(Action::RestoreClips);
+        }
+        inside.cut_left(9.0);
+        let words = deleted(panel.local.regretted);
+        ui.silent(|ui| ui.text(inside, &words, &look.text(12.0)));
+        if !state.forgotten.is_empty() {
+            ui.describe_alone(&words, inside, spoken::Kind::News);
+        }
+    });
+}
+
 /// What is said when there is nothing to show.
 fn empty(ui: &mut Ui, area: Rect, state: &State, query: &str) {
     let (icon, title, hint) = if !query.is_empty() {
@@ -826,7 +901,7 @@ mod tests {
         };
         // The last thing that was copied comes first.
         let entries = state.clips.entries(true);
-        assert_eq!(labels(entries[2]), ["Copy", "Pin", "Forget"]);
+        assert_eq!(labels(entries[2]), ["Copy", "Pin", "Delete"]);
         for (entry, link) in [
             (entries[1], "https://www.example.org/a"),
             (entries[0], "mailto:sam@example.org"),
@@ -841,7 +916,7 @@ mod tests {
             pinned: true,
             ..entries[1].clone()
         };
-        let expected = ["Copy", "Put on the shelf", "Unpin", "Forget"];
+        let expected = ["Copy", "Put on the shelf", "Unpin", "Delete"];
         assert_eq!(labels(&files), expected);
     }
 
@@ -970,6 +1045,46 @@ mod tests {
             let lit = lit_rows(&mut bench, &state, &mut panel);
             assert_eq!(lit, [row], "{said}");
         }
+    }
+
+    #[test]
+    fn what_was_deleted_can_be_brought_back() {
+        let (mut state, mut panel) = with_clips(&["one"]);
+        let mut bench = Bench::new(500, 230);
+        let gone = state.clips.remove(1).unwrap();
+        let until = bench.now + 8.0;
+        let entries = vec![gone];
+        state.forgotten.push(crate::Forgotten { entries, until });
+        let mut place = Rect::default();
+        for _ in 0..2 {
+            bench.now += 1.0;
+            place = bench.paint(|ui| {
+                draw(ui, AREA, &state, &mut panel);
+                regrets_place(ui, AREA, &panel)
+            });
+        }
+        let button = Point::new(place.right() - 20.0, place.center().y);
+        bench.click(button.x, button.y, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::RestoreClips]);
+        panel.actions.clear();
+        (panel.listens, panel.local.starts_search) = (true, true);
+        let held = Modifiers {
+            command: true,
+            control: true,
+            ..Modifiers::default()
+        };
+        let undo = Event::Key {
+            key: Key::Character('z'),
+            held,
+        };
+        bench.send(undo.clone(), |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::RestoreClips]);
+        // What was typed is closer.
+        for event in [Event::Typed("on".into()), undo] {
+            bench.send(event, |ui| draw(ui, AREA, &state, &mut panel));
+        }
+        assert_eq!(panel.actions.len(), 1);
+        assert_eq!(panel.local.clip_search, "");
     }
 
     #[test]

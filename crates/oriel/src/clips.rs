@@ -7,7 +7,7 @@
 
 use crate::files;
 use oriel_core::{
-    clipboard::{ClipContent, ClipboardHistory},
+    clipboard::{ClipContent, ClipEntry, ClipboardHistory},
     settings::Keep,
 };
 use oriel_draw::Picture;
@@ -163,13 +163,18 @@ impl Store {
         })
     }
 
-    /// Removes the files of an entry, unless `history` still has one with them.
-    pub fn forget(&self, content: &ClipContent, history: &ClipboardHistory) {
-        for file in content.stored() {
-            let mut others = history.iter().flat_map(|entry| entry.content.stored());
-            if !others.any(|other| other == file) {
-                fs::remove_file(file).ok();
-            }
+    /// Removes the files of entries, unless one of those that are `kept` has them too.
+    pub fn forget<'a>(&self, gone: &[ClipEntry], kept: impl Iterator<Item = &'a ClipEntry>) {
+        let files = gone.iter().flat_map(|entry| entry.content.stored());
+        let mut files: HashSet<&str> = files.collect();
+        if files.is_empty() {
+            return;
+        }
+        for file in kept.flat_map(|entry| entry.content.stored()) {
+            files.remove(file);
+        }
+        for file in files {
+            fs::remove_file(file).ok();
         }
     }
 }
@@ -264,15 +269,11 @@ mod tests {
         let mut history = ClipboardHistory::new(0);
         history.push(content.clone(), None, 1);
         history.push(text("between"), None, 2);
-        store.forget(&content, &history);
+        let picture = [history.get(1).unwrap().clone()];
+        store.forget(&picture, history.iter());
         assert!(Path::new(path).exists(), "an entry still shows it");
-        let id = history
-            .iter()
-            .find(|entry| entry.content == content)
-            .unwrap()
-            .id;
-        history.remove(id);
-        store.forget(&content, &history);
+        history.remove(picture[0].id);
+        store.forget(&picture, history.iter());
         assert!(!Path::new(path).exists() && !Path::new(thumbnail).exists());
         fs::remove_dir_all(&folder).unwrap();
     }

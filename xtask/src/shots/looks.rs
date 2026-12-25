@@ -22,7 +22,9 @@ use oriel_core::{
     translate::{Answer, Problem, Question, Translated},
 };
 use oriel_draw::{Picture, Pixmap, Point, Rect};
-use oriel_ui::{Button, Camera, Cover, Event, Key, Modifiers, News, Shell, State, Wishes};
+use oriel_ui::{
+    Button, Camera, Cover, Event, Forgotten, Key, Modifiers, News, Shell, State, Wishes,
+};
 use std::sync::Arc;
 
 type Change = fn(&mut State);
@@ -83,6 +85,7 @@ pub(super) const LIMITED: &[&str] = &[
     "translate-old",
     "notes-list",
     "notes-delete",
+    "clipboard-deleted",
 ];
 
 pub(super) const LOOKS: &[Shot] = &[
@@ -411,6 +414,19 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("clipboard-sure-light", 300.0, CLIPBOARD)
         .with(light)
         .then(ask_to_clear),
+    Shot::new("clipboard-deleted", 300.0, CLIPBOARD)
+        .with(|state| {
+            let id = state.clips.entries(false)[3].id;
+            let entries = state.clips.remove(id).into_iter().collect();
+            state.forgotten = vec![Forgotten {
+                entries,
+                until: f64::INFINITY,
+            }];
+        })
+        .then(|shell, state, now| {
+            move_to(shell, state, (300.0, 150.0), now);
+            move_to(shell, state, (300.0, 160.0), now);
+        }),
     Shot::new("clipboard-contrast", 300.0, CLIPBOARD).with(|state| {
         light(state);
         contrast(state);

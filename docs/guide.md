@@ -99,6 +99,8 @@ opens this page from anywhere, on other systems <kbd>Ctrl</kbd><kbd>Shift</kbd><
 - A click or <kbd>Enter</kbd> copies something again, with its formatting. With <kbd>⇧</kbd>
   it goes without.
 - Pin what you need often. Pinned things stay when you clear the history.
+- *Undo* brings back what you deleted, for eight seconds. After that, or when Oriel quits, it
+  is gone from the disk too.
 - *Keep* in the settings says for how long: until Oriel quits, until the computer restarts,
   or until you delete it.
 
@@ -248,6 +250,7 @@ These work while the panel has the keyboard:
 | <kbd>⇧</kbd><kbd>Enter</kbd> | <kbd>Shift</kbd><kbd>Enter</kbd> | Copy from the history without formatting |
 | <kbd>⌘</kbd><kbd>P</kbd> | <kbd>Ctrl</kbd><kbd>P</kbd> | Pin what is chosen in the history |
 | <kbd>⌘</kbd><kbd>⌫</kbd> | <kbd>Ctrl</kbd><kbd>⌫</kbd> | Delete it from the history, or take a file off the shelf |
+| <kbd>⌘</kbd><kbd>Z</kbd> | <kbd>Ctrl</kbd><kbd>Z</kbd> | Bring back what was just deleted from the history |
 | <kbd>⌘</kbd><kbd>N</kbd> | <kbd>Ctrl</kbd><kbd>N</kbd> | A new note |
 | <kbd>⌘</kbd><kbd>F</kbd> | <kbd>Ctrl</kbd><kbd>F</kbd> | Search the settings |
 | <kbd>Esc</kbd> | <kbd>Esc</kbd> | Close a colour picker, clear a search, then close the panel |

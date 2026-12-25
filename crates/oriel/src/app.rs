@@ -15,7 +15,7 @@ use jiff::{
 };
 use oriel_core::{
     calendar::{self, Access, Event as Happening},
-    clipboard::{ClipContent, ClipboardHistory, Push},
+    clipboard::{ClipContent, ClipEntry, ClipboardHistory, Push},
     media::{MediaCommand, MediaState, NowPlaying},
     notes::Notes,
     settings::{Glance, Keep, Metric, Page, Settings, WORKED_ON},
@@ -25,10 +25,12 @@ use oriel_core::{
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
-    Clip, Display, Event, Folders, Frame, Handler, Host, Lens, Line, Message, Proxy, Request, Said,
-    Sight, SystemEvent, Text, Wanted,
+    Clip, Display, Event, Folders, Frame, Handler, Host, Lens, Line, Message, Request, Said, Sight,
+    SystemEvent, Text, Wanted,
 };
-use oriel_ui::{Action, Camera, Cover, Keyboard, News, Screen, Shell, State, View, Wishes};
+use oriel_ui::{
+    Action, Camera, Cover, Forgotten, Keyboard, News, Screen, Shell, State, View, Wishes,
+};
 use std::{
     collections::VecDeque,
     fs,
@@ -42,6 +44,8 @@ use std::{
 const SAVE_DELAY: f64 = 1.0;
 /// How long changes to the clipboard history wait before they are written.
 const CLIPS_SAVE_DELAY: f64 = 5.0;
+/// How long somebody can bring back what they took out of it.
+const REGRETS: f64 = 8.0;
 /// The longest side of the pictures of files, in pixels.
 const FILE_SIDE: usize = 128;
 /// How long a change of power is announced, in seconds.
@@ -102,6 +106,15 @@ struct Watching {
     sound: bool,
 }
 
+/// Something that was copied.
+struct Copied {
+    clip: Clip,
+    /// The application in front.
+    app: Option<String>,
+    /// Whether that marked it as a secret.
+    secret: bool,
+}
+
 pub struct App {
     state: State,
     shell: Shell,
@@ -134,8 +147,8 @@ pub struct App {
     store: Store,
     /// When the clipboard history is to be written, if it changed.
     clips_save_at: Option<f64>,
-    /// What was copied and is not in the history yet, with the application in front.
-    copies: VecDeque<(Clip, Option<String>)>,
+    /// What was copied and is not in the history yet.
+    copies: VecDeque<Copied>,
     /// Whether a copied picture is written to files right now, on another thread.
     keeps_picture: bool,
     notes_folder: PathBuf,
@@ -621,17 +634,16 @@ impl App {
                 }
             }
             Action::ForgetClip(id) => {
-                if let Some(entry) = self.state.clips.remove(id) {
-                    self.store.forget(&entry.content, &self.state.clips);
-                    self.clips_changed(host);
-                }
+                let gone = self.state.clips.remove(id);
+                self.forget(host, gone.into_iter().collect());
             }
             Action::ClearClips => {
                 let gone = self.state.clips.clear(true);
-                for entry in &gone {
-                    self.store.forget(&entry.content, &self.state.clips);
-                }
-                if !gone.is_empty() {
+                self.forget(host, gone);
+            }
+            Action::RestoreClips => {
+                if let Some(last) = self.state.forgotten.pop() {
+                    self.state.clips.restore(last.entries);
                     self.clips_changed(host);
                 }
             }
@@ -745,6 +757,7 @@ impl App {
                 self.state.history.set_points(points);
             }
             "clipboard.keep" => {
+                self.let_go(f64::INFINITY);
                 self.store = self.open_store(host);
                 if let Err(error) = self.store.save(&self.state.clips) {
                     eprintln!("oriel: could not save the clipboard history: {error}");
@@ -978,7 +991,11 @@ impl App {
         if ignored {
             return;
         }
-        self.copies.push_back((clip, app));
+        self.copies.push_back(Copied {
+            clip,
+            app,
+            secret: concealed,
+        });
         self.keep_copies(host);
     }
 
@@ -986,27 +1003,43 @@ impl App {
     /// happened. A picture can be large, so what comes after it waits.
     fn keep_copies(&mut self, host: &mut dyn Host) {
         while !self.keeps_picture
-            && let Some((clip, app)) = self.copies.pop_front()
+            && let Some(Copied { clip, app, secret }) = self.copies.pop_front()
         {
             let content = match clip {
                 Clip::Text(text) => self.store.add_text(text),
                 Clip::Files(paths) => ClipContent::Files { paths },
                 Clip::Image { png, width, height } => {
-                    let store = self.store.clone();
-                    self.keeps_picture =
-                        keep_picture(store, png, (width, height), app, host.proxy());
+                    let (store, proxy) = (self.store.clone(), host.proxy());
+                    let keep = move || {
+                        let content = store.add_image(&png, width, height);
+                        proxy.send(Message::Kept {
+                            content: content.inspect_err(say_lost).ok(),
+                            app,
+                            concealed: secret,
+                        });
+                    };
+                    let thread = std::thread::Builder::new().name("copied picture".into());
+                    self.keeps_picture = thread.spawn(keep).is_ok();
                     continue;
                 }
             };
-            self.keep(host, content, app);
+            self.keep(host, content, app, secret);
         }
     }
 
     /// Puts something that was copied into the history, and says so.
-    fn keep(&mut self, host: &mut dyn Host, content: ClipContent, app: Option<String>) {
+    fn keep(
+        &mut self,
+        host: &mut dyn Host,
+        content: ClipContent,
+        app: Option<String>,
+        secret: bool,
+    ) {
         let preview = content.preview(PREVIEW_CHARS);
-        if self.state.clips.push(content, app, self.state.unix) == Push::Ignored {
-            return;
+        match self.state.clips.push(content, app, self.state.unix) {
+            Push::Ignored => return,
+            Push::Added(id) | Push::Refreshed(id) if secret => self.state.clips.mark_secret(id),
+            _ => {}
         }
         self.clips_changed(host);
         if self.state.settings.clipboard.announce {
@@ -1017,6 +1050,44 @@ impl App {
                 host.now(),
             );
         }
+    }
+
+    /// Keeps what was taken out of the history for a moment, in case somebody wants it
+    /// back. Secrets are gone at once.
+    fn forget(&mut self, host: &dyn Host, gone: Vec<ClipEntry>) {
+        if gone.is_empty() {
+            return;
+        }
+        self.clips_changed(host);
+        let (secrets, entries): (Vec<_>, Vec<_>) = gone.into_iter().partition(|e| e.secret);
+        if !secrets.is_empty() {
+            self.erase(&secrets);
+            self.clips_save_at = Some(host.now());
+        }
+        if !entries.is_empty() {
+            let until = host.now() + REGRETS;
+            self.state.forgotten.push(Forgotten { entries, until });
+        }
+    }
+
+    /// Removes for good what nobody wanted back in time.
+    fn let_go(&mut self, now: f64) {
+        let forgotten = &mut self.state.forgotten;
+        let over = forgotten.partition_point(|gone| gone.until <= now);
+        let gone = forgotten.drain(..over).flat_map(|gone| gone.entries);
+        let gone: Vec<ClipEntry> = gone.collect();
+        if !gone.is_empty() {
+            self.erase(&gone);
+            // It may still be in the history on the disk.
+            self.clips_save_at = self.clips_save_at.map(|at| at.min(now));
+        }
+    }
+
+    /// Removes the files of entries that are gone.
+    fn erase(&self, gone: &[ClipEntry]) {
+        let waiting = self.state.forgotten.iter().flat_map(|gone| &gone.entries);
+        self.store
+            .forget(gone, self.state.clips.iter().chain(waiting));
     }
 
     /// Puts an entry back on the clipboard, and closes the panel. If it is `plain`,
@@ -1240,6 +1311,7 @@ impl App {
             self.uses_file.due(),
             self.shelf_file.due(),
             self.clips_save_at,
+            self.state.forgotten.first().map(|gone| gone.until),
             self.notes_save_at,
             self.playing.due().map(at),
             self.state.timers.next_end(&plan).map(at),
@@ -1366,6 +1438,9 @@ impl App {
             paths.retain(|_| self.state.settings.shelf.keep);
             serde_json::to_string(&paths).unwrap_or_default()
         });
+        if !self.state.forgotten.is_empty() {
+            self.let_go(now);
+        }
         if self.clips_save_at.is_some_and(|at| at <= now) {
             self.clips_save_at = None;
             if let Err(error) = self.store.save(&self.state.clips) {
@@ -1568,10 +1643,14 @@ impl Handler for App {
                 app,
                 concealed,
             } => self.copied(host, clip, app, concealed),
-            Message::Kept { content, app } => {
+            Message::Kept {
+                content,
+                app,
+                concealed,
+            } => {
                 self.keeps_picture = false;
                 if let Some(content) = content {
-                    self.keep(host, content, app);
+                    self.keep(host, content, app, concealed);
                 }
                 self.keep_copies(host);
             }
@@ -1586,7 +1665,11 @@ impl Handler for App {
     fn wake(&mut self, host: &mut dyn Host) {
         self.keep_time(host);
         let now = host.now();
+        let regrets = self.state.forgotten.len();
         self.save_if_due(now);
+        if self.state.forgotten.len() < regrets {
+            self.shell.handle(&self.state, None, now);
+        }
         self.end_timers(host);
         self.remind(host);
         self.nudge(host);
@@ -1617,24 +1700,8 @@ impl Handler for App {
     }
 }
 
-/// Writes a copied picture to files on another thread, and sends back what the history
-/// has to know. Returns whether that thread works.
-fn keep_picture(
-    store: Store,
-    png: Vec<u8>,
-    (width, height): (u32, u32),
-    app: Option<String>,
-    proxy: Proxy,
-) -> bool {
-    let thread = std::thread::Builder::new().name("copied picture".into());
-    let work = move || {
-        let content = store.add_image(&png, width, height);
-        let content = content
-            .inspect_err(|error| eprintln!("oriel: could not keep a copied picture: {error}"))
-            .ok();
-        proxy.send(Message::Kept { content, app });
-    };
-    thread.spawn(work).is_ok()
+fn say_lost(error: &std::io::Error) {
+    eprintln!("oriel: could not keep a copied picture: {error}");
 }
 
 #[cfg(test)]
@@ -1643,7 +1710,7 @@ mod tests {
     use crate::files;
     use oriel_core::{counters, settings::Motion, translate::Question};
     use oriel_draw::{Picture, Pixmap, Point};
-    use oriel_platform::{Answer, Preferences};
+    use oriel_platform::{Answer, Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
     use std::{
         path::Path,
@@ -2742,6 +2809,68 @@ mod tests {
     }
 
     #[test]
+    fn what_was_deleted_can_come_back_until_it_is_gone_for_good() {
+        let (mut app, mut host, folder) = start("regrets");
+        let clip = Clip::Text(Text {
+            plain: "hello".into(),
+            styled: vec![("html".into(), b"<b>hello</b>".to_vec())],
+        });
+        let copied = Message::Clipboard {
+            clip,
+            app: None,
+            concealed: false,
+        };
+        app.message(&mut host, copied);
+        let styles = |app: &App| {
+            let entry = app.state.clips.iter().next();
+            let file = entry.and_then(|entry| entry.content.stored().next().map(PathBuf::from));
+            file.expect("it has formatting")
+        };
+        let file = styles(&app);
+        app.perform(&mut host, Action::ForgetClip(1));
+        assert!(app.state.clips.is_empty() && file.exists());
+        host.time += REGRETS - 0.1;
+        app.wake(&mut host);
+        app.perform(&mut host, Action::RestoreClips);
+        assert_eq!(styles(&app), file);
+        app.perform(&mut host, Action::ClearClips);
+        let due = app.next_wake(host.time).expect("it is not over");
+        assert!(due <= host.time + REGRETS);
+        host.time += REGRETS;
+        app.wake(&mut host);
+        assert!(app.state.forgotten.is_empty() && !file.exists());
+        app.perform(&mut host, Action::RestoreClips);
+        assert!(app.state.clips.is_empty());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn nothing_that_was_deleted_stays_on_the_disk() {
+        let (mut app, mut host, folder) = start("gone");
+        let on_disk = || {
+            let files = fs::read_dir(folder.join("data/clipboard")).into_iter();
+            let texts = files.flatten().flatten().map(|file| {
+                let text = fs::read(file.path()).unwrap_or_default();
+                String::from_utf8_lossy(&text).into_owned()
+            });
+            texts.collect::<String>()
+        };
+        app.state.settings.clipboard.skip_secrets = false;
+        copy(&mut app, &mut host, "a password", "Keys", true);
+        copy(&mut app, &mut host, "some words", "Notes", false);
+        app.save_if_due(f64::INFINITY);
+        assert!(on_disk().contains("a password") && on_disk().contains("some words"));
+        app.perform(&mut host, Action::ForgetClip(1));
+        assert!(app.state.forgotten.is_empty(), "nobody keeps a secret");
+        app.wake(&mut host);
+        assert!(!on_disk().contains("a password"));
+        app.perform(&mut host, Action::ForgetClip(2));
+        app.stop(&mut host);
+        assert!(!on_disk().contains("some words"));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
     fn copies_from_ignored_apps_and_secrets_are_not_kept() {
         let (mut app, mut host, folder) = start("ignored");
         app.state.settings.clipboard.ignore_apps = vec!["Secret Notes".into()];
@@ -2883,6 +3012,8 @@ mod tests {
         app.message(&mut host, message(&text));
         assert!(styles());
         app.perform(&mut host, Action::ForgetClip(id));
+        host.time += REGRETS;
+        app.wake(&mut host);
         assert!(!styles());
         fs::remove_dir_all(&folder).ok();
     }

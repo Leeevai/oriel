@@ -5,7 +5,7 @@
 //! unbounded history stays cheap.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -153,6 +153,9 @@ pub struct ClipEntry {
     /// Unix milliseconds when the entry was last captured or copied back.
     pub last_used: u64,
     pub pinned: bool,
+    /// Whether the application it came from marked it as a secret, such as a password.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
     /// Application the content came from, when known.
     pub source_app: Option<String>,
     pub preview: String,
@@ -240,6 +243,7 @@ impl ClipboardHistory {
             created: now,
             last_used: now,
             pinned: false,
+            secret: false,
             source_app,
             preview,
             digest,
@@ -295,6 +299,38 @@ impl ClipboardHistory {
         let index = self.entries.iter().position(|e| e.id == id)?;
         self.revision = new_revision();
         self.entries.remove(index)
+    }
+
+    /// Puts entries back that were taken out, newest first, each to where it was. What
+    /// was copied again meanwhile is there already.
+    pub fn restore(&mut self, mut gone: Vec<ClipEntry>) {
+        self.revision = new_revision();
+        let there = self.entries.iter().enumerate();
+        let there: HashMap<u64, usize> = there.map(|(at, entry)| (entry.digest, at)).collect();
+        gone.retain(|entry| {
+            let known = there.get(&entry.digest);
+            if let Some(&at) = known {
+                self.entries[at].pinned |= entry.pinned;
+            }
+            known.is_none()
+        });
+        let age = |entry: &ClipEntry| (entry.last_used, entry.id);
+        let mut gone = gone.into_iter().peekable();
+        for entry in std::mem::take(&mut self.entries) {
+            while let Some(newer) = gone.next_if(|other| age(other) > age(&entry)) {
+                self.entries.push_back(newer);
+            }
+            self.entries.push_back(entry);
+        }
+        self.entries.extend(gone);
+        self.trim();
+    }
+
+    /// Remembers that an entry is a secret.
+    pub fn mark_secret(&mut self, id: u64) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
+            entry.secret = true;
+        }
     }
 
     pub fn set_pinned(&mut self, id: u64, pinned: bool) -> bool {
@@ -579,6 +615,59 @@ mod tests {
         assert_eq!(h.len(), 1);
         assert_eq!(h.clear(false).len(), 1);
         assert!(h.is_empty());
+    }
+
+    #[test]
+    fn what_was_taken_out_goes_back_to_where_it_was() {
+        let mut h = ClipboardHistory::new(0);
+        for (time, name) in ["a", "b", "c", "d"].iter().enumerate() {
+            h.push(text(name), None, time as u64);
+        }
+        let before = h.clone();
+        let names = |h: &ClipboardHistory| -> String {
+            h.iter().map(|entry| entry.preview.as_str()).collect()
+        };
+        for id in 1..=4 {
+            let gone = h.remove(id).unwrap();
+            h.restore(vec![gone]);
+            assert_eq!(names(&h), "dcba", "{id}");
+        }
+        h.set_pinned(2, true);
+        let gone = h.clear(true);
+        h.push(text("e"), None, 9);
+        h.restore(gone);
+        assert_eq!(names(&h), "edcba");
+        assert_ne!(h.revision(), before.revision());
+    }
+
+    #[test]
+    fn what_was_copied_again_is_not_there_twice() {
+        let mut h = ClipboardHistory::new(2);
+        h.push(text("a"), None, 1);
+        h.set_pinned(1, true);
+        let gone = h.remove(1).unwrap();
+        h.push(text("a"), None, 2);
+        h.restore(vec![gone]);
+        assert_eq!(h.len(), 1);
+        assert!(h.iter().all(|entry| entry.pinned && entry.id == 2));
+        // The limit counts here too.
+        h.push(text("b"), None, 3);
+        let gone = h.remove(3).unwrap();
+        h.push(text("c"), None, 4);
+        h.push(text("d"), None, 5);
+        h.restore(vec![gone]);
+        assert_eq!((h.len(), h.get(3).is_none()), (3, true));
+    }
+
+    #[test]
+    fn only_secrets_are_written_as_secrets() {
+        let mut h = ClipboardHistory::new(0);
+        h.push(text("a"), None, 1);
+        assert!(!serde_json::to_string(&h).unwrap().contains("secret"));
+        h.mark_secret(1);
+        let again = serde_json::to_string(&h).unwrap();
+        let again: ClipboardHistory = serde_json::from_str(&again).unwrap();
+        assert!(again.get(1).is_some_and(|entry| entry.secret));
     }
 
     #[test]

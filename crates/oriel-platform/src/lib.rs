@@ -270,6 +270,8 @@ pub enum Message {
         content: Option<ClipContent>,
         /// The application in front when it was copied, if known.
         app: Option<String>,
+        /// Whether the application marked it as secret.
+        concealed: bool,
     },
     /// Files that were dragged to another program, or sent to somebody.
     Taken(Vec<String>),

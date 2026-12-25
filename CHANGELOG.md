@@ -80,6 +80,10 @@ Versioning](https://semver.org/).
 - `20% off 80` in the launcher is 64.
 - The launcher knows numbers such as `0x1f`, and writes others like that: `255 in hex`,
   `binary` or `octal`.
+- *Undo* in the clipboard history. For eight seconds, it brings back what you deleted there,
+  one entry or all of them, and so does <kbd>⌘</kbd><kbd>Z</kbd> or
+  <kbd>Ctrl</kbd><kbd>Z</kbd>. After that, or when Oriel quits, it is gone from the disk,
+  too. What an app marked as a secret is gone at once.
 
 ### Fixed
 
