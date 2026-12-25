@@ -102,6 +102,16 @@ pub enum Shape {
     },
 }
 
+impl Shape {
+    /// The radius of its roundest corner.
+    pub(crate) fn radius(&self) -> f32 {
+        match self {
+            Self::Rounded(_, radii) => radii.list().into_iter().fold(0.0, f32::max),
+            Self::Notch { radius, .. } => *radius,
+        }
+    }
+}
+
 /// The top left corner of a rounded shape. The others are its mirror images.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Corner {
@@ -225,6 +235,70 @@ impl Silhouette {
     }
 }
 
+/// The soft shadow of a rounded rectangle.
+pub(crate) struct Shadow {
+    body: PxRect,
+    radius: f32,
+    reach: i32,
+    /// Strength in half pixel steps, from `reach` inside to `reach` outside.
+    fall: Vec<u8>,
+}
+
+impl Shadow {
+    /// `blur` is the distance over which the shadow fades out, in pixels.
+    pub fn new(body: PxRect, radius: f32, blur: f32) -> Self {
+        let blur = blur.max(1.0);
+        let reach = blur.ceil() as i32;
+        // The logistic curve is within a hundredth of a Gaussian edge.
+        let strength = |outside: f32| 1.0 / (1.0 + (outside * 5.1 / blur).exp());
+        let fall = (-2 * reach..=2 * reach)
+            .map(|i| (strength(i as f32 / 2.0) * 255.0).round() as u8)
+            .collect();
+        // Blurring also rounds the corners.
+        let limit = body.width().min(body.height()) as f32 / 2.0;
+        Self {
+            body,
+            radius: (radius + blur / 3.0).min(limit),
+            reach,
+            fall,
+        }
+    }
+
+    /// The pixels it can touch.
+    pub fn bounds(&self) -> PxRect {
+        self.body.grown(self.reach)
+    }
+
+    /// Writes the strength of row `y`, one byte per pixel of
+    /// [`bounds`](Self::bounds).
+    pub fn row(&self, y: i32, cover: &mut [u8]) {
+        let y = y as f32 + 0.5;
+        let (top, bottom) = (self.body.y0 as f32, self.body.y1 as f32);
+        let down = (top + self.radius - y).max(y - bottom + self.radius);
+        let start = self.reach as f32 + self.radius;
+        // Further in than this, the left and right edges no longer matter.
+        let bend = (start + self.reach as f32).ceil() as usize;
+        let width = cover.len();
+        let ends = bend.min(width.div_ceil(2));
+        for i in 0..ends {
+            let value = self.at(start - i as f32 - 0.5, down);
+            cover[i] = value;
+            cover[width - 1 - i] = value;
+        }
+        if 2 * ends < width {
+            cover[ends..width - ends].fill(self.at(-start, down));
+        }
+    }
+
+    /// Strength at a point measured from the centre of the nearest corner.
+    fn at(&self, across: f32, down: f32) -> u8 {
+        let inside = across.max(down).min(0.0);
+        let outside = across.max(0.0).hypot(down.max(0.0)) + inside - self.radius;
+        let index = (outside * 2.0).round() as i32 + 2 * self.reach;
+        self.fall[index.clamp(0, 4 * self.reach) as usize]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +407,29 @@ mod tests {
         assert!(row.iter().eq(row.iter().rev()));
         shape.row(10, &mut row);
         assert_eq!((row[5], row[6], row[25], row[26]), (0, 255, 255, 0));
+    }
+
+    #[test]
+    fn a_shadow_fades_away_from_the_shape() {
+        let shadow = Shadow::new(PxRect::new(0, 0, 200, 100), 10.0, 20.0);
+        assert_eq!(shadow.bounds(), PxRect::new(-20, -20, 220, 120));
+        let mut row = [0; 240];
+        shadow.row(50, &mut row);
+        assert!(row[..120].is_sorted(), "{row:?}");
+        assert!(row.iter().eq(row.iter().rev()));
+        assert!(row[0] < 4 && row[120] > 250);
+        assert!(
+            (120..=140).contains(&row[20]),
+            "half strength at the edge: {}",
+            row[20]
+        );
+        let mut corner = [0; 240];
+        shadow.row(-10, &mut corner);
+        assert!(
+            corner[10] < corner[120],
+            "rounded: {} {}",
+            corner[10],
+            corner[120]
+        );
     }
 }

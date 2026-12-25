@@ -1,10 +1,10 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Paint, Pixmap, Point, PxRect, Radii, Rect, Shape,
+    Cache, Color, Paint, Pixmap, Point, PxRect, Radii, Rect, Shape,
     paint::Shader,
     pixel,
-    shape::{Corner, Silhouette},
+    shape::{Corner, Shadow, Silhouette},
 };
 use std::{mem::take, ops::Range, rc::Rc};
 
@@ -186,6 +186,38 @@ impl<'a> Canvas<'a> {
         self.cache.cut = cut;
     }
 
+    /// Draws a soft shadow around a shape. It reaches `blur` away and leaves
+    /// out what the shape itself covers.
+    pub fn shadow(&mut self, shape: Shape, blur: f32, color: Color) {
+        let shader = self.shader(color);
+        let silhouette = self.silhouette(shape, 0);
+        let blur = blur * self.scale;
+        let mut body = silhouette.body;
+        if matches!(shape, Shape::Notch { .. }) {
+            // The notch goes on above the screen, so its top has no shadow.
+            body.y0 -= 2 * blur.ceil() as i32;
+        }
+        let shadow = Shadow::new(body, shape.radius() * self.scale, blur);
+        let (bounds, solid) = (shadow.bounds(), silhouette.bounds());
+        let rows = bounds.intersect(self.state.clip);
+        let mut cover = take(&mut self.cache.cover);
+        let mut cut = take(&mut self.cache.cut);
+        cover.resize(bounds.width(), 0);
+        cut.resize(solid.width(), 0);
+        for y in rows.y0..rows.y1 {
+            shadow.row(y, &mut cover);
+            silhouette.row(y, &mut cut);
+            for (&covered, x) in cut.iter().zip(solid.x0 - bounds.x0..) {
+                if let Some(c) = usize::try_from(x).ok().and_then(|x| cover.get_mut(x)) {
+                    *c = (u32::from(*c) * u32::from(255 - covered) / 255) as u8;
+                }
+            }
+            self.blend(bounds.x0, y, Cover::Mask(&cover), &shader);
+        }
+        self.cache.cover = cover;
+        self.cache.cut = cut;
+    }
+
     fn shader(&self, paint: impl Into<Paint>) -> Shader {
         Shader::new(paint.into())
     }
@@ -289,7 +321,6 @@ fn blend_solid(target: &mut [u32], pixel: u32, cover: Cover) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Color;
 
     const RED: Color = Color::rgb(255, 0, 0);
 
@@ -436,5 +467,18 @@ mod tests {
         assert_eq!(map.row(6)[10], 0, "nothing inside");
         let mirrored = |row: &[u32]| row.iter().rev().copied().collect::<Vec<_>>();
         assert!((0..20).all(|y| mirrored(map.row(y)) == map.row(y)));
+    }
+
+    #[test]
+    fn a_shadow_leaves_its_shape_out() {
+        let shape = Shape::Rounded(Rect::new(6.0, 6.0, 8.0, 8.0), 2.0.into());
+        let map = draw(1.0, |canvas| canvas.shadow(shape, 5.0, Color::BLACK));
+        assert_eq!(map.row(10)[10], 0);
+        let strength = |x: usize| map.row(10)[x] >> 24;
+        assert!(
+            strength(5) > strength(3) && strength(3) > strength(1),
+            "fades out"
+        );
+        assert_eq!(strength(5), strength(14));
     }
 }
