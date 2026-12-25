@@ -39,6 +39,8 @@ Versioning](https://semver.org/).
 - On Sway, the panel stays away from windows that start in full screen, and from those you
   come back to.
 - On Linux, the panel stays away from a film while you work on another screen.
+- What you typed on one page does not hold the panel open any more once the keyboard has
+  taken you to another page.
 
 ## [0.2.2] - 2026-12-25
 

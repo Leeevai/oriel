@@ -955,6 +955,29 @@ mod tests {
     }
 
     #[test]
+    fn a_field_on_another_page_does_not_hold_the_panel_open() {
+        for page in [
+            Page::Clipboard,
+            Page::Launcher,
+            Page::Notes,
+            Page::Translate,
+        ] {
+            let mut desk = Desk::new(Settings::default());
+            desk.shell
+                .open(&desk.state, Some(View::Page(page)), desk.now);
+            desk.shell.listen(&desk.state, desk.now);
+            desk.send(Event::Typed("text".into()));
+            desk.choose('1');
+            assert_eq!(desk.shell.view(), View::Page(Page::Home));
+            desk.point(500.0, 10.0);
+            desk.point(20.0, 500.0);
+            desk.wait(2.0);
+            assert!(!desk.shell.is_open(), "{page:?}");
+            assert_eq!(desk.shell.keyboard(), Keyboard::Nothing);
+        }
+    }
+
+    #[test]
     fn typing_starts_the_launcher() {
         let mut desk = Desk::new(Settings::default());
         let home = View::Page(Page::Home);

@@ -390,6 +390,10 @@ impl Panel {
     /// Goes to another page that somebody chose.
     pub fn turn_to(&mut self, ui: &mut Ui, state: &State, view: View) {
         (self.launches, self.visits) = (false, None);
+        if view != self.view {
+            // A field that is out of sight would hold the panel open.
+            (ui.memory.editing, ui.memory.recording) = (None, None);
+        }
         self.turn_at(ui.now(), ui.look.pace, state, view);
         ui.redraw_everything();
     }
