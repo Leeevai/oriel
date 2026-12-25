@@ -81,6 +81,11 @@ mod tests {
         assert_eq!(second, Some(ErrorKind::AddrInUse));
         drop(first);
         assert!(path(&folder).exists(), "it stays when a program is killed");
+        // A program that another test starts has it open too, until it really runs.
+        let mut tries = 0..500;
+        while connect(&folder).is_ok() && tries.next().is_some() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(connect(&folder).is_err());
         assert!(Listener::new(&folder).is_ok());
         close(&folder);
