@@ -13,6 +13,7 @@ body:
     id: version
     attributes:
       label: Oriel version
+      description: What `oriel version` says, or the menu of its icon
       placeholder: "0.1.0"
     validations:
       required: true
@@ -27,10 +28,13 @@ body:
     id: os-version
     attributes:
       label: OS version and hardware
-      placeholder: "macOS 15.5, MacBook Pro 14-inch (M3)"
+      description: On Linux, also the desktop, and whether it runs on Wayland or X11
+      placeholder: "macOS 26.1, MacBook Pro 14-inch (M3)"
   - type: textarea
     id: logs
     attributes:
-      label: Logs
-      description: Run Oriel with `RUST_LOG=debug` and paste the relevant lines.
+      label: What Oriel says
+      description: >
+        Quit Oriel, start it with `oriel --trace` in a terminal, and paste the lines that matter.
+        They have the titles of what plays in them, but not what you copy.
       render: text
