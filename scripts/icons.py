@@ -18,7 +18,7 @@ arrow-elbow-down-left arrow-right arrow-square-out arrow-up arrows-down-up arrow
 battery-charging battery-empty battery-full battery-high battery-low battery-medium bell
 bell-ringing bluetooth book-open bookmark-simple brain briefcase broadcast broom calculator
 calendar-blank camera caret-down caret-left caret-right caret-up chart-bar chart-donut chart-line
-chat-circle check check-circle circles-four clipboard clipboard-text clock cloud-arrow-down code
+chat-circle check check-circle check-square circles-four clipboard clipboard-text clock cloud-arrow-down code
 coffee compass copy copy-simple cpu crop cursor-click desktop device-mobile dots-six-vertical
 dots-three download-simple drop drop-half envelope-simple eraser export eye eye-slash fan file
 file-text files film-strip flag flame folder folder-open game-controller gauge gear-six gift globe
@@ -30,7 +30,7 @@ paperclip pause pencil-simple person-simple-run phone picture-in-picture pill pl
 pulse push-pin push-pin-slash question record repeat repeat-once resize rocket-launch rows
 scissors screencast selection-background share-network shield-check shopping-cart shuffle
 skip-back skip-forward sliders-horizontal smiley snowflake sparkle speaker-high speaker-low
-speaker-slash squares-four stack star stop sun swap tag terminal-window text-align-left
+speaker-slash square squares-four stack star stop sun swap tag terminal-window text-align-left
 text-t thermometer-simple timer translate trash tray trophy user vinyl-record warning
 wave-sine waveform wifi-high wind wrench x x-circle youtube-logo spotify-logo apple-podcasts-logo
 """.split()
