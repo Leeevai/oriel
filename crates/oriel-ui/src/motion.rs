@@ -101,14 +101,20 @@ impl Spring {
         };
     }
 
+    /// Where it is. Once it is done, that is exactly where it was going, so that
+    /// nothing moves any more when it is painted again much later.
     pub fn at(&self, now: f64) -> f32 {
-        self.state(now).0
+        if self.is_done(now) {
+            self.target
+        } else {
+            self.state(now).0
+        }
     }
 
     /// Whether it stopped, as far as anybody can see.
     pub fn is_done(&self, now: f64) -> bool {
         let (value, speed) = self.state(now);
-        (value - self.target).abs() < 0.1 && speed.abs() < 2.0
+        (value - self.target).abs() < 0.05 && speed.abs() < 1.5
     }
 
     /// The exact solution, so it does not matter when frames are drawn.
@@ -179,6 +185,11 @@ mod tests {
             assert_eq!(spring.at(1.0), 100.0);
             assert!(!spring.is_done(1.05));
             assert!(spring.is_done(2.5), "{damping}: {}", spring.at(2.5));
+            let frames = (0..400).map(|frame| 1.0 + f64::from(frame) / 240.0);
+            let end = frames.into_iter().find(|now| spring.is_done(*now)).unwrap();
+            assert_eq!(spring.at(end), 500.0, "{damping}: the last frame is exact");
+            let before = spring.at(end - 1.0 / 240.0);
+            assert!((before - 500.0).abs() < 0.1, "{damping}: nothing jumps");
         }
     }
 
