@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod action;
 #[cfg(test)]
 mod bench;
 mod edit;
@@ -17,6 +18,7 @@ mod state;
 mod ui;
 pub mod widgets;
 
+pub use action::Action;
 pub use edit::{Editor, Motion};
 pub use event::{Button, Event, Key, Modifiers, Pointer};
 pub use look::Look;

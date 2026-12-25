@@ -366,6 +366,7 @@ dependencies = [
  "chrono",
  "oriel-core",
  "oriel-draw",
+ "serde_json",
  "unicode-segmentation",
 ]
 

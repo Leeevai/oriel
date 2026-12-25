@@ -11,4 +11,5 @@ rust-version.workspace = true
 chrono = { workspace = true }
 oriel-core = { workspace = true }
 oriel-draw = { workspace = true }
+serde_json = { workspace = true }
 unicode-segmentation = { workspace = true }

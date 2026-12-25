@@ -1,0 +1,20 @@
+//! What the interface asks for.
+
+use oriel_core::media::MediaCommand;
+
+/// Something to do that the interface cannot do itself.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// Tell the player something.
+    Media(MediaCommand),
+    /// Bring the player to the front.
+    ShowPlayer,
+    /// Store a setting: its key and what it should be.
+    Set(&'static str, serde_json::Value),
+    /// Put text on the clipboard.
+    Copy(String),
+    /// Bring an [`Event::Pasted`](crate::Event::Pasted) with what is on the clipboard.
+    Paste,
+    /// Tap the trackpad lightly.
+    Tap,
+}
