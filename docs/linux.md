@@ -104,4 +104,8 @@ be in the group `video`. Another program that uses the camera keeps it for itsel
   screen saver say.
 - The battery is read every thirty seconds, and at once when UPower says that the charger
   came or went.
+- The compositor or window manager says when an application takes the whole screen. The
+  panel hides while *Hide in full screen* is on, and comes back for a shortcut or the icon.
+  Where it does not say so, as on KDE Plasma, the panel is always behind such an
+  application.
 - The calendar only reads links and files. There is no common calendar on Linux.
