@@ -156,6 +156,8 @@ pub enum Clip {
 pub enum Request {
     /// Open the panel, or close it.
     Toggle,
+    /// Open the panel, as starting Oriel once more does.
+    Open,
     /// Open the panel on a view.
     Show(View),
     /// Translate what was copied last.

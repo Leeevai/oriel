@@ -800,6 +800,11 @@ impl App {
                     self.shell.listen_to_launch(&self.state, now);
                 }
             }
+            Request::Open => {
+                self.hidden = false;
+                self.shell.open(&self.state, None, now);
+                self.shell.listen_to_launch(&self.state, now);
+            }
             Request::Show(view) => {
                 self.hidden = false;
                 self.shell.open(&self.state, Some(view), now);
@@ -830,11 +835,7 @@ impl App {
     fn told(&mut self, host: &mut dyn Host, words: &[String]) -> Said {
         match Command::read(words)? {
             // Whoever starts a second one wants to see the first.
-            Command::Start { .. } | Command::Show => {
-                self.hidden = false;
-                self.shell.open(&self.state, None, host.now());
-                self.shell.listen_to_launch(&self.state, host.now());
-            }
+            Command::Start { .. } => self.asked(host, Request::Open),
             Command::Ask(request) => self.asked(host, request),
             Command::Add(paths) => {
                 if let Some(path) = paths.iter().find(|path| fs::metadata(path).is_err()) {
@@ -2692,6 +2693,11 @@ mod tests {
         assert_eq!(app.shell.view(), View::Settings);
         app.message(&mut host, Message::Asked(Request::Toggle));
         assert!(!app.shell.is_open());
+        app.message(&mut host, Message::Asked(Request::Hide));
+        for _ in 0..2 {
+            app.message(&mut host, Message::Asked(Request::Open));
+            assert!(app.shell.is_open() && !app.hidden, "however it was");
+        }
         app.message(&mut host, Message::Asked(Request::Quit));
         assert!(asks(&host, "quit"));
         host.asked.clear();

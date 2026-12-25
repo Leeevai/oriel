@@ -21,6 +21,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- Opening Oriel once more on a Mac opens the panel, as it does elsewhere. Before, nothing
+  happened.
 - On MacBooks with a notch, the panel stays away while an app is in full screen, as the
   setting says. Before, it came back after a moment. On every Mac, it now also hides when
   two apps share the screen, and for players such as mpv that fill it in their own way.

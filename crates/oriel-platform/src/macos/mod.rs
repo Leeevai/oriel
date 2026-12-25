@@ -102,6 +102,13 @@ define_class!(
             runtime::start(host, handler);
         }
 
+        /// Nobody can start a second one: opening it once more leads here.
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn opened_again(&self, _app: &NSApplication, _visible: bool) -> bool {
+            with(|runtime| runtime.message(Message::Asked(Request::Open)));
+            false
+        }
+
         #[unsafe(method(applicationWillTerminate:))]
         fn will_terminate(&self, _notification: &objc2_foundation::NSNotification) {
             with(|runtime| runtime.handler.stop(&mut runtime.host));

@@ -53,8 +53,6 @@ pub enum Command {
     Version,
     /// Something that shortcuts and the menu can do too.
     Ask(Request),
-    /// Opens the panel wherever it was.
-    Show,
     /// Puts files on the shelf.
     Add(Vec<String>),
     /// Starts a countdown: what it is for, and how long it takes in milliseconds.
@@ -88,7 +86,7 @@ impl Command {
             ("help" | "--help" | "-h", _) => Self::Help,
             ("version" | "--version" | "-V", []) => Self::Version,
             ("toggle", []) => Self::Ask(Request::Toggle),
-            ("show", []) => Self::Show,
+            ("show", []) => Self::Ask(Request::Open),
             ("show", [page]) => Self::Ask(Request::Show(view(page)?)),
             ("hide", []) => Self::Ask(Request::Hide),
             ("quit", []) => Self::Ask(Request::Quit),
@@ -299,6 +297,7 @@ mod tests {
         assert_eq!(read("--trace"), Ok(Command::Start { trace: true }));
         assert_eq!(read("-psn_0_12345"), Ok(Command::Start { trace: false }));
         assert_eq!(read("toggle"), Ok(Command::Ask(Request::Toggle)));
+        assert_eq!(read("show"), Ok(Command::Ask(Request::Open)));
         let page = |page| Ok(Command::Ask(Request::Show(page)));
         assert_eq!(read("show timers"), page(View::Page(Page::Timers)));
         assert_eq!(read("show settings"), page(View::Settings));
