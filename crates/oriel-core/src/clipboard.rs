@@ -90,14 +90,32 @@ impl ClipContent {
         }
     }
 
-    /// What can be looked for in it, in lower case.
-    fn searchable(&self) -> String {
+    /// Whether a word in lower case is somewhere in it.
+    fn has(&self, word: &str) -> bool {
         match self {
-            ClipContent::Text { text } => text.to_lowercase(),
-            ClipContent::Image { .. } => "image picture".into(),
-            ClipContent::Files { paths } => paths.join("\n").to_lowercase(),
+            ClipContent::Text { text } => has_word(text, word),
+            ClipContent::Image { .. } => "image picture".contains(word),
+            ClipContent::Files { paths } => paths.iter().any(|path| has_word(path, word)),
         }
     }
+}
+
+/// Whether a word in lower case is somewhere in a text, however it is written there.
+/// This goes through everything that was ever copied, so it does not make a copy of
+/// each text first.
+fn has_word(text: &str, word: &str) -> bool {
+    if !word.is_ascii() {
+        return text.to_lowercase().contains(word);
+    }
+    let (text, word) = (text.as_bytes(), word.as_bytes());
+    let Some((first, rest)) = word.split_first() else {
+        return true;
+    };
+    memchr::memchr2_iter(*first, first.to_ascii_uppercase(), text).any(|at| {
+        let behind = &text[at + 1..];
+        let same = behind.get(..rest.len());
+        same.is_some_and(|same| same.eq_ignore_ascii_case(rest))
+    })
 }
 
 /// One item in the history.
@@ -294,18 +312,9 @@ impl ClipboardHistory {
         let query = query.to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
         let has_words = |entry: &ClipEntry| {
-            if words.is_empty() {
-                return true;
-            }
-            let app = entry
-                .source_app
-                .as_deref()
-                .unwrap_or_default()
-                .to_lowercase();
-            let content = entry.content.searchable();
-            words
-                .iter()
-                .all(|word| content.contains(word) || app.contains(word))
+            let app = entry.source_app.as_deref().unwrap_or_default();
+            let mut words = words.iter();
+            words.all(|word| has_word(app, word) || entry.content.has(word))
         };
         let in_group = |entry: &ClipEntry| group.is_none_or(|group| entry.kind.group() == group);
         let mut found: Vec<usize> = (0..self.entries.len())
@@ -552,6 +561,22 @@ mod tests {
         }
         assert_eq!(h.at(1).unwrap().id, 2);
         assert!(h.at(3).is_none());
+    }
+
+    #[test]
+    fn words_are_found_however_they_are_written() {
+        for (text, word, there) in [
+            ("The LANTERN", "lantern", true),
+            ("llama", "lama", true),
+            ("lante", "lantern", false),
+            ("anything", "", true),
+            ("", "a", false),
+            ("ÜBERFAHRT um acht", "überfahrt", true),
+            ("ÜBERFAHRT um acht", "acht", true),
+            ("überfahrt", "uber", false),
+        ] {
+            assert_eq!(has_word(text, word), there, "{word:?} in {text:?}");
+        }
     }
 
     #[test]
