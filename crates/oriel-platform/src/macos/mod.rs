@@ -286,12 +286,12 @@ impl Host for MacHost {
         self.placed = Some((display, area));
     }
 
-    fn present(&mut self, pixels: &Pixmap, _changed: &[PxRect]) {
+    fn present(&mut self, pixels: &Pixmap, changed: &[PxRect]) {
         let scale = self
             .placed
             .and_then(|(display, _)| self.displays.get(display))
             .map_or(2.0, |display| display.screen.scale);
-        self.window.show(pixels, scale);
+        self.window.show(pixels, changed, scale);
     }
 
     fn wake_at(&mut self, time: Option<f64>) {

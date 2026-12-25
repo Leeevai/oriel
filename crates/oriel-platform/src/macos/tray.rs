@@ -9,6 +9,11 @@ use objc2::{
 use objc2_app_kit::{
     NSImage, NSMenu, NSMenuItem, NSSquareStatusItemLength, NSStatusBar, NSStatusItem,
 };
+use objc2_core_foundation::{CFData, CFRetained};
+use objc2_core_graphics::{
+    CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
+    CGImageByteOrderInfo, kCGColorSpaceSRGB,
+};
 use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
 use oriel_core::settings::Page;
 use oriel_draw::{Cache, Canvas, Color, Pixmap, Rect};
@@ -85,10 +90,42 @@ fn icon() -> Option<Retained<NSImage>> {
         canvas.rounded(Rect::new(1.0, 4.0, 16.0, 3.0), 1.5, Color::BLACK);
         canvas.rounded(Rect::new(5.0, 6.0, 8.0, 5.0), 2.5, Color::BLACK);
     }
-    let image = super::present::image(&pixels)?;
+    let image = image(&pixels)?;
     let image = NSImage::initWithCGImage_size(NSImage::alloc(), &image, NSSize::new(18.0, 18.0));
     image.setTemplate(true);
     Some(image)
+}
+
+/// Copies pixels into an image.
+fn image(pixels: &Pixmap) -> Option<CFRetained<CGImage>> {
+    let (width, height) = (pixels.width(), pixels.height());
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let words = pixels.pixels();
+    // Every pixel is four bytes: blue, green, red, alpha, in memory order.
+    let bytes = unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * 4) };
+    let data = CFData::from_bytes(bytes);
+    let provider = CGDataProvider::with_cf_data(Some(&data))?;
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
+    let info = CGBitmapInfo(
+        CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0,
+    );
+    unsafe {
+        CGImage::new(
+            width,
+            height,
+            8,
+            32,
+            width * 4,
+            Some(&space),
+            info,
+            Some(&provider),
+            std::ptr::null(),
+            false,
+            CGColorRenderingIntent::RenderingIntentDefault,
+        )
+    }
 }
 
 define_class!(
@@ -117,5 +154,18 @@ impl Target {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_image_has_the_size_of_the_pixels() {
+        let made = image(&Pixmap::new(7, 3)).unwrap();
+        assert_eq!(CGImage::width(Some(&made)), 7);
+        assert_eq!(CGImage::height(Some(&made)), 3);
+        assert!(image(&Pixmap::new(0, 0)).is_none());
     }
 }

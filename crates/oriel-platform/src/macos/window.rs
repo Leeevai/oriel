@@ -1,6 +1,6 @@
 //! The one window: a panel above the menu bar, on every space.
 
-use super::{Runtime, events, with};
+use super::{Runtime, events, present::Buffers, with};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class,
     msg_send,
@@ -20,7 +20,7 @@ use objc2_foundation::{
     NSURL,
 };
 use objc2_quartz_core::{CADisplayLink, CALayer};
-use oriel_draw::{Pixmap, Point, Rect};
+use oriel_draw::{Pixmap, Point, PxRect, Rect};
 use oriel_ui::Pointer;
 use std::cell::RefCell;
 
@@ -33,6 +33,7 @@ pub(crate) struct Window {
     panel: Retained<Panel>,
     view: Retained<View>,
     layer: Retained<CALayer>,
+    buffers: Buffers,
 }
 
 impl Window {
@@ -76,7 +77,12 @@ impl Window {
         panel.setContentView(Some(&view));
         panel.makeFirstResponder(Some(&view));
         panel.orderFrontRegardless();
-        Self { panel, view, layer }
+        Self {
+            panel,
+            view,
+            layer,
+            buffers: Buffers::default(),
+        }
     }
 
     /// Puts the window at `area`, in logical units from the top left of a
@@ -94,13 +100,14 @@ impl Window {
         self.view.watch_pointer();
     }
 
-    /// Shows pixels, which are `scale` to one logical unit.
-    pub fn show(&self, pixels: &Pixmap, scale: f32) {
-        let Some(image) = super::present::image(pixels) else {
+    /// Shows pixels, which are `scale` to one logical unit. Those in `changed`
+    /// are different from the last time.
+    pub fn show(&mut self, pixels: &Pixmap, changed: &[PxRect], scale: f32) {
+        let Some(surface) = self.buffers.fill(pixels, changed) else {
             return;
         };
         self.layer.setContentsScale(f64::from(scale));
-        unsafe { self.layer.setContents(Some(image.as_ref())) };
+        unsafe { self.layer.setContents(Some(surface.as_ref())) };
     }
 
     /// A link to the display the window is on, which calls back for every frame.
