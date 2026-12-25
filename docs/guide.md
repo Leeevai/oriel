@@ -98,6 +98,9 @@ opens this page from anywhere, on other systems <kbd>Win</kbd><kbd>Alt</kbd><kbd
 - Type to search, or choose one kind with the icons.
 - A click or <kbd>Enter</kbd> copies something again, with its formatting. With <kbd>⇧</kbd>
   it goes without.
+- <kbd>Space</kbd> shows all of what is chosen: long texts with their lines, pictures,
+  colours, and files with their sizes. The arrow keys go on to the next entry, and
+  <kbd>Space</kbd> or <kbd>Esc</kbd> closes it. *Preview* after a right-click does the same.
 - Pin what you need often. Pinned things stay when you clear the history.
 - *Undo* brings back what you deleted, for eight seconds. After that, or when Oriel quits, it
   is gone from the disk too.
@@ -247,6 +250,7 @@ These work while the panel has the keyboard:
 | <kbd>←</kbd> <kbd>→</kbd> | <kbd>←</kbd> <kbd>→</kbd> | Move a slider or the position in the track, or go along the files on the shelf |
 | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Change a colour in its picker, with <kbd>⇧</kbd> by ten steps |
 | <kbd>⌃</kbd><kbd>Enter</kbd> | <kbd>Menu</kbd> or <kbd>Shift</kbd><kbd>F10</kbd> | Everything a right-click offers for it |
+| <kbd>Space</kbd> | <kbd>Space</kbd> | Show all of what is chosen in the history |
 | <kbd>⇧</kbd><kbd>Enter</kbd> | <kbd>Shift</kbd><kbd>Enter</kbd> | Copy from the history without formatting |
 | <kbd>⌘</kbd><kbd>P</kbd> | <kbd>Ctrl</kbd><kbd>P</kbd> | Pin what is chosen in the history |
 | <kbd>⌘</kbd><kbd>⌫</kbd> | <kbd>Ctrl</kbd><kbd>⌫</kbd> | Delete it from the history, or take a file off the shelf |

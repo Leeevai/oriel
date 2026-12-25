@@ -29,6 +29,9 @@ pub enum Action {
     ClearClips,
     /// Bring back what was taken out of the history last.
     RestoreClips,
+    /// Read what the preview of an entry shows, with pictures at most so many pixels wide
+    /// and high.
+    Peek(u64, usize),
     /// Put files on the shelf.
     Shelve(Vec<String>),
     /// Open a file with whatever opens it.

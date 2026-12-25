@@ -408,7 +408,9 @@ impl Panel {
         let text = match &ui.event {
             Some(Event::Typed(text)) if text.trim().is_empty() => {
                 // Perhaps the shortcut was held for long. No page should write that down.
-                if self.launches && ui.memory.focus.is_none() {
+                let previews = self.view == View::Page(Page::Clipboard)
+                    && (self.local.clip_choice.is_from_keys() || self.local.preview.is_open());
+                if self.launches && ui.memory.focus.is_none() && !previews {
                     ui.event = None;
                 }
                 return;

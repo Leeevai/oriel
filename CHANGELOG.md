@@ -102,6 +102,9 @@ Versioning](https://semver.org/).
   too. What an app marked as a secret is gone at once.
 - The launcher understands `5 ft 11`, `1 h 30 in min` and `1 m 80 in ft`. Heights in feet and
   inches turn into centimetres.
+- A preview in the clipboard history. <kbd>Space</kbd> shows all of an entry: a text with its
+  lines, a picture, a colour or the files, with the size, the app and the time. The arrow keys
+  go on to the next one.
 
 ### Fixed
 

@@ -53,6 +53,8 @@ pub struct State {
     pub clips: ClipboardHistory,
     /// What was taken out of it just now, the last thing at the end.
     pub forgotten: Vec<Forgotten>,
+    /// What was read for the preview of an entry.
+    pub peek: Option<Peek>,
     pub shelf: Shelf,
     /// What the files on the shelf look like, by their paths.
     pub pictures: HashMap<String, Picture>,
@@ -90,6 +92,18 @@ pub struct State {
     pub used: String,
 }
 
+/// What the preview of an entry shows beside what the history knows. It is there while
+/// that can be seen, and empty until it has been read.
+#[derive(Clone, Debug, Default)]
+pub struct Peek {
+    /// The entry it belongs to.
+    pub entry: u64,
+    /// A copied picture, as large as it is shown.
+    pub picture: Option<Picture>,
+    /// How many bytes each copied file has, if it is one and still there.
+    pub sizes: Vec<Option<u64>>,
+}
+
 /// Clipboard entries that can still be brought back.
 #[derive(Clone, Debug)]
 pub struct Forgotten {
@@ -123,6 +137,7 @@ impl State {
             history: StatsHistory::new(settings.stats.history as usize),
             clips: ClipboardHistory::new(settings.clipboard.limit as usize),
             forgotten: Vec::new(),
+            peek: None,
             shelf: Shelf::new(settings.shelf.limit as usize),
             pictures: HashMap::new(),
             unsent: None,

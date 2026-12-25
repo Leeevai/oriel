@@ -1,5 +1,10 @@
 //! What was copied, newest first, ready to be used again.
 
+mod preview;
+mod sheet;
+
+pub(crate) use preview::Preview;
+
 use super::{Local, files, nothing};
 use crate::{
     Action, Button, Event, Id, Key, Modifiers, Pointer, State, Ui, View,
@@ -34,6 +39,12 @@ const LEAST_FIELD: f32 = 130.0;
 /// A row with less room does not say where something was copied.
 const NARROW: f32 = 300.0;
 
+/// How high the page is, and how much higher it gets for a preview.
+const HEIGHT: f32 = 230.0;
+const MORE: f32 = 100.0;
+/// Height of the search field, with the space below it.
+const TOP: f32 = 36.0;
+
 /// The row that the keys act on. It is the one that is lit.
 #[derive(Default)]
 pub(crate) struct Choice {
@@ -52,6 +63,11 @@ impl Choice {
 
     fn go_to(&mut self, row: usize) {
         (self.row, self.by_pointer) = (Some(row), false);
+    }
+
+    /// Whether the keyboard went to a row.
+    pub fn is_from_keys(&self) -> bool {
+        self.row.is_some() && !self.by_pointer
     }
 
     /// The row that is lit. While somebody writes in the search field, that is the first
@@ -87,13 +103,19 @@ impl Choice {
     }
 }
 
+/// Height of the page, where `factor` is what the settings make of it.
+pub(super) fn height(local: &Local, factor: f32) -> f32 {
+    let wanted = TOP + local.preview.height();
+    wanted.clamp(HEIGHT * factor, (HEIGHT + MORE) * factor)
+}
+
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let query = panel.local.clip_search.trim().to_string();
-    find(state, panel, &query);
-    let top = area.cut_top(28.0);
-    area.cut_top(8.0);
+    let found = find(state, panel, &query);
+    let top = area.cut_top(TOP);
     take_back(ui, state, panel);
-    search(ui, top, state, panel);
+    preview::press_keys(ui, state, panel, &found);
+    search(ui, Rect { h: 28.0, ..top }, state, panel);
     // The search may be another one now.
     let query = panel.local.clip_search.trim().to_string();
     let found = find(state, panel, &query);
@@ -102,12 +124,66 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         .filter_map(|&index| state.clips.at(index))
         .collect();
     if entries.is_empty() {
+        panel.local.preview.close();
         empty(ui, area, state, &query);
     } else {
+        stay_with_preview(&entries, panel);
         press_keys(ui, area, &entries, panel);
-        list(ui, area, &entries, state, panel);
+        list_or_preview(ui, area, &entries, state, panel);
     }
     regrets(ui, area, state, panel);
+}
+
+/// Something new above an entry, or a pin on it, is no reason to show another one.
+fn stay_with_preview(entries: &[&ClipEntry], panel: &mut Panel) {
+    let Local {
+        clip_choice: choice,
+        preview,
+        ..
+    } = &mut panel.local;
+    let is_shown = |entry: &&ClipEntry| entry.id == preview.entry();
+    let at = choice.row.and_then(|row| entries.get(row));
+    if preview.is_open()
+        && !at.is_some_and(is_shown)
+        && let Some(row) = entries.iter().position(is_shown)
+    {
+        choice.go_to(row);
+    }
+}
+
+/// Shows the list, or all of the entry that is chosen. While one of them makes room for the
+/// other, both can be seen, but only one can be used.
+fn list_or_preview(
+    ui: &mut Ui,
+    area: Rect,
+    entries: &[&ClipEntry],
+    state: &State,
+    panel: &mut Panel,
+) {
+    let open = panel.local.preview.is_open();
+    let shown = ui.ease_bool(Id::new("clip-preview"), open, area);
+    let paints = ui.is_painting();
+    if paints {
+        panel.local.preview.seen = shown > 0.0;
+    }
+    // An event is only for the one that stays.
+    let lists = if paints { shown < 1.0 } else { !open };
+    let previews = if paints { shown > 0.0 } else { open };
+    if lists {
+        ui.faded(1.0 - shown, |ui| list(ui, area, entries, state, panel));
+    }
+    if previews {
+        let row = panel.local.clip_choice.row.unwrap_or(0);
+        let entry = if open {
+            entries.get(row).copied()
+        } else {
+            state.clips.get(panel.local.preview.entry())
+        };
+        if let Some(entry) = entry {
+            let place = area.shifted(0.0, (1.0 - shown) * 8.0);
+            ui.faded(shown, |ui| preview::draw(ui, place, entry, state, panel));
+        }
+    }
 }
 
 fn list(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], state: &State, panel: &mut Panel) {
@@ -133,9 +209,19 @@ fn list(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], state: &State, panel: &
                 let id = Id::new(("clip-place", entry.id));
                 let y = full.y + ui.ease_from(id, top, top, 0.22, full);
                 let (row, lit) = (Rect { y, ..row }, lit == Some(index));
-                if draw_row(ui, row, entry, lit, state, panel) {
+                let asked = draw_row(ui, row, entry, lit, state, panel);
+                if asked.tabbed {
                     // The other keys are for the row that Tab went to.
                     panel.local.clip_choice.go_to(index);
+                }
+                if asked.preview {
+                    let Local {
+                        clip_choice,
+                        preview,
+                        ..
+                    } = &mut panel.local;
+                    clip_choice.go_to(index);
+                    preview.open(ui, entry);
                 }
             }
         }
@@ -147,6 +233,7 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
     let Local {
         clip_choice: choice,
         clip_search: search,
+        preview,
         ..
     } = &mut panel.local;
     let last = entries.len() - 1;
@@ -157,9 +244,17 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
     if ui.asks_for_menu() {
         return;
     }
+    let opened = preview.is_open();
+    if opened {
+        preview::scroll(ui, area, preview);
+        if ui.event.is_none() {
+            return;
+        }
+    }
     let page = (area.h / ROW) as usize;
     let lit = choice.lit(ui);
     let next = match (key, choice.row) {
+        (Key::Up, None | Some(0)) if opened => 0,
         (Key::Down, _) => lit.map_or(0, |row| (row + 1).min(last)),
         (Key::Up, None | Some(0)) => {
             // Back to the search field.
@@ -309,6 +404,8 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     if let Some(text) = edited.text {
         panel.local.clip_search = text;
         panel.local.clip_choice.forget();
+        // Whoever types wants to see what is found.
+        panel.local.preview.close();
         ui.redraw_everything();
     }
     if edited.entered {
@@ -386,6 +483,7 @@ fn filters(ui: &mut Ui, area: &mut Rect, panel: &mut Panel) {
     if let Some(group) = picked {
         panel.local.clip_group = group;
         panel.local.clip_choice.forget();
+        panel.local.preview.close();
         ui.redraw_everything();
     }
 }
@@ -477,7 +575,16 @@ fn row_id(entry: &ClipEntry) -> Id {
     Id::new(("clip", entry.id))
 }
 
-/// Draws an entry. Returns whether the Tab key went to it.
+/// What the list has to do for a row.
+#[derive(Default)]
+struct Asked {
+    /// Whether the Tab key went to it.
+    tabbed: bool,
+    /// Whether somebody wants to see all of it.
+    preview: bool,
+}
+
+/// Draws an entry.
 fn draw_row(
     ui: &mut Ui,
     row: Rect,
@@ -485,7 +592,7 @@ fn draw_row(
     lit: bool,
     state: &State,
     panel: &mut Panel,
-) -> bool {
+) -> Asked {
     let id = row_id(entry);
     let mut response = ui.interact(id, row);
     ui.focusable(id, row, &mut response);
@@ -495,13 +602,28 @@ fn draw_row(
         ui.leads(&response);
     }
     ui.point_with(&response, Pointer::Hand);
-    let tabbed = response.focused;
+    let mut asked = Asked {
+        tabbed: response.focused,
+        ..Asked::default()
+    };
     response.focused |= lit && ui.memory.tabbed().is_none();
     if response.clicked {
         panel.actions.push(Action::UseClip(entry.id));
     }
-    let done = ui.actions(id, row, &response, || things_to_do(entry, state));
-    panel.actions.extend(done);
+    let list = || {
+        let mut list: Vec<_> = things_to_do(entry, state)
+            .into_iter()
+            .map(|(icon, name, action)| (icon, name, Some(action)))
+            .collect();
+        // It shows more here, and does nothing elsewhere.
+        list.insert(1, (Icon::Eye, "Preview", None));
+        list
+    };
+    match ui.actions(id, row, &response, list) {
+        Some(Some(action)) => panel.actions.push(action),
+        Some(None) => asked.preview = true,
+        None => {}
+    }
     let mut inside = row.inset_xy(8.0, 0.0);
     mark(ui, inside.cut_left(THUMB), entry, panel);
     inside.cut_left(10.0);
@@ -528,7 +650,7 @@ fn draw_row(
         ui.later(|ui| meta(ui, &mut inside, entry, state));
     }
     content(ui, inside, entry);
-    tabbed
+    asked
 }
 
 /// What the second button offers for an entry.
@@ -1089,6 +1211,72 @@ mod tests {
     }
 
     #[test]
+    fn the_space_bar_shows_all_of_an_entry() {
+        let long = "a line\n".repeat(60);
+        let (state, mut panel) = with_clips(&["short", &long]);
+        let mut bench = Bench::new(500, 330);
+        (panel.listens, panel.local.starts_search) = (true, true);
+        let mut send = |panel: &mut Panel, event: Event| {
+            let area = Rect { h: 330.0, ..AREA };
+            let used = bench.send(event, |ui| {
+                draw(ui, area, &state, panel);
+                ui.event.is_none()
+            });
+            for _ in 0..2 {
+                bench.now += 1.0;
+                bench.paint(|ui| draw(ui, area, &state, panel));
+            }
+            used
+        };
+        let space = || Event::Typed(" ".into());
+        // The newest is the one that was put there last.
+        assert!(send(&mut panel, space()));
+        assert!(panel.local.preview.is_open());
+        assert_eq!(height(&panel.local, 1.0), HEIGHT + MORE);
+        assert!(send(&mut panel, press(Key::Up)));
+        assert!(panel.local.preview.is_open(), "nothing is above it");
+        assert!(send(&mut panel, press(Key::Down)));
+        assert_eq!(panel.local.preview.entry(), 1);
+        assert_eq!(
+            height(&panel.local, 1.0),
+            HEIGHT,
+            "that is enough for this one"
+        );
+        assert!(send(&mut panel, press(Key::Enter)));
+        assert_eq!(panel.actions, [Action::UseClip(1)]);
+        assert!(send(&mut panel, press(Key::Escape)));
+        assert!(!panel.local.preview.is_there());
+        // While something is looked for, it is a letter like any other.
+        assert!(send(&mut panel, space()));
+        assert!(send(&mut panel, Event::Typed("a".into())));
+        assert!(!panel.local.preview.is_there());
+        assert!(send(&mut panel, space()));
+        assert_eq!(panel.local.clip_search, "a ");
+        assert!(!panel.local.preview.is_there());
+    }
+
+    #[test]
+    fn a_preview_stays_when_something_else_is_copied() {
+        let (mut state, mut panel) = with_clips(&["one", "two", "three"]);
+        let mut bench = Bench::new(500, 230);
+        let shown = |panel: &Panel| panel.local.preview.entry();
+        for event in [press(Key::Down), press(Key::Down), Event::Typed(" ".into())] {
+            bench.send(event, |ui| draw(ui, AREA, &state, &mut panel));
+        }
+        let second = state.clips.entries(true)[1].id;
+        assert_eq!(shown(&panel), second);
+        let now = state.unix + 1;
+        state.clips.push(ClipContent::plain("four"), None, now);
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(shown(&panel), second);
+        // Without it, there is the one behind it.
+        let third = state.clips.entries(true)[3].id;
+        state.clips.remove(second);
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(shown(&panel), third);
+    }
+
+    #[test]
     fn a_narrow_page_has_its_filters_in_a_menu() {
         let (state, mut panel) = with_clips(&["words", "https://example.org"]);
         let area = Rect::new(0.0, 0.0, 200.0, 230.0);
@@ -1149,7 +1337,7 @@ mod tests {
         for event in [
             press(Key::Down),
             press(Key::Menu),
-            Event::Typed("p".into()),
+            Event::Typed("pi".into()),
             press(Key::Enter),
             Event::Left,
         ] {

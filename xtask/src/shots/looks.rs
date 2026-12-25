@@ -7,6 +7,7 @@ use super::{
 use crate::sample;
 use oriel_core::{
     calendar::{Access, Agenda},
+    clipboard::ClipContent,
     counters::{self, Counters},
     launcher::Uses,
     media::MediaState,
@@ -21,9 +22,9 @@ use oriel_core::{
     timers::{Command, Over, Phase, Plan},
     translate::{Answer, Problem, Question, Translated},
 };
-use oriel_draw::{Picture, Pixmap, Point, Rect};
+use oriel_draw::{Color, Picture, Pixmap, Point, Rect};
 use oriel_ui::{
-    Button, Camera, Cover, Event, Forgotten, Key, Modifiers, News, Shell, State, Wishes,
+    Button, Camera, Cover, Event, Forgotten, Key, Modifiers, News, Peek, Shell, State, Wishes,
 };
 use std::sync::Arc;
 
@@ -88,6 +89,10 @@ pub(super) const LIMITED: &[&str] = &[
     "notes-list",
     "notes-delete",
     "clipboard-deleted",
+    "clipboard-preview",
+    "clipboard-preview-picture",
+    "clipboard-preview-files",
+    "clipboard-preview-color",
 ];
 
 pub(super) const LOOKS: &[Shot] = &[
@@ -429,6 +434,53 @@ pub(super) const LOOKS: &[Shot] = &[
             move_to(shell, state, (300.0, 150.0), now);
             move_to(shell, state, (300.0, 160.0), now);
         }),
+    Shot::new("clipboard-preview", 400.0, CLIPBOARD)
+        .with(|state| copied(state, ClipContent::plain(LETTER)))
+        .then(preview),
+    Shot::new("clipboard-preview-code", 400.0, CLIPBOARD)
+        .with(|state| {
+            light(state);
+            copied(state, ClipContent::plain(CODE));
+        })
+        .then(preview),
+    Shot::new("clipboard-preview-picture", 400.0, CLIPBOARD)
+        .with(|state| {
+            let picture = ClipContent::Image {
+                width: 2048,
+                height: 1280,
+                size: 3_841_000,
+                path: "/tmp/picture.png".into(),
+                thumbnail: "/tmp/picture.thumb.png".into(),
+                digest: 1,
+            };
+            copied(state, picture);
+            state.peek = Some(Peek {
+                entry: state.clips.at(0).unwrap().id,
+                picture: Some(lamps(1000, 625)),
+                ..Peek::default()
+            });
+        })
+        .then(preview),
+    Shot::new("clipboard-preview-files", 400.0, CLIPBOARD)
+        .with(|state| {
+            let paths = [
+                "/Users/sam/Desktop/Night Swim.jpg",
+                "/Users/sam/Documents/Lake/tide-tables.pdf",
+                "/Users/sam/Documents/Lake",
+                "/Users/sam/Desktop/how-lanterns-are-made-from-paper-and-wire-in-winter.md",
+            ];
+            let paths = paths.map(String::from).to_vec();
+            copied(state, ClipContent::Files { paths });
+            state.peek = Some(Peek {
+                entry: state.clips.at(0).unwrap().id,
+                sizes: vec![Some(2_418_000), Some(318_000), None, Some(4_200)],
+                ..Peek::default()
+            });
+        })
+        .then(preview),
+    Shot::new("clipboard-preview-color", 400.0, CLIPBOARD)
+        .with(|state| copied(state, ClipContent::plain("#ff8a5c")))
+        .then(preview),
     Shot::new("clipboard-contrast", 300.0, CLIPBOARD).with(|state| {
         light(state);
         contrast(state);
@@ -1131,6 +1183,76 @@ fn counters(state: &mut State, texts: &[(&str, usize)]) {
 }
 
 /// Moves the pointer to a place in the panel.
+/// Puts something on the clipboard, and nothing before it.
+fn copied(state: &mut State, content: ClipContent) {
+    for id in state
+        .clips
+        .entries(false)
+        .iter()
+        .map(|e| e.id)
+        .collect::<Vec<_>>()
+    {
+        state.clips.set_pinned(id, false);
+    }
+    let then = state.unix - 4 * 60_000;
+    state.clips.push(content, Some("Preview".into()), then);
+}
+
+/// Shows all of the first entry.
+fn preview(shell: &mut Shell, state: &State, now: f64) {
+    shell.handle(state, Some(Event::Typed(" ".into())), now);
+}
+
+const LETTER: &str = "Dear Ines,
+
+the boats are out of the water, and the pier is ours until spring. Come on Saturday if the wind lets you:
+
+  - bring the lanterns, the paper ones
+  - and a second thermos, the first one leaks
+
+We walk to the lighthouse when it gets dark. Last year it took us two hours, since somebody had to look at every single stone, and nobody minded. There is soup afterwards.
+
+If the ferry does not run, call the harbour. They know where the key is.
+
+Yours,
+Mattis";
+
+const CODE: &str = "/// The curve beside the notch.
+fn flare(radius: f32) -> Path {
+    let mut path = Path::new();
+    if radius <= 0.0 {
+        return path;
+    }
+    for step in 0..=STEPS {
+        let share = step as f32 / STEPS as f32;
+        path.line_to(corner(radius, share));
+    }
+    path.close();
+    path
+}
+";
+
+/// A picture of some size with a few lights in it.
+fn lamps(width: usize, height: usize) -> Picture {
+    Picture::from_fn(width, height, |x, y| {
+        let glow = |at: (f32, f32), color: &str| {
+            let far = ((x - at.0) * 1.6).hypot(y - at.1);
+            Color::from_hex(color)
+                .unwrap()
+                .faded((1.0 - far * 3.0).max(0.0))
+        };
+        let night = Color::from_hex("#141a3a").unwrap();
+        let lights = [
+            glow((0.25, 0.4), "#ffb45c"),
+            glow((0.55, 0.62), "#ff7a6b"),
+            glow((0.8, 0.35), "#ffd98a"),
+        ];
+        lights.into_iter().fold(night, |under, light| {
+            under.mix(Color { a: 255, ..light }, f32::from(light.a) / 255.0)
+        })
+    })
+}
+
 fn move_to(shell: &mut Shell, state: &State, (x, y): (f32, f32), now: f64) {
     let body = shell.body(now);
     let at = Point::new(body.x + x, body.y + y);

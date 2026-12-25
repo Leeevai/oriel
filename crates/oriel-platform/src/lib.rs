@@ -59,7 +59,7 @@ use oriel_core::{
 };
 use oriel_draw::{Picture, Pixmap, PxRect, Rect};
 use oriel_ui::{
-    Cover,
+    Cover, Peek,
     spoken::{Spoken, Wish},
 };
 use serde_json::Value;
@@ -281,6 +281,8 @@ pub enum Message {
         /// Whether the application marked it as secret.
         concealed: bool,
     },
+    /// What the preview of something that was copied shows was read.
+    Peeked(Peek),
     /// Files that were dragged to another program, or sent to somebody.
     Taken(Vec<String>),
     /// A measurement of the computer.

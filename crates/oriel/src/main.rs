@@ -9,6 +9,7 @@ mod command;
 mod feeds;
 mod files;
 mod notes;
+mod peeks;
 mod translator;
 mod web;
 mod work;

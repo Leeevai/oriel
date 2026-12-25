@@ -38,6 +38,8 @@ pub(crate) struct Local {
     pub clears_until: f64,
     /// The row of the clipboard that the keys act on.
     pub clip_choice: clipboard::Choice,
+    /// All of the entry that is chosen, if somebody wants to see that.
+    pub preview: clipboard::Preview,
     /// How many entries of the clipboard were deleted last.
     pub regretted: usize,
     /// Whether the next clipboard page puts the cursor into its search field.
@@ -91,6 +93,7 @@ impl Local {
     pub fn forget(&mut self) {
         self.clip_search.clear();
         self.clip_choice = clipboard::Choice::default();
+        self.preview = clipboard::Preview::default();
         self.clip_group = None;
         self.launcher_text.clear();
         self.launcher_at = None;
@@ -169,10 +172,11 @@ pub(crate) fn width(state: &State) -> f32 {
 /// Height of a page.
 pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
     let room = look::room(&state.settings.appearance);
+    let factor = room * state.settings.panel.height / 100.0;
     let height = match view {
         View::Page(Page::Home) => home::HEIGHT,
         View::Page(Page::Shelf) => 130.0,
-        View::Page(Page::Clipboard) => 230.0,
+        View::Page(Page::Clipboard) => return clipboard::height(local, factor).round(),
         View::Page(Page::Launcher) => launcher::height(local),
         View::Page(Page::Calendar) => calendar::height(state),
         View::Page(Page::Notes) => notes::HEIGHT,
@@ -184,7 +188,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Settings => 290.0,
         View::Welcome => return welcome::height(room),
     };
-    (height * room * state.settings.panel.height / 100.0).round()
+    (height * factor).round()
 }
 
 pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &mut Panel) {

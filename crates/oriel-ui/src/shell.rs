@@ -135,6 +135,11 @@ impl Shell {
         self.panel.local.glass.size
     }
 
+    /// Whether the preview of an entry of the clipboard can be seen.
+    pub fn previews(&self) -> bool {
+        self.panel.local.preview.is_there()
+    }
+
     /// Files that are dropped go on the shelf. Nothing else is done with the event.
     fn files(&mut self, state: &State, event: Option<Event>, now: f64) -> Option<Event> {
         match event {
@@ -623,6 +628,7 @@ mod tests {
     use super::*;
     use crate::{Button, Cover, Modifiers, Screen, spoken::Kind};
     use oriel_core::{
+        clipboard::ClipContent,
         media::MediaState,
         settings::{FirstPage, Settings},
     };
@@ -1108,6 +1114,39 @@ mod tests {
         desk.shell.listen(&desk.state, desk.now);
         desk.send(Event::Typed("s".into()));
         assert_eq!(desk.shell.view(), home);
+    }
+
+    #[test]
+    fn a_preview_closes_before_the_panel_does() {
+        for shortcut in [false, true] {
+            let mut desk = Desk::new(Settings::default());
+            let text = "a line\n".repeat(60);
+            desk.state.clips.push(ClipContent::plain(text), None, 0);
+            desk.shell.panel.view = View::Page(Page::Clipboard);
+            desk.shell.open(&desk.state, None, desk.now);
+            if shortcut {
+                desk.shell.listen_to_launch(&desk.state, desk.now);
+            } else {
+                desk.shell.listen(&desk.state, desk.now);
+            }
+            desk.wait(1.0);
+            let height = desk.shell.body(desk.now).h;
+            let press = |desk: &mut Desk, key: Key| {
+                let held = Modifiers::default();
+                desk.send(Event::Key { key, held });
+                desk.wait(2.0);
+            };
+            press(&mut desk, Key::Down);
+            desk.send(Event::Typed(" ".into()));
+            assert!(desk.shell.previews(), "{shortcut}");
+            desk.wait(2.0);
+            assert!(desk.shell.body(desk.now).h > height + 50.0);
+            press(&mut desk, Key::Escape);
+            assert!(desk.shell.is_open() && !desk.shell.previews());
+            assert_eq!(desk.shell.body(desk.now).h, height);
+            press(&mut desk, Key::Escape);
+            assert!(!desk.shell.is_open());
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ use crate::{
     feeds::{Feeds, Times},
     files::Kept,
     notes,
+    peeks::Peeks,
     translator::{self, Means, Translator},
     work::Work,
 };
@@ -29,7 +30,7 @@ use oriel_platform::{
     SystemEvent, Text, Wanted,
 };
 use oriel_ui::{
-    Action, Camera, Cover, Forgotten, Keyboard, News, Screen, Shell, State, View, Wishes,
+    Action, Camera, Cover, Forgotten, Keyboard, News, Peek, Screen, Shell, State, View, Wishes,
 };
 use std::{
     collections::VecDeque,
@@ -155,6 +156,7 @@ pub struct App {
     copies: VecDeque<Copied>,
     /// Whether a copied picture is written to files right now, on another thread.
     keeps_picture: bool,
+    peeks: Peeks,
     notes_folder: PathBuf,
     /// When notes are to be written, if some have changed.
     notes_save_at: Option<f64>,
@@ -242,6 +244,7 @@ impl App {
             clips_save_at: None,
             copies: VecDeque::new(),
             keeps_picture: false,
+            peeks: Peeks::default(),
             resting: false,
             fullscreen: false,
             hidden: false,
@@ -349,6 +352,9 @@ impl App {
         if !self.shell.is_open() {
             // Something may have changed when somebody comes back.
             self.state.unsent = None;
+        }
+        if !self.shell.previews() {
+            self.state.peek = None;
         }
         let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
         let shows = self.shell.is_open() || self.shell.insists(now);
@@ -675,6 +681,7 @@ impl App {
                     self.clips_changed(host);
                 }
             }
+            Action::Peek(entry, side) => self.peek(host, entry, side),
             Action::Shelve(paths) => self.shelve(host, &paths),
             Action::Open(path) => host.open(&path),
             Action::OpenLink(link) => host.open_link(&link),
@@ -1077,6 +1084,21 @@ impl App {
                 COPIED_SECONDS,
                 host.now(),
             );
+        }
+    }
+
+    /// Has read what the preview of an entry shows, unless that is on its way.
+    fn peek(&mut self, host: &mut dyn Host, entry: u64, side: usize) {
+        let known = self.state.peek.as_ref().map(|peek| peek.entry);
+        let Some(found) = self.state.clips.get(entry) else {
+            return;
+        };
+        if known != Some(entry) {
+            self.peeks.read(entry, &found.content, side, host.proxy());
+            self.state.peek = Some(Peek {
+                entry,
+                ..Peek::default()
+            });
         }
     }
 
@@ -1682,6 +1704,13 @@ impl Handler for App {
                     self.keep(host, content, app, concealed);
                 }
                 self.keep_copies(host);
+            }
+            Message::Peeked(peek) => {
+                // Somebody may look at another one by now, or at none.
+                let wanted = self.state.peek.as_ref().map(|peek| peek.entry);
+                if wanted == Some(peek.entry) {
+                    self.state.peek = Some(peek);
+                }
             }
             Message::Asked(request) => self.asked(host, request),
             Message::Words { words, answer } => answer.give(self.told(host, &words)),
@@ -3066,6 +3095,60 @@ mod tests {
         assert_eq!(app.state.clips.len(), 0);
         keep_next(&mut app, &mut host, &sent);
         assert_eq!(app.state.clips.len(), 1, "only the text is kept");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_preview_is_read_while_it_can_be_seen() {
+        let (mut app, mut host, folder) = start("previews");
+        let picture = Clip::Image {
+            png: Pixmap::new(2000, 1000).to_png(),
+            width: 2000,
+            height: 1000,
+        };
+        let sent = copy_all(&mut app, &mut host, vec![picture]);
+        keep_next(&mut app, &mut host, &sent);
+        fs::write(folder.join("data/a.txt"), "12345").unwrap();
+        let paths = ["data/a.txt", "data", "gone"].map(|name| folder.join(name));
+        let paths = paths.map(|path| path.to_string_lossy().into_owned());
+        let sent = copy_all(&mut app, &mut host, vec![Clip::Files(paths.to_vec())]);
+        let page = View::Page(Page::Clipboard);
+        app.shell.open(&app.state, Some(page), host.time);
+        app.shell.listen(&app.state, host.time);
+        let after = |app: &mut App, host: &mut Recorder, event: Event| {
+            app.event(host, event);
+            for _ in 0..4 {
+                host.time += 1.0;
+                app.wake(host);
+            }
+        };
+        let read = |app: &mut App, host: &mut Recorder| {
+            let entry = app.state.peek.as_ref().expect("it is on its way").entry;
+            let mut next = || sent.recv_timeout(Duration::from_secs(20)).unwrap();
+            let read = std::iter::repeat_with(&mut next)
+                .find(|sent| matches!(sent, Message::Peeked(peek) if peek.entry == entry));
+            app.message(host, read.unwrap());
+            app.state.peek.clone().expect("it can still be seen")
+        };
+        let down = Event::Key {
+            key: Key::Down,
+            held: Modifiers::default(),
+        };
+        after(&mut app, &mut host, Event::Typed(" ".into()));
+        let files = read(&mut app, &mut host);
+        assert_eq!(files.sizes, [Some(5), None, None]);
+        after(&mut app, &mut host, down);
+        let large = read(&mut app, &mut host).picture.unwrap();
+        let (width, height) = (large.pixels().width(), large.pixels().height());
+        assert!(
+            width == 2 * height && (200..2000).contains(&width),
+            "{width}"
+        );
+        // What comes too late is for nobody.
+        app.message(&mut host, Message::Peeked(files.clone()));
+        assert_ne!(app.state.peek.as_ref().unwrap().entry, files.entry);
+        after(&mut app, &mut host, Event::Typed(" ".into()));
+        assert!(app.state.peek.is_none(), "nothing of it stays");
         fs::remove_dir_all(folder).ok();
     }
 

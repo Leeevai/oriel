@@ -41,6 +41,6 @@ pub use news::News;
 pub use place::{Place, Screen};
 pub use presence::{Presence, Stage};
 pub use shell::Shell;
-pub use state::{Camera, Cover, Forgotten, State};
+pub use state::{Camera, Cover, Forgotten, Peek, State};
 pub use ui::{Id, Memory, Pass, Response, Ui};
 pub use view::View;

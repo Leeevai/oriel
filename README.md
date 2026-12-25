@@ -25,8 +25,8 @@ that, it runs hidden: there is no icon in the Dock, the taskbar or the menu bar.
   artwork, which changes with every track, the time, and buttons to go on or back. The panel
   takes its colours from the artwork.
 - **Clipboard history.** Everything you copied since the computer started, without a limit:
-  text, links, colours, code, pictures and files. Search it, pin what you need often, and
-  copy it with or without formatting.
+  text, links, colours, code, pictures and files. Search it, see all of a copy with
+  <kbd>Space</kbd>, pin what you need often, and copy it with or without formatting.
 - **Shelf.** Drag files to the notch and pick them up again somewhere else. Drop them on
   AirDrop to send them.
 - **Stats.** Processor, memory, graphics, disks, network, battery, power, temperature and
