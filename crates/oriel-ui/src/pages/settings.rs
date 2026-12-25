@@ -683,9 +683,15 @@ mod tests {
         let mut bench = Bench::new(500, 40);
         let area = Rect::new(0.0, 0.0, 500.0, 24.0);
         let id = Id::new("order");
-        let value = json!(["a", "b", "c"]);
-        let mut send =
-            |event| bench.send(event, |ui| order(ui, id, area, OPTIONS, &value, &mut panel));
+        let mut value = json!(["a", "b", "c"]);
+        let mut send = |event| {
+            let page = |ui: &mut Ui| order(ui, id, area, OPTIONS, &value, &mut panel);
+            let changed = bench.send(event, page);
+            if let Some(changed) = &changed {
+                value = changed.clone();
+            }
+            changed
+        };
         send(Event::Moved(Point::new(14.0, 12.0)));
         send(Event::Pressed {
             button: Button::Primary,
@@ -694,7 +700,7 @@ mod tests {
         });
         let moved = send(Event::Moved(Point::new(66.0, 12.0)));
         assert_eq!(moved, Some(json!(["b", "a", "c"])));
-        // Letting go keeps it, although the pointer is still on the chip.
+        // It is not a click, although the pointer is still on the chip.
         assert_eq!(send(Event::Released(Button::Primary)), None);
     }
 
@@ -702,11 +708,7 @@ mod tests {
     fn many_options_need_more_than_one_line() {
         let (state, _) = fresh();
         let mut bench = Bench::new(500, 40);
-        let entry = SECTIONS
-            .iter()
-            .flat_map(|section| section.entries)
-            .find(|entry| entry.key == "stats.metrics")
-            .unwrap();
+        let entry = settings::entry("stats.page").unwrap();
         let values = state.settings.values();
         let mut heights = Vec::new();
         bench.paint(|ui| {
