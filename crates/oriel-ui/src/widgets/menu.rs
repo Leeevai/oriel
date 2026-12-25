@@ -244,7 +244,13 @@ impl Ui<'_> {
             _ => {}
         }
         if let Some(Event::Typed(text)) = &self.event {
-            menu.look_for(text, self.now());
+            let (typed, last) = &menu.typed;
+            let names = !typed.is_empty() && self.now() - last <= PAUSE;
+            if text == " " && !names {
+                picked = menu.at.or(menu.chosen);
+            } else {
+                menu.look_for(text, self.now());
+            }
             self.event = None;
         } else if let Some(Event::Key { key, .. }) = self.event {
             if key == Key::Escape || self.asks_for_menu() {
@@ -255,7 +261,7 @@ impl Ui<'_> {
             let last = menu.labels.len().saturating_sub(1);
             let at = menu.at.or(menu.chosen);
             match key {
-                Key::Enter => picked = menu.at,
+                Key::Enter => picked = at,
                 Key::Down => menu.at = Some(at.map_or(0, |at| (at + 1).min(last))),
                 Key::Up => menu.at = Some(at.map_or(last, |at| at.saturating_sub(1))),
                 _ => {}
@@ -505,6 +511,30 @@ mod tests {
             );
         }
         assert_eq!(bench.send(Event::Left, page).0, Some(1));
+    }
+
+    #[test]
+    fn the_space_bar_picks_unless_it_is_part_of_a_name() {
+        const PLACES: [&str; 3] = ["New Delhi", "New York", "Nice"];
+        let page = |ui: &mut Ui| {
+            let picked = ui.menu("where", Rect::new(20.0, 10.0, 100.0, 24.0), &PLACES, 2);
+            ui.overlays(BOUNDS);
+            picked
+        };
+        let mut bench = Bench::new(200, 160);
+        bench.click(50.0, 20.0, page);
+        for letter in ["n", "e", "w", " ", "y"] {
+            bench.send(Event::Typed(letter.into()), page);
+        }
+        bench.now += PAUSE + 0.1;
+        bench.send(Event::Typed(" ".into()), page);
+        assert_eq!(bench.send(Event::Left, page), Some(1));
+        // Right after it opened, it stays with what is chosen.
+        bench.click(50.0, 20.0, page);
+        assert!(bench.memory.menu.is_some());
+        bench.send(Event::Typed(" ".into()), page);
+        assert!(bench.memory.menu.is_none());
+        assert_eq!(bench.send(Event::Left, page), None);
     }
 
     #[test]

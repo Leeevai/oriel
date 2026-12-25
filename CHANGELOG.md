@@ -16,6 +16,7 @@ Versioning](https://semver.org/).
   <kbd>⌃</kbd><kbd>Enter</kbd> on a Mac, and with <kbd>Menu</kbd> or
   <kbd>Shift</kbd><kbd>F10</kbd> elsewhere. It is for what <kbd>Tab</kbd> or the arrow keys
   went to.
+- The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.
 
 ### Fixed
 
