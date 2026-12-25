@@ -16,6 +16,8 @@ pub(crate) struct Local {
     pub seeking: Option<f32>,
     /// What is looked for in the clipboard.
     pub clip_search: String,
+    /// Whether files are held over the panel.
+    pub dropping: bool,
 }
 
 /// Height of a page.

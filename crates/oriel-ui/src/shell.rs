@@ -19,6 +19,8 @@ pub struct Shell {
     painted: Rect,
     /// What passes that do not draw draw into.
     nowhere: Pixmap,
+    /// Whether the panel opened for files held over it, and closes when they leave.
+    opened_for_files: bool,
 }
 
 impl Shell {
@@ -30,6 +32,7 @@ impl Shell {
             panel: Panel::new(state),
             painted: Rect::default(),
             nowhere: Pixmap::new(0, 0),
+            opened_for_files: false,
         }
     }
 
@@ -83,9 +86,34 @@ impl Shell {
     fn files(&mut self, state: &State, event: Option<Event>) -> Option<Event> {
         match event {
             Some(Event::FilesDropped(paths)) => {
+                self.panel.local.dropping = false;
+                self.opened_for_files = false;
                 if state.settings.shelf.enabled {
                     self.panel.actions.push(Action::Shelve(paths));
                     self.panel.view = View::Page(Page::Shelf);
+                }
+                self.memory.dirty_all();
+                None
+            }
+            Some(Event::FilesOver(_)) => {
+                let settings = &state.settings.shelf;
+                if !self.panel.local.dropping && settings.enabled && settings.open_on_drag {
+                    self.panel.local.dropping = true;
+                    if !self.is_open() {
+                        self.opened_for_files = true;
+                    }
+                    self.panel.view = View::Page(Page::Shelf);
+                    self.panel.presence.open(true);
+                    self.memory.dirty_all();
+                } else if settings.enabled {
+                    self.panel.local.dropping = true;
+                }
+                None
+            }
+            Some(Event::FilesLeft) => {
+                self.panel.local.dropping = false;
+                if std::mem::take(&mut self.opened_for_files) {
+                    self.panel.presence.close();
                 }
                 self.memory.dirty_all();
                 None

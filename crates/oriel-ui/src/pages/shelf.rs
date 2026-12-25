@@ -8,6 +8,12 @@ const TILE: f32 = 72.0;
 const GAP: f32 = 6.0;
 
 pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    if panel.local.dropping {
+        let look = ui.look;
+        let shape = oriel_draw::Shape::Rounded(area.inset(1.0), 12.0.into());
+        ui.canvas.outline(shape, 2.0, look.accent.faded(0.8));
+        ui.canvas.fill(shape, look.accent.faded(0.08));
+    }
     let items = state.shelf.items();
     if items.is_empty() {
         empty(ui, area, panel);
@@ -96,8 +102,11 @@ fn empty(ui: &mut Ui, area: Rect, panel: &Panel) {
     );
     ui.canvas
         .icon(mark.centered(22.0, 22.0), Icon::Tray, look.icons, look.dim);
-    let title_text = "Drop files here";
-    let _ = panel;
+    let title_text = if panel.local.dropping {
+        "Let go to keep them here"
+    } else {
+        "Drop files here"
+    };
     ui.text(title, title_text, &look.bold(13.5).align(Align::Center));
     ui.text(
         hint,
