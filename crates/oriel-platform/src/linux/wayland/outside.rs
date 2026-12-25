@@ -21,7 +21,8 @@ struct Window {
     surface: WlSurface,
     layer: ZwlrLayerSurfaceV1,
     viewport: WpViewport,
-    screen: u32,
+    /// The screen and the layer that it is on.
+    place: (u32, Layer),
     /// One pixel, which is as large as the screen.
     pixel: Option<Buffer>,
 }
@@ -34,20 +35,21 @@ impl Outside {
         queue: &QueueHandle<State>,
         on: Option<(&Output, Layer)>,
     ) {
-        let screen = on.map(|(output, _)| output.number);
-        if screen == self.window.as_ref().map(|window| window.screen) {
+        let place = on.map(|(output, layer)| (output.number, layer));
+        if place == self.window.as_ref().map(|window| window.place) {
             return;
         }
         self.window = None;
-        let (Some((output, place)), Some(viewporter)) = (on, &globals.viewporter) else {
+        let (Some((output, layer)), Some(viewporter)) = (on, &globals.viewporter) else {
             return;
         };
+        let place = (output.number, layer);
         let surface = globals.compositor.create_surface(queue, ());
         let screen = Some(&output.output);
         let name = "oriel-outside".into();
         let layer = globals
             .layers
-            .get_layer_surface(&surface, screen, place, name, queue, ());
+            .get_layer_surface(&surface, screen, layer, name, queue, ());
         layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
         layer.set_exclusive_zone(-1);
         surface.commit();
@@ -55,7 +57,7 @@ impl Outside {
             viewport: viewporter.get_viewport(&surface, queue, ()),
             surface,
             layer,
-            screen: output.number,
+            place,
             pixel: None,
         });
     }

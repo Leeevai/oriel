@@ -62,7 +62,9 @@ use wayland_protocols::{
         xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
 };
-use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::{
+    Layer, ZwlrLayerShellV1,
+};
 
 pub(crate) struct Wayland {
     conn: Connection,
@@ -196,7 +198,11 @@ impl State {
     fn sync_keys(&mut self, queue: &QueueHandle<Self>) {
         self.panel.set_keys(self.typing.mode());
         let display = self.panel.output(&self.screens);
-        let place = self.typing.watches().filter(|_| self.outside.wanted);
+        // In front of all windows, it would also be in front of a panel that is no
+        // higher than that. Then that one cannot be clicked any more.
+        let fits = |place: &Layer| *place == Layer::Bottom || self.panel.above_all;
+        let place = self.typing.watches().filter(fits);
+        let place = place.filter(|_| self.outside.wanted);
         self.outside.show(&self.globals, queue, display.zip(place));
     }
 
