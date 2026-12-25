@@ -19,6 +19,21 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-power", 100.0, None).then(|shell, state, now| {
         shell.tell(state, News::Power, 60.0, now);
     }),
+    Shot::new("closed-timer", 60.0, None).with(|state| {
+        nothing_plays(state);
+        count(state, &[("Tea", 240, 61)]);
+    }),
+    Shot::new("closed-timer-music", 60.0, None).with(|state| {
+        count(state, &[("Tea", 1240, 461)]);
+    }),
+    Shot::new("closed-timer-over", 60.0, None).with(|state| {
+        nothing_plays(state);
+        count(state, &[("Tea", 240, 240)]);
+    }),
+    Shot::new("closed-stopwatch", 60.0, None).with(|state| {
+        nothing_plays(state);
+        before(state, 7_273_000, Command::ToggleStopwatch);
+    }),
     Shot::new("home-1x", 200.0, HOME).scaled(1.0),
     Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
     Shot::new("home-rings", 200.0, HOME).with(|state| {

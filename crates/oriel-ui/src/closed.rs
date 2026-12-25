@@ -1,8 +1,17 @@
 //! What can be seen while the panel is closed.
 
-use crate::{Place, State, Ui, cover, panel::Panel};
-use oriel_core::settings::Visualizer;
-use oriel_draw::{Align, Rect, Size};
+use crate::{
+    Place, State, Ui, cover,
+    pages::timers::{next_second, remaining},
+    panel::Panel,
+};
+use oriel_core::{
+    format,
+    settings::Visualizer,
+    timers::{Current, Plan},
+};
+use oriel_draw::{Align, Icon, Rect, Size};
+use std::f32::consts::PI;
 
 /// How long the player stays after the music stopped, in milliseconds.
 const LINGER: u64 = 30_000;
@@ -17,12 +26,15 @@ struct Content {
     title: bool,
     /// The number of files on the shelf, if it is shown.
     files: usize,
+    timer: Option<Current>,
 }
 
 impl Content {
     fn of(state: &State) -> Self {
         let player = &state.settings.player;
         let shown = player.enabled && lingers(state) > 0;
+        let timers = &state.settings.timers;
+        let timer = state.timers.current(state.unix, &Plan::new(timers));
         Self {
             artwork: shown && player.closed_artwork,
             visualizer: shown && player.visualizer != Visualizer::Off,
@@ -32,6 +44,7 @@ impl Content {
             } else {
                 0
             },
+            timer: timer.filter(|_| timers.enabled && timers.closed),
         }
     }
 
@@ -50,12 +63,40 @@ impl Content {
         if self.visualizer {
             right += VISUALIZER + 8.0;
         }
+        if let Some(timer) = self.timer {
+            // Its mark is at the other end, unless the artwork is there.
+            if self.artwork {
+                right += MARK + 5.0;
+            } else {
+                left += MARK + 8.0;
+            }
+            right += time_width(timer) + 8.0;
+        }
         if self.files > 0 {
             right += BADGE + 6.0;
         }
         let end = |side: f32| if side > 0.0 { side + END } else { 0.0 };
         (end(left), end(right))
     }
+}
+
+/// Width of the ring or the icon of a timer.
+const MARK: f32 = 14.0;
+
+/// What a timer says.
+fn time(timer: Current) -> String {
+    match timer {
+        Current::Over => remaining(0),
+        Current::Left(left) => remaining(left.time),
+        Current::Elapsed(time) => format::duration((time / 1000) as f64),
+    }
+}
+
+/// The room that takes. All digits are equally wide.
+fn time_width(timer: Current) -> f32 {
+    let text = time(timer);
+    let widths = text.chars().map(|c| if c == ':' { 3.8 } else { 7.6 });
+    widths.sum::<f32>().ceil()
 }
 
 const VISUALIZER: f32 = 21.0;
@@ -144,6 +185,20 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         ui.visualizer("closed", place, style, &colors, state.media.playing, rate);
         row.cut_right(8.0);
     }
+    if let Some(timer) = content.timer {
+        let place = row.cut_right(time_width(timer));
+        let style = ui.look.bold(11.5).digits().align(Align::Right);
+        // The digits are a little narrower than their room.
+        ui.text(place.shifted(0.0, -0.25), &time(timer), &style);
+        let mark = if content.artwork {
+            row.cut_right(5.0);
+            row.cut_right(MARK)
+        } else {
+            row.cut_left(MARK)
+        };
+        draw_timer(ui, mark.centered(MARK, MARK), place, timer);
+        row.cut_right(8.0);
+    }
     if content.files > 0 {
         let look = ui.look;
         let place = row.cut_right(BADGE).centered(BADGE, BADGE);
@@ -168,6 +223,28 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     if left > 0 && left < u64::MAX {
         // Look again once it is time to go.
         ui.redraw_at(ui.now() + left as f64 / 1000.0 + 0.01, body);
+    }
+}
+
+/// Draws the mark of a timer, and has both drawn again when they change.
+fn draw_timer(ui: &mut Ui, mark: Rect, time: Rect, timer: Current) {
+    let look = ui.look;
+    match timer {
+        Current::Over => ui
+            .canvas
+            .icon(mark, Icon::BellRinging, look.icons, look.warning),
+        Current::Left(left) => {
+            ui.ring(mark, 2.5, left.share(), look.accent);
+            let steps = 2.0 * PI * mark.w * ui.canvas.scale();
+            let step = left.length as f64 / 1000.0 / f64::from(steps);
+            ui.redraw_at(ui.now() + step.clamp(0.1, 60.0), mark);
+            ui.redraw_at(ui.now() + next_second(left.time), time);
+        }
+        Current::Elapsed(elapsed) => {
+            ui.canvas.icon(mark, Icon::Timer, look.icons, look.accent);
+            let next = 1000 - elapsed % 1000;
+            ui.redraw_at(ui.now() + next as f64 / 1000.0 + 0.001, time);
+        }
     }
 }
 
@@ -238,6 +315,27 @@ mod tests {
         assert_eq!(Content::of(&state).files, 1);
         state.settings.shelf.badge = false;
         assert!(Content::of(&state).is_empty());
+    }
+
+    #[test]
+    fn a_countdown_has_its_mark_opposite_to_the_time() {
+        let mut state = state(Some(NOTCH), true);
+        state.media = MediaState::default();
+        let plan = Plan::new(&state.settings.timers);
+        let name = String::new();
+        let add = oriel_core::timers::Command::Add { name, length: 1 };
+        state.timers.obey(add, state.unix, &plan);
+        let content = Content::of(&state);
+        let (left, right) = content.sides(32.0);
+        assert!(left > MARK && right > left);
+        // Beside music, both are at the right.
+        state.media.available = true;
+        state.media.title = "Song".into();
+        state.media.playing = true;
+        let (_, with_music) = Content::of(&state).sides(32.0);
+        assert!(with_music > right + VISUALIZER);
+        state.settings.timers.closed = false;
+        assert_eq!(Content::of(&state).timer, None);
     }
 
     #[test]

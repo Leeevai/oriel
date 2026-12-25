@@ -258,12 +258,12 @@ fn bell(ui: &mut Ui, id: Id, area: Rect) {
 }
 
 /// What is left, in full seconds. It is only zero at the very end.
-fn remaining(left: u64) -> String {
+pub(crate) fn remaining(left: u64) -> String {
     format::duration(left.div_ceil(1000) as f64)
 }
 
 /// How long it takes until [`remaining`] says something else, in seconds.
-fn next_second(left: u64) -> f64 {
+pub(crate) fn next_second(left: u64) -> f64 {
     let part = left % 1000;
     (if part == 0 { 1000 } else { part }) as f64 / 1000.0 + 0.001
 }

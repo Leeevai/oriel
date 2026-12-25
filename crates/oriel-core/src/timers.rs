@@ -226,6 +226,17 @@ pub struct Timers {
     next_id: u64,
 }
 
+/// The timer that matters most right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Current {
+    /// A countdown is over, and nobody has seen to it yet.
+    Over,
+    /// The one that is over first.
+    Left(Left),
+    /// What the stopwatch shows, if nothing counts down.
+    Elapsed(u64),
+}
+
 /// What a timer that runs has left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Left {
@@ -356,6 +367,17 @@ impl Timers {
             length: plan.length(self.rounds.phase),
         });
         countdowns.chain(rounds).min_by_key(|left| left.time)
+    }
+
+    /// The one to show where there is room for only one.
+    pub fn current(&self, now: u64, plan: &Plan) -> Option<Current> {
+        if self.countdowns.iter().any(|countdown| countdown.over) {
+            return Some(Current::Over);
+        }
+        let watch = &self.stopwatch.watch;
+        let elapsed = watch.is_running().then(|| watch.elapsed(now));
+        let left = self.nearest(now, plan).map(Current::Left);
+        left.or(elapsed.map(Current::Elapsed))
     }
 
     /// Whether there is nothing worth keeping.
@@ -624,6 +646,23 @@ mod tests {
         ] {
             assert_eq!(read(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn what_is_over_matters_most() {
+        let (mut timers, id) = with(MINUTE);
+        assert_eq!(Timers::default().current(0, &PLAN), None);
+        timers.obey(Command::ToggleStopwatch, 1000, &PLAN);
+        let left = Left {
+            time: 30_000,
+            length: MINUTE,
+        };
+        assert_eq!(timers.current(31_000, &PLAN), Some(Current::Left(left)));
+        timers.tick(61_000, &PLAN);
+        assert_eq!(timers.current(62_000, &PLAN), Some(Current::Over));
+        timers.obey(Command::Remove(id), 62_000, &PLAN);
+        let elapsed = Some(Current::Elapsed(61_000));
+        assert_eq!(timers.current(62_000, &PLAN), elapsed);
     }
 
     #[test]
