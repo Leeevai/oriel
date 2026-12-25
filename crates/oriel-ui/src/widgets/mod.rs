@@ -3,6 +3,7 @@
 mod buttons;
 mod field;
 mod graph;
+mod menu;
 mod meters;
 mod scroll;
 mod segments;
@@ -12,4 +13,5 @@ mod switch;
 pub use buttons::Tone;
 pub(crate) use field::Editing;
 pub use field::Field;
+pub(crate) use menu::Menu;
 pub(crate) use scroll::Scroll;

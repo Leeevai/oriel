@@ -9,7 +9,7 @@
 use crate::{
     Button, Event, Look, Pointer,
     motion::{FRAME, Tween},
-    widgets::{Editing, Scroll},
+    widgets::{Editing, Menu, Scroll},
 };
 use oriel_draw::{Canvas, Point, Rect, TextStyle};
 use std::{
@@ -67,6 +67,11 @@ pub struct Memory {
     pub(crate) copied: Option<String>,
     /// Whether a field waits for an [`Event::Pasted`].
     pub(crate) wants_paste: bool,
+    pub(crate) menu: Option<Menu>,
+    /// The entry that was picked from a menu, until its widget has seen it.
+    pub(crate) picked: Option<(Id, usize)>,
+    /// Whether another update pass is needed to finish handling an event.
+    pub(crate) again: bool,
 }
 
 /// What the pointer does with a widget.
@@ -99,6 +104,8 @@ pub struct Ui<'a> {
     clip: Rect,
     /// The widget that turned out to be under the pointer in this pass.
     under: Option<(Id, Rect)>,
+    /// Whether something on top of the widgets gets the pointer.
+    pub(crate) covered: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -121,6 +128,7 @@ impl<'a> Ui<'a> {
             _ => {}
         }
         memory.shape = Pointer::Arrow;
+        let covered = memory.menu.is_some();
         Self {
             canvas,
             look,
@@ -130,6 +138,7 @@ impl<'a> Ui<'a> {
             now,
             clip: area,
             under: None,
+            covered,
         }
     }
 
@@ -188,7 +197,7 @@ impl<'a> Ui<'a> {
     pub fn interact(&mut self, id: Id, area: Rect) -> Response {
         let seen = self.clip.intersect(area);
         let pointer = self.memory.pointer;
-        let covered = false;
+        let covered = self.covered;
         if !covered && pointer.is_some_and(|pointer| seen.contains(pointer)) {
             self.under = Some((id, seen));
         }
