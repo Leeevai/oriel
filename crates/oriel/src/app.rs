@@ -1,7 +1,9 @@
 //! The program: the interface, the state it shows, and what it does for it.
 
 use crate::{clips::Store, files::Kept, notes};
+use chrono::NaiveDate;
 use oriel_core::{
+    calendar::{self, Access},
     clipboard::{ClipContent, ClipboardHistory, Push},
     media::{MediaCommand, NowPlaying},
     notes::Notes,
@@ -16,6 +18,7 @@ use oriel_platform::{
 use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
 use std::{
     fs,
+    ops::Range,
     path::PathBuf,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
@@ -37,6 +40,8 @@ const RETRY_DELAY: f64 = 30.0;
 const TIMER_SECONDS: f64 = 8.0;
 /// How long a copy is announced, in seconds.
 const COPIED_SECONDS: f64 = 1.5;
+/// What the calendar of the system is called among all of them.
+const SYSTEM_CALENDAR: &str = "system";
 /// How much of a copy its announcement shows.
 const PREVIEW_CHARS: usize = 40;
 
@@ -51,6 +56,10 @@ struct Watching {
     apps: bool,
     /// The notes are read when their page opens.
     notes: bool,
+    /// Whether the page is open that says what can be done about the calendar.
+    calendar_page: bool,
+    /// The days for which the calendar of the system is read.
+    calendar: Option<Range<NaiveDate>>,
 }
 
 pub struct App {
@@ -87,6 +96,8 @@ pub struct App {
     hidden: bool,
     /// Whether keys are recorded, which must not do anything meanwhile.
     recording: bool,
+    /// Whether the person is asked for their calendar right now.
+    asks_calendar: bool,
 }
 
 impl App {
@@ -127,6 +138,7 @@ impl App {
             fullscreen: false,
             hidden: false,
             recording: false,
+            asks_calendar: false,
         }
     }
 
@@ -232,6 +244,9 @@ impl App {
             clicks: self.shell.is_open(),
             apps: self.shell.is_open() && view == View::Page(Page::Launcher),
             notes: self.shell.is_open() && view == View::Page(Page::Notes),
+            calendar_page: self.shell.is_open() && view == View::Page(Page::Calendar),
+            calendar: (settings.calendar.enabled && settings.calendar.system)
+                .then(|| calendar::known_range(self.state.time.date())),
         };
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
@@ -250,6 +265,15 @@ impl App {
         }
         if wanted.notes && !self.watching.notes {
             notes::find(self.notes_folder.clone(), host.proxy());
+        }
+        if wanted.calendar_page && !self.watching.calendar_page {
+            host.check_calendar();
+        }
+        if wanted.calendar != self.watching.calendar {
+            if wanted.calendar.is_none() {
+                self.state.agenda.remove(SYSTEM_CALENDAR);
+            }
+            host.watch_calendar(wanted.calendar.clone());
         }
         self.watching = wanted;
     }
@@ -349,7 +373,10 @@ impl App {
                     host.picture_of(&path, side.ceil() as usize);
                 }
             }
-            Action::AskCalendar => host.ask_calendar(),
+            Action::AskCalendar => {
+                self.asks_calendar = true;
+                host.ask_calendar();
+            }
             Action::WriteNote { file, text } => {
                 self.state.notes.write(&file, text, self.state.unix);
                 self.notes_save_at.get_or_insert(host.now() + SAVE_DELAY);
@@ -407,6 +434,11 @@ impl App {
                 self.notes_folder = self.folders.notes(&self.state.settings.notes.folder);
                 self.state.notes = Notes::default();
             }
+            // Nobody could be asked before they wanted it.
+            "calendar.system" if self.state.settings.calendar.system => {
+                self.asks_calendar = true;
+                host.ask_calendar();
+            }
             // They are asked for again in the new size.
             "launcher.icons" => self.state.icons.clear(),
             "general.tray_icon" => host.show_tray(self.state.settings.general.tray_icon),
@@ -419,6 +451,20 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Takes in whether the calendar of the system can be read.
+    fn calendar_access(&mut self, host: &dyn Host, access: Access) {
+        self.state.access = access;
+        let answers = std::mem::take(&mut self.asks_calendar);
+        if access != Access::Granted {
+            self.state.agenda.remove(SYSTEM_CALENDAR);
+        } else if answers {
+            self.state.settings.calendar.system = true;
+            self.settings_file.changed(host.now() + SAVE_DELAY);
+            // Whoever watches already has not seen anything yet.
+            self.watching.calendar = None;
         }
     }
 
@@ -816,7 +862,13 @@ impl Handler for App {
             }
             Message::Apps(apps) => self.state.set_apps(apps),
             Message::Notes(found) => self.state.notes.take_in(found),
-            Message::CalendarAccess(_) | Message::Calendar(_) => {}
+            Message::CalendarAccess(access) => self.calendar_access(host, access),
+            Message::Calendar(events) => {
+                // It may have been turned off since.
+                if self.watching.calendar.is_some() {
+                    self.state.agenda.set(SYSTEM_CALENDAR, events);
+                }
+            }
             Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
@@ -879,11 +931,9 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
     use oriel_draw::{Picture, Point, PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
-    use std::ops::Range;
 
     /// A window system that remembers what it was asked.
     #[derive(Default)]
@@ -969,11 +1019,17 @@ mod tests {
             self.asked.push(format!("clipboard {on}"));
         }
 
-        fn check_calendar(&mut self) {}
+        fn check_calendar(&mut self) {
+            self.asked.push("check calendar".into());
+        }
 
-        fn ask_calendar(&mut self) {}
+        fn ask_calendar(&mut self) {
+            self.asked.push("ask calendar".into());
+        }
 
-        fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
+        fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>) {
+            self.asked.push(format!("calendar {}", days.is_some()));
+        }
 
         fn boot_id(&self) -> String {
             "test".into()
@@ -1148,6 +1204,37 @@ mod tests {
         write(&mut app, &mut host, "here");
         app.stop(&mut host);
         assert_eq!(fs::read_to_string(new.join("one.md")).unwrap(), "here");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn the_calendar_is_only_read_once_it_is_wanted() {
+        let (mut app, mut host, folder) = start("calendar");
+        let asks = |host: &Recorder, what: &str| host.asked.iter().any(|asked| asked == what);
+        let view = View::Page(Page::Calendar);
+        app.message(&mut host, Message::Asked(Request::Show(view)));
+        assert!(asks(&host, "check calendar"));
+        app.message(&mut host, Message::CalendarAccess(Access::Granted));
+        assert!(!asks(&host, "ask calendar") && !asks(&host, "calendar true"));
+
+        app.perform(&mut host, Action::AskCalendar);
+        assert!(asks(&host, "ask calendar") && !asks(&host, "calendar true"));
+        app.message(&mut host, Message::CalendarAccess(Access::Granted));
+        assert!(app.state.settings.calendar.system);
+        assert_eq!(host.asked.last().unwrap(), "calendar true");
+        app.message(&mut host, Message::Calendar(Vec::new()));
+        assert!(app.state.agenda.is_known());
+
+        // The person can take it back in the settings of the system, and here.
+        app.message(&mut host, Message::CalendarAccess(Access::Denied));
+        assert!(!app.state.agenda.is_known());
+        app.message(&mut host, Message::Calendar(Vec::new()));
+        app.perform(&mut host, Action::Set("calendar.system", false.into()));
+        app.wake(&mut host);
+        assert_eq!(host.asked.last().unwrap(), "calendar false");
+        assert!(!app.state.agenda.is_known());
+        app.message(&mut host, Message::Calendar(Vec::new()));
+        assert!(!app.state.agenda.is_known(), "it comes too late");
         fs::remove_dir_all(folder).ok();
     }
 
