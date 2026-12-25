@@ -73,8 +73,26 @@ fn run(words: &[String]) -> Result<String, String> {
     }
 }
 
+/// Starts the program once more where it really is, if a link led here. macOS only knows
+/// its bundle then, without which nobody can be asked for their calendar or the camera.
+#[cfg(target_os = "macos")]
+fn leave_link() {
+    use std::{os::unix::process::CommandExt, process};
+    let Ok(program) = oriel_platform::program() else {
+        return;
+    };
+    if env::current_exe().is_ok_and(|here| here != program) {
+        // This only comes back when it did not work.
+        let words = env::args_os().skip(1);
+        let error = process::Command::new(&program).args(words).exec();
+        eprintln!("oriel: cannot start {}: {error}", program.display());
+    }
+}
+
 /// Runs until somebody ends it.
 fn start(folders: Folders, trace: bool) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    leave_link();
     let line = match Line::open(&folders) {
         Ok(line) => Some(line),
         Err(error) if error.kind() == ErrorKind::AddrInUse => {

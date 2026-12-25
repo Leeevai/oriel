@@ -48,8 +48,8 @@ impl Means {
 
 /// The program is next to this one, or in its bundle.
 fn find_program() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let folder = exe.parent()?;
+    let program = oriel_platform::program().ok()?;
+    let folder = program.parent()?;
     let places = [
         folder.join(PROGRAM),
         folder.join("../Helpers").join(PROGRAM),

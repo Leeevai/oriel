@@ -43,7 +43,7 @@ pub use line::{Answer, Line, Said, ask};
 #[cfg(unix)]
 pub use memory::Allocator;
 pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
-pub use paths::Folders;
+pub use paths::{Folders, program};
 pub use zone::offset_at;
 
 use jiff::civil::{Date, Weekday};

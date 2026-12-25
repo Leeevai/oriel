@@ -5,7 +5,7 @@
 //! change, followed by the bytes of the artwork when there is new artwork, and
 //! reads commands from its input.
 
-use crate::{Message, Proxy, covers};
+use crate::{Message, Proxy, covers, paths};
 use oriel_core::media::{MediaCommand, MediaState};
 use oriel_ui::Cover;
 use std::{
@@ -78,8 +78,8 @@ impl Drop for Helper {
 
 /// The library sits next to the program, or in the resources of its bundle.
 fn find_library() -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let folder = exe.parent().ok_or(io::ErrorKind::NotFound)?;
+    let program = paths::program()?;
+    let folder = program.parent().ok_or(io::ErrorKind::NotFound)?;
     let candidates = [
         folder.join(LIBRARY),
         folder.join("../Resources").join(LIBRARY),

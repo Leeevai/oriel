@@ -1,6 +1,20 @@
 //! Where settings and data go on each system.
 
-use std::path::{Path, PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+/// Where this program really is. What comes with it is beside it, and not beside a link
+/// that somebody has made to it.
+pub fn program() -> io::Result<PathBuf> {
+    let path = std::env::current_exe()?;
+    // On Windows, this would only add a mark that some programs cannot read.
+    if cfg!(windows) {
+        return Ok(path);
+    }
+    path.canonicalize()
+}
 
 /// The folders that belong to the program.
 #[derive(Clone, Debug, PartialEq, Eq)]
