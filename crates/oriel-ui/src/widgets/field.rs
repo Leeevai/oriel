@@ -292,14 +292,14 @@ impl Ui<'_> {
     ) -> (Edited, bool) {
         let laid_out = editing.lay_out(self, text, marks, style, Some(area.w));
         let paragraph = &laid_out.paragraph;
+        // The text that was laid out, before anything changes it.
+        let shown = editing.shown(text);
         let before = editing.editor.cursor();
         let (mut edited, boxes) = self.scroll(id, area, paragraph.size().h, |ui, whole| {
             let origin = Point::new(whole.x, whole.y);
             ui.point_at_text(editing, paragraph, text, origin, response);
             let edited = ui.change_text(editing, paragraph, text, Some(marks), area);
             ui.draw_text(editing, &laid_out, origin);
-            // What is being composed is not in the text yet.
-            let shown = editing.shown(text);
             (edited, laid_out.boxes(ui, id, &shown, origin, style.size))
         });
         editing.laid_out = Some(laid_out);
@@ -543,6 +543,7 @@ mod tests {
         let mut text = start.to_owned();
         let field = Field {
             lines,
+            marks: lines,
             ..Field::default()
         };
         bench.click(190.0, 50.0, |ui| ui.field("text", AREA, start, field));
@@ -628,6 +629,10 @@ mod tests {
         assert_eq!(
             after(true, "ab", vec![key(Key::Enter), typed("c")]).0,
             "ab\nc"
+        );
+        assert_eq!(
+            after(true, "- [x] a", vec![key(Key::Enter), typed("b")]).0,
+            "- [x] a\n- [ ] b"
         );
     }
 
