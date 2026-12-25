@@ -225,9 +225,7 @@ fn write(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
             ui.redraw_everything();
         }
         let place = below.cut_right(24.0);
-        let response = ui.icon_button("copy note", place, Icon::Copy, 14.0, false);
-        ui.tip(&response, place, "Copy the text");
-        if response.clicked {
+        if ui.copy_button("copy note", place, 14.0) {
             panel.actions.push(Action::Copy(note.text.clone()));
         }
     }
