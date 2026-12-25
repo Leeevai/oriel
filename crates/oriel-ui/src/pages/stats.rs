@@ -40,7 +40,8 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
     }
     let columns = ((area.w / WIDTH) as usize).clamp(1, 3).min(readings.len());
     let rows = readings.len().div_ceil(columns);
-    let height = ((area.h + GAP) / rows as f32 - GAP).clamp(HEIGHT.0, HEIGHT.1);
+    let least = HEIGHT.0 * ui.look.room;
+    let height = ((area.h + GAP) / rows as f32 - GAP).clamp(least, HEIGHT.1.max(least));
     let all = (height + GAP) * rows as f32 - GAP;
     ui.scroll("stats", area, all, |ui, area| {
         for (row, cards) in readings.chunks(columns).enumerate() {
@@ -81,7 +82,7 @@ fn card(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
 /// Draws the first line of a card, and returns what is left of it.
 fn title(ui: &mut Ui, inside: &mut Rect, icon: Icon, name: &str, color: Color) -> Rect {
     let look = ui.look;
-    let mut line = inside.cut_top(13.0);
+    let mut line = inside.cut_top(13.0 * look.room);
     let mark = line.cut_left(12.0).centered(12.0, 12.0);
     ui.canvas.icon(mark, icon, look.icons, color);
     line.cut_left(5.0);
@@ -128,13 +129,14 @@ fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot) {
         note(ui, rest, &format!("{} running", stats.process_count));
     }
     inside.cut_top(6.0);
-    let shown = ((inside.h + 3.0) / ROW) as usize;
+    let height = ROW * look.room;
+    let shown = ((inside.h + 3.0) / height) as usize;
     let most = stats.top_processes[0].cpu.max(1.0);
     for (index, process) in stats.top_processes.iter().take(shown).enumerate() {
         let id = Id::new(("busy", process.pid));
         let place = index as f32;
         let place = ui.ease_from(id, place, place, 0.3, inside);
-        let row = Rect::new(inside.x, inside.y + ROW * place, inside.w, ROW - 3.0);
+        let row = Rect::new(inside.x, inside.y + height * place, inside.w, height - 3.0);
         ui.exactly(|ui| busy(ui, row, process, most));
     }
 }

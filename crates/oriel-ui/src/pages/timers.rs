@@ -47,7 +47,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     area.cut_top(10.0);
     let mode = panel.local.timers;
     let names = MODES.map(|(_, name)| name);
-    let place = top.cut_left((top.w * 0.54).clamp(238.0, 280.0));
+    let place = top.cut_left((top.w * 0.54).clamp(238.0, 280.0 * ui.look.room));
     if let Some(chosen) = ui.segments("timers", place, &names, mode as usize) {
         panel.local.timers = MODES[chosen].0;
         ui.redraw_everything();

@@ -30,12 +30,12 @@ struct Group<'a> {
 }
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let mut side = area.cut_left(SIDE);
+    let mut side = area.cut_left(SIDE * ui.look.room);
     area.cut_left(12.0);
     search(ui, side.cut_top(27.0), panel);
     side.cut_top(7.0);
     sections(ui, side, panel);
-    let help = area.cut_bottom(HELP);
+    let help = area.cut_bottom(HELP * ui.look.room);
     area.cut_bottom(8.0);
 
     let section = &SECTIONS[panel.local.section.min(SECTIONS.len() - 1)];

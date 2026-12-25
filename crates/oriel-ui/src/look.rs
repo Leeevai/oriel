@@ -27,6 +27,8 @@ pub struct Look {
     pub bad: Color,
     /// Factor for the size of text.
     pub type_scale: f32,
+    /// Factor for the height of things that hold text.
+    pub room: f32,
     pub icons: IconStyle,
     /// Factor for how long movements take. 0 if nothing moves.
     pub pace: f32,
@@ -72,6 +74,7 @@ impl Look {
             warning: Color::rgb(255, 176, 32),
             bad: Color::rgb(255, 69, 58),
             type_scale: appearance.font_size / 100.0,
+            room: room(appearance),
             icons: match appearance.icons {
                 Icons::Filled => IconStyle::Filled,
                 Icons::Outlined => IconStyle::Outlined,
@@ -120,6 +123,11 @@ impl Look {
     pub fn dim(&self, size: f32) -> TextStyle {
         TextStyle::new(size * self.type_scale, self.dim)
     }
+}
+
+/// How much more room larger text needs. Smaller text leaves everything as it is.
+pub(crate) fn room(appearance: &Appearance) -> f32 {
+    1.0 + 0.6 * (appearance.font_size / 100.0 - 1.0).max(0.0)
 }
 
 #[cfg(test)]
@@ -171,6 +179,16 @@ mod tests {
         appearance.accent_from = settings::Accent::Custom;
         let own = Look::new(&appearance, Some(nearly_black), false).accent;
         assert_ne!(own, look.accent);
+    }
+
+    #[test]
+    fn larger_text_gets_more_room() {
+        let mut appearance = Appearance::default();
+        assert_eq!(room(&appearance), 1.0);
+        appearance.font_size = 140.0;
+        assert!(room(&appearance) > 1.2);
+        appearance.font_size = 80.0;
+        assert_eq!(room(&appearance), 1.0, "it would look empty with less text");
     }
 
     #[test]

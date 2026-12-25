@@ -16,7 +16,7 @@ mod themes;
 pub(crate) mod timers;
 mod translate;
 
-use crate::{State, Ui, View, panel::Panel};
+use crate::{State, Ui, View, look, panel::Panel};
 use oriel_core::settings::Page;
 use oriel_draw::{Align, Icon, Rect};
 
@@ -108,7 +108,8 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Translate) => translate::HEIGHT,
         View::Settings => 290.0,
     };
-    (height * state.settings.panel.height / 100.0).round()
+    let room = look::room(&state.settings.appearance);
+    (height * room * state.settings.panel.height / 100.0).round()
 }
 
 pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &mut Panel) {
