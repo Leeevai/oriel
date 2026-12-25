@@ -2,6 +2,7 @@
 
 mod clipboard;
 mod events;
+mod keys;
 mod media;
 mod present;
 mod screens;
@@ -9,7 +10,9 @@ mod share;
 mod tray;
 mod window;
 
-use crate::{Clip, Display, Handler, Host, Message, Preferences, Proxy, Wanted, sampler::Sampler};
+use crate::{
+    Clip, Display, Handler, Host, Message, Preferences, Proxy, Request, Wanted, sampler::Sampler,
+};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -176,6 +179,7 @@ struct MacHost {
     sampler: Option<Sampler>,
     clipboard: Option<clipboard::Watcher>,
     tray: Option<tray::Tray>,
+    shortcuts: Option<keys::Shortcuts>,
 }
 
 impl MacHost {
@@ -203,6 +207,7 @@ impl MacHost {
             sampler: None,
             clipboard: None,
             tray: None,
+            shortcuts: None,
         }
     }
 
@@ -410,6 +415,23 @@ impl Host for MacHost {
             self.tray = Some(tray::Tray::new(self.mtm));
         } else if !on {
             self.tray = None;
+        }
+    }
+
+    fn shortcuts(&mut self, wanted: &[(Request, String)]) {
+        if self.shortcuts.is_none() {
+            match keys::Shortcuts::new(self.proxy.clone()) {
+                Ok(shortcuts) => self.shortcuts = Some(shortcuts),
+                Err(error) => {
+                    eprintln!("oriel: shortcuts are not available: {error}");
+                    return;
+                }
+            }
+        }
+        if let Some(shortcuts) = &mut self.shortcuts {
+            for failure in shortcuts.set(wanted) {
+                eprintln!("oriel: cannot register the shortcut {failure}");
+            }
         }
     }
 }

@@ -3,7 +3,7 @@
 use crate::clips::Store;
 use oriel_core::{
     clipboard::{ClipContent, ClipboardHistory, Push},
-    media::NowPlaying,
+    media::{MediaCommand, NowPlaying},
     settings::{Keep, Metric, Page, Settings},
     stats::{BatteryInfo, BatteryState},
 };
@@ -268,11 +268,35 @@ impl App {
                 self.clips_changed(host);
             }
             "general.tray_icon" => host.show_tray(self.state.settings.general.tray_icon),
+            key if key.starts_with("shortcuts.") => self.register_shortcuts(host),
             _ => {}
         }
     }
 
-    /// Does what the menu bar asks.
+    /// Tells the system which keys open the panel, and the rest.
+    fn register_shortcuts(&mut self, host: &mut dyn Host) {
+        let keys = &self.state.settings.shortcuts;
+        let wanted = [
+            (Request::Toggle, keys.toggle.clone()),
+            (
+                Request::Show(View::Page(Page::Clipboard)),
+                keys.clipboard.clone(),
+            ),
+            (Request::Hide, keys.hide.clone()),
+            (
+                Request::Media(MediaCommand::Toggle),
+                keys.play_pause.clone(),
+            ),
+            (Request::Media(MediaCommand::Next), keys.next.clone()),
+            (
+                Request::Media(MediaCommand::Previous),
+                keys.previous.clone(),
+            ),
+        ];
+        host.shortcuts(&wanted);
+    }
+
+    /// Does what the menu bar or a shortcut asks.
     fn asked(&mut self, host: &mut dyn Host, request: Request) {
         let now = host.now();
         match request {
@@ -504,6 +528,7 @@ impl Handler for App {
         self.state.clips.set_max_entries(limit);
         self.store.tidy(&self.state.clips);
         host.show_tray(self.state.settings.general.tray_icon);
+        self.register_shortcuts(host);
         host.watch_media(self.state.settings.player.enabled, self.trace);
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -708,6 +733,11 @@ mod tests {
         fn show_tray(&mut self, on: bool) {
             self.asked.push(format!("tray {on}"));
         }
+
+        fn shortcuts(&mut self, wanted: &[(Request, String)]) {
+            let set = wanted.iter().filter(|(_, keys)| !keys.is_empty()).count();
+            self.asked.push(format!("{set} shortcuts"));
+        }
     }
 
     /// Something was copied in an application.
@@ -818,6 +848,20 @@ mod tests {
         assert!(!app.shell.is_open());
         app.message(&mut host, Message::Asked(Request::Quit));
         assert!(asks(&host, "quit"));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn shortcuts_are_registered_again_when_they_change() {
+        let (mut app, mut host, folder) = start("shortcuts");
+        assert!(
+            host.asked.contains(&"2 shortcuts".to_string()),
+            "{:?}",
+            host.asked
+        );
+        let keys = serde_json::json!("Cmd+Shift+H");
+        app.perform(&mut host, Action::Set("shortcuts.hide", keys));
+        assert_eq!(host.asked.last().map(String::as_str), Some("3 shortcuts"));
         fs::remove_dir_all(&folder).ok();
     }
 

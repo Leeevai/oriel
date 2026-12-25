@@ -223,6 +223,9 @@ pub trait Host {
     fn tap(&mut self);
     /// Shows an icon in the menu bar or tray, or takes it away.
     fn show_tray(&mut self, on: bool);
+    /// Registers shortcuts that work in every application, in place of the
+    /// earlier ones. Each is a request and keys like `CmdOrCtrl+Shift+Space`.
+    fn shortcuts(&mut self, wanted: &[(Request, String)]);
 }
 
 /// Runs a program until it quits.
