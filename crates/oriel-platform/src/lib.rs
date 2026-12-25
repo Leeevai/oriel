@@ -191,6 +191,8 @@ pub enum Message {
         /// Whether the application marked it as secret.
         concealed: bool,
     },
+    /// Files that were dragged to another program, or sent to somebody.
+    Taken(Vec<String>),
     /// A measurement of the computer.
     Stats(Box<StatsSnapshot>),
     /// The state of the battery, or none without a battery.

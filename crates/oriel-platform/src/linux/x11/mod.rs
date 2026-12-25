@@ -258,7 +258,8 @@ impl Desktop for X11 {
             news.push(News::Frame(ahead));
         }
         if self.drag.as_ref().is_some_and(Drag::is_over) {
-            self.drag = None;
+            let taken = self.drag.take().and_then(Drag::taken);
+            news.extend(taken.map(|files| News::Message(Message::Taken(files))));
         }
         if std::mem::take(&mut self.changed) {
             let screens = Screens::read(&self.link);

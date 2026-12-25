@@ -35,6 +35,8 @@ pub(crate) struct Drag {
     over: Option<Over>,
     /// When the button came up.
     dropped: Option<(Instant, Timestamp)>,
+    /// Whether another program has the files now.
+    taken: bool,
 }
 
 /// A window that files can be dropped on.
@@ -42,6 +44,8 @@ struct Over {
     window: Window,
     /// Who is told, which may be somebody else than the window itself.
     ear: Window,
+    /// The version of drag and drop that it speaks.
+    version: u32,
     takes: bool,
     /// Whether it has not answered yet.
     thinks: bool,
@@ -89,6 +93,7 @@ impl Drag {
             picture: picture(link, paths.len(), scale),
             over: None,
             dropped: None,
+            taken: false,
         })
     }
 
@@ -105,7 +110,7 @@ impl Drag {
         }
         let target = target(link, panel, x, y);
         let same = match (&self.over, &target) {
-            (Some(over), Some((window, _))) => over.window == *window,
+            (Some(over), Some((window, ..))) => over.window == *window,
             (None, None) => true,
             _ => false,
         };
@@ -114,13 +119,14 @@ impl Drag {
             if let Some(over) = self.over.take() {
                 tell(link, over.ear, atoms.XdndLeave, [panel.id, 0, 0, 0, 0]);
             }
-            if let Some((window, ear)) = target {
+            if let Some((window, ear, version)) = target {
                 let mut data = [panel.id, XDND << 24, atoms.URIS, atoms.UTF8_STRING, 0];
                 data[4] = u32::from(AtomEnum::STRING);
                 tell(link, ear, atoms.XdndEnter, data);
                 self.over = Some(Over {
                     window,
                     ear,
+                    version,
                     takes: false,
                     thinks: false,
                     next: None,
@@ -174,7 +180,17 @@ impl Drag {
                 over.follow(link, panel);
             }
         } else if message.type_ == link.atoms.XdndFinished {
+            // Older programs do not say how it went.
+            self.taken = over.version < 5 || data[1] & 1 != 0;
             self.over = None;
+        }
+    }
+
+    /// The files, if another program has them now.
+    pub fn taken(self) -> Option<Vec<String>> {
+        match self.files {
+            Clip::Files(files) if self.taken => Some(files),
+            _ => None,
         }
     }
 
@@ -259,8 +275,9 @@ pub(crate) fn notify(link: &Link, request: &SelectionRequestEvent, property: Ato
         .ok();
 }
 
-/// The window at a place that takes what is dropped on it, and who hears for it.
-fn target(link: &Link, panel: &Panel, x: i32, y: i32) -> Option<(Window, Window)> {
+/// The window at a place that takes what is dropped on it, who hears for it, and
+/// which version of drag and drop it speaks.
+fn target(link: &Link, panel: &Panel, x: i32, y: i32) -> Option<(Window, Window, u32)> {
     let (x, y) = (x as i16, y as i16);
     let mut window = link.root;
     // Windows are in frames, which are in other windows sometimes.
@@ -277,8 +294,8 @@ fn target(link: &Link, panel: &Panel, x: i32, y: i32) -> Option<(Window, Window)
         let ear = link.numbers(window, atoms.XdndProxy, AtomEnum::WINDOW);
         let ear = ear.first().copied().unwrap_or(window);
         let version = link.numbers(ear, atoms.XdndAware, AtomEnum::ATOM);
-        if version.first().is_some_and(|&version| version >= 3) {
-            return Some((window, ear));
+        if let Some(&version) = version.first().filter(|&&version| version >= 3) {
+            return Some((window, ear, version));
         }
     }
     None

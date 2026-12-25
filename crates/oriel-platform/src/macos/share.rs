@@ -1,10 +1,49 @@
 //! Files: opening them, and sending them to people nearby.
 
-use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
-use objc2_app_kit::{
-    NSApplication, NSSharingService, NSSharingServiceNameSendViaAirDrop, NSWorkspace,
+use super::with;
+use crate::Message;
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, ProtocolObject},
 };
-use objc2_foundation::{NSArray, NSFileManager, NSString, NSURL};
+use objc2_app_kit::{
+    NSApplication, NSSharingService, NSSharingServiceDelegate, NSSharingServiceNameSendViaAirDrop,
+    NSWorkspace,
+};
+use objc2_foundation::{NSArray, NSFileManager, NSObject, NSObjectProtocol, NSString, NSURL};
+use std::cell::RefCell;
+
+thread_local! {
+    /// Who waits for the end of the last sharing. The service does not keep it.
+    static SHARING: RefCell<Option<Retained<Sharing>>> = const { RefCell::new(None) };
+}
+
+define_class!(
+    /// Hears that files were sent.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "OrielSharing"]
+    #[ivars = Vec<String>]
+    struct Sharing;
+
+    unsafe impl NSObjectProtocol for Sharing {}
+
+    unsafe impl NSSharingServiceDelegate for Sharing {
+        #[unsafe(method(sharingService:didShareItems:))]
+        fn sent(&self, _service: &NSSharingService, _items: &NSArray) {
+            let files = self.ivars().clone();
+            with(|runtime| runtime.message(Message::Taken(files)));
+        }
+    }
+);
+
+impl Sharing {
+    fn new(mtm: MainThreadMarker, files: Vec<String>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(files);
+        unsafe { msg_send![super(this), init] }
+    }
+}
 
 fn url(path: &str) -> Retained<NSURL> {
     NSURL::fileURLWithPath(&NSString::from_str(path))
@@ -48,6 +87,9 @@ pub(crate) fn airdrop(mtm: MainThreadMarker, paths: &[String]) {
     };
     if unsafe { service.canPerformWithItems(Some(&items)) } {
         NSApplication::sharedApplication(mtm).activate();
+        let sharing = Sharing::new(mtm, paths.to_vec());
+        service.setDelegate(Some(ProtocolObject::from_ref(&*sharing)));
+        SHARING.set(Some(sharing));
         unsafe { service.performWithItems(&items) };
     } else {
         eprintln!("oriel: AirDrop cannot send these files");

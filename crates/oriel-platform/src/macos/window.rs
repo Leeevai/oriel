@@ -1,6 +1,7 @@
 //! The one window: a panel above the menu bar, on every space.
 
 use super::{events, present::Buffers, with};
+use crate::Message;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class,
     msg_send,
@@ -159,6 +160,7 @@ impl Window {
         if items.is_empty() {
             return;
         }
+        *self.view.ivars().dragged.borrow_mut() = paths.to_vec();
         let source: &ProtocolObject<dyn NSDraggingSource> = ProtocolObject::from_ref(&*self.view);
         self.view.beginDraggingSessionWithItems_event_source(
             &NSArray::from_retained_slice(&items),
@@ -221,6 +223,8 @@ struct ViewIvars {
     press: RefCell<Option<Retained<NSEvent>>>,
     /// Whether keys are recorded and not typed with.
     recording: Cell<bool>,
+    /// The files that are on their way to another program.
+    dragged: RefCell<Vec<String>>,
 }
 
 define_class!(
@@ -342,9 +346,13 @@ define_class!(
             &self,
             _session: &NSDraggingSession,
             _at: NSPoint,
-            _operation: NSDragOperation,
+            operation: NSDragOperation,
         ) {
             self.send(oriel_ui::Event::Released(oriel_ui::Button::Primary));
+            let files = self.ivars().dragged.take();
+            if operation != NSDragOperation::None && !files.is_empty() {
+                with(|runtime| runtime.message(Message::Taken(files)));
+            }
         }
     }
 
@@ -373,6 +381,8 @@ define_class!(
 
         #[unsafe(method(performDragOperation:))]
         fn perform_drag(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            // What comes from here did not go anywhere.
+            self.ivars().dragged.take();
             let pasteboard = info.draggingPasteboard();
             match super::clipboard::files(&pasteboard) {
                 Some(paths) => {

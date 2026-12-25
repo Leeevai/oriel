@@ -337,8 +337,9 @@ impl Host for LinuxHost {
     }
 
     fn share(&mut self, paths: &[String]) {
-        if let Err(error) = files::share(paths) {
-            eprintln!("oriel: {error}");
+        match files::share(paths) {
+            Ok(()) => self.proxy.send(Message::Taken(paths.to_vec())),
+            Err(error) => eprintln!("oriel: {error}"),
         }
     }
 

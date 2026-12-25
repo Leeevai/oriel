@@ -62,6 +62,11 @@ impl Shelf {
         Some(self.items.remove(index))
     }
 
+    /// Takes off what is at some paths.
+    pub fn remove_paths(&mut self, paths: &[String]) {
+        self.items.retain(|item| !paths.contains(&item.path));
+    }
+
     pub fn clear(&mut self) -> Vec<ShelfItem> {
         std::mem::take(&mut self.items)
     }

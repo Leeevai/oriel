@@ -2,8 +2,12 @@
 
 use super::{Globals, State, buffers::Buffer};
 use crate::{
-    Clip,
-    linux::{desktop::tell, dragged, formats, mail::doze},
+    Clip, Message,
+    linux::{
+        desktop::{News, tell},
+        dragged, formats,
+        mail::doze,
+    },
 };
 use oriel_draw::Point;
 use oriel_ui::Event;
@@ -285,9 +289,14 @@ impl Dispatch<WlDataSource, ()> for State {
                 let bytes = formats::write(&own.files, &mime_type);
                 write(fd.into(), bytes.unwrap_or_default().into_owned());
             }
-            wl_data_source::Event::Cancelled | wl_data_source::Event::DndFinished => {
+            wl_data_source::Event::DndFinished => {
+                if let Clip::Files(files) = &own.files {
+                    let taken = Message::Taken(files.clone());
+                    state.news.push(News::Message(taken));
+                }
                 state.dragging.own = None;
             }
+            wl_data_source::Event::Cancelled => state.dragging.own = None,
             _ => {}
         }
     }

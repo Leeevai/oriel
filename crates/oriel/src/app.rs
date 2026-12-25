@@ -1145,6 +1145,12 @@ impl Handler for App {
                     self.state.pictures.insert(path, picture);
                 }
             }
+            Message::Taken(files) => {
+                if self.state.settings.shelf.clear_after_use {
+                    self.state.shelf.remove_paths(&files);
+                    self.shelf_changed();
+                }
+            }
             Message::Apps(apps) => self.state.set_apps(apps),
             Message::Notes(found) => self.state.notes.take_in(found),
             Message::CalendarAccess(access) => self.calendar_access(host, access),
@@ -1857,6 +1863,22 @@ mod tests {
         let id = app.state.shelf.items()[0].id;
         app.perform(&mut host, Action::Unshelve(id));
         assert!(app.state.pictures.is_empty());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn files_leave_the_shelf_after_use_if_that_is_wanted() {
+        let (mut app, mut host, folder) = start("taken");
+        app.perform(
+            &mut host,
+            Action::Shelve(vec!["/a".into(), "/b".into(), "/c".into()]),
+        );
+        let taken = || Message::Taken(vec!["/a".into(), "/c".into()]);
+        app.message(&mut host, taken());
+        assert_eq!(app.state.shelf.len(), 3);
+        app.state.settings.shelf.clear_after_use = true;
+        app.message(&mut host, taken());
+        assert_eq!(app.state.shelf.paths(), ["/b"]);
         fs::remove_dir_all(&folder).ok();
     }
 
