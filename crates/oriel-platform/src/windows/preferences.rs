@@ -2,7 +2,7 @@
 
 use super::screens;
 use crate::{Preferences, zone};
-use chrono::Weekday;
+use jiff::civil::Weekday;
 use windows::{
     Win32::{
         Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_SSHORTTIME},
@@ -19,12 +19,12 @@ use windows::{
 
 pub(crate) fn read() -> Preferences {
     // It counts from Monday, which is 0.
-    let first_day = locale(LOCALE_IFIRSTDAYOFWEEK).parse::<u8>().ok();
-    let first_day = first_day.and_then(|day| Weekday::try_from(day).ok());
+    let first_day = locale(LOCALE_IFIRSTDAYOFWEEK).parse().ok();
+    let first_day = first_day.and_then(|day| Weekday::from_monday_zero_offset(day).ok());
     Preferences {
         offset: zone::offset_at(zone::utc()),
         twelve_hours: has_twelve_hours(&locale(LOCALE_SSHORTTIME)),
-        first_day: first_day.unwrap_or(Weekday::Mon),
+        first_day: first_day.unwrap_or(Weekday::Monday),
         reduce_motion: !animates(),
         more_contrast: has_contrast(),
     }

@@ -60,7 +60,7 @@ pub fn length(milliseconds: u64) -> String {
 }
 
 /// Formats a time of day as `15:05`, or as `3:05 PM` with `twelve` hours.
-pub fn clock(hour: u32, minute: u32, twelve: bool) -> String {
+pub fn clock(hour: i8, minute: i8, twelve: bool) -> String {
     if !twelve {
         return format!("{hour}:{minute:02}");
     }

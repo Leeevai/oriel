@@ -2,7 +2,11 @@
 
 use crate::{Message, Proxy, camera::lock, offset_at};
 use block2::RcBlock;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
+use jiff::{
+    SignedDuration, Timestamp, ToSpan,
+    civil::{Date, DateTime},
+    tz::Offset,
+};
 use objc2::{
     msg_send,
     rc::{Retained, autoreleasepool},
@@ -114,7 +118,7 @@ fn request(proxy: Proxy) {
 }
 
 enum Order {
-    Read(Range<NaiveDate>),
+    Read(Range<Date>),
     /// Something is different in the calendar.
     Changed,
     Stop,
@@ -137,7 +141,7 @@ impl Watcher {
     }
 
     /// Reads what happens on these days, now and after every change.
-    pub fn read(&self, days: Range<NaiveDate>) {
+    pub fn read(&self, days: Range<Date>) {
         self.orders.send(Order::Read(days)).ok();
     }
 }
@@ -206,11 +210,12 @@ impl Drop for Listener {
     }
 }
 
-fn read(store: &EKEventStore, days: &Range<NaiveDate>) -> Vec<Event> {
+fn read(store: &EKEventStore, days: &Range<Date>) -> Vec<Event> {
     // By which clock the far ends are meant does not matter.
-    let date = |day: NaiveDate| {
-        let midnight = day.and_time(NaiveTime::MIN).and_utc();
-        NSDate::dateWithTimeIntervalSince1970(midnight.timestamp() as f64)
+    let date = |day: Date| {
+        let midnight = Offset::UTC.to_timestamp(day.at(0, 0, 0, 0));
+        let seconds = midnight.unwrap_or_default().as_second();
+        NSDate::dateWithTimeIntervalSince1970(seconds as f64)
     };
     let (from, to) = (date(days.start), date(days.end));
     let found = unsafe {
@@ -264,21 +269,19 @@ fn is_declined(event: &EKEvent) -> bool {
 }
 
 /// What clocks here show at that moment.
-fn here(date: &NSDate) -> Option<NaiveDateTime> {
+fn here(date: &NSDate) -> Option<DateTime> {
     let seconds = date.timeIntervalSince1970().floor() as i64;
-    let utc = DateTime::from_timestamp(seconds, 0)?.naive_utc();
-    utc.checked_add_signed(TimeDelta::seconds(offset_at(utc).into()))
+    let utc = Offset::UTC.to_datetime(Timestamp::from_second(seconds).ok()?);
+    let ahead = SignedDuration::from_secs(offset_at(utc).into());
+    utc.checked_add(ahead).ok()
 }
 
 /// Whole days from midnight to midnight. The system ends them a second earlier.
-fn whole_days(start: NaiveDateTime, end: NaiveDateTime) -> (NaiveDateTime, NaiveDateTime) {
+fn whole_days(start: DateTime, end: DateTime) -> (DateTime, DateTime) {
     let first = start.date();
-    let last = (end - TimeDelta::seconds(1)).date().max(first);
-    let next = last.succ_opt().unwrap_or(last);
-    (
-        first.and_time(NaiveTime::MIN),
-        next.and_time(NaiveTime::MIN),
-    )
+    let last = end.saturating_sub(1.second()).date().max(first);
+    let next = last.tomorrow().unwrap_or(last);
+    (first.at(0, 0, 0, 0), next.at(0, 0, 0, 0))
 }
 
 fn color(event: &EKEvent) -> Option<[u8; 3]> {
@@ -315,9 +318,8 @@ mod tests {
         assert_eq!(judge(write_only, yes, true), Access::Denied);
     }
 
-    fn time(day: u32, hour: u32, minute: u32, second: u32) -> NaiveDateTime {
-        let day = NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
-        day.and_hms_opt(hour, minute, second).unwrap()
+    fn time(day: i8, hour: i8, minute: i8, second: i8) -> DateTime {
+        Date::constant(2026, 12, day).at(hour, minute, second, 0)
     }
 
     #[test]

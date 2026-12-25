@@ -1,6 +1,6 @@
 //! How times and weeks are written where the person lives.
 
-use chrono::{Datelike, Days, NaiveDate, Weekday};
+use jiff::civil::{Date, Weekday};
 use std::process::Command;
 
 pub(crate) struct Locale {
@@ -28,18 +28,17 @@ impl Locale {
         };
         let time = value("t_fmt").unwrap_or_default();
         // A date that begins a week, and the number of a day counted from it.
-        let start =
-            value("week-1stday").and_then(|day| NaiveDate::parse_from_str(&day, "%Y%m%d").ok());
-        let number = value("first_weekday").and_then(|day| day.parse::<u64>().ok());
+        let start = value("week-1stday").and_then(|day| Date::strptime("%Y%m%d", &day).ok());
+        let number = value("first_weekday").and_then(|day| day.parse::<u8>().ok());
         let first = start.zip(number).and_then(|(start, number)| {
-            let days = Days::new(number.checked_sub(1)?);
-            Some(start.checked_add_days(days)?.weekday())
+            let after = number.checked_sub(1)?;
+            Some(start.weekday() + i32::from(after))
         });
         Self {
             twelve_hours: ["%r", "%I", "%l", "%p"]
                 .iter()
                 .any(|part| time.contains(part)),
-            first_day: first.unwrap_or(Weekday::Mon),
+            first_day: first.unwrap_or(Weekday::Monday),
         }
     }
 }
@@ -53,16 +52,16 @@ mod tests {
         let american = "week-ndays=7\nweek-1stday=19971130\nfirst_weekday=1\nt_fmt=\"%r\"\n";
         let american = Locale::parse(american);
         assert!(american.twelve_hours);
-        assert_eq!(american.first_day, Weekday::Sun);
+        assert_eq!(american.first_day, Weekday::Sunday);
         let german = "week-1stday=19971130\nfirst_weekday=2\nt_fmt=\"%T\"\n";
         let german = Locale::parse(german);
         assert!(!german.twelve_hours);
-        assert_eq!(german.first_day, Weekday::Mon);
+        assert_eq!(german.first_day, Weekday::Monday);
         let egyptian =
             "t_fmt_ampm=\"\"\nt_fmt=\"%I:%M:%S %p\"\nweek-1stday=19971130\nfirst_weekday=7\n";
         let egyptian = Locale::parse(egyptian);
         assert!(egyptian.twelve_hours);
-        assert_eq!(egyptian.first_day, Weekday::Sat);
-        assert_eq!(Locale::parse("").first_day, Weekday::Mon);
+        assert_eq!(egyptian.first_day, Weekday::Saturday);
+        assert_eq!(Locale::parse("").first_day, Weekday::Monday);
     }
 }

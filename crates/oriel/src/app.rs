@@ -8,7 +8,10 @@ use crate::{
     notes,
     translator::{self, Means, Translator},
 };
-use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
+use jiff::{
+    SignedDuration,
+    civil::{Date, DateTime},
+};
 use oriel_core::{
     calendar::{self, Access, Event as Happening},
     clipboard::{ClipContent, ClipboardHistory, Push},
@@ -77,7 +80,7 @@ struct Watching {
     /// Whoever translates gets ready when the page for that opens.
     translate: bool,
     /// The days for which the calendar of the system is read.
-    calendar: Option<Range<NaiveDate>>,
+    calendar: Option<Range<Date>>,
     /// Whether somebody looks into the mirror.
     mirror: bool,
     /// What is needed from the camera while it is on.
@@ -133,9 +136,9 @@ pub struct App {
     /// The calendars that links lead to.
     feeds: Feeds,
     /// When something begins that has to be said before, by the clock here.
-    upcoming: Option<NaiveDateTime>,
+    upcoming: Option<DateTime>,
     /// Everything that begins up to this time was said already.
-    reminded: Option<NaiveDateTime>,
+    reminded: Option<DateTime>,
     /// When something was counted last, or the person was told to.
     counted: f64,
     /// Seconds that clocks here were ahead of UTC when calendars were read.
@@ -1022,11 +1025,12 @@ impl App {
     }
 
     /// When to say that something begins.
-    fn reminder(&self) -> Option<NaiveDateTime> {
+    fn reminder(&self) -> Option<DateTime> {
         let settings = &self.state.settings.calendar;
-        let ahead = TimeDelta::minutes(settings.remind.into());
+        let ahead = SignedDuration::from_mins(settings.remind.into());
         let wanted = settings.enabled && settings.remind > 0 && !self.resting;
-        self.upcoming.filter(|_| wanted).map(|start| start - ahead)
+        let start = self.upcoming.filter(|_| wanted)?;
+        Some(start.saturating_sub(ahead))
     }
 
     /// Says what begins soon.
@@ -1042,7 +1046,8 @@ impl App {
         let Some(start) = self.upcoming else {
             return;
         };
-        let events = self.state.agenda.next(start - TimeDelta::milliseconds(1));
+        let before = start.saturating_sub(SignedDuration::from_millis(1));
+        let events = self.state.agenda.next(before);
         let Some(first) = events.first() else {
             return;
         };
@@ -1050,7 +1055,7 @@ impl App {
             1 => first.title.clone(),
             count => format!("{} and {} more", first.title, count - 1),
         };
-        let left = (start - time).num_seconds().max(0);
+        let left = start.duration_since(time).as_secs().max(0);
         let news = News::Event {
             title,
             minutes: u32::try_from((left + 59) / 60).unwrap_or(0),
@@ -1109,8 +1114,8 @@ impl App {
             self.camera_due,
             self.feeds.due().filter(|_| !self.resting).map(at),
             self.reminder().map(|due| {
-                let left = (due - self.state.time).num_milliseconds().max(0);
-                now + left as f64 / 1000.0
+                let left = due.duration_since(self.state.time);
+                now + left.as_secs_f64().max(0.0)
             }),
         ];
         wakes.into_iter().flatten().min_by(f64::total_cmp)
@@ -1606,7 +1611,7 @@ mod tests {
             self.asked.push("ask calendar".into());
         }
 
-        fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>) {
+        fn watch_calendar(&mut self, days: Option<Range<Date>>) {
             self.asked.push(format!("calendar {}", days.is_some()));
         }
 
@@ -1911,7 +1916,7 @@ mod tests {
         again.start(&mut host);
         assert_eq!(count(&again), 2);
         // The next day has not seen any water yet.
-        let tomorrow = again.state.counting_day() + chrono::Days::new(1);
+        let tomorrow = again.state.counting_day().tomorrow().unwrap();
         assert!(again.state.counters.begin(tomorrow));
         assert_eq!(count(&again), 0);
         fs::remove_dir_all(folder).ok();
@@ -2223,8 +2228,8 @@ mod tests {
         let time = app.state.time;
         let event = |title: &str, minutes: i64| Happening {
             title: title.into(),
-            start: time + TimeDelta::minutes(minutes),
-            end: time + TimeDelta::minutes(minutes + 30),
+            start: time + SignedDuration::from_mins(minutes),
+            end: time + SignedDuration::from_mins(minutes + 30),
             all_day: false,
             place: String::new(),
             link: String::new(),
@@ -2247,7 +2252,8 @@ mod tests {
         }
         let next = app.next_wake(0.0).unwrap();
         assert!(next < 60.0, "the notice goes again");
-        assert_eq!(app.reminder(), Some(time + TimeDelta::minutes(55)));
+        let due = time + SignedDuration::from_mins(55);
+        assert_eq!(app.reminder(), Some(due));
         // Nobody is there to hear it.
         app.message(&mut host, Message::System(SystemEvent::Resting));
         assert_eq!(app.reminder(), None);

@@ -159,9 +159,9 @@ fn move_to_trash(path: &Path, home: &Path, user: u32) -> io::Result<()> {
         .unwrap_or(path);
     let link = formats::uri(&from.to_string_lossy());
     let note = format!(
-        "[Trash Info]\nPath={}\nDeletionDate={}\n",
+        "[Trash Info]\nPath={}\nDeletionDate={:.0}\n",
         link.trim_start_matches("file://"),
-        zone::now().format("%Y-%m-%dT%H:%M:%S"),
+        zone::now(),
     );
     let mut number = 1;
     loop {

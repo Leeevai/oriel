@@ -27,8 +27,8 @@ use crate::{
     sampler::Sampler,
 };
 use block2::RcBlock;
-use chrono::{NaiveDate, Weekday};
 use dispatch2::DispatchQueue;
+use jiff::civil::{Date, Weekday};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -397,7 +397,7 @@ impl Host for MacHost {
         calendar::ask(self.proxy());
     }
 
-    fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>) {
+    fn watch_calendar(&mut self, days: Option<Range<Date>>) {
         let Some(days) = days else {
             self.calendar = None;
             return;
@@ -533,9 +533,9 @@ fn preferences(mtm: MainThreadMarker) -> Preferences {
     let twelve_hours = format.is_some_and(|format| format.to_string().contains('a'));
     // It counts from Sunday, which is 1.
     let first_day = match NSCalendar::currentCalendar().firstWeekday() {
-        1 => Weekday::Sun,
-        7 => Weekday::Sat,
-        _ => Weekday::Mon,
+        1 => Weekday::Sunday,
+        7 => Weekday::Saturday,
+        _ => Weekday::Monday,
     };
     let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
     let _ = mtm;

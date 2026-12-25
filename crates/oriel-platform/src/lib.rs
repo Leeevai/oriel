@@ -41,7 +41,7 @@ pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
 pub use zone::offset_at;
 
-use chrono::{NaiveDate, Weekday};
+use jiff::civil::{Date, Weekday};
 use oriel_core::{
     calendar::{self, Access},
     clipboard::ClipContent,
@@ -86,7 +86,7 @@ impl Default for Preferences {
         Self {
             offset: 0,
             twelve_hours: false,
-            first_day: Weekday::Mon,
+            first_day: Weekday::Monday,
             reduce_motion: false,
             more_contrast: false,
         }
@@ -379,7 +379,7 @@ pub trait Host {
     fn ask_calendar(&mut self);
     /// Reports what the calendar of the system has on these days as
     /// [`Message::Calendar`], now and after every change, or stops doing so.
-    fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>);
+    fn watch_calendar(&mut self, days: Option<Range<Date>>);
     /// Turns a camera on and reports what it sees as [`Message::Camera`], changes what
     /// is needed from it, or turns it off.
     fn watch_camera(&mut self, lens: Option<&Lens>);

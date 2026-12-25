@@ -1,7 +1,6 @@
 //! Small things that people can put on the closed shape: the time, a measurement.
 
 use crate::{Look, State, Ui, header, pages::idle, pages::readings};
-use chrono::{Datelike, Timelike};
 use oriel_core::{
     calendar::{day_name, month_name},
     settings::{Glance, Metric},
@@ -80,7 +79,7 @@ impl Glances {
         let mut items = self.left.iter().chain(&self.right);
         let by_time = |what| matches!(what, Glance::Time | Glance::Date | Glance::Event);
         let left = 60.0 - f64::from(state.time.second());
-        let left = left - f64::from(state.time.nanosecond()) / 1e9;
+        let left = left - f64::from(state.time.subsec_nanosecond()) / 1e9;
         items
             .any(|item| by_time(item.what))
             .then_some(now + left + 0.001)
@@ -110,7 +109,7 @@ fn item(what: Glance, state: &State, look: &Look, fonts: &mut Fonts) -> Option<I
             let next = events.iter().find(|event| event.start > state.time)?;
             let color = next.color.map(|[r, g, b]| Color::rgb(r, g, b));
             let color = color.map_or(look.accent, |color| look.visible(color));
-            let minutes = ((next.start - state.time).num_seconds() + 59) / 60;
+            let minutes = (next.start.duration_since(state.time).as_secs() + 59) / 60;
             let text = if minutes > 60 {
                 state.clock_at(next.start)
             } else {
@@ -177,7 +176,7 @@ fn draw(ui: &mut Ui, mut area: Rect, item: &Item, state: &State, align: Align) {
 mod tests {
     use super::*;
     use crate::Screen;
-    use chrono::NaiveDate;
+    use jiff::civil::date;
     use oriel_core::{
         settings::{Clock, Settings},
         stats::{BatteryInfo, Flow, StatsSnapshot},
@@ -193,8 +192,7 @@ mod tests {
         let mut state = State::new(Settings::default(), screen);
         state.settings.general.clock = Clock::TwentyFour;
         state.settings.panel.closed_left = left.to_vec();
-        let day = NaiveDate::from_ymd_opt(2026, 9, 4).unwrap();
-        state.time = day.and_hms_opt(9, 5, 40).unwrap();
+        state.time = date(2026, 9, 4).at(9, 5, 40, 0);
         state
     }
 

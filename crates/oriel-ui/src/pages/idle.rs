@@ -2,7 +2,7 @@
 
 use super::{calendar, home};
 use crate::{Id, Pointer, State, Ui, View, panel::Panel};
-use chrono::{Datelike, TimeDelta, Timelike};
+use jiff::ToSpan;
 use oriel_core::{
     calendar::{Event, day_name, month_name},
     settings::{Idle, Page},
@@ -63,7 +63,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mu
         entry(ui, rows, event, state, panel);
     }
     // Both the time and what is said about events are right for a minute.
-    let left = 60.0 - f64::from(time.second()) - f64::from(time.nanosecond()) / 1e9;
+    let left = 60.0 - f64::from(time.second()) - f64::from(time.subsec_nanosecond()) / 1e9;
     ui.redraw_at(ui.now() + left + 0.001, area);
 }
 
@@ -73,8 +73,8 @@ pub(crate) fn coming(state: &State) -> Vec<&Event> {
         return Vec::new();
     }
     let (now, today) = (state.time, state.time.date());
-    let soon = now + TimeDelta::days(1);
-    let days = state.agenda.days(today..soon.date() + TimeDelta::days(1));
+    let soon = now.saturating_add(1.day());
+    let days = state.agenda.days(today..today.saturating_add(2.days()));
     let events = days.into_iter().flat_map(|(day, events)| {
         // What takes several days counts on the first one.
         let begins = move |event: &&Event| event.start.date() == day || day == today;
@@ -87,7 +87,7 @@ pub(crate) fn coming(state: &State) -> Vec<&Event> {
 
 /// The one that matters most: what begins within an hour, or else what goes on now.
 fn first<'a>(events: &[&'a Event], state: &State) -> &'a Event {
-    let hour = state.time + TimeDelta::hours(1);
+    let hour = state.time.saturating_add(1.hour());
     let near = |event: &&&Event| event.start > state.time && event.start <= hour;
     events.iter().find(near).unwrap_or(&events[0])
 }
@@ -160,7 +160,10 @@ fn clock_face(ui: &mut Ui, area: Rect, state: &State) {
         let turn = hour as f32 / 12.0;
         line(ui, middle, turn, radius * from, radius * 0.9, width, color);
     }
-    let seconds = state.time.num_seconds_from_midnight();
+    let seconds = state
+        .time
+        .duration_since(state.time.start_of_day())
+        .as_secs();
     let minutes = seconds as f32 / 60.0;
     let hour = (minutes / 720.0).fract();
     let minute = (minutes / 60.0).fract();
@@ -200,7 +203,7 @@ fn line(ui: &mut Ui, middle: Point, turn: f32, from: f32, to: f32, width: f32, c
 mod tests {
     use super::*;
     use crate::{Screen, bench::Bench};
-    use chrono::{NaiveDate, NaiveDateTime};
+    use jiff::civil::date;
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
@@ -214,13 +217,12 @@ mod tests {
             notch: None,
         };
         let mut state = State::new(Settings::default(), screen);
-        let day = NaiveDate::from_ymd_opt(2026, 9, 4).unwrap();
-        let start: NaiveDateTime = day.and_hms_opt(10, 0, 0).unwrap();
+        let start = date(2026, 9, 4).at(10, 0, 0, 0);
         state.time = start;
         let event = Event {
             title: "Lunch".into(),
-            start: start + TimeDelta::hours(hours),
-            end: start + TimeDelta::hours(hours + 1),
+            start: start + hours.hours(),
+            end: start + (hours + 1).hours(),
             all_day: false,
             place: String::new(),
             link: String::new(),
@@ -260,11 +262,11 @@ mod tests {
         let (mut later, _) = before(1);
         let days = later
             .agenda
-            .days(state.time.date()..state.time.date() + TimeDelta::days(1));
+            .days(state.time.date()..state.time.date() + 1.day());
         let next = days[0].1[0].clone();
         state.agenda.set("Other", vec![next.clone()]);
         assert_eq!(first(&coming(&state), &state), &next);
-        later.time += TimeDelta::minutes(-30);
+        later.time -= 30.minutes();
         let events = coming(&later);
         assert_eq!(first(&events, &later), events[0]);
     }

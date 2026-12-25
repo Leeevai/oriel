@@ -1,7 +1,7 @@
 //! Measurements in the form people read them.
 
 use crate::{Id, Look, State, Ui, widgets::Series};
-use chrono::{Datelike, TimeDelta};
+use jiff::SignedDuration;
 use oriel_core::{
     calendar::month_name,
     format,
@@ -252,7 +252,8 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing)),
         Metric::Traffic => format!("↑ {}", format::bytes(stats.traffic.outgoing as u64)),
         Metric::Uptime => {
-            let start = state.time - TimeDelta::seconds(stats.uptime as i64);
+            let uptime = SignedDuration::from_secs(stats.uptime as i64);
+            let start = state.time.saturating_sub(uptime);
             let day = start.date();
             if day == state.time.date() {
                 format!("Since {}", state.clock_at(start))

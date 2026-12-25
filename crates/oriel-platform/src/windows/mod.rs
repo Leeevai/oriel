@@ -34,7 +34,7 @@ use crate::{
     runtime::{self, Runtime},
     sampler::Sampler,
 };
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use oriel_core::media::MediaCommand;
 use oriel_draw::{Point, Rect};
 use oriel_ui::{Button, Event, Keyboard, Modifiers, Pointer};
@@ -534,7 +534,7 @@ impl Host for WinHost {
 
     fn ask_calendar(&mut self) {}
 
-    fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
+    fn watch_calendar(&mut self, _days: Option<Range<Date>>) {}
 
     fn watch_camera(&mut self, lens: Option<&Lens>) {
         let same = |lens| self.camera.as_ref().is_some_and(|on| on.change(lens));

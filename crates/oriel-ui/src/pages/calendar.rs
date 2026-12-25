@@ -4,13 +4,13 @@ use super::settings;
 use crate::{
     Action, Event as Input, Id, Key, Pointer, State, Ui, View, panel::Panel, widgets::Tone,
 };
-use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime, TimeDelta, Timelike};
+use jiff::{ToSpan, civil::Date};
 use oriel_core::calendar::{self, Access, Event, SHOWN_WEEKS};
 use oriel_draw::{Align, Color, Icon, Rect, TextStyle};
 
 pub(crate) const HEIGHT: f32 = 212.0;
 /// How many days the list goes on after the chosen one.
-const AHEAD: u64 = 45;
+const AHEAD: i32 = 45;
 /// How many events are listed at most.
 const MOST: usize = 80;
 /// How long a month takes to slide away, in seconds.
@@ -24,43 +24,34 @@ const PRIVACY: &str = "x-apple.systempreferences:com.apple.preference.security?P
 #[derive(Default)]
 pub(crate) struct Shown {
     /// The first day of the month.
-    month: Option<NaiveDate>,
-    day: Option<NaiveDate>,
+    month: Option<Date>,
+    day: Option<Date>,
     /// Whether what is over today is listed too.
     earlier: bool,
 }
 
 impl Shown {
     /// Chooses a day, and turns to its month.
-    pub fn choose(&mut self, day: NaiveDate, today: NaiveDate) {
+    pub fn choose(&mut self, day: Date, today: Date) {
         self.day = (day != today).then_some(day);
         self.show_month(day, today);
     }
 
-    fn show_month(&mut self, day: NaiveDate, today: NaiveDate) {
-        let month = first_of(day);
-        self.month = (month != first_of(today)).then_some(month);
+    fn show_month(&mut self, day: Date, today: Date) {
+        let month = day.first_of_month();
+        self.month = (month != today.first_of_month()).then_some(month);
     }
 }
 
-fn first_of(day: NaiveDate) -> NaiveDate {
-    day.with_day(1).unwrap_or(day)
-}
-
 /// How many months `day` is after `today`.
-fn months_after(day: NaiveDate, today: NaiveDate) -> i32 {
-    (day.year() - today.year()) * 12 + day.month() as i32 - today.month() as i32
+fn months_after(day: Date, today: Date) -> i32 {
+    let months = |day: Date| i32::from(day.year()) * 12 + i32::from(day.month());
+    months(day) - months(today)
 }
 
 /// The first day of another month, some months later or earlier.
-fn turned(month: NaiveDate, by: i32) -> NaiveDate {
-    let (first, months) = (first_of(month), Months::new(by.unsigned_abs()));
-    let turned = if by < 0 {
-        first.checked_sub_months(months)
-    } else {
-        first.checked_add_months(months)
-    };
-    turned.unwrap_or(first)
+fn turned(month: Date, by: i32) -> Date {
+    month.first_of_month().saturating_add(by.months())
 }
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
@@ -76,35 +67,35 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         connect(ui, area, state, panel);
     }
     // At midnight, it is another day.
-    let passed = f64::from(state.time.num_seconds_from_midnight());
-    ui.redraw_at(ui.now() + 86_400.5 - passed, whole);
+    let passed = state.time.duration_since(state.time.start_of_day());
+    ui.redraw_at(ui.now() + 86_400.5 - passed.as_secs_f64(), whole);
 }
 
-fn press_keys(ui: &mut Ui, shown: &mut Shown, today: NaiveDate) {
+fn press_keys(ui: &mut Ui, shown: &mut Shown, today: Date) {
     let Some(Input::Key { key, held }) = ui.event else {
         return;
     };
     let day = shown.day.unwrap_or(today);
     let to = match key {
         _ if held.shortcut() => return,
-        Key::Left => day.pred_opt(),
-        Key::Right => day.succ_opt(),
-        Key::Up => day.checked_sub_days(Days::new(7)),
-        Key::Down => day.checked_add_days(Days::new(7)),
-        Key::PageUp => day.checked_sub_months(Months::new(1)),
-        Key::PageDown => day.checked_add_months(Months::new(1)),
-        Key::Home => Some(today),
+        Key::Left => day.saturating_sub(1.day()),
+        Key::Right => day.saturating_add(1.day()),
+        Key::Up => day.saturating_sub(1.week()),
+        Key::Down => day.saturating_add(1.week()),
+        Key::PageUp => day.saturating_sub(1.month()),
+        Key::PageDown => day.saturating_add(1.month()),
+        Key::Home => today,
         _ => return,
     };
     ui.event = None;
-    shown.choose(to.unwrap_or(day), today);
+    shown.choose(to, today);
     ui.redraw_everything();
 }
 
 /// The month with its name and the arrows to the next one.
-fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: NaiveDate) {
+fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: Date) {
     let look = ui.look;
-    let first = shown.month.unwrap_or(first_of(today));
+    let first = shown.month.unwrap_or(today.first_of_month());
     let mut top = area.cut_top(24.0);
     let arrows = [
         (Icon::CaretRight, "Next month", 1),
@@ -154,7 +145,7 @@ fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: N
     let mut day = state.week_start();
     for place in names.columns(7, 0.0) {
         ui.text(place, &calendar::day_name(day)[..2], &style);
-        day = day.succ();
+        day = day.next();
     }
 
     // Months slide past each other, however many there are on the way.
@@ -181,14 +172,7 @@ fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: N
 }
 
 /// The days of one month. Only one that is `live` listens to the pointer.
-fn grid(
-    ui: &mut Ui,
-    mut area: Rect,
-    month: NaiveDate,
-    state: &State,
-    shown: &mut Shown,
-    live: bool,
-) {
+fn grid(ui: &mut Ui, mut area: Rect, month: Date, state: &State, shown: &mut Shown, live: bool) {
     let look = ui.look;
     let today = state.time.date();
     let first = calendar::first_shown(month, state.week_start());
@@ -205,13 +189,14 @@ fn grid(
             ..look.text(9.5).digits().align(Align::Center)
         };
         for week in 0..SHOWN_WEEKS {
-            let number = calendar::week_number(first + TimeDelta::days(week as i64 * 7));
+            let start = first.saturating_add((week as i32).weeks());
+            let number = calendar::week_number(start);
             ui.text(row(column, week), &number.to_string(), &style);
         }
     }
     let width = area.w / 7.0;
-    let place = |day: NaiveDate| {
-        let after = (day - first).num_days();
+    let place = |day: Date| {
+        let after = (day - first).get_days();
         let week = usize::try_from(after / 7).ok()?;
         (after >= 0 && week < SHOWN_WEEKS).then(|| Rect {
             x: area.x + width * (after % 7) as f32,
@@ -232,13 +217,13 @@ fn grid(
     }
     // Two digits take 1.25 times the size, and numbers should not touch each other.
     let size = look.text(12.0).size.min((width - 7.0) / 1.25);
-    let last = first + TimeDelta::days(SHOWN_WEEKS as i64 * 7);
+    let last = first.saturating_add((SHOWN_WEEKS as i32).weeks());
     let busy = if ui.is_painting() {
         state.agenda.days(first..last)
     } else {
         Vec::new()
     };
-    for day in first.iter_days().take(SHOWN_WEEKS * 7) {
+    for day in first.series(1.day()).take(SHOWN_WEEKS * 7) {
         let Some(cell) = place(day) else {
             continue;
         };
@@ -318,12 +303,12 @@ fn color_of(ui: &Ui, event: &Event) -> Color {
 
 /// One line of the list.
 enum Line<'a> {
-    Day(NaiveDate),
+    Day(Date),
     /// Nothing happens on the chosen day.
     Nothing,
     /// So many things are over today.
     Earlier(usize),
-    Event(NaiveDate, &'a Event),
+    Event(Date, &'a Event),
 }
 
 impl Line<'_> {
@@ -337,11 +322,11 @@ impl Line<'_> {
 }
 
 /// What happens on the chosen day, and on those after it.
-fn agenda(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel, today: NaiveDate) {
+fn agenda(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel, today: Date) {
     lost(ui, &mut area, state, panel);
     let chosen = panel.local.calendar.day.unwrap_or(today);
-    let end = chosen.checked_add_days(Days::new(AHEAD)).unwrap_or(chosen);
-    let days = state.agenda.days(chosen..end);
+    let days = chosen..chosen.saturating_add(AHEAD.days());
+    let days = state.agenda.days(days);
     let lines = list(&days, chosen, state, panel.local.calendar.earlier);
     let height: f32 = lines.iter().map(Line::height).sum();
     let id = Id::new(("agenda", chosen));
@@ -369,8 +354,8 @@ fn agenda(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel, today: 
 
 /// What the list says, from the chosen day on.
 fn list<'a>(
-    days: &[(NaiveDate, Vec<&'a Event>)],
-    chosen: NaiveDate,
+    days: &[(Date, Vec<&'a Event>)],
+    chosen: Date,
     state: &State,
     earlier: bool,
 ) -> Vec<Line<'a>> {
@@ -402,14 +387,7 @@ fn list<'a>(
     lines
 }
 
-fn draw_line(
-    ui: &mut Ui,
-    place: Rect,
-    line: &Line,
-    state: &State,
-    panel: &mut Panel,
-    today: NaiveDate,
-) {
+fn draw_line(ui: &mut Ui, place: Rect, line: &Line, state: &State, panel: &mut Panel, today: Date) {
     let look = ui.look;
     match line {
         Line::Day(day) => {
@@ -455,7 +433,7 @@ fn draw_line(
 fn draw_event(
     ui: &mut Ui,
     place: Rect,
-    day: NaiveDate,
+    day: Date,
     event: &Event,
     state: &State,
     panel: &mut Panel,
@@ -474,7 +452,7 @@ fn draw_event(
     }
     let mut inside = row.inset_xy(8.0, 0.0);
     let has_link = !event.link.is_empty();
-    let until = (event.start - state.time).num_minutes();
+    let until = event.start.duration_since(state.time).as_mins();
     let is_on = event.start <= state.time && !event.is_over(state.time);
     if event.is_call() && !event.all_day && (is_on || (0..=SOON).contains(&until)) {
         let width = ui.button_width("Join");
@@ -511,7 +489,7 @@ fn draw_event(
         ui.canvas
             .rounded(bar.centered(3.0, bar.h - 12.0), 1.5, color);
         if event.all_day {
-            let last = event.end.date().pred_opt().unwrap_or(day);
+            let last = event.end.date().yesterday().unwrap_or(day);
             if last > day {
                 let today = state.time.date();
                 let text = format!("until {}", calendar::call_day(last, today));
@@ -554,13 +532,13 @@ fn draw_event(
 }
 
 /// When something is on some day, and whether that is now or soon.
-pub(super) fn when(day: NaiveDate, event: &Event, state: &State) -> (String, bool) {
-    let midnight = day.and_time(NaiveTime::MIN);
-    let next = midnight + TimeDelta::days(1);
+pub(super) fn when(day: Date, event: &Event, state: &State) -> (String, bool) {
+    let midnight = day.at(0, 0, 0, 0);
+    let next = midnight.saturating_add(1.day());
     let (start, end) = (state.clock_at(event.start), state.clock_at(event.end));
-    let until = (event.start - state.time).num_seconds();
+    let until = event.start.duration_since(state.time).as_secs();
     if event.start <= state.time && state.time < event.end && midnight <= state.time {
-        let ends_here = event.end <= state.time + TimeDelta::days(1);
+        let ends_here = event.end <= state.time.saturating_add(1.day());
         let text = if ends_here {
             format!("now, until {end}")
         } else {
@@ -667,7 +645,7 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
 mod tests {
     use super::*;
     use crate::{Modifiers, Screen, bench::Bench};
-    use chrono::NaiveDateTime;
+    use jiff::civil::{DateTime, date as day};
     use oriel_core::settings::{Page, SECTIONS, Settings};
     use oriel_draw::Size;
 
@@ -688,16 +666,12 @@ mod tests {
         (state, panel)
     }
 
-    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).unwrap()
-    }
-
     /// A time in that December.
-    fn at(date: u32, hour: u32, minute: u32) -> NaiveDateTime {
-        day(2026, 12, date).and_hms_opt(hour, minute, 0).unwrap()
+    fn at(date: i8, hour: i8, minute: i8) -> DateTime {
+        day(2026, 12, date).at(hour, minute, 0, 0)
     }
 
-    fn event(title: &str, start: NaiveDateTime, end: NaiveDateTime) -> Event {
+    fn event(title: &str, start: DateTime, end: DateTime) -> Event {
         Event {
             title: title.into(),
             start,
@@ -771,7 +745,7 @@ mod tests {
                 draw(ui, AREA, &state, &mut panel);
             });
             assert_eq!(panel.local.calendar.day, chosen);
-            let month = chosen.map(first_of);
+            let month = chosen.map(Date::first_of_month);
             let other = month.filter(|month| *month != day(2026, 12, 1));
             assert_eq!(panel.local.calendar.month, other);
         }
@@ -834,8 +808,8 @@ mod tests {
     }
 
     /// The lines of the list, in words.
-    fn words(state: &State, chosen: NaiveDate, earlier: bool) -> Vec<String> {
-        let days = state.agenda.days(chosen..chosen + Days::new(20));
+    fn words(state: &State, chosen: Date, earlier: bool) -> Vec<String> {
+        let days = state.agenda.days(chosen..chosen + 20.days());
         let today = state.time.date();
         let lines = list(&days, chosen, state, earlier).into_iter();
         let words = lines.map(|line| match line {

@@ -1,7 +1,7 @@
 //! Things that are counted, such as glasses of water, and the days until something.
 
 use crate::calendar::month_name;
-use chrono::{Datelike, Days, NaiveDate};
+use jiff::{Span, civil};
 use serde::{Deserialize, Serialize};
 
 /// The largest number that is counted.
@@ -45,16 +45,16 @@ pub struct Tally {
     pub streak: u32,
     /// The day of the count.
     #[serde(default)]
-    day: NaiveDate,
+    day: civil::Date,
 }
 
 /// A date that is waited for, or that something goes on since.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Date {
-    Once(NaiveDate),
+    Once(civil::Date),
     /// A month and a day of it, in every year.
-    Yearly(u32, u32),
+    Yearly(i8, i8),
 }
 
 impl Tally {
@@ -91,8 +91,8 @@ impl Tally {
     }
 
     /// Begins with 0 if it is another day. Returns whether anything changed.
-    fn begin(&mut self, today: NaiveDate) -> bool {
-        let passed = (today - self.day).num_days();
+    fn begin(&mut self, today: civil::Date) -> bool {
+        let passed = (today - self.day).get_days();
         // On a journey to the west, a day can begin twice.
         if !self.daily || passed == 0 || passed == -1 {
             return false;
@@ -106,14 +106,15 @@ impl Tally {
 
 impl Date {
     /// The day it is about: the next one, for what happens every year.
-    pub fn day(self, today: NaiveDate) -> NaiveDate {
+    pub fn day(self, today: civil::Date) -> civil::Date {
         match self {
             Self::Once(day) => day,
             Self::Yearly(month, day) => {
                 let in_year = |year| {
-                    let exact = NaiveDate::from_ymd_opt(year, month, day);
+                    let exact = civil::Date::new(year, month, day);
                     // Not every year has a 29 February.
-                    exact.or_else(|| NaiveDate::from_ymd_opt(year, month, day.saturating_sub(1)))
+                    let before = |_| civil::Date::new(year, month, day.saturating_sub(1));
+                    exact.or_else(before).ok()
                 };
                 let this = in_year(today.year()).filter(|day| *day >= today);
                 this.or_else(|| in_year(today.year() + 1)).unwrap_or(today)
@@ -122,8 +123,8 @@ impl Date {
     }
 
     /// How many days are left. It is less than 0 for what is over.
-    pub fn days(self, today: NaiveDate) -> i64 {
-        (self.day(today) - today).num_days()
+    pub fn days(self, today: civil::Date) -> i32 {
+        (self.day(today) - today).get_days()
     }
 }
 
@@ -161,7 +162,7 @@ pub struct Counters {
 }
 
 impl Counters {
-    pub fn obey(&mut self, command: Command, today: NaiveDate) {
+    pub fn obey(&mut self, command: Command, today: civil::Date) {
         self.begin(today);
         match command {
             Command::Add { name, what } => {
@@ -209,7 +210,7 @@ impl Counters {
 
     /// Begins with 0 what is counted every day, if it is another one. Returns
     /// whether anything changed.
-    pub fn begin(&mut self, today: NaiveDate) -> bool {
+    pub fn begin(&mut self, today: civil::Date) -> bool {
         let mut changed = false;
         for counter in &mut self.list {
             if let What::Tally(tally) = &mut counter.what {
@@ -248,7 +249,7 @@ impl Counters {
 /// - `Water 2000 ml by 250` goes in steps, `Push-ups` has no goal
 /// - `Trip 14 Feb 2027` is a date, `Birthday 14 Feb` one in every year
 /// - `Exam in 30 days`
-pub fn read(text: &str, today: NaiveDate) -> Option<(String, What)> {
+pub fn read(text: &str, today: civil::Date) -> Option<(String, What)> {
     let words: Vec<&str> = text.split_whitespace().collect();
     if let Some((name, date)) = read_date(&words, today) {
         return Some((name, What::Date(date)));
@@ -338,7 +339,7 @@ fn read_tally(mut words: Vec<&str>) -> Option<(String, Tally)> {
         unit,
         daily: daily || (goal > 0 && !total),
         streak: 0,
-        day: NaiveDate::default(),
+        day: civil::Date::default(),
     };
     (!name.is_empty()).then_some((name, tally))
 }
@@ -369,7 +370,7 @@ fn usual_step(goal: u32, unit: &str) -> u32 {
     steps.find(|step| *step < 10 || step % 5 == 0).unwrap_or(1)
 }
 
-fn read_date(words: &[&str], today: NaiveDate) -> Option<(String, Date)> {
+fn read_date(words: &[&str], today: civil::Date) -> Option<(String, Date)> {
     let (at, count, date) = (0..words.len()).find_map(|at| {
         let (count, date) = date_at(&words[at..], today)?;
         Some((at, count, date))
@@ -386,7 +387,7 @@ fn read_date(words: &[&str], today: NaiveDate) -> Option<(String, Date)> {
 }
 
 /// Reads a date at the start of some words. Returns how many belong to it.
-fn date_at(words: &[&str], today: NaiveDate) -> Option<(usize, Date)> {
+fn date_at(words: &[&str], today: civil::Date) -> Option<(usize, Date)> {
     let word = |at: usize| words.get(at).copied();
     // in 30 days
     if let (Some(first), Some(count), Some(unit)) = (word(0), word(1).and_then(number), word(2))
@@ -397,26 +398,21 @@ fn date_at(words: &[&str], today: NaiveDate) -> Option<(usize, Date)> {
             "week" | "weeks" => 7,
             _ => return None,
         };
-        let day = today.checked_add_days(Days::new(u64::from(count) * days))?;
-        return Some((3, Date::Once(day)));
+        let day = today.checked_add(Span::new().try_days(count * days).ok()?);
+        return Some((3, Date::Once(day.ok()?)));
     }
     // 2027-02-14
     let parts: Vec<&str> = word(0)?.split('-').collect();
     if let [year, month, day] = parts[..]
         && year.len() == 4
     {
-        let date = NaiveDate::from_ymd_opt(year.parse().ok()?, number(month)?, number(day)?)?;
-        return Some((1, Date::Once(date)));
+        return Some((1, whole(part(day)?, part(month)?, Some(year))?));
     }
     // 14.2.2027 and 14.2.
     let parts: Vec<&str> = word(0)?.split('.').collect();
     if let [day, month, year] = parts[..] {
-        let date = whole(
-            number(day)?,
-            number(month)?,
-            (!year.is_empty()).then_some(year),
-        )?;
-        return Some((1, date));
+        let year = (!year.is_empty()).then_some(year);
+        return Some((1, whole(part(day)?, part(month)?, year)?));
     }
     // 14 Feb and Feb 14, both with a year or without one
     let (first, second) = (word(0)?, word(1)?);
@@ -430,41 +426,46 @@ fn date_at(words: &[&str], today: NaiveDate) -> Option<(usize, Date)> {
     Some((if year.is_some() { 3 } else { 2 }, date))
 }
 
-fn whole(day: u32, month: u32, year: Option<&str>) -> Option<Date> {
-    match year {
-        Some(year) => NaiveDate::from_ymd_opt(year.parse().ok()?, month, day).map(Date::Once),
-        // Any day that is there in some year.
-        None => NaiveDate::from_ymd_opt(2028, month, day).map(|_| Date::Yearly(month, day)),
-    }
+fn whole(day: i8, month: i8, year: Option<&str>) -> Option<Date> {
+    // Without a year, it is any day that is there in some year.
+    let known = year.map_or(Some(2028), |year| year.parse().ok())?;
+    let date = civil::Date::new(known, month, day).ok()?;
+    Some(if year.is_some() {
+        Date::Once(date)
+    } else {
+        Date::Yearly(month, day)
+    })
+}
+
+/// A day or a month as a number.
+fn part(word: &str) -> Option<i8> {
+    number(word)?.try_into().ok()
 }
 
 /// A day of a month, such as `14`, `14.`, `14,` or `14th`.
-fn ordinal(word: &str) -> Option<u32> {
+fn ordinal(word: &str) -> Option<i8> {
     let end = word
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(word.len());
     let (digits, rest) = word.split_at(end);
     let rest = rest.trim_end_matches(['.', ',']).to_lowercase();
     let is_day = ["", "st", "nd", "rd", "th"].contains(&rest.as_str());
-    number(digits).filter(|day| is_day && *day <= 31)
+    part(digits).filter(|day| is_day && *day <= 31)
 }
 
 /// The number of a month, by its name or the beginning of it.
-fn month(word: &str) -> Option<u32> {
+fn month(word: &str) -> Option<i8> {
     let word = word.trim_end_matches(['.', ',']).to_lowercase();
-    let is_it = |month: &u32| month_name(*month).to_lowercase().starts_with(&word);
+    let is_it = |month: &i8| month_name(*month).to_lowercase().starts_with(&word);
     (1..=12).find(is_it).filter(|_| word.len() >= 3)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::{ToSpan, civil::date as day};
 
-    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).unwrap()
-    }
-
-    fn today() -> NaiveDate {
+    fn today() -> civil::Date {
         day(2026, 12, 25)
     }
 
@@ -609,8 +610,8 @@ mod tests {
     fn a_day_with_enough_goes_on_with_the_row() {
         let (mut counters, id) = with("Water 2");
         let mut now = today();
-        let mut next = |counters: &mut Counters, days: u64| {
-            now = now + Days::new(days);
+        let mut next = |counters: &mut Counters, days: i32| {
+            now += days.days();
             assert_eq!(counters.begin(now), days > 0);
             assert!(!counters.begin(now), "it is the same day now");
             now
@@ -640,12 +641,9 @@ mod tests {
     fn a_journey_to_the_west_does_not_start_over() {
         let (mut counters, id) = with("Water 8");
         counters.obey(Command::Step { id, back: false }, today());
-        assert!(!counters.begin(today() - Days::new(1)));
+        assert!(!counters.begin(today() - 1.day()));
         assert_eq!(first(&counters).count, 1);
-        assert!(
-            counters.begin(today() - Days::new(400)),
-            "a clock was wrong"
-        );
+        assert!(counters.begin(today() - 400.days()), "a clock was wrong");
     }
 
     #[test]

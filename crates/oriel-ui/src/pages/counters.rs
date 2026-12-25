@@ -6,7 +6,7 @@ use crate::{
     panel::Panel,
     widgets::{Field, Tone},
 };
-use chrono::{Datelike, NaiveDate};
+use jiff::civil::Date;
 use oriel_core::{
     calendar,
     counters::{self, Command, Counter, Tally, What},
@@ -141,7 +141,7 @@ fn entry(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
 }
 
 /// What will happen with what was typed.
-fn promise(what: &What, today: NaiveDate) -> String {
+fn promise(what: &What, today: Date) -> String {
     match what {
         What::Tally(tally) if tally.goal > 0 => format!("Count to {}", tally.goal),
         What::Tally(_) => "Count".into(),
@@ -375,7 +375,7 @@ fn water(ui: &mut Ui, id: Id, area: Rect, share: f32, color: Color) {
 }
 
 /// A day as people write it, in full and as short as it can be.
-fn written(day: NaiveDate, today: NaiveDate) -> [String; 2] {
+fn written(day: Date, today: Date) -> [String; 2] {
     let (weekday, month) = (
         calendar::day_name(day.weekday()),
         calendar::month_name(day.month()),
@@ -489,7 +489,7 @@ fn controls(
 }
 
 /// Writes how many days are left, or have passed.
-fn days(ui: &mut Ui, area: Rect, days: i64, color: Color) {
+fn days(ui: &mut Ui, area: Rect, days: i32, color: Color) {
     let look = ui.look;
     let word = match days {
         0 => "Today",
@@ -612,6 +612,7 @@ fn color(icon: Icon, look: &Look) -> Color {
 mod tests {
     use super::*;
     use crate::{Button, Event, Modifiers, Screen, bench::Bench};
+    use jiff::civil::date as day;
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
@@ -624,9 +625,7 @@ mod tests {
             notch: None,
         };
         let mut state = State::new(Settings::default(), screen);
-        state.time = NaiveDate::from_ymd_opt(2026, 12, 25)
-            .and_then(|day| day.and_hms_opt(12, 0, 0))
-            .unwrap();
+        state.time = day(2026, 12, 25).at(12, 0, 0, 0);
         for text in texts {
             let (name, what) = counters::read(text, state.time.date()).unwrap();
             state
@@ -735,7 +734,6 @@ mod tests {
 
     #[test]
     fn dates_can_be_written_short() {
-        let day = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
         let today = day(2026, 12, 25);
         assert_eq!(
             written(day(2027, 2, 14), today),

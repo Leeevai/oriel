@@ -5,7 +5,7 @@
 //! programs could see it.
 
 use crate::{files, web};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use oriel_core::calendar::{self, Event};
 use oriel_platform::{Folders, Message, Proxy, offset_at};
 use std::{
@@ -101,7 +101,7 @@ impl Feeds {
     }
 
     /// Reads them on another thread, if it is time to.
-    pub fn read(&mut self, unix: u64, days: &Range<NaiveDate>, proxy: Proxy) {
+    pub fn read(&mut self, unix: u64, days: &Range<Date>, proxy: Proxy) {
         if self.due.take_if(|due| *due <= unix).is_none() {
             return;
         }
@@ -195,7 +195,7 @@ fn tidy(folder: &Path, links: &[String]) {
 }
 
 /// What a link said the last time, and when that was.
-fn remember(folder: &Path, link: &str, days: &Range<NaiveDate>) -> Option<(u64, Vec<Event>)> {
+fn remember(folder: &Path, link: &str, days: &Range<Date>) -> Option<(u64, Vec<Event>)> {
     let path = place(folder, link);
     let changed = fs::metadata(&path).ok()?.modified().ok()?;
     let since = changed.duration_since(UNIX_EPOCH).ok()?;
@@ -203,7 +203,7 @@ fn remember(folder: &Path, link: &str, days: &Range<NaiveDate>) -> Option<(u64, 
 }
 
 /// What a link says now.
-fn answer(folder: &Path, link: &str, days: &Range<NaiveDate>) -> Result<Vec<Event>, String> {
+fn answer(folder: &Path, link: &str, days: &Range<Date>) -> Result<Vec<Event>, String> {
     let address = match find(link)? {
         Source::File(path) => return read_file(&path, days),
         Source::Web(address) => address,
@@ -244,7 +244,7 @@ fn find(link: &str) -> Result<Source, String> {
     }
 }
 
-fn read_file(path: &Path, days: &Range<NaiveDate>) -> Result<Vec<Event>, String> {
+fn read_file(path: &Path, days: &Range<Date>) -> Result<Vec<Event>, String> {
     let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
     if size > LARGEST {
         return Err("The calendar is too large".into());
@@ -292,9 +292,9 @@ mod tests {
         folder
     }
 
-    fn days() -> Range<NaiveDate> {
-        let day = |month| NaiveDate::from_ymd_opt(2026, month, 1).unwrap();
-        day(12)..day(12) + chrono::Days::new(31)
+    /// The days of that December.
+    fn days() -> Range<Date> {
+        Date::constant(2026, 12, 1)..Date::constant(2027, 1, 1)
     }
 
     fn file(title: &str) -> String {

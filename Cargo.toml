@@ -19,7 +19,6 @@ rust-version = "1.89"
 
 [workspace.dependencies]
 block2 = "0.6"
-chrono = { version = "0.4", default-features = false }
 cosmic-text = "0.19"
 dispatch2 = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -39,6 +38,7 @@ objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, fea
 libc = "0.2"
 mach2 = "0.7"
 memchr = "2.8"
+jiff = { version = "1.1", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 oriel-core = { path = "crates/oriel-core" }
 oriel-draw = { path = "crates/oriel-draw" }

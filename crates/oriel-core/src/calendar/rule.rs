@@ -1,6 +1,10 @@
 //! Days that come again and again, the way calendar files write them down.
 
-use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
+use super::first_of_week;
+use jiff::{
+    Span, ToSpan,
+    civil::{Date, Weekday},
+};
 use std::iter;
 
 /// How many days, weeks, months or years a rule is followed at most.
@@ -27,7 +31,7 @@ pub(super) struct Rule {
     /// and numbers below that count from the end.
     days: Vec<(i32, Weekday)>,
     month_days: Vec<i32>,
-    months: Vec<u32>,
+    months: Vec<i8>,
     /// Which of the days that are left over count.
     positions: Vec<i32>,
     week_start: Weekday,
@@ -46,7 +50,7 @@ impl Rule {
             month_days: Vec::new(),
             months: Vec::new(),
             positions: Vec::new(),
-            week_start: Weekday::Mon,
+            week_start: Weekday::Monday,
         };
         let mut every = None;
         for part in text.split(';') {
@@ -80,7 +84,7 @@ impl Rule {
     }
 
     /// The days on which it happens. The first is `start`, whatever the rule says.
-    pub fn dates(&self, start: NaiveDate) -> impl Iterator<Item = NaiveDate> + '_ {
+    pub fn dates(&self, start: Date) -> impl Iterator<Item = Date> + '_ {
         let again = (0..MOST)
             .map_while(move |step| self.period(start, step))
             .flatten()
@@ -91,34 +95,34 @@ impl Rule {
     }
 
     /// The days in one day, week, month or year, `step` of them after the first.
-    fn period(&self, start: NaiveDate, step: u32) -> Option<Vec<NaiveDate>> {
+    fn period(&self, start: Date, step: u32) -> Option<Vec<Date>> {
         let step = step.checked_mul(self.interval)?;
+        let after = |date: Date, span: Result<Span, _>| date.checked_add(span.ok()?).ok();
         let mut dates = match self.every {
             Every::Day => {
-                let date = start.checked_add_days(Days::new(step.into()))?;
+                let date = after(start, Span::new().try_days(step))?;
                 let by_day = self.days.iter().any(|(_, day)| *day == date.weekday());
                 let fits = self.days.is_empty() || by_day;
-                let number = date.day() as i32;
+                let number = date.day().into();
                 let fits =
                     fits && (self.month_days.is_empty() || self.month_days.contains(&number));
                 iter::once(date).filter(|_| fits).collect()
             }
             Every::Week => {
-                let first = start.week(self.week_start).first_day();
-                let first = first.checked_add_days(Days::new(u64::from(step) * 7))?;
-                let wanted = |date: &NaiveDate| match self.days.as_slice() {
+                let first = first_of_week(start, self.week_start);
+                let first = after(first, Span::new().try_weeks(step))?;
+                let wanted = |date: &Date| match self.days.as_slice() {
                     [] => date.weekday() == start.weekday(),
                     days => days.iter().any(|(_, day)| *day == date.weekday()),
                 };
-                first.iter_days().take(7).filter(wanted).collect()
+                first.series(1.day()).take(7).filter(wanted).collect()
             }
             Every::Month => {
-                let first = start.with_day(1)?;
-                let first = first.checked_add_months(Months::new(step))?;
+                let first = after(start.first_of_month(), Span::new().try_months(step))?;
                 self.pick(&month(first), start.day())
             }
             Every::Year => {
-                let year = start.year().checked_add(i32::try_from(step).ok()?)?;
+                let year = start.year().checked_add(step.try_into().ok()?)?;
                 self.in_year(year, start)?
             }
         };
@@ -139,24 +143,22 @@ impl Rule {
     }
 
     /// The days in one year, for a rule that goes by years.
-    pub fn in_year(&self, year: i32, start: NaiveDate) -> Option<Vec<NaiveDate>> {
-        let first = NaiveDate::from_ymd_opt(year, 1, 1)?;
+    pub fn in_year(&self, year: i16, start: Date) -> Option<Vec<Date>> {
+        let first = Date::new(year, 1, 1).ok()?;
         if self.months.is_empty() && self.month_days.is_empty() && !self.days.is_empty() {
             // The days of the week are counted in the whole year.
-            let days: Vec<_> = first
-                .iter_days()
-                .take_while(|date| date.year() == year)
-                .collect();
-            return Some(self.pick(&days, start.day()));
+            return Some(self.pick(&days(first, first.days_in_year()), start.day()));
         }
         let own = [start.month()];
-        let all: Vec<u32> = (1..=12).collect();
+        let all: Vec<i8> = (1..=12).collect();
         let months = match (self.months.as_slice(), self.month_days.is_empty()) {
             ([], true) => &own[..],
             ([], false) => &all,
             (months, _) => months,
         };
-        let months = months.iter().filter_map(|number| first.with_month(*number));
+        let months = months
+            .iter()
+            .filter_map(|number| Date::new(year, *number, 1).ok());
         Some(
             months
                 .flat_map(|first| self.pick(&month(first), start.day()))
@@ -166,9 +168,9 @@ impl Rule {
 
     /// Which of the days that follow each other are meant. `own` is the day of the
     /// month on which it began, for rules that say no more.
-    fn pick(&self, days: &[NaiveDate], own: u32) -> Vec<NaiveDate> {
+    fn pick(&self, days: &[Date], own: i8) -> Vec<Date> {
         let count = days.len() as i32;
-        let wanted = |(index, date): &(usize, &NaiveDate)| {
+        let wanted = |(index, date): &(usize, &Date)| {
             let (after, before) = (*index as i32, count - 1 - *index as i32);
             let by_number = |day: &i32| *day == after + 1 || *day == -before - 1;
             let by_day = |(which, day): &(i32, Weekday)| {
@@ -188,10 +190,13 @@ impl Rule {
 }
 
 /// The days of the month that begins with `first`.
-fn month(first: NaiveDate) -> Vec<NaiveDate> {
-    let days = first.iter_days();
-    days.take_while(|date| date.month() == first.month())
-        .collect()
+fn month(first: Date) -> Vec<Date> {
+    days(first, first.days_in_month().into())
+}
+
+/// So many days, from the first one on.
+fn days(first: Date, count: i16) -> Vec<Date> {
+    first.series(1.day()).take(count as usize).collect()
 }
 
 fn list<T>(text: &str, read: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
@@ -202,13 +207,13 @@ fn list<T>(text: &str, read: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
 fn day(text: &str) -> Option<(i32, Weekday)> {
     let (which, name) = text.split_at_checked(text.len().checked_sub(2)?)?;
     let day = match name {
-        "MO" => Weekday::Mon,
-        "TU" => Weekday::Tue,
-        "WE" => Weekday::Wed,
-        "TH" => Weekday::Thu,
-        "FR" => Weekday::Fri,
-        "SA" => Weekday::Sat,
-        "SU" => Weekday::Sun,
+        "MO" => Weekday::Monday,
+        "TU" => Weekday::Tuesday,
+        "WE" => Weekday::Wednesday,
+        "TH" => Weekday::Thursday,
+        "FR" => Weekday::Friday,
+        "SA" => Weekday::Saturday,
+        "SU" => Weekday::Sunday,
         _ => return None,
     };
     let which = if which.is_empty() {
@@ -224,8 +229,8 @@ mod tests {
     use super::*;
 
     /// The first days of a rule that begins on `start`, as month and day.
-    fn first(count: usize, rule: &str, start: (i32, u32, u32)) -> Vec<String> {
-        let start = NaiveDate::from_ymd_opt(start.0, start.1, start.2).unwrap();
+    fn first(count: usize, rule: &str, start: (i16, i8, i8)) -> Vec<String> {
+        let start = Date::new(start.0, start.1, start.2).unwrap();
         let rule = Rule::parse(rule).unwrap();
         let dates = rule.dates(start).take(count);
         dates.map(|date| date.to_string()[2..].to_owned()).collect()
@@ -332,7 +337,7 @@ mod tests {
     #[test]
     fn endless_rules_end_somewhere() {
         let never = Rule::parse("FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30").unwrap();
-        let start = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let start = Date::new(2026, 1, 1).unwrap();
         assert_eq!(never.dates(start).count(), 1);
     }
 }

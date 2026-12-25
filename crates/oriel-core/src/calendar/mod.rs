@@ -7,7 +7,10 @@ mod rule;
 pub use ics::{Offset, read};
 pub use links::link;
 
-use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
+use jiff::{
+    ToSpan,
+    civil::{Date, DateTime, Weekday},
+};
 use std::ops::Range;
 
 /// How many weeks a month is shown with. That is always enough for all of its days.
@@ -32,9 +35,9 @@ pub enum Access {
 pub struct Event {
     pub title: String,
     /// When it begins, on the clock here.
-    pub start: NaiveDateTime,
+    pub start: DateTime,
     /// When it ends. A whole day ends at midnight, when the next begins.
-    pub end: NaiveDateTime,
+    pub end: DateTime,
     pub all_day: bool,
     /// Where it is. It may be empty.
     pub place: String,
@@ -46,8 +49,8 @@ pub struct Event {
 
 impl Event {
     /// Whether some of it is on that day.
-    pub fn is_on(&self, day: NaiveDate) -> bool {
-        let start = day.and_time(NaiveTime::MIN);
+    pub fn is_on(&self, day: Date) -> bool {
+        let start = day.at(0, 0, 0, 0);
         let is_after = self.end > start || self.start >= start;
         is_after && self.start.date() <= day
     }
@@ -57,7 +60,7 @@ impl Event {
         links::call(&self.link).is_some()
     }
 
-    pub fn is_over(&self, now: NaiveDateTime) -> bool {
+    pub fn is_over(&self, now: DateTime) -> bool {
         self.end <= now && self.start < now
     }
 
@@ -99,8 +102,8 @@ impl Agenda {
     }
 
     /// What happens on each day of a range. Days on which nothing does are left out.
-    pub fn days(&self, range: Range<NaiveDate>) -> Vec<(NaiveDate, Vec<&Event>)> {
-        let from = range.start.and_time(NaiveTime::MIN);
+    pub fn days(&self, range: Range<Date>) -> Vec<(Date, Vec<&Event>)> {
+        let from = range.start.at(0, 0, 0, 0);
         let near = self.events().filter(|event| {
             let is_after = event.end > from || event.start >= from;
             is_after && event.start.date() < range.end
@@ -109,7 +112,7 @@ impl Agenda {
         near.sort_by(|a, b| a.order().cmp(&b.order()));
         // The same can be in the calendars of two people.
         near.dedup_by(|a, b| a.order() == b.order());
-        let days = range.start.iter_days();
+        let days = range.start.series(1.day());
         let days = days.take_while(|day| *day < range.end).map(|day| {
             let events = near.iter().filter(|event| event.is_on(day));
             (day, events.copied().collect::<Vec<_>>())
@@ -119,7 +122,7 @@ impl Agenda {
 
     /// The first things that begin after a time, all at the same moment. Whole
     /// days do not count.
-    pub fn next(&self, after: NaiveDateTime) -> Vec<&Event> {
+    pub fn next(&self, after: DateTime) -> Vec<&Event> {
         let is_next = |event: &&Event| !event.all_day && event.start > after;
         let Some(start) = self.events().filter(is_next).map(|event| event.start).min() else {
             return Vec::new();
@@ -134,20 +137,22 @@ impl Agenda {
 
 /// The first day that is shown for the month that `day` is in. It is in the last
 /// month, unless this one begins with a week.
-pub fn first_shown(day: NaiveDate, week_start: Weekday) -> NaiveDate {
-    let first = day.with_day(1).unwrap_or(day);
-    first.week(week_start).first_day()
+pub fn first_shown(day: Date, week_start: Weekday) -> Date {
+    first_of_week(day.first_of_month(), week_start)
+}
+
+/// The first day of the week that `day` is in.
+fn first_of_week(day: Date, week_start: Weekday) -> Date {
+    day.saturating_sub(day.weekday().since(week_start).days())
 }
 
 /// The time that is read from calendars: a while back, and more than a year ahead.
-pub fn known_range(today: NaiveDate) -> Range<NaiveDate> {
-    let start = today.checked_sub_days(Days::new(100)).unwrap_or(today);
-    let end = today.checked_add_days(Days::new(400)).unwrap_or(today);
-    start..end
+pub fn known_range(today: Date) -> Range<Date> {
+    today.saturating_sub(100.days())..today.saturating_add(400.days())
 }
 
 /// The name of a month, from 1 to 12.
-pub fn month_name(month: u32) -> &'static str {
+pub fn month_name(month: i8) -> &'static str {
     const NAMES: [&str; 12] = [
         "January",
         "February",
@@ -167,19 +172,19 @@ pub fn month_name(month: u32) -> &'static str {
 
 pub fn day_name(day: Weekday) -> &'static str {
     match day {
-        Weekday::Mon => "Monday",
-        Weekday::Tue => "Tuesday",
-        Weekday::Wed => "Wednesday",
-        Weekday::Thu => "Thursday",
-        Weekday::Fri => "Friday",
-        Weekday::Sat => "Saturday",
-        Weekday::Sun => "Sunday",
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
     }
 }
 
 /// A day, as people call it: `Today`, `Friday` if it is near, or `4 January`.
-pub fn call_day(day: NaiveDate, today: NaiveDate) -> String {
-    match (day - today).num_days() {
+pub fn call_day(day: Date, today: Date) -> String {
+    match (day - today).get_days() {
         -1 => "Yesterday".into(),
         0 => "Today".into(),
         1 => "Tomorrow".into(),
@@ -189,7 +194,7 @@ pub fn call_day(day: NaiveDate, today: NaiveDate) -> String {
 }
 
 /// A date such as `4 January`, with the year if it is another one.
-pub fn short_date(day: NaiveDate, today: NaiveDate) -> String {
+pub fn short_date(day: Date, today: Date) -> String {
     let (number, month) = (day.day(), month_name(day.month()));
     if day.year() == today.year() {
         format!("{number} {month}")
@@ -199,25 +204,22 @@ pub fn short_date(day: NaiveDate, today: NaiveDate) -> String {
 }
 
 /// How many weeks have begun in the year that most of this week is in.
-pub fn week_number(first: NaiveDate) -> u32 {
+pub fn week_number(first: Date) -> i16 {
     // The fourth day decides, whichever day the week begins with.
-    let middle = first + TimeDelta::days(3);
-    middle.ordinal0() / 7 + 1
+    let middle = first.saturating_add(3.days());
+    (middle.day_of_year() - 1) / 7 + 1
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::date as day;
 
-    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).unwrap()
-    }
-
-    fn event(title: &str, start: NaiveDateTime, minutes: i64) -> Event {
+    fn event(title: &str, start: DateTime, minutes: i64) -> Event {
         Event {
             title: title.into(),
             start,
-            end: start + TimeDelta::minutes(minutes),
+            end: start + minutes.minutes(),
             all_day: false,
             place: String::new(),
             link: String::new(),
@@ -225,8 +227,8 @@ mod tests {
         }
     }
 
-    fn at(date: NaiveDate, hour: u32) -> NaiveDateTime {
-        date.and_hms_opt(hour, 0, 0).unwrap()
+    fn at(date: Date, hour: i8) -> DateTime {
+        date.at(hour, 0, 0, 0)
     }
 
     fn titles<'a>(events: &[&'a Event]) -> Vec<&'a str> {
@@ -266,13 +268,13 @@ mod tests {
         let date = day(2026, 12, 24);
         let midnight = event("Midnight", at(date, 0), 0);
         assert!(midnight.is_on(date));
-        assert!(!midnight.is_on(date.pred_opt().unwrap()));
+        assert!(!midnight.is_on(date.yesterday().unwrap()));
         let evening = event("Evening", at(date, 20), 4 * 60);
         assert!(
-            !evening.is_on(date.succ_opt().unwrap()),
+            !evening.is_on(date.tomorrow().unwrap()),
             "it ends at midnight"
         );
-        assert!(evening.is_over(at(date.succ_opt().unwrap(), 0)));
+        assert!(evening.is_over(at(date.tomorrow().unwrap(), 0)));
         assert!(!midnight.is_over(midnight.start));
     }
 
@@ -296,9 +298,12 @@ mod tests {
     #[test]
     fn months_begin_with_a_whole_week() {
         let date = day(2026, 12, 25);
-        assert_eq!(first_shown(date, Weekday::Mon), day(2026, 11, 30));
-        assert_eq!(first_shown(date, Weekday::Sun), day(2026, 11, 29));
-        assert_eq!(first_shown(day(2027, 2, 3), Weekday::Mon), day(2027, 2, 1));
+        assert_eq!(first_shown(date, Weekday::Monday), day(2026, 11, 30));
+        assert_eq!(first_shown(date, Weekday::Sunday), day(2026, 11, 29));
+        assert_eq!(
+            first_shown(day(2027, 2, 3), Weekday::Monday),
+            day(2027, 2, 1)
+        );
     }
 
     #[test]

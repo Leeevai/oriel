@@ -1,27 +1,31 @@
 //! Reads calendar files, the kind that ends in `.ics`.
 
 use super::{Event, links, rule::Rule};
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
+use jiff::{
+    SignedDuration, ToSpan,
+    civil::{Date, DateTime, Time},
+};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
+    str::FromStr,
 };
 
 /// How far clocks here are ahead of UTC at a time in UTC, in seconds.
-pub type Offset<'a> = &'a dyn Fn(NaiveDateTime) -> i32;
+pub type Offset<'a> = &'a dyn Fn(DateTime) -> i32;
 
 /// Finds what happens in some time, also if it happens again and again.
-pub fn read(text: &str, range: &Range<NaiveDate>, offset: Offset) -> Vec<Event> {
+pub fn read(text: &str, range: &Range<Date>, offset: Offset) -> Vec<Event> {
     let mut file = File::parse(text);
     let entries = std::mem::take(&mut file.entries);
     let here = |when: &When| file.here(when, offset);
     // Single times of something that repeats can be written down on their own.
-    let changed: HashSet<(&str, NaiveDateTime)> = entries
+    let changed: HashSet<(&str, DateTime)> = entries
         .iter()
         .filter_map(|entry| Some((entry.uid.as_str(), here(entry.replaces.as_ref()?))))
         .collect();
-    let from = range.start.and_time(NaiveTime::MIN);
-    let to = range.end.and_time(NaiveTime::MIN);
+    let from = range.start.at(0, 0, 0, 0);
+    let to = range.end.at(0, 0, 0, 0);
     let mut events = Vec::new();
     for entry in &entries {
         let Some(start) = entry.start.as_ref().filter(|_| !entry.cancelled) else {
@@ -30,20 +34,20 @@ pub fn read(text: &str, range: &Range<NaiveDate>, offset: Offset) -> Vec<Event> 
         let all_day = start.zone == Zone::Day;
         let begin = here(start);
         let end = entry.end.as_ref().map(here);
-        let length = end.map(|end| end - begin).or(entry.length);
+        let length = end.map(|end| end.duration_since(begin)).or(entry.length);
         let shortest = if all_day {
-            TimeDelta::days(1)
+            SignedDuration::from_hours(24)
         } else {
-            TimeDelta::zero()
+            SignedDuration::ZERO
         };
         let length = length.unwrap_or(shortest).max(shortest);
-        let except: HashSet<NaiveDateTime> = entry.except.iter().map(here).collect();
-        let is_left_out = |time: NaiveDateTime| {
+        let except: HashSet<DateTime> = entry.except.iter().map(here).collect();
+        let is_left_out = |time: DateTime| {
             let is_changed = || changed.contains(&(entry.uid.as_str(), time));
             except.contains(&time) || entry.replaces.is_none() && is_changed()
         };
-        let mut add = |time: NaiveDateTime| {
-            let end = time.checked_add_signed(length).unwrap_or(time);
+        let mut add = |time: DateTime| {
+            let end = time.saturating_add(length);
             let is_seen = time < to && (end > from || time >= from);
             if is_seen && !is_left_out(time) {
                 events.push(Event {
@@ -66,8 +70,8 @@ pub fn read(text: &str, range: &Range<NaiveDate>, offset: Offset) -> Vec<Event> 
             .until
             .as_deref()
             .and_then(|until| When::read(until, ""));
-        let time_of = |date: NaiveDate| When {
-            time: date.and_time(start.time.time()),
+        let time_of = |date: Date| When {
+            time: date.to_datetime(start.time.time()),
             zone: start.zone.clone(),
         };
         for date in rule.dates(start.time.date()) {
@@ -100,30 +104,30 @@ enum Zone {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct When {
-    time: NaiveDateTime,
+    time: DateTime,
     zone: Zone,
 }
 
 impl When {
     /// Reads `20261225`, `20261225T183000` or `20261225T173000Z`.
     fn read(value: &str, zone: &str) -> Option<Self> {
+        fn number<T: FromStr>(text: &str, range: Range<usize>) -> Option<T> {
+            text.get(range)?.parse().ok()
+        }
         let value = value.trim();
-        let number = |range: Range<usize>| value.get(range)?.parse().ok();
-        let date = NaiveDate::from_ymd_opt(
-            i32::try_from(number(0..4)?).ok()?,
-            number(4..6)?,
-            number(6..8)?,
-        )?;
+        let part = |at: usize| number::<i8>(value, at..at + 2);
+        let date = Date::new(number(value, 0..4)?, part(4)?, part(6)?).ok()?;
         if value.len() == 8 {
             return Some(Self {
-                time: date.and_time(NaiveTime::MIN),
+                time: date.at(0, 0, 0, 0),
                 zone: Zone::Day,
             });
         }
         let is_time = value.as_bytes().get(8) == Some(&b'T');
         // A minute can have a second too many, which clocks here do not know.
-        let second = number(13..15).unwrap_or(0).min(59);
-        let time = date.and_hms_opt(number(9..11)?, number(11..13)?, second)?;
+        let second = part(13).unwrap_or(0).min(59);
+        let time = Time::new(part(9)?, part(11)?, second, 0).ok()?;
+        let time = date.to_datetime(time);
         let zone = match (value.ends_with('Z'), zone) {
             (true, _) => Zone::Utc,
             (false, "") => Zone::Here,
@@ -137,32 +141,31 @@ impl When {
 #[derive(Debug, Default)]
 struct Shift {
     /// The first time it was made, on the clock before it.
-    start: NaiveDateTime,
+    start: DateTime,
     /// How far clocks are ahead of UTC before and after, in seconds.
     from: i32,
     to: i32,
     rule: Option<Rule>,
-    more: Vec<NaiveDateTime>,
+    more: Vec<DateTime>,
 }
 
 impl Shift {
     /// The last time it was made until `time`.
-    fn last(&self, time: NaiveDateTime) -> Option<NaiveDateTime> {
+    fn last(&self, time: DateTime) -> Option<DateTime> {
         let start = self.start.date();
         let in_year = |year| self.rule.as_ref()?.in_year(year, start);
         let until = self.rule.as_ref().and_then(|rule| rule.until.as_deref());
         let until = until.and_then(|until| When::read(until, ""));
-        let year = chrono::Datelike::year(&time);
-        let by_rule = [year - 1, year]
+        let by_rule = [time.year() - 1, time.year()]
             .into_iter()
             .filter_map(in_year)
             .flatten()
-            .map(|date| date.and_time(self.start.time()))
+            .map(|date| date.to_datetime(self.start.time()))
             // The end is in UTC, which is close enough for changes months apart.
             .filter(|at| {
                 until
                     .as_ref()
-                    .is_none_or(|until| *at <= until.time + TimeDelta::days(1))
+                    .is_none_or(|until| *at <= until.time.saturating_add(1.day()))
             });
         let times = by_rule.chain(self.more.iter().copied()).chain([self.start]);
         times.filter(|at| *at <= time && *at >= self.start).max()
@@ -181,7 +184,7 @@ struct Entry {
     call: String,
     start: Option<When>,
     end: Option<When>,
-    length: Option<TimeDelta>,
+    length: Option<SignedDuration>,
     rule: Option<Rule>,
     /// More times at which it happens.
     more: Vec<When>,
@@ -290,7 +293,7 @@ impl File {
     }
 
     /// The time that clocks here show then.
-    fn here(&self, when: &When, offset: Offset) -> NaiveDateTime {
+    fn here(&self, when: &When, offset: Offset) -> DateTime {
         let utc = match &when.zone {
             Zone::Day | Zone::Here => return when.time,
             Zone::Utc => when.time,
@@ -305,17 +308,17 @@ impl File {
                 let Some(ahead) = ahead.or_else(|| Some(first()?.from)) else {
                     return when.time;
                 };
-                when.time - TimeDelta::seconds(ahead.into())
+                when.time.saturating_sub(seconds(ahead))
             }
         };
-        utc + TimeDelta::seconds(offset(utc).into())
+        utc.saturating_add(seconds(offset(utc)))
     }
 }
 
 impl Default for When {
     fn default() -> Self {
         Self {
-            time: NaiveDateTime::default(),
+            time: DateTime::default(),
             zone: Zone::Here,
         }
     }
@@ -396,7 +399,7 @@ fn plain(text: &str) -> String {
 }
 
 /// Reads a length such as `PT1H30M` or `P1D`.
-fn length(text: &str) -> Option<TimeDelta> {
+fn length(text: &str) -> Option<SignedDuration> {
     let text = text.trim();
     let (back, text) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -422,7 +425,12 @@ fn length(text: &str) -> Option<TimeDelta> {
         seconds = seconds.checked_add(number.checked_mul(unit)?)?;
         number = 0;
     }
-    TimeDelta::try_seconds(if back { -seconds } else { seconds })
+    let length = SignedDuration::from_secs(seconds);
+    Some(if back { -length } else { length })
+}
+
+fn seconds(count: i32) -> SignedDuration {
+    SignedDuration::from_secs(count.into())
 }
 
 /// Reads how far clocks are ahead, such as `+0100` or `-053000`, in seconds.
@@ -446,6 +454,7 @@ fn color(text: &str) -> Option<[u8; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::date as day;
 
     const NEW_YORK: &str = "BEGIN:VTIMEZONE\r\nTZID:America/New_York\r\n\
         BEGIN:DAYLIGHT\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\n\
@@ -459,14 +468,11 @@ mod tests {
         let text = format!(
             "BEGIN:VCALENDAR\r\nX-APPLE-CALENDAR-COLOR:#1BADF8FF\r\n{NEW_YORK}{events}END:VCALENDAR\r\n"
         );
-        let day = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
         read(&text, &(day(2026, 10, 1)..day(2027, 4, 1)), &paris)
     }
 
-    fn paris(utc: NaiveDateTime) -> i32 {
-        let winter = NaiveDate::from_ymd_opt(2026, 10, 25).unwrap();
-        let summer = NaiveDate::from_ymd_opt(2027, 3, 28).unwrap();
-        let is_winter = (winter..summer).contains(&utc.date());
+    fn paris(utc: DateTime) -> i32 {
+        let is_winter = (day(2026, 10, 25)..day(2027, 3, 28)).contains(&utc.date());
         if is_winter { 3600 } else { 7200 }
     }
 
@@ -487,8 +493,8 @@ mod tests {
         };
         assert_eq!(dinner.title, "Dinner, with friends");
         assert_eq!(dinner.place, "4 Rue Haute\nParis");
-        assert_eq!(dinner.start.to_string(), "2026-12-25 18:30:00");
-        assert_eq!(dinner.end.to_string(), "2026-12-25 20:00:00");
+        assert_eq!(dinner.start.to_string(), "2026-12-25T18:30:00");
+        assert_eq!(dinner.end.to_string(), "2026-12-25T20:00:00");
         assert_eq!(dinner.color, Some([0x1B, 0xAD, 0xF8]));
         assert!(!dinner.all_day && !dinner.is_call());
     }
@@ -500,8 +506,8 @@ mod tests {
              BEGIN:VEVENT\nDTSTART;VALUE=DATE:20270101\nSUMMARY:New Year\nEND:VEVENT\n",
         );
         assert!(found.iter().all(|event| event.all_day));
-        assert_eq!(found[0].end.to_string(), "2026-12-27 00:00:00");
-        assert_eq!(found[1].end.to_string(), "2027-01-02 00:00:00");
+        assert_eq!(found[0].end.to_string(), "2026-12-27T00:00:00");
+        assert_eq!(found[1].end.to_string(), "2027-01-02T00:00:00");
     }
 
     #[test]
@@ -512,13 +518,13 @@ mod tests {
              RRULE:FREQ=WEEKLY;UNTIL=20261110T140000Z\nEND:VEVENT\n",
         );
         let expected = [
-            "2026-10-20 15:00:00",
-            "2026-10-27 14:00:00",
-            "2026-11-03 15:00:00",
-            "2026-11-10 15:00:00",
+            "2026-10-20T15:00:00",
+            "2026-10-27T14:00:00",
+            "2026-11-03T15:00:00",
+            "2026-11-10T15:00:00",
         ];
         assert_eq!(starts(&found), expected);
-        assert_eq!(found[3].end.to_string(), "2026-11-10 15:45:00");
+        assert_eq!(found[3].end.to_string(), "2026-11-10T15:45:00");
         // A zone that is not described, or none at all, is the one here.
         let found = events(
             "BEGIN:VEVENT\nDTSTART;TZID=\"Mars: north\":20261225T090000\nEND:VEVENT\n\
@@ -526,7 +532,7 @@ mod tests {
         );
         assert_eq!(
             starts(&found),
-            ["2026-12-25 09:00:00", "2026-12-25 10:00:00"]
+            ["2026-12-25T09:00:00", "2026-12-25T10:00:00"]
         );
     }
 
@@ -545,7 +551,7 @@ mod tests {
         assert_eq!(titles, ["Yoga", "Yoga outside"]);
         assert_eq!(
             starts(&found),
-            ["2026-12-01 18:00:00", "2026-12-04 09:00:00"]
+            ["2026-12-01T18:00:00", "2026-12-04T09:00:00"]
         );
     }
 
@@ -558,8 +564,8 @@ mod tests {
              BEGIN:VEVENT\nSUMMARY:Without a time\nEND:VEVENT\n",
         );
         assert_eq!(found.len(), 7, "{found:?}");
-        assert_eq!(found[0].start.to_string(), "2026-10-01 12:00:00");
-        assert_eq!(found[6].start.to_string(), "2026-09-30 12:00:00");
+        assert_eq!(found[0].start.to_string(), "2026-10-01T12:00:00");
+        assert_eq!(found[6].start.to_string(), "2026-09-30T12:00:00");
     }
 
     #[test]
@@ -594,9 +600,9 @@ mod tests {
         ] {
             assert!(events(text).is_empty(), "{text}");
         }
-        assert_eq!(length("P1DT2H3M4S").unwrap().num_seconds(), 93_784);
-        assert_eq!(length("-PT15M").unwrap().num_seconds(), -900);
-        assert_eq!(length("P2W").unwrap().num_days(), 14);
+        assert_eq!(length("P1DT2H3M4S").unwrap().as_secs(), 93_784);
+        assert_eq!(length("-PT15M").unwrap().as_secs(), -900);
+        assert_eq!(length("P2W").unwrap().as_hours(), 14 * 24);
         assert_eq!(distance("-053000"), Some(-19_800));
         assert_eq!(distance("+0100"), Some(3600));
     }

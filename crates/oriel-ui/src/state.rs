@@ -1,7 +1,11 @@
 //! What the interface shows.
 
 use crate::{Screen, Wishes};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Timelike, Weekday};
+use jiff::{
+    SignedDuration, Timestamp,
+    civil::{Date, DateTime, Weekday},
+    tz::Offset,
+};
 use oriel_core::{
     calendar::{Access, Agenda},
     clipboard::ClipboardHistory,
@@ -26,7 +30,7 @@ pub struct State {
     /// The time in milliseconds since 1970.
     pub unix: u64,
     /// The time that clocks show here.
-    pub time: NaiveDateTime,
+    pub time: DateTime,
     /// Whether the system writes times like 3:05 PM.
     pub twelve_hours: bool,
     /// What the system asks of everything on the screen.
@@ -108,7 +112,7 @@ impl State {
             settings,
             screen,
             unix: 0,
-            time: NaiveDateTime::default(),
+            time: DateTime::default(),
             twelve_hours: false,
             wishes: Wishes::default(),
             media: MediaState::default(),
@@ -127,7 +131,7 @@ impl State {
             agenda: Agenda::default(),
             access: Access::default(),
             lost_calendars: Vec::new(),
-            first_day: Weekday::Mon,
+            first_day: Weekday::Monday,
             languages: vec!["en"],
             translation: Translation::default(),
             camera: Camera::default(),
@@ -140,16 +144,16 @@ impl State {
     pub fn week_start(&self) -> Weekday {
         match self.settings.calendar.week_start {
             WeekStart::Auto => self.first_day,
-            WeekStart::Monday => Weekday::Mon,
-            WeekStart::Saturday => Weekday::Sat,
-            WeekStart::Sunday => Weekday::Sun,
+            WeekStart::Monday => Weekday::Monday,
+            WeekStart::Saturday => Weekday::Saturday,
+            WeekStart::Sunday => Weekday::Sunday,
         }
     }
 
     /// The day that counters are at. It may begin some hours after midnight.
-    pub fn counting_day(&self) -> NaiveDate {
-        let hours = self.settings.counters.new_day.into();
-        (self.time - TimeDelta::hours(hours)).date()
+    pub fn counting_day(&self) -> Date {
+        let hours = SignedDuration::from_hours(self.settings.counters.new_day.into());
+        self.time.saturating_sub(hours).date()
     }
 
     /// Takes in which applications are installed.
@@ -170,11 +174,12 @@ impl State {
 
     /// What clocks will show in some milliseconds.
     pub fn clock_in(&self, milliseconds: u64) -> String {
-        self.clock_at(self.time + TimeDelta::milliseconds(milliseconds as i64))
+        let after = SignedDuration::from_millis(milliseconds as i64);
+        self.clock_at(self.time.saturating_add(after))
     }
 
     /// What clocks show at some time here.
-    pub fn clock_at(&self, time: NaiveDateTime) -> String {
+    pub fn clock_at(&self, time: DateTime) -> String {
         let twelve = match self.settings.general.clock {
             Clock::Auto => self.twelve_hours,
             Clock::Twelve => true,
@@ -187,9 +192,8 @@ impl State {
     pub fn set_time(&mut self, unix: u64, offset: i32) {
         self.unix = unix;
         let here = unix as i64 + i64::from(offset) * 1000;
-        self.time = DateTime::from_timestamp_millis(here)
-            .unwrap_or_default()
-            .naive_utc();
+        let here = Timestamp::from_millisecond(here).unwrap_or_default();
+        self.time = Offset::UTC.to_datetime(here);
     }
 }
 
@@ -239,7 +243,7 @@ mod tests {
         };
         let mut state = State::new(Settings::default(), screen);
         state.set_time(1_700_000_000_000, -5 * 3600);
-        assert_eq!(state.time.to_string(), "2023-11-14 17:13:20");
+        assert_eq!(state.time.to_string(), "2023-11-14T17:13:20");
         state.settings.general.clock = Clock::TwentyFour;
         assert_eq!(state.clock(), "17:13");
         assert_eq!(state.clock_in(7 * 3_600_000), "0:13");

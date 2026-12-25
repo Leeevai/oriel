@@ -1,6 +1,6 @@
 //! A computer that does not exist, to have something to show.
 
-use chrono::{NaiveTime, TimeDelta};
+use jiff::SignedDuration;
 use oriel_core::{
     calendar::{Access, Event},
     clipboard::ClipContent,
@@ -112,9 +112,9 @@ pub fn state(settings: Settings, scale: f32) -> State {
         }
     }
     state.access = Access::Unasked;
-    let midnight = state.time.date().and_time(NaiveTime::MIN);
+    let midnight = state.time.start_of_day();
     let events = EVENTS.iter().map(|(day, (from, to), title, place, color)| {
-        let at = |minutes: i64| midnight + TimeDelta::days(*day) + TimeDelta::minutes(minutes);
+        let at = |minutes: i64| midnight + SignedDuration::from_mins(day * DAY + minutes);
         let is_call = place.is_empty() && *title != "Lantern night";
         Event {
             title: (*title).into(),

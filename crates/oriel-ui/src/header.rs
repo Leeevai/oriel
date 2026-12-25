@@ -1,7 +1,6 @@
 //! The row at the top of the open panel.
 
 use crate::{Id, State, Ui, View};
-use chrono::Timelike;
 use oriel_core::stats::{BatteryInfo, BatteryState};
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 

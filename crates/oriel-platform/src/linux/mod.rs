@@ -25,9 +25,9 @@ use crate::{
     clock::Clock, sampler::Sampler, zone,
 };
 use bus::{Bus, Order};
-use chrono::NaiveDate;
 use clipboard::{Clipboard, Keeper};
 use desktop::{Desktop, News};
+use jiff::civil::Date;
 use mail::{Inbox, mailbox};
 use oriel_core::{keys::Chord, launcher::App, media::MediaCommand};
 use oriel_ui::{Keyboard, Pointer};
@@ -306,7 +306,7 @@ impl Host for LinuxHost {
 
     fn ask_calendar(&mut self) {}
 
-    fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
+    fn watch_calendar(&mut self, _days: Option<Range<Date>>) {}
 
     fn watch_camera(&mut self, lens: Option<&Lens>) {
         let same = |lens| self.camera.as_ref().is_some_and(|on| on.change(lens));

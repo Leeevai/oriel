@@ -1,6 +1,6 @@
 //! What clocks here show.
 
-use chrono::NaiveDateTime;
+use jiff::{civil::DateTime, tz::Offset};
 #[cfg(windows)]
 use windows::Win32::{
     Foundation::SYSTEMTIME,
@@ -9,7 +9,7 @@ use windows::Win32::{
 
 /// Seconds that clocks here are ahead of UTC, at a time in UTC. It is not the same
 /// all year in most places.
-pub fn offset_at(utc: NaiveDateTime) -> i32 {
+pub fn offset_at(utc: DateTime) -> i32 {
     #[cfg(unix)]
     let offset = offset(utc);
     #[cfg(windows)]
@@ -19,20 +19,21 @@ pub fn offset_at(utc: NaiveDateTime) -> i32 {
 
 /// The time in UTC now.
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn utc() -> NaiveDateTime {
-    chrono::Utc::now().naive_utc()
+pub(crate) fn utc() -> DateTime {
+    Offset::UTC.to_datetime(jiff::Timestamp::now())
 }
 
 /// What clocks here show now.
 #[cfg(target_os = "linux")]
-pub(crate) fn now() -> NaiveDateTime {
+pub(crate) fn now() -> DateTime {
     let utc = utc();
-    utc + chrono::TimeDelta::seconds(offset_at(utc).into())
+    let ahead = jiff::SignedDuration::from_secs(offset_at(utc).into());
+    utc.saturating_add(ahead)
 }
 
 #[cfg(unix)]
-fn offset(utc: NaiveDateTime) -> Option<i32> {
-    let time: libc::time_t = utc.and_utc().timestamp();
+fn offset(utc: DateTime) -> Option<i32> {
+    let time: libc::time_t = Offset::UTC.to_timestamp(utc).ok()?.as_second();
     // SAFETY: what is written to has numbers and a pointer, which may all be zero. It and
     // the time last longer than the calls.
     unsafe {
@@ -46,8 +47,7 @@ fn offset(utc: NaiveDateTime) -> Option<i32> {
 
 /// How far clocks in a zone are ahead. Without one, it is the zone of this computer.
 #[cfg(windows)]
-fn offset_in(zone: Option<&DYNAMIC_TIME_ZONE_INFORMATION>, utc: NaiveDateTime) -> Option<i32> {
-    use chrono::{Datelike, NaiveDate, Timelike};
+fn offset_in(zone: Option<&DYNAMIC_TIME_ZONE_INFORMATION>, utc: DateTime) -> Option<i32> {
     let time = SYSTEMTIME {
         wYear: utc.year().try_into().ok()?,
         wMonth: utc.month() as u16,
@@ -61,28 +61,29 @@ fn offset_in(zone: Option<&DYNAMIC_TIME_ZONE_INFORMATION>, utc: NaiveDateTime) -
     let zone = zone.map(|zone| &raw const *zone);
     // SAFETY: all of them last longer than the call.
     unsafe { SystemTimeToTzSpecificLocalTimeEx(zone, &raw const time, &raw mut here) }.ok()?;
-    let seconds = |time: SYSTEMTIME| {
-        let [year, month, day] = [time.wYear, time.wMonth, time.wDay].map(u32::from);
-        let [hour, minute, second] = [time.wHour, time.wMinute, time.wSecond].map(u32::from);
-        let date = NaiveDate::from_ymd_opt(year as i32, month, day)?;
-        Some(
-            date.and_hms_opt(hour, minute, second)?
-                .and_utc()
-                .timestamp(),
-        )
+    let read = |time: SYSTEMTIME| {
+        let parts = [
+            time.wMonth,
+            time.wDay,
+            time.wHour,
+            time.wMinute,
+            time.wSecond,
+        ];
+        let [month, day, hour, minute, second] = parts.map(|part| part as i8);
+        DateTime::new(time.wYear as i16, month, day, hour, minute, second, 0).ok()
     };
-    i32::try_from(seconds(here)? - seconds(time)?).ok()
+    let ahead = read(here)?.duration_since(read(time)?);
+    i32::try_from(ahead.as_secs()).ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
+    use jiff::civil::date;
 
     /// The first of a month at noon.
-    fn noon(month: u32) -> NaiveDateTime {
-        let day = NaiveDate::from_ymd_opt(2026, month, 1).unwrap();
-        day.and_hms_opt(12, 0, 0).unwrap()
+    fn noon(month: i8) -> DateTime {
+        date(2026, month, 1).at(12, 0, 0, 0)
     }
 
     #[cfg(unix)]
