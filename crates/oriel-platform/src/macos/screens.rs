@@ -96,6 +96,9 @@ struct Stage {
     screen: CGRect,
     /// How much of its top is beside the camera.
     camera: f64,
+    /// Whether the menu bar and the Dock take nothing of it, so that any window can be as
+    /// large as the screen.
+    bare: bool,
     /// The active application, if it hides the menu bar and the Dock.
     alone: Option<i32>,
 }
@@ -120,8 +123,8 @@ impl Stage {
             let owner = covers(0.0).then(|| application(window.process)).flatten();
             return owner.is_some_and(|app| BACKDROPS.contains(&app.as_str()));
         }
-        // Some applications do without it, and put a window over everything. Many of them
-        // hide the menu bar and the Dock for that. Then it can also be above other windows,
+        // Some applications do without it, and put a window over everything. The active one
+        // hides the menu bar and the Dock for that. Then it can also be above other windows,
         // or leave out what is beside the camera.
         let mine = window.process == std::process::id() as i32;
         let alone = self.alone == Some(window.process);
@@ -131,7 +134,7 @@ impl Stage {
             && if alone {
                 below_the_panel && (covers(0.0) || covers(self.camera))
             } else {
-                window.layer == 0 && covers(0.0)
+                !self.bare && window.layer == 0 && covers(0.0)
             }
     }
 }
@@ -161,6 +164,7 @@ pub(crate) fn fullscreen_on(mtm: MainThreadMarker, index: usize) -> bool {
     let stage = Stage {
         screen,
         camera: on.safeAreaInsets().top,
+        bare: on.visibleFrame() == on.frame(),
         alone: alone(mtm),
     };
     let on_screen = CGWindowListOption::OptionOnScreenOnly;
@@ -188,6 +192,7 @@ mod tests {
         Stage {
             screen: area(0.0, 0.0, 1512.0, 982.0),
             camera: 32.0,
+            bare: false,
             alone,
         }
     }
@@ -240,6 +245,28 @@ mod tests {
         // What others draw over the screen says nothing.
         assert!(!taken(1, 3, stage.screen));
         assert!(!taken(1, 0, below_the_camera));
+    }
+
+    #[test]
+    fn any_window_can_be_as_large_as_a_bare_screen() {
+        let bare = |alone| Stage {
+            bare: true,
+            ..stage(alone)
+        };
+        let window = Seen {
+            layer: 0,
+            process: 7,
+            alpha: 1.0,
+            bounds: bare(None).screen,
+        };
+        assert!(!bare(None).is_taken(&window, |_| None), "only zoomed");
+        assert!(!bare(Some(1)).is_taken(&window, |_| None));
+        assert!(bare(Some(7)).is_taken(&window, |_| None));
+        let backdrop = Seen {
+            layer: -2_147_483_622,
+            ..window
+        };
+        assert!(bare(None).is_taken(&backdrop, |_| Some(BACKDROPS[0].into())));
     }
 
     #[test]

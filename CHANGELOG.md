@@ -24,6 +24,8 @@ Versioning](https://semver.org/).
   charged any more, but plugged in.
 - Oriel says at once that the charger came or went. Before, that could take half a minute.
 - Laptops with two batteries show both as one. Before, only the first one counted.
+- On macOS, a window that is only as large as the screen does not hide the panel any more.
+  With the menu bar and the Dock out of sight, it did.
 
 ## [0.2.2] - 2026-12-25
 
