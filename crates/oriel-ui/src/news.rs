@@ -2,7 +2,7 @@
 
 use crate::{Place, State, Ui, closed, panel::Panel};
 use oriel_core::stats::BatteryState;
-use oriel_draw::{Align, Icon, Rect, Size};
+use oriel_draw::{Align, Color, Icon, Rect, Size};
 
 /// Something worth a short look.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,27 +41,38 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     match news {
         News::Track => {
             let media = &state.media;
-            line(ui, row, Icon::MusicNotes, &media.title, &media.artist);
+            let accent = ui.look.accent;
+            line(
+                ui,
+                row,
+                (Icon::MusicNotes, accent),
+                &media.title,
+                &media.artist,
+            );
         }
         News::Power => {
             let Some(battery) = &state.battery else {
                 return;
             };
+            let look = ui.look;
             let percent = format!("{:.0}%", battery.percent);
-            match battery.state {
-                BatteryState::Charging => {
-                    line(ui, row, Icon::BatteryCharging, "Charging", &percent);
-                }
-                BatteryState::Full => line(ui, row, Icon::BatteryFull, "Charged", &percent),
-                _ => line(ui, row, Icon::BatteryMedium, "On battery", &percent),
-            }
+            let (icon, title) = match battery.state {
+                BatteryState::Charging => ((Icon::BatteryCharging, look.good), "Charging"),
+                BatteryState::Full => ((Icon::BatteryFull, look.good), "Charged"),
+                _ if battery.percent <= 20.0 => ((Icon::BatteryLow, look.bad), "On battery"),
+                _ => ((Icon::BatteryMedium, look.text), "On battery"),
+            };
+            line(ui, row, icon, title, &percent);
         }
-        News::Copied(text) => line(ui, row, Icon::CopySimple, "Copied", text),
+        News::Copied(text) => {
+            let accent = ui.look.accent;
+            line(ui, row, (Icon::CopySimple, accent), "Copied", text);
+        }
     }
 }
 
 /// An icon, something important, and something less important, in the middle.
-fn line(ui: &mut Ui, area: Rect, icon: Icon, title: &str, more: &str) {
+fn line(ui: &mut Ui, area: Rect, (icon, color): (Icon, Color), title: &str, more: &str) {
     let look = ui.look;
     let (bold, dim) = (look.bold(12.5), look.dim(12.5));
     let room = area.w - 24.0;
@@ -76,7 +87,7 @@ fn line(ui: &mut Ui, area: Rect, icon: Icon, title: &str, more: &str) {
         row.cut_left(15.0).centered(15.0, 15.0),
         icon,
         look.icons,
-        look.accent,
+        color,
     );
     row.cut_left(9.0);
     ui.text(row.cut_left(title_width), title, &bold);
