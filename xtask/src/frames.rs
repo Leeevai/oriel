@@ -7,7 +7,6 @@ use crate::sample;
 use oriel_core::{
     clipboard::ClipContent,
     counters::Command,
-    media::MediaState,
     settings::{Page, Settings, Visualizer},
     translate::Question,
 };
@@ -40,6 +39,12 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("close", 0.7, Desk::close),
     movement("open again", 0.7, |desk| desk.show(Page::Home)),
     movement("rest on the home page", 5.0, |_| {}),
+    movement("another track", 0.7, |desk| {
+        desk.change(sample::play_other);
+    }),
+    movement("the first track again", 0.7, |desk| {
+        desk.change(sample::play_first);
+    }),
     movement("turn to the shelf", 0.7, |desk| desk.show(Page::Shelf)),
     movement("turn to the stats", 0.7, |desk| desk.show(Page::Stats)),
     movement("turn to the settings", 0.7, |desk| {
@@ -69,6 +74,13 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("point at the clipboard", 2.0, |desk| desk.pointing = true),
     movement("close again", 0.7, Desk::close),
     movement("closed, music playing", 5.0, |_| {}),
+    movement("another track while closed", 0.7, |desk| {
+        desk.change(sample::play_other);
+    }),
+    movement("the music ends while closed", 0.7, Desk::end_music),
+    movement("music begins while closed", 0.7, |desk| {
+        desk.change(sample::play_first);
+    }),
     movement("tell what was copied", 2.5, |desk| {
         let copied = News::Copied("Meet at the pier at six".into());
         desk.shell.tell(&desk.state, copied, 1.5, desk.now);
@@ -78,11 +90,7 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
         desk.show(Page::Home);
     }),
     movement("rest with waves", 5.0, |_| {}),
-    movement("the music ends", 0.9, |desk| {
-        desk.state.media = MediaState::default();
-        desk.state.cover = None;
-        desk.shell.handle(&desk.state, None, desk.now);
-    }),
+    movement("the music ends", 0.9, Desk::end_music),
     movement("rest without music", 5.0, |_| {}),
 ];
 
@@ -138,6 +146,16 @@ impl Desk {
 
     fn close(&mut self) {
         self.shell.close(&self.state, self.now);
+    }
+
+    /// Changes something as if the computer had said so.
+    fn change(&mut self, change: fn(&mut State)) {
+        change(&mut self.state);
+        self.shell.handle(&self.state, None, self.now);
+    }
+
+    fn end_music(&mut self) {
+        self.change(|state| (state.media, state.cover) = Default::default());
     }
 
     /// Types something to translate, and waits.

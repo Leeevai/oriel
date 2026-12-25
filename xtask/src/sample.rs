@@ -39,20 +39,7 @@ pub fn state(settings: Settings, scale: f32) -> State {
     state.screens = vec!["Built-in Display".into(), "Studio Display".into()];
     // A Tuesday, at 14:32:08.
     state.set_time(1_796_740_328_000, 0);
-    state.media = MediaState {
-        available: true,
-        playing: true,
-        title: "Paper Lanterns".into(),
-        artist: "Low Tide Club".into(),
-        album: "Night Swim".into(),
-        app_name: "Music".into(),
-        duration: Some(223.0),
-        elapsed: Some(97.2),
-        timestamp: Some(state.unix),
-        rate: 1.0,
-        ..MediaState::default()
-    };
-    state.cover = Cover::new(&cover().to_png(), 512).map(Arc::new);
+    play(&mut state, "Paper Lanterns", 223.0, 97.2, cover());
     state.battery = Some(BatteryInfo {
         percent: 73.0,
         state: BatteryState::Discharging,
@@ -319,6 +306,62 @@ fn measurement(step: f64) -> StatsSnapshot {
         uptime: 3 * 86_400 + 5 * 3600,
         process_count: 412,
     }
+}
+
+/// Goes on to another track, with artwork in other colours.
+pub fn play_other(state: &mut State) {
+    play(state, "Long Way Down", 187.0, 0.0, other_cover());
+}
+
+/// Goes back to the track that plays at the beginning.
+pub fn play_first(state: &mut State) {
+    play(state, "Paper Lanterns", 223.0, 0.0, cover());
+}
+
+fn play(state: &mut State, title: &str, duration: f64, elapsed: f64, cover: Pixmap) {
+    state.media = MediaState {
+        available: true,
+        playing: true,
+        title: title.into(),
+        artist: "Low Tide Club".into(),
+        album: "Night Swim".into(),
+        app_name: "Music".into(),
+        duration: Some(duration),
+        elapsed: Some(elapsed),
+        timestamp: Some(state.unix),
+        rate: 1.0,
+        ..MediaState::default()
+    };
+    state.cover = Cover::new(&cover.to_png(), 512).map(Arc::new);
+}
+
+/// Artwork for another one: light that falls into deep water.
+fn other_cover() -> Pixmap {
+    let mut target = Pixmap::new(512, 512);
+    let (area, mut cache) = (target.bounds(), Cache::new());
+    let mut canvas = Canvas::new(&mut target, &mut cache, 1.0, area);
+    let color = |hex| Color::from_hex(hex).unwrap();
+    let whole = Rect::new(0.0, 0.0, 512.0, 512.0);
+    let water = ["#7be0c4", "#1f9e9a", "#0c4a6e", "#071b33"].map(color);
+    canvas.rect(whole, Paint::vertical(whole, &water));
+    for (at, width) in [(90.0, 60.0), (230.0, 96.0), (400.0, 44.0)] {
+        let mut beam = Path::new();
+        beam.move_to(Point::new(at, 0.0))
+            .line_to(Point::new(at + width, 0.0))
+            .line_to(Point::new(at + width * 2.2 - 60.0, 420.0))
+            .line_to(Point::new(at - 90.0, 420.0));
+        beam.close();
+        let light = ["#e8fff2", "#1f9e9a"].map(|hex| color(hex).faded(0.22));
+        canvas.fill_path(&beam, Paint::vertical(whole, &light));
+    }
+    for (x, y, size) in [
+        (150.0, 330.0, 15.0),
+        (300.0, 402.0, 9.0),
+        (356.0, 270.0, 6.0),
+    ] {
+        canvas.circle(Point::new(x, y), size, color("#e8fff2").faded(0.6));
+    }
+    target
 }
 
 /// Artwork for a song that does not exist: lanterns over the sea at night.
