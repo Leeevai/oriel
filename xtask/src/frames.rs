@@ -12,7 +12,7 @@ use oriel_core::{
 };
 use oriel_draw::{Pixmap, Point};
 use oriel_ui::{Button, Event, Modifiers, News, Shell, State, View};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Frames of a fast display in a second.
 const RATE: f64 = 120.0;
@@ -114,6 +114,8 @@ pub(crate) struct Desk {
     pub now: f64,
     pub scrolling: bool,
     pub pointing: bool,
+    /// What Oriel does on another thread, so that no frame waits for it.
+    elsewhere: Duration,
 }
 
 impl Desk {
@@ -133,6 +135,7 @@ impl Desk {
             now: 0.0,
             scrolling: false,
             pointing: false,
+            elsewhere: Duration::ZERO,
         }
     }
 
@@ -150,7 +153,9 @@ impl Desk {
 
     /// Changes something as if the computer had said so.
     fn change(&mut self, change: fn(&mut State)) {
+        let clock = Instant::now();
         change(&mut self.state);
+        self.elsewhere = clock.elapsed();
         self.shell.handle(&self.state, None, self.now);
     }
 
@@ -204,7 +209,8 @@ impl Desk {
         let (mut took, mut all) = (Vec::new(), 0.0);
         let clock = Instant::now();
         start(self);
-        let mut extra = clock.elapsed().as_secs_f64();
+        let elsewhere = std::mem::take(&mut self.elsewhere);
+        let mut extra = (clock.elapsed() - elsewhere).as_secs_f64();
         let steps = (seconds * RATE) as usize;
         for step in 0..steps {
             self.now = began + step as f64 / RATE;
@@ -232,7 +238,7 @@ impl Desk {
             self.shell.paint(&self.state, &mut self.target, self.now);
         }
         took.sort_by(f64::total_cmp);
-        let mean = took.iter().sum::<f64>() / took.len().max(1) as f64;
+        let mean = took.iter().fold(0.0, |sum, one| sum + one) / took.len().max(1) as f64;
         let at = |share: f64| took.get((took.len() as f64 * share) as usize).copied();
         println!(
             "{name:28} {:7} {mean:9.2} {:9.2} {:9.2} {:9.2}",
