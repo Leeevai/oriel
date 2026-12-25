@@ -6,6 +6,7 @@
 
 pub mod clipboard;
 pub mod format;
+pub mod fuzzy;
 pub mod keys;
 pub mod kind;
 pub mod media;
