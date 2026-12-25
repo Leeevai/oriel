@@ -990,7 +990,7 @@ mod tests {
     #[test]
     fn the_words_of_a_list_stay_beside_their_sign() {
         let text = "Before\n\n- [ ] words that need two rows here\r\n1. one\nafter\n- last\n";
-        let signs = [8..14, 42..45, 55..57];
+        let signs = [8..14, 45..48, 58..60];
         assert_eq!(
             signs.clone().map(|sign| &text[sign]),
             ["- [ ] ", "1. ", "- "]
@@ -1004,16 +1004,10 @@ mod tests {
         assert_eq!(words.len(), 2, "{rows:?}");
         let second = words[1].0;
         assert_eq!(&text[second - 1..second], " ");
-        // Everything is found again, also at the left of the second row.
-        let ends = text.char_indices().filter(|(at, letter)| {
-            let hidden = matches!(letter, '\r' | '\n') && text[..*at].ends_with('\r');
-            !hidden && !signs.iter().any(|sign| sign.end == *at)
-        });
-        for (offset, _) in ends.chain([(text.len(), ' ')]) {
-            if offset + 1 == second {
-                // The space at the end of a row belongs to both.
-                continue;
-            }
+        // Every place is found again, but for the one between the two characters that
+        // end a line.
+        let places = text.char_indices().map(|(at, _)| at).chain([text.len()]);
+        for offset in places.filter(|at| !text[..*at].ends_with('\r')) {
             let cursor = paragraph.cursor(offset);
             let point = Point::new(cursor.x + 0.1, cursor.center().y);
             assert_eq!(paragraph.offset_at(point), offset, "{cursor:?}");
