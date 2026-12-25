@@ -8,7 +8,10 @@
 
 #![warn(missing_docs)]
 
+mod paths;
+
 pub use oriel_ui::{Event, Pointer, Screen};
+pub use paths::Folders;
 
 use oriel_draw::{Pixmap, PxRect, Rect};
 

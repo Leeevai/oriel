@@ -1,0 +1,86 @@
+//! Where settings and data go on each system.
+
+use std::path::{Path, PathBuf};
+
+/// The folders that belong to the program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folders {
+    /// Settings, which people may edit.
+    pub settings: PathBuf,
+    /// What the program keeps for itself.
+    pub data: PathBuf,
+    /// What can be lost without harm.
+    pub cache: PathBuf,
+}
+
+impl Folders {
+    /// The folders on this system.
+    pub fn find() -> Self {
+        let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let home = var("HOME").or_else(|| var("USERPROFILE"));
+        let under = |name: &str, fallback: &[&str]| {
+            var(name).unwrap_or_else(|| {
+                let mut path = home.clone().unwrap_or_else(|| PathBuf::from("."));
+                path.extend(fallback);
+                path
+            })
+        };
+        if cfg!(target_os = "macos") {
+            let support = under("", &["Library", "Application Support"]).join("Oriel");
+            Self {
+                settings: support.clone(),
+                data: support,
+                cache: under("", &["Library", "Caches"]).join("Oriel"),
+            }
+        } else if cfg!(windows) {
+            Self {
+                settings: under("APPDATA", &["AppData", "Roaming"]).join("Oriel"),
+                data: under("LOCALAPPDATA", &["AppData", "Local"]).join("Oriel"),
+                cache: under("LOCALAPPDATA", &["AppData", "Local"]).join("Oriel/cache"),
+            }
+        } else {
+            Self {
+                settings: under("XDG_CONFIG_HOME", &[".config"]).join("oriel"),
+                data: under("XDG_DATA_HOME", &[".local", "share"]).join("oriel"),
+                cache: under("XDG_CACHE_HOME", &[".cache"]).join("oriel"),
+            }
+        }
+    }
+
+    /// Folders under one root, for tests and for trying things out.
+    pub fn under(root: &Path) -> Self {
+        Self {
+            settings: root.join("settings"),
+            data: root.join("data"),
+            cache: root.join("cache"),
+        }
+    }
+
+    /// The settings file.
+    pub fn settings_file(&self) -> PathBuf {
+        self.settings.join("settings.json")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_are_named_after_the_program() {
+        let folders = Folders::find();
+        for folder in [&folders.settings, &folders.data, &folders.cache] {
+            let name = folder.to_string_lossy().to_lowercase();
+            assert!(name.contains("oriel"), "{name}");
+        }
+    }
+
+    #[test]
+    fn test_folders_stay_under_their_root() {
+        let folders = Folders::under(Path::new("/tmp/x"));
+        assert_eq!(
+            folders.settings_file(),
+            Path::new("/tmp/x/settings/settings.json")
+        );
+    }
+}
