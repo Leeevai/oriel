@@ -250,7 +250,7 @@ impl Listener {
         let (mut started, mut song) = (None, false);
         for said in iter::once(first).chain(heard.try_iter()) {
             match said {
-                Said::Players => self.find(),
+                Said::Players => started = self.find().or(started),
                 Said::Song(number) => song |= self.shown == Some(number),
                 Said::Playback(number) => {
                     let player = self.players.iter_mut().find(|one| one.number == number);
@@ -270,12 +270,12 @@ impl Listener {
         true
     }
 
-    /// Finds the players that there are now.
-    fn find(&mut self) {
-        let Ok(sessions) = self.manager.GetSessions() else {
-            return;
-        };
+    /// Finds the players that there are now. Returns the number of a new one that
+    /// plays already, as browsers do.
+    fn find(&mut self) -> Option<u32> {
+        let sessions = self.manager.GetSessions().ok()?;
         let mut before = std::mem::take(&mut self.players);
+        let mut started = None;
         for session in sessions {
             let known = before.iter().position(|player| player.session == session);
             if let Some(place) = known {
@@ -284,7 +284,13 @@ impl Listener {
             }
             self.count += 1;
             match Player::new(session, self.count, &self.say) {
-                Ok(player) => self.players.push(player),
+                Ok(player) => {
+                    let is_new = before.iter().all(|one| one.id != player.id);
+                    if is_new && player.playing {
+                        started = Some(player.number);
+                    }
+                    self.players.push(player);
+                }
                 Err(error) => eprintln!("oriel: cannot hear a player: {}", error.message()),
             }
         }
@@ -297,6 +303,7 @@ impl Listener {
             let names: Vec<_> = self.players.iter().map(|player| &player.id).collect();
             eprintln!("oriel: the players are {names:?}");
         }
+        started
     }
 
     /// Looks at what the player says now, and passes on what is new. With `song`,
