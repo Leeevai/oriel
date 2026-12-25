@@ -33,7 +33,7 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
         let seen = 1.0 - open * (1.0 - appearance.opacity / 100.0);
         ui.canvas.see_through(shape, seen);
     }
-    let border = open * appearance.border / 100.0;
+    let border = open * look.edge;
     if border > 0.0 {
         ui.canvas.outline(shape, 1.0, look.text.faded(border * 0.8));
     }
@@ -183,7 +183,7 @@ mod tests {
     /// Draws the open panel and returns the colour at a place.
     fn at(state: &State, x: usize, y: usize) -> u32 {
         let mut bench = Bench::new(200, 140);
-        bench.look = crate::Look::new(&state.settings.appearance, None, false);
+        bench.look = crate::Look::new(&state.settings.appearance, None, state.wishes);
         let shape = Shape::Rounded(BODY, 0.0.into());
         bench.paint(|ui| draw(ui, shape, BODY, 1.0, state));
         bench.target.row(y)[x]

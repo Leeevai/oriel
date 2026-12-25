@@ -1,6 +1,6 @@
 //! Small previews of the themes, to choose one with a click.
 
-use crate::{Action, Id, Look, State, Ui, backdrop, panel::Panel};
+use crate::{Action, Id, Look, State, Ui, Wishes, backdrop, panel::Panel};
 use oriel_core::{
     settings,
     themes::{THEMES, Theme},
@@ -60,7 +60,11 @@ fn preview(ui: &mut Ui, id: Id, mut place: Rect, theme: &Theme, state: &State) {
     let mut appearance: settings::Appearance = state.settings.appearance.clone();
     theme.apply(&mut appearance);
     let artwork = state.cover.as_ref().and_then(|cover| cover.accent());
-    let look = Look::new(&appearance, artwork, true);
+    let still = Wishes {
+        stillness: true,
+        ..state.wishes
+    };
+    let look = Look::new(&appearance, artwork, still);
     let chosen = theme.is_on(&state.settings.appearance);
     let mut area = place.cut_top(PREVIEW).inset_xy(5.0, 0.0);
     let shape = Shape::Rounded(area, 8.0.into());
@@ -71,7 +75,7 @@ fn preview(ui: &mut Ui, id: Id, mut place: Rect, theme: &Theme, state: &State) {
     }
     let paint = backdrop::paint(look.background, area, 1.0, &look, &appearance, state);
     ui.canvas.fill(shape, paint);
-    let edge = look.text.faded(0.1 + 0.5 * appearance.border / 100.0);
+    let edge = look.text.faded(0.1 + 0.5 * look.edge);
     ui.canvas.outline(shape, 1.0, edge);
     area = area.inset_xy(7.0, 0.0);
     let artwork = area.cut_left(13.0).centered(13.0, 13.0);

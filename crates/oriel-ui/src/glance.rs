@@ -200,7 +200,7 @@ mod tests {
     }
 
     fn read(state: &State) -> Glances {
-        let look = Look::new(&state.settings.appearance, None, false);
+        let look = Look::new(&state.settings.appearance, None, state.wishes);
         Glances::new(state, &look, &mut Fonts::default())
     }
 

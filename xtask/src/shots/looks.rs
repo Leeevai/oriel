@@ -20,7 +20,7 @@ use oriel_core::{
     translate::{Answer, Problem, Question, Translated},
 };
 use oriel_draw::{Picture, Pixmap, Point, Rect};
-use oriel_ui::{Button, Cover, Event, Key, Modifiers, News, Shell, State};
+use oriel_ui::{Button, Cover, Event, Key, Modifiers, News, Shell, State, Wishes};
 use std::sync::Arc;
 
 type Change = fn(&mut Settings);
@@ -236,6 +236,7 @@ pub(super) const LOOKS: &[Shot] = &[
         state.settings.appearance.background = Background::Artwork;
     }),
     Shot::new("home-light", 200.0, HOME).with(light),
+    Shot::new("home-contrast", 200.0, HOME).with(contrast),
     Shot::new("home-narrow", 200.0, HOME).with(narrow),
     Shot::new("home-island", 220.0, HOME).with(|state| {
         state.settings.panel.shape = Shape::Island;
@@ -280,6 +281,10 @@ pub(super) const LOOKS: &[Shot] = &[
         }
     }),
     Shot::new("clipboard-light", 300.0, CLIPBOARD).with(light),
+    Shot::new("clipboard-contrast", 300.0, CLIPBOARD).with(|state| {
+        light(state);
+        contrast(state);
+    }),
     Shot::new("launcher-new", 310.0, LAUNCHER).with(|state| {
         state.uses = Uses::default();
         state.icons.clear();
@@ -520,6 +525,7 @@ pub(super) const LOOKS: &[Shot] = &[
         shell.handle(state, Some(Event::Typed("Exam 14 Feb".into())), now);
     }),
     Shot::new("counters-light", 240.0, COUNTERS).with(light),
+    Shot::new("counters-contrast", 240.0, COUNTERS).with(contrast),
     Shot::new("counters-narrow", 240.0, COUNTERS).with(narrow),
     Shot::new("translate-empty", 280.0, TRANSLATE),
     Shot::new("translate-short", 280.0, TRANSLATE)
@@ -647,6 +653,7 @@ pub(super) const LOOKS: &[Shot] = &[
         .with(narrow)
         .then(|shell, state, now| section(shell, state, "stats", now)),
     Shot::new("settings-light", 360.0, SETTINGS).with(light),
+    Shot::new("settings-contrast", 360.0, SETTINGS).with(contrast),
     Shot::new("keys-header", 200.0, HOME).then(|shell, state, now| tab(shell, state, 3, now)),
     Shot::new("keys-home", 200.0, HOME).then(|shell, state, now| tab(shell, state, 14, now)),
     Shot::new("keys-shelf", 200.0, SHELF).then(|shell, state, now| tab(shell, state, 12, now)),
@@ -708,6 +715,14 @@ fn nothing_plays(state: &mut State) {
 
 fn light(state: &mut State) {
     theme(state, "Snow");
+}
+
+/// Asks for what the system does when more contrast is chosen there.
+fn contrast(state: &mut State) {
+    state.wishes = Wishes {
+        contrast: true,
+        ..Wishes::default()
+    };
 }
 
 /// Plays something with a cover in one colour, which is hard to do anything with.

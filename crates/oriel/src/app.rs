@@ -23,7 +23,7 @@ use oriel_platform::{
     Clip, Display, Event, Folders, Frame, Handler, Host, Line, Message, Request, Said, SystemEvent,
     Text, Wanted,
 };
-use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
+use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View, Wishes};
 use std::{
     fs,
     ops::Range,
@@ -446,7 +446,10 @@ impl App {
             self.watching.calendar = None;
             self.feeds.read_again(self.state.unix);
         }
-        self.state.reduce_motion = preferences.reduce_motion;
+        self.state.wishes = Wishes {
+            stillness: preferences.reduce_motion,
+            contrast: preferences.more_contrast,
+        };
         // Some counters begin with 0 every day.
         if self.state.counters.begin(self.state.counting_day()) {
             self.counters_file.changed(host.now() + SAVE_DELAY);

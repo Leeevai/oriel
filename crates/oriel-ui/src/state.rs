@@ -1,6 +1,6 @@
 //! What the interface shows.
 
-use crate::Screen;
+use crate::{Screen, Wishes};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Timelike, Weekday};
 use oriel_core::{
     calendar::{Access, Agenda},
@@ -29,8 +29,8 @@ pub struct State {
     pub time: NaiveDateTime,
     /// Whether the system writes times like 3:05 PM.
     pub twelve_hours: bool,
-    /// Whether the system asks for less movement.
-    pub reduce_motion: bool,
+    /// What the system asks of everything on the screen.
+    pub wishes: Wishes,
     pub media: MediaState,
     /// The artwork of what is playing.
     pub cover: Option<Arc<Cover>>,
@@ -81,7 +81,7 @@ impl State {
             unix: 0,
             time: NaiveDateTime::default(),
             twelve_hours: false,
-            reduce_motion: false,
+            wishes: Wishes::default(),
             media: MediaState::default(),
             cover: None,
             battery: None,

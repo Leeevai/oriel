@@ -384,7 +384,7 @@ fn graphs(ui: &mut Ui, area: Rect, readings: &[Reading], state: &State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, bench::Bench};
+    use crate::{Screen, Wishes, bench::Bench};
     use oriel_core::{
         settings::{Appearance, Settings},
         stats::{BatteryInfo, CpuSample, StatsSnapshot},
@@ -401,7 +401,7 @@ mod tests {
     }
 
     fn look() -> Look {
-        Look::new(&Appearance::default(), None, false)
+        Look::new(&Appearance::default(), None, Wishes::default())
     }
 
     fn disk(mount: &str, total: u64) -> DiskInfo {

@@ -1,6 +1,6 @@
 //! Trying widgets without a window.
 
-use crate::{Button, Event, Look, Memory, Modifiers, Pass, Ui};
+use crate::{Button, Event, Look, Memory, Modifiers, Pass, Ui, Wishes};
 use oriel_core::settings::Appearance;
 use oriel_draw::{Cache, Canvas, Pixmap, Point, PxRect, Rect};
 
@@ -18,7 +18,7 @@ impl Bench {
     pub fn new(width: usize, height: usize) -> Self {
         Self {
             memory: Memory::default(),
-            look: Look::new(&Appearance::default(), None, false),
+            look: Look::new(&Appearance::default(), None, Wishes::default()),
             now: 100.0,
             target: Pixmap::new(width, height),
             cache: Cache::new(),

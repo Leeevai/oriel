@@ -3,6 +3,19 @@
 use oriel_core::settings::{self, Appearance, Background, Icons, Motion, Tint};
 use oriel_draw::{Color, IconStyle, TextStyle};
 
+/// The contrast of text that is less important, in percent, for those who asked the
+/// system for more of it.
+const CONTRAST: f32 = 250.0;
+
+/// What the person asked the system for, to be able to use everything on the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wishes {
+    /// Nothing should move without need.
+    pub stillness: bool,
+    /// Text and controls should stand out more.
+    pub contrast: bool,
+}
+
 /// How everything on the panel looks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
@@ -23,6 +36,8 @@ pub struct Look {
     pub symbol: Color,
     /// For thin lines.
     pub line: Color,
+    /// How clear the edge of the panel is, from 0 to 1.
+    pub edge: f32,
     pub accent: Color,
     /// For text on the accent colour.
     pub on_accent: Color,
@@ -42,7 +57,7 @@ pub struct Look {
 
 impl Look {
     /// `artwork` is the colour that stands out in the artwork, if there is one.
-    pub fn new(appearance: &Appearance, artwork: Option<Color>, still: bool) -> Self {
+    pub fn new(appearance: &Appearance, artwork: Option<Color>, wishes: Wishes) -> Self {
         let color = |hex: &str| Color::from_hex(hex).unwrap_or(Color::BLACK);
         let background = color(&appearance.background_color);
         let text = background.readable();
@@ -54,10 +69,16 @@ impl Look {
         let dark = text == Color::WHITE;
         // Keep the accent apart from the background, whatever it was picked from.
         let accent = accent.with_lightness(0.2, 0.85);
-        let accent = accent.seen_on(behind(appearance, background), 4.5);
-        let moves = appearance.motion != Motion::Off && !still;
+        let apart = if wishes.contrast { 7.0 } else { 4.5 };
+        let accent = accent.seen_on(behind(appearance, background), apart);
+        let moves = appearance.motion != Motion::Off && !wishes.stillness;
         // Dark on light is seen more easily than light on dark.
-        let (fill, fill_strong) = if dark { (0.09, 0.17) } else { (0.055, 0.11) };
+        let (fill, fill_strong) = match (dark, wishes.contrast) {
+            (true, false) => (0.09, 0.17),
+            (true, true) => (0.18, 0.32),
+            (false, false) => (0.055, 0.11),
+            (false, true) => (0.12, 0.24),
+        };
         let card = if dark || background.to_hsl()[2] > 0.955 {
             text.faded(fill)
         } else {
@@ -66,8 +87,13 @@ impl Look {
         };
         // Less important text is what is missing to black or white, and more or
         // less of that with another contrast.
+        let contrast = if wishes.contrast {
+            appearance.contrast.max(CONTRAST)
+        } else {
+            appearance.contrast
+        };
         let less = |strength: f32| {
-            let missing = (1.0 - strength) * 100.0 / appearance.contrast;
+            let missing = (1.0 - strength) * 100.0 / contrast;
             text.faded(1.0 - missing)
         };
         Self {
@@ -79,7 +105,12 @@ impl Look {
             fill: text.faded(fill),
             fill_strong: text.faded(fill_strong),
             symbol: less(0.5),
-            line: text.faded(0.12),
+            line: text.faded(if wishes.contrast { 0.4 } else { 0.12 }),
+            edge: if wishes.contrast {
+                appearance.border.max(60.0) / 100.0
+            } else {
+                appearance.border / 100.0
+            },
             accent,
             on_accent: accent.readable(),
             good: Color::rgb(48, 209, 88),
@@ -163,7 +194,7 @@ mod tests {
         for theme in THEMES {
             let mut appearance = Appearance::default();
             theme.apply(&mut appearance);
-            let look = Look::new(&appearance, None, false);
+            let look = Look::new(&appearance, None, Wishes::default());
             let panel = behind(&appearance, look.background);
             for (behind, place) in [(panel, "panel"), (on(look.card, panel), "card")] {
                 for (color, least) in [(look.dim, 4.5), (look.faint, 2.9), (look.accent, 4.3)] {
@@ -183,7 +214,7 @@ mod tests {
         let mut appearance = Appearance::default();
         for (background, white) in [("#ededf2", true), ("#ffffff", false), ("#101014", true)] {
             appearance.background_color = background.into();
-            let look = Look::new(&appearance, None, false);
+            let look = Look::new(&appearance, None, Wishes::default());
             let card = on(look.card, look.background);
             assert_ne!(card, look.background);
             let lighter = card.luminance() > look.background.luminance();
@@ -196,7 +227,7 @@ mod tests {
         let mut appearance = Appearance::default();
         let mut quiet = |contrast: f32| {
             appearance.contrast = contrast;
-            let look = Look::new(&appearance, None, false);
+            let look = Look::new(&appearance, None, Wishes::default());
             assert!(look.faint.a < look.dim.a && look.dim.a < look.text.a);
             [look.faint.a, look.symbol.a]
         };
@@ -207,11 +238,36 @@ mod tests {
     }
 
     #[test]
+    fn everything_stands_out_more_for_those_who_ask_the_system_for_it() {
+        let wishes = Wishes {
+            contrast: true,
+            ..Wishes::default()
+        };
+        for theme in THEMES {
+            let mut appearance = Appearance::default();
+            theme.apply(&mut appearance);
+            let [usual, more] =
+                [Wishes::default(), wishes].map(|wishes| Look::new(&appearance, None, wishes));
+            assert!(more.fill.a > usual.fill.a && more.line.a > usual.line.a);
+            let panel = behind(&appearance, more.background);
+            for (color, least) in [
+                (more.dim, 9.0),
+                (more.faint, 7.0),
+                (more.symbol, 7.0),
+                (more.accent, 6.8),
+            ] {
+                let contrast = on(color, panel).contrast(panel);
+                assert!(contrast >= least, "{color:?} of {}: {contrast}", theme.name);
+            }
+        }
+    }
+
+    #[test]
     fn text_can_be_read_on_any_background() {
         let mut appearance = Appearance::default();
         for (background, text) in [("#000000", Color::WHITE), ("#f4f4f0", Color::BLACK)] {
             appearance.background_color = background.into();
-            assert_eq!(Look::new(&appearance, None, false).text, text);
+            assert_eq!(Look::new(&appearance, None, Wishes::default()).text, text);
         }
     }
 
@@ -220,7 +276,7 @@ mod tests {
         let mut appearance = Appearance::default();
         let mut alpha = |background: &str| {
             appearance.background_color = background.into();
-            let look = Look::new(&appearance, None, false);
+            let look = Look::new(&appearance, None, Wishes::default());
             assert!(look.fill.a < look.fill_strong.a);
             look.fill_strong.a
         };
@@ -229,7 +285,7 @@ mod tests {
 
     #[test]
     fn a_rainbow_has_colours_from_all_around() {
-        let look = Look::new(&Appearance::default(), None, false);
+        let look = Look::new(&Appearance::default(), None, Wishes::default());
         let hues: Vec<f32> = look
             .tint(Tint::Rainbow)
             .iter()
@@ -246,14 +302,14 @@ mod tests {
     fn accents_from_artwork_are_kept_apart_from_the_background() {
         let mut appearance = Appearance::default();
         let nearly_black = Color::rgb(20, 0, 0);
-        let look = Look::new(&appearance, Some(nearly_black), false);
+        let look = Look::new(&appearance, Some(nearly_black), Wishes::default());
         assert!(
             look.accent.contrast(Color::BLACK) >= 4.5,
             "{:?}",
             look.accent
         );
         appearance.accent_from = settings::Accent::Custom;
-        let own = Look::new(&appearance, Some(nearly_black), false).accent;
+        let own = Look::new(&appearance, Some(nearly_black), Wishes::default()).accent;
         assert_ne!(own, look.accent);
     }
 
@@ -270,11 +326,15 @@ mod tests {
     #[test]
     fn nothing_moves_when_the_system_asks_for_that() {
         let mut appearance = Appearance::default();
-        assert_eq!(Look::new(&appearance, None, false).pace, 1.0);
-        assert_eq!(Look::new(&appearance, None, true).pace, 0.0);
+        assert_eq!(Look::new(&appearance, None, Wishes::default()).pace, 1.0);
+        let still = Wishes {
+            stillness: true,
+            ..Wishes::default()
+        };
+        assert_eq!(Look::new(&appearance, None, still).pace, 0.0);
         appearance.motion_speed = 200.0;
-        assert_eq!(Look::new(&appearance, None, false).pace, 0.5);
+        assert_eq!(Look::new(&appearance, None, Wishes::default()).pace, 0.5);
         appearance.motion = Motion::Off;
-        assert_eq!(Look::new(&appearance, None, false).pace, 0.0);
+        assert_eq!(Look::new(&appearance, None, Wishes::default()).pace, 0.0);
     }
 }
