@@ -1,11 +1,13 @@
 # Oriel
 
-An open-source notch and Dynamic Island for your desktop: a now-playing
-player with live artwork, a clipboard history, a file shelf with AirDrop,
-and live system stats, all living at the top of your screen.
+An open-source notch and Dynamic Island for your desktop, written in Rust.
 
-Built in Rust with Tauri and Svelte. macOS first, with Linux and Windows
-support.
+> **Early development.** Only the core library exists so far. There is no app
+> to install yet.
 
-This README grows with the project. See [`docs/`](docs/) for the full
-documentation.
+Planned: a player with live artwork, a clipboard history that lasts until you
+restart, a file shelf with AirDrop, system statistics, a launcher, notes,
+timers, a calendar, translation and deep customization. macOS comes first,
+then Linux and Windows.
+
+See [the architecture](docs/architecture.md) for how it is being built.
