@@ -2,8 +2,11 @@
 //!
 //! The table at the end of this file gives every setting its type, its default,
 //! a name, an explanation and the values it can have.
+//! The settings page, the command line and the reference in `docs/settings.md`
+//! are made from it, so a new setting cannot be missing from one of them.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 /// The values a setting can have.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +75,131 @@ const fn number(min: f64, max: f64, step: f64, unit: &'static str) -> Kind {
 /// A number of percent, in steps of five.
 const fn percent(min: f64, max: f64) -> Kind {
     number(min, max, 5.0, "%")
+}
+
+/// Every setting, in the order in which they are shown.
+pub fn entries() -> impl Iterator<Item = &'static Entry> {
+    SECTIONS.iter().flat_map(|section| section.entries)
+}
+
+/// Finds a setting by its key.
+pub fn entry(key: &str) -> Option<&'static Entry> {
+    entries().find(|entry| entry.key == key)
+}
+
+/// Whether `text` is a colour such as `#7c9cff`.
+fn is_color(text: &str) -> bool {
+    let digits = text.strip_prefix('#').unwrap_or_default();
+    digits.len() == 6 && digits.chars().all(|digit| digit.is_ascii_hexdigit())
+}
+
+impl Entry {
+    /// Its default.
+    pub fn default(&self) -> Value {
+        Settings::default().get(self.key).unwrap_or_default()
+    }
+
+    /// Turns `value` into one this setting can have: numbers are moved into
+    /// their range. Returns nothing for values that make no sense here.
+    pub fn accept(&self, value: &Value) -> Option<Value> {
+        let known = |options: &[(&str, &str)], value: &Value| {
+            options
+                .iter()
+                .any(|(option, _)| value.as_str() == Some(option))
+        };
+        match self.kind {
+            Kind::Toggle => value.as_bool().map(Value::from),
+            Kind::Number { min, max, .. } => {
+                let number = value
+                    .as_f64()
+                    .filter(|number| number.is_finite())?
+                    .clamp(min, max);
+                let whole = self.default().is_u64();
+                Some(if whole {
+                    json!(number.round() as u64)
+                } else {
+                    json!(number)
+                })
+            }
+            Kind::Choice(options) => known(options, value).then(|| value.clone()),
+            Kind::Order(options) => {
+                let mut chosen: Vec<Value> = Vec::new();
+                for value in value.as_array()? {
+                    if known(options, value) && !chosen.contains(value) {
+                        chosen.push(value.clone());
+                    }
+                }
+                Some(chosen.into())
+            }
+            Kind::Color => {
+                let text = value.as_str()?.to_lowercase();
+                is_color(&text).then(|| text.into())
+            }
+            Kind::Text | Kind::Font | Kind::Screen | Kind::Shortcut => {
+                value.as_str().map(|text| text.trim().into())
+            }
+            Kind::List => {
+                let texts = value.as_array()?.iter().filter_map(Value::as_str);
+                Some(
+                    texts
+                        .map(str::trim)
+                        .filter(|text| !text.is_empty())
+                        .collect(),
+                )
+            }
+        }
+    }
+}
+
+impl Settings {
+    /// The value of a setting, as it is stored.
+    pub fn get(&self, key: &str) -> Option<Value> {
+        let (section, name) = key.split_once('.')?;
+        Some(
+            serde_json::to_value(self)
+                .ok()?
+                .get(section)?
+                .get(name)?
+                .clone(),
+        )
+    }
+
+    /// Changes a setting, and says whether `value` was one it can have.
+    pub fn set(&mut self, key: &str, value: &Value) -> bool {
+        let Some(value) = entry(key).and_then(|entry| entry.accept(value)) else {
+            return false;
+        };
+        let mut all = serde_json::to_value(&*self).unwrap_or_default();
+        let (section, name) = key.split_once('.').unwrap_or_default();
+        all[section][name] = value;
+        match serde_json::from_value(all) {
+            Ok(changed) => {
+                *self = changed;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Reads a settings file. What is missing, unknown or wrong in it gets its
+    /// default, and everything else is kept.
+    pub fn from_json(text: &str) -> Self {
+        let file: Value = serde_json::from_str(text).unwrap_or_default();
+        let mut all = serde_json::to_value(Self::default()).unwrap_or_default();
+        for entry in entries() {
+            let (section, name) = entry.key.split_once('.').unwrap_or_default();
+            let found = file.get(section).and_then(|section| section.get(name));
+            if let Some(value) = found.and_then(|value| entry.accept(value)) {
+                all[section][name] = value;
+            }
+        }
+        serde_json::from_value(all).unwrap_or_default()
+    }
+
+    /// Writes a settings file.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default() + "\n"
+    }
 }
 
 /// Declares the options of settings that have a few.
@@ -558,5 +686,107 @@ mod tests {
             assert_eq!(serde_json::to_value(metric).unwrap(), *value);
             assert_eq!(metric.label(), *label);
         }
+    }
+
+    #[test]
+    fn every_default_is_accepted_as_it_is() {
+        for entry in entries() {
+            let value = entry.default();
+            assert!(!value.is_null(), "{} has no value", entry.key);
+            let accepted = entry
+                .accept(&value)
+                .unwrap_or_else(|| panic!("{}", entry.key));
+            let same = match (accepted.as_f64(), value.as_f64()) {
+                (Some(accepted), Some(value)) => (accepted - value).abs() < 1e-4,
+                _ => accepted == value,
+            };
+            assert!(same, "{}: {value} became {accepted}", entry.key);
+        }
+    }
+
+    #[test]
+    fn every_setting_is_described() {
+        for section in SECTIONS {
+            assert!(section.about.trim().ends_with('.'), "{}", section.id);
+            for entry in section.entries {
+                assert!(entry.key.starts_with(section.id), "{}", entry.key);
+                assert!(entry.help.trim().ends_with('.'), "{}", entry.key);
+                assert!(entry.label.len() <= 24, "{} is too long", entry.label);
+            }
+        }
+        assert_eq!(entries().count(), Settings::default().leaves());
+    }
+
+    impl Settings {
+        fn leaves(&self) -> usize {
+            let all = serde_json::to_value(self).unwrap();
+            let sections = all.as_object().unwrap().values();
+            sections
+                .map(|section| section.as_object().unwrap().len())
+                .sum()
+        }
+    }
+
+    #[test]
+    fn settings_can_be_changed_by_key() {
+        let mut settings = Settings::default();
+        assert!(settings.set("appearance.accent", &json!("#FF0000")));
+        assert_eq!(settings.appearance.accent, "#ff0000");
+        assert!(settings.set("panel.shape", &json!("island")));
+        assert_eq!(settings.panel.shape, Shape::Island);
+        assert!(settings.set("stats.home", &json!(["disk", "cpu", "disk", "moon"])));
+        assert_eq!(settings.stats.home, [Metric::Disk, Metric::Cpu]);
+        assert_eq!(settings.get("panel.shape"), Some(json!("island")));
+    }
+
+    #[test]
+    fn values_that_make_no_sense_change_nothing() {
+        let mut settings = Settings::default();
+        for (key, value) in [
+            ("appearance.accent", json!("red")),
+            ("appearance.accent", json!("#12345")),
+            ("panel.shape", json!("triangle")),
+            ("panel.width", json!("wide")),
+            ("general.tray_icon", json!(1)),
+            ("general.nothing", json!(true)),
+            ("nothing", json!(true)),
+        ] {
+            assert!(!settings.set(key, &value), "{key} = {value}");
+        }
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn numbers_are_moved_into_their_range() {
+        let mut settings = Settings::default();
+        assert!(settings.set("panel.width", &json!(99999)));
+        assert_eq!(settings.panel.width, 900.0);
+        assert!(settings.set("panel.open_delay", &json!(-5.4)));
+        assert_eq!(settings.panel.open_delay, 0);
+        assert!(settings.set("panel.open_delay", &json!(250.4)));
+        assert_eq!(settings.panel.open_delay, 250);
+    }
+
+    #[test]
+    fn a_file_with_mistakes_keeps_what_is_right() {
+        let settings = Settings::from_json(
+            r#"{"panel": {"width": 700, "shape": 3, "unknown": 1}, "player": 5, "other": {},
+                "clipboard": {"ignore_apps": ["  1Password ", ""]}}"#,
+        );
+        assert_eq!(settings.panel.width, 700.0);
+        assert_eq!(settings.panel.shape, Shape::Auto);
+        assert_eq!(settings.player, Player::default());
+        assert_eq!(settings.clipboard.ignore_apps, ["1Password"]);
+        assert_eq!(Settings::from_json("not json"), Settings::default());
+        assert_eq!(Settings::from_json("[]"), Settings::default());
+    }
+
+    #[test]
+    fn files_can_be_read_back() {
+        let mut settings = Settings::default();
+        settings.player.ignore_apps = vec!["Safari".into()];
+        settings.panel.pages = vec![Page::Stats, Page::Home];
+        settings.player.announce_seconds = 4.5;
+        assert_eq!(Settings::from_json(&settings.to_json()), settings);
     }
 }
