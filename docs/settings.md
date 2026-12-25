@@ -1,0 +1,161 @@
+# Settings
+
+<!-- Written by `cargo xtask docs` from crates/oriel-core/src/settings.rs. -->
+
+Change these on the settings page, with `oriel set KEY VALUE`, or in the settings
+file while Oriel is not running. `oriel path settings` prints where that file is.
+A value that is missing or wrong in the file gets its default.
+
+## General
+
+Starting Oriel, and what is the same everywhere.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Open at login**<br>Start Oriel when you log in. | `general.launch_at_login` | Off | `on`, `off` |
+| **Menu bar icon**<br>Show an icon in the menu bar or system tray. | `general.tray_icon` | On | `on`, `off` |
+| **Clock**<br>How times are written. | `general.clock` | Like the system | `auto` (Like the system), `24` (24 hours), `12` (12 hours) |
+| **Haptic feedback**<br>Give a light tap on trackpads that can when the panel opens. | `general.haptics` | On | `on`, `off` |
+
+## Appearance
+
+Colours, shapes, type and motion.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Background**<br>What is behind everything on the panel. Artwork uses the colours of what is playing. | `appearance.background` | Artwork | `solid` (One colour), `gradient` (Gradient), `artwork` (Artwork) |
+| **Background colour**<br>The colour of the panel, and the first colour of a gradient. | `appearance.background_color` | #000000 | a colour such as `#7c9cff` |
+| **Second colour**<br>The colour a gradient ends with. | `appearance.gradient_color` | #2b1b54 | a colour such as `#7c9cff` |
+| **Gradient direction**<br>The direction of the gradient. 180° goes from top to bottom. | `appearance.gradient_angle` | 180° | 0 to 360 ° |
+| **Artwork strength**<br>How strongly the artwork colours the background. | `appearance.artwork_strength` | 45% | 5 to 100 % |
+| **Opacity**<br>How solid the open panel is. The screen shines through below 100%. | `appearance.opacity` | 100% | 30 to 100 % |
+| **Accent**<br>Where the accent colour comes from. Artwork picks one that suits what is playing. | `appearance.accent_from` | Artwork | `artwork` (Artwork), `custom` (Own colour) |
+| **Accent colour**<br>The accent colour when nothing is playing, or always if you chose your own. | `appearance.accent` | #7c9cff | a colour such as `#7c9cff` |
+| **Corner radius**<br>Radius of the bottom corners of the open panel. | `appearance.corner_radius` | 26 pt | 0 to 48 pt |
+| **Corner smoothing**<br>How gradually corners bend. 0% gives plain quarter circles. | `appearance.corner_smoothing` | 60% | 0 to 100 % |
+| **Top curves**<br>Size of the curves that join the panel to the edge of the screen. | `appearance.flare` | 12 pt | 0 to 28 pt |
+| **Border**<br>Visibility of the thin line around the open panel. | `appearance.border` | 15% | 0 to 100 % |
+| **Shadow**<br>Darkness of the shadow below the open panel. | `appearance.shadow` | 45% | 0 to 100 % |
+| **Glow**<br>A glow in the accent colour around the open panel. | `appearance.glow` | 0% | 0 to 100 % |
+| **Typeface**<br>The typeface. Inter comes with Oriel, others have to be installed. | `appearance.font` | Inter | an installed font family |
+| **Text size**<br>Size of all text. | `appearance.font_size` | 100% | 80 to 140 % |
+| **Icons**<br>How icons are drawn. | `appearance.icons` | Filled | `filled` (Filled), `outlined` (Outlined) |
+| **Padding**<br>Space between the edge of the panel and what is on it. | `appearance.padding` | 18 pt | 8 to 32 pt |
+| **Motion**<br>How things move. Off also saves a little energy. | `appearance.motion` | Smooth | `smooth` (Smooth), `snappy` (Snappy), `bouncy` (Bouncy), `off` (Off) |
+| **Motion speed**<br>How fast things move. | `appearance.motion_speed` | 100% | 40 to 250 % |
+
+## Panel
+
+Where the panel is, how large it is and when it opens.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Shape**<br>The shape at the top of the screen. Automatic draws a notch, which hides behind a real one. | `panel.shape` | Automatic | `auto` (Automatic), `notch` (Notch), `island` (Island) |
+| **Screen**<br>The screen to be on. Empty for the main one. | `panel.screen` | Main screen | the name of a screen |
+| **Position**<br>Place along the top of screens without a notch. 50% is the middle. | `panel.position` | 50% | 0 to 100 % |
+| **Width**<br>Width of the open panel. | `panel.width` | 540 pt | 400 to 900 pt |
+| **Height**<br>Height of the pages. Pages with lists show more rows. | `panel.height` | 100% | 80 to 180 % |
+| **Closed width**<br>Width of the closed shape on screens without a notch. | `panel.idle_width` | 190 pt | 80 to 400 pt |
+| **Closed height**<br>Height of the closed shape on screens without a notch. | `panel.idle_height` | 30 pt | 16 to 60 pt |
+| **Island distance**<br>Distance between an island and the top of the screen. | `panel.gap` | 6 pt | 0 to 60 pt |
+| **Extra width**<br>Make the closed shape wider than the real notch. | `panel.extra_width` | 0 pt | 0 to 60 pt |
+| **Extra height**<br>Make the closed shape taller than the real notch. | `panel.extra_height` | 0 pt | 0 to 30 pt |
+| **Open with**<br>What opens the panel. | `panel.open_on` | Pointing at it | `hover` (Pointing at it), `click` (A click) |
+| **Opening delay**<br>How long to point at the closed shape until it opens. | `panel.open_delay` | 90 ms | 0 to 1500 ms |
+| **Closing delay**<br>How long the panel stays open after the pointer left it. | `panel.close_delay` | 350 ms | 0 to 3000 ms |
+| **Hide when idle**<br>Hide the closed shape while there is nothing to show in it. | `panel.hide_idle` | Off | `on`, `off` |
+| **Hide in full screen**<br>Stay out of the way of apps that fill the screen. | `panel.hide_fullscreen` | On | `on`, `off` |
+| **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Stats | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `stats` (Stats) |
+| **Opens with**<br>The page the panel opens with. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
+| **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
+| **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |
+| **Show the battery**<br>Show the charge of the battery at the top of the panel. | `panel.show_battery` | On | `on`, `off` |
+
+## Player
+
+What is playing, whichever app it comes from.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Player**<br>Show what is playing. | `player.enabled` | On | `on`, `off` |
+| **Artwork when closed**<br>Show the artwork beside the closed shape. | `player.closed_artwork` | On | `on`, `off` |
+| **Title when closed**<br>Show the title beside the closed shape. | `player.closed_title` | Off | `on`, `off` |
+| **Visualizer**<br>The moving picture beside the closed shape. It follows the music only in time, not in sound. | `player.visualizer` | Bars | `bars` (Bars), `mirror` (Mirrored bars), `wave` (Wave), `dots` (Dots), `rings` (Rings), `off` (None) |
+| **Visualizer colour**<br>Colour of the visualizer. | `player.visualizer_tint` | Accent colour | `accent` (Accent colour), `text` (Text colour), `rainbow` (Rainbow) |
+| **Visualizer speed**<br>How often the visualizer moves. Lower saves energy. | `player.visualizer_rate` | 12 fps | 4 to 30 fps |
+| **Announce tracks**<br>Show the title for a moment when the track changes. | `player.announce` | On | `on`, `off` |
+| **Announcement time**<br>How long a new track is shown. | `player.announce_seconds` | 2.5 s | 1 to 10 s |
+| **Artwork shape**<br>The shape of the artwork. | `player.artwork_shape` | Rounded | `rounded` (Rounded), `square` (Square), `circle` (Circle) |
+| **Artwork glow**<br>Let the artwork light up what is around it. | `player.artwork_glow` | 35% | 0 to 100 % |
+| **Progress**<br>How the position in a track is drawn. | `player.progress` | Bar | `bar` (Bar), `line` (Thin line), `wave` (Wave), `blocks` (Blocks) |
+| **Progress colour**<br>Colour of the progress bar. | `player.progress_tint` | Text colour | `accent` (Accent colour), `text` (Text colour), `rainbow` (Rainbow) |
+| **End time**<br>The time shown at the end of the progress bar. | `player.end_time` | Time left | `remaining` (Time left), `total` (Length) |
+| **Jump buttons**<br>Show buttons that jump back and forward in the track. | `player.seek_buttons` | Off | `on`, `off` |
+| **Jump by**<br>How far those buttons jump. | `player.seek_seconds` | 10 s | 5 to 60 s |
+| **Scroll long titles**<br>Move titles that are too long instead of cutting them off. | `player.scroll_titles` | On | `on`, `off` |
+| **Ignored apps**<br>Apps whose playback is not shown, by name. | `player.ignore_apps` | None | names separated by commas |
+
+## Clipboard
+
+Everything you copy.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Clipboard history**<br>Remember what you copy. | `clipboard.enabled` | On | `on`, `off` |
+| **Keep**<br>How long copied things are kept. | `clipboard.keep` | Until the computer restarts | `session` (Until Oriel quits), `boot` (Until the computer restarts), `forever` (Until deleted) |
+| **Limit**<br>The most things to keep besides pinned ones. 0 keeps all of them. | `clipboard.limit` | 0 | 0 to 10000 |
+| **Pictures**<br>Remember copied pictures. | `clipboard.images` | On | `on`, `off` |
+| **Files**<br>Remember copied files. | `clipboard.files` | On | `on`, `off` |
+| **Skip passwords**<br>Skip what password managers mark as secret. | `clipboard.skip_secrets` | On | `on`, `off` |
+| **Ignored apps**<br>Apps whose copies are not remembered, by name. | `clipboard.ignore_apps` | None | names separated by commas |
+| **Pinned first**<br>List pinned things first. | `clipboard.pinned_first` | On | `on`, `off` |
+| **Show the app**<br>Show which app something was copied from. | `clipboard.show_source` | On | `on`, `off` |
+| **Announce copies**<br>Show for a moment what you just copied. | `clipboard.announce` | Off | `on`, `off` |
+| **Plain text**<br>Copy text without its formatting when you pick it from the history. | `clipboard.plain_text` | Off | `on`, `off` |
+
+## Stats
+
+What the computer is doing.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Stats**<br>Measure while the panel shows it. Nothing is measured while it is closed. | `stats.enabled` | On | `on`, `off` |
+| **Interval**<br>Time between two measurements. | `stats.interval` | 2.0 s | 0.5 to 30 s |
+| **Graph length**<br>Number of measurements in a graph. | `stats.history` | 60 | 20 to 300 |
+| **On the home page**<br>What to show beside the player on the home page. | `stats.home` | CPU, Memory, Disk | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `swap` (Swap) |
+| **Home page style**<br>How it is drawn there. | `stats.home_style` | Bars | `bars` (Bars), `rings` (Rings), `graphs` (Graphs), `numbers` (Numbers) |
+| **On the stats page**<br>What to show on the stats page. | `stats.page` | CPU, Memory, Disk, Network, GPU, Battery, Temperature, Swap | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `swap` (Swap) |
+| **Graphs**<br>How graphs are drawn. | `stats.graph` | Filled curve | `area` (Filled curve), `line` (Curve), `bars` (Bars), `dots` (Dots) |
+| **Busiest apps**<br>List the apps that use the most. | `stats.processes` | On | `on`, `off` |
+| **Temperature**<br>The unit of temperatures. | `stats.temperature` | Celsius | `celsius` (Celsius), `fahrenheit` (Fahrenheit) |
+| **Warn above**<br>Use a warning colour above this share. | `stats.warn_above` | 85% | 50 to 100 % |
+| **CPU colour**<br>Colour of the CPU. | `stats.cpu_color` | #ff9f0a | a colour such as `#7c9cff` |
+| **Memory colour**<br>Colour of the memory. | `stats.memory_color` | #3d9bff | a colour such as `#7c9cff` |
+| **Disk colour**<br>Colour of the disk. | `stats.disk_color` | #bf5af2 | a colour such as `#7c9cff` |
+| **Network colour**<br>Colour of the network. | `stats.network_color` | #30d158 | a colour such as `#7c9cff` |
+| **GPU colour**<br>Colour of the graphics processor. | `stats.gpu_color` | #ff375f | a colour such as `#7c9cff` |
+
+## Shelf
+
+Files you put aside for a while.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Shelf**<br>Keep files on the shelf by dropping them on the panel. | `shelf.enabled` | On | `on`, `off` |
+| **Limit**<br>The most files to keep. The oldest one makes room for a new one. | `shelf.limit` | 50 | 1 to 500 |
+| **Open for dragged files**<br>Open the panel when you drag files to it. | `shelf.open_on_drag` | On | `on`, `off` |
+| **Clear after use**<br>Take files off the shelf once they were shared or dragged out. | `shelf.clear_after_use` | Off | `on`, `off` |
+| **Show the number**<br>Show the number of files beside the closed shape. | `shelf.badge` | On | `on`, `off` |
+
+## Shortcuts
+
+Keys that work in every app.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Open the panel**<br>Open or close the panel. | `shortcuts.toggle` | CmdOrCtrl+Shift+Space | keys such as `Ctrl+Shift+V` |
+| **Open the clipboard**<br>Open the clipboard history. | `shortcuts.clipboard` | CmdOrCtrl+Shift+V | keys such as `Ctrl+Shift+V` |
+| **Hide Oriel**<br>Hide Oriel, or show it again. | `shortcuts.hide` | None | keys such as `Ctrl+Shift+V` |
+| **Play or pause**<br>Play or pause. | `shortcuts.play_pause` | None | keys such as `Ctrl+Shift+V` |
+| **Next track**<br>Go to the next track. | `shortcuts.next` | None | keys such as `Ctrl+Shift+V` |
+| **Previous track**<br>Go to the previous track. | `shortcuts.previous` | None | keys such as `Ctrl+Shift+V` |

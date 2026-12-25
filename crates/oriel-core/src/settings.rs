@@ -771,6 +771,50 @@ settings! {
     }
 }
 
+/// The settings reference in `docs/settings.md`.
+pub fn reference() -> String {
+    let mut text = String::from(
+        "# Settings\n\n\
+         <!-- Written by `cargo xtask docs` from crates/oriel-core/src/settings.rs. -->\n\n\
+         Change these on the settings page, with `oriel set KEY VALUE`, or in the settings\n\
+         file while Oriel is not running. `oriel path settings` prints where that file is.\n\
+         A value that is missing or wrong in the file gets its default.\n",
+    );
+    for section in SECTIONS {
+        text += &format!("\n## {}\n\n{}\n\n", section.title, section.about.trim());
+        text += "| Setting | Key | Default | Values |\n| --- | --- | --- | --- |\n";
+        for entry in section.entries {
+            let names = |options: &[(&str, &str)]| {
+                let values = options
+                    .iter()
+                    .map(|(value, label)| format!("`{value}` ({label})"));
+                values.collect::<Vec<_>>().join(", ")
+            };
+            let values = match entry.kind {
+                Kind::Toggle => "`on`, `off`".into(),
+                Kind::Number { min, max, unit, .. } => {
+                    format!("{min} to {max} {unit}").trim_end().to_owned()
+                }
+                Kind::Choice(options) => names(options),
+                Kind::Order(options) => format!("any of {}", names(options)),
+                Kind::Color => "a colour such as `#7c9cff`".into(),
+                Kind::Text => "text".into(),
+                Kind::List => "names separated by commas".into(),
+                Kind::Font => "an installed font family".into(),
+                Kind::Screen => "the name of a screen".into(),
+                Kind::Shortcut => "keys such as `Ctrl+Shift+V`".into(),
+            };
+            let (label, help) = (entry.label, entry.help.trim());
+            let default = entry.show(&entry.default());
+            text += &format!(
+                "| **{label}**<br>{help} | `{}` | {default} | {values} |\n",
+                entry.key
+            );
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -920,5 +964,14 @@ mod tests {
         assert_eq!(show("stats.home", json!(["cpu", "gpu"])), "CPU, GPU");
         assert_eq!(show("player.ignore_apps", json!([])), "None");
         assert_eq!(show("appearance.font", json!("")), "Inter");
+    }
+
+    #[test]
+    fn the_reference_is_up_to_date() {
+        let file = include_str!("../../../docs/settings.md").replace("\r\n", "\n");
+        assert!(
+            file == reference(),
+            "run `cargo xtask docs` and commit docs/settings.md"
+        );
     }
 }
