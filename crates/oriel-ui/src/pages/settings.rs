@@ -274,9 +274,17 @@ fn draw_entry(
     ui.canvas.rounded(row.inset(3.0), 9.0, light);
     let mut inside = row.inset_xy(MARGIN, 0.0);
     let mut line = inside.cut_top(ROW);
-    let width = ui.canvas.measure(entry.label, &look.text(12.5), line.w).w;
-    ui.text(line, entry.label, &look.text(12.5));
-    line.cut_left(width + 10.0);
+    // Where there is no room for both, what changes it comes first.
+    let least = match entry.kind {
+        Kind::Order(_) => 0.0,
+        Kind::Toggle => 66.0,
+        _ => 130.0,
+    };
+    let style = look.text(12.5);
+    let width = ui.canvas.measure(entry.label, &style, f32::MAX).w.ceil();
+    let name = line.cut_left(width.min(line.w - least).max(0.0));
+    ui.text(name, entry.label, &style);
+    line.cut_left(10.0);
 
     let changed = if let Kind::Order(options) = entry.kind {
         let default = reset(ui, id, &mut line, entry, value);
@@ -335,7 +343,8 @@ fn control(
             let style = look.dim(11.0).digits().align(Align::Right);
             ui.text(line.cut_right(48.0), &entry.show(value), &style);
             line.cut_right(6.0);
-            let place = line.cut_right(118.0);
+            // The arrow that sets it back needs its place too.
+            let place = line.cut_right((line.w - 26.0).clamp(30.0, 118.0));
             let range = min as f32..=max as f32;
             let picked = ui.slider(id, place, number as f32, range, step as f32)?;
             Some(if step >= 1.0 {
