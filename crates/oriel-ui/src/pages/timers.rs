@@ -306,7 +306,7 @@ fn quick_tiles(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let most = ((area.w + GAP) / (QUICK.0 + GAP)) as usize;
     let columns = quick.len().div_ceil(2).clamp(1, most.max(1));
     let rows = quick.len().div_ceil(columns);
-    let height = ((area.h + GAP) / rows.max(1) as f32 - GAP).clamp(QUICK.1, 90.0);
+    let height = ((area.h + GAP) / rows.max(1) as f32 - GAP).clamp(QUICK.1, 130.0);
     let all = (height + GAP) * rows as f32 - GAP;
     ui.scroll("quick", area, all, |ui, whole| {
         for (row, items) in quick.chunks(columns).enumerate() {

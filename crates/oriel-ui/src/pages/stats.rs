@@ -12,7 +12,7 @@ const GAP: f32 = 6.0;
 const RADIUS: f32 = 11.0;
 /// The least width of a card, and its height.
 const WIDTH: f32 = 140.0;
-const HEIGHT: (f32, f32) = (46.0, 78.0);
+const HEIGHT: (f32, f32) = (46.0, 96.0);
 /// The distance from one app to the next.
 const ROW: f32 = 21.0;
 /// The distance from one core to the next.
