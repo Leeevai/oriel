@@ -175,7 +175,7 @@ mod tests {
             let at = bench.paint(list);
             assert!(at <= last, "it goes one way");
             last = at;
-            bench.now += FRAME;
+            bench.now += 1.0 / 60.0;
         }
         assert_eq!(last, -30.0);
     }

@@ -8,6 +8,8 @@
 
 #![warn(missing_docs)]
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod clock;
 #[cfg(target_os = "macos")]
 mod macos;
 mod paths;
@@ -173,7 +175,8 @@ pub trait Handler: 'static {
 
 /// The window system, as the program sees it.
 pub trait Host {
-    /// Seconds since the program started.
+    /// Seconds since the program started. During [`Handler::wake`], this is the
+    /// time at which the frame will be seen.
     fn now(&self) -> f64;
     /// How the system is set up.
     fn preferences(&self) -> Preferences;
@@ -185,6 +188,9 @@ pub trait Host {
     fn present(&mut self, display: usize, area: Rect, pixels: &Pixmap, changed: &[PxRect]);
     /// Takes the window off the screen, until something is presented again.
     fn hide(&mut self);
+    /// Whether [`Handler::wake`] is about to come for the next frame anyway, so
+    /// that nothing has to be painted before.
+    fn in_step(&self) -> bool;
     /// Asks for [`Handler::wake`] at a time, or never. The last call counts.
     fn wake_at(&mut self, time: Option<f64>);
     /// Gives the pointer a shape while it is over the window.

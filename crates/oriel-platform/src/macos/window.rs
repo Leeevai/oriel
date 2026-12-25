@@ -1,6 +1,6 @@
 //! The one window: a panel above the menu bar, on every space.
 
-use super::{Runtime, events, present::Buffers, with};
+use super::{events, present::Buffers, with};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class,
     msg_send,
@@ -19,7 +19,7 @@ use objc2_foundation::{
     NSArray, NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString,
     NSURL,
 };
-use objc2_quartz_core::{CADisplayLink, CALayer};
+use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer};
 use oriel_draw::{Pixmap, Point, PxRect, Rect};
 use oriel_ui::Pointer;
 use std::cell::RefCell;
@@ -113,13 +113,19 @@ impl Window {
     }
 
     /// A link to the display the window is on, which calls back for every frame.
-    pub fn display_link(&self) -> Option<Retained<CADisplayLink>> {
+    pub fn display_link(&self) -> Retained<CADisplayLink> {
         let link = unsafe {
             self.view
                 .displayLinkWithTarget_selector(&self.view, sel!(tick:))
         };
         unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
-        Some(link)
+        link
+    }
+
+    /// The most frames that the display the window is on shows in a second.
+    pub fn rate(&self) -> f32 {
+        let screen = self.panel.screen();
+        screen.map_or(60.0, |screen| screen.maximumFramesPerSecond() as f32)
     }
 
     /// Starts dragging files out of the window, from where the button was pressed.
@@ -302,8 +308,12 @@ define_class!(
 
         /// The display is about to show another frame.
         #[unsafe(method(tick:))]
-        fn tick(&self, _link: &CADisplayLink) {
-            with(Runtime::wake);
+        fn tick(&self, link: &CADisplayLink) {
+            let ahead = link.targetTimestamp() - CACurrentMediaTime();
+            with(move |runtime| {
+                runtime.host.clock.step(ahead);
+                runtime.wake();
+            });
         }
     }
 

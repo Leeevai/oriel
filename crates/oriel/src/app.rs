@@ -132,6 +132,13 @@ impl App {
 
     /// Brings the window up to date with everything that happened.
     fn flush(&mut self, host: &mut dyn Host) {
+        // While the display asks for frames, one paints everything that happened
+        // since the last. Painting in between would never be seen.
+        let paint = !host.in_step();
+        self.follow(host, paint);
+    }
+
+    fn follow(&mut self, host: &mut dyn Host, paint: bool) {
         let now = host.now();
         self.keep_time(host);
         for action in self.shell.take_actions() {
@@ -141,12 +148,14 @@ impl App {
         let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
         self.shell
             .hide(self.hidden || (covered && !self.shell.is_open()));
-        let window = self.shell.window(&self.state, now);
-        let changed = self.shell.paint(&self.state, &mut self.pixels, now);
-        if window.is_empty() {
-            host.hide();
-        } else {
-            host.present(self.display, window, &self.pixels, &changed);
+        if paint {
+            let window = self.shell.window(&self.state, now);
+            let changed = self.shell.paint(&self.state, &mut self.pixels, now);
+            if window.is_empty() {
+                host.hide();
+            } else {
+                host.present(self.display, window, &self.pixels, &changed);
+            }
         }
         host.show_pointer(self.shell.pointer());
         host.take_keys(self.shell.wants_keys());
@@ -634,7 +643,7 @@ impl Handler for App {
             self.show_playing(host);
             self.shell.handle(&self.state, None, now);
         }
-        self.flush(host);
+        self.follow(host, true);
     }
 
     fn displays_changed(&mut self, host: &mut dyn Host) {
@@ -697,6 +706,10 @@ mod tests {
     struct Recorder {
         asked: Vec<String>,
         clipboard: Option<Clip>,
+        /// How often something was presented.
+        frames: usize,
+        /// Whether the display asks for frames.
+        in_step: bool,
     }
 
     impl Host for Recorder {
@@ -712,10 +725,16 @@ mod tests {
             &[]
         }
 
-        fn present(&mut self, _: usize, _: Rect, _: &Pixmap, _: &[PxRect]) {}
+        fn present(&mut self, _: usize, _: Rect, _: &Pixmap, _: &[PxRect]) {
+            self.frames += 1;
+        }
 
         fn hide(&mut self) {
             self.asked.push("hide".into());
+        }
+
+        fn in_step(&self) -> bool {
+            self.in_step
         }
 
         fn wake_at(&mut self, _time: Option<f64>) {}
@@ -830,6 +849,22 @@ mod tests {
         let mut host = Recorder::default();
         app.start(&mut host);
         (app, host, folder)
+    }
+
+    #[test]
+    fn what_happens_between_two_frames_is_painted_with_the_next() {
+        let (mut app, mut host, folder) = start("frames");
+        host.in_step = true;
+        let before = host.frames;
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        app.message(&mut host, Message::Battery(None));
+        assert_eq!(host.frames, before, "the display has not asked yet");
+        app.wake(&mut host);
+        assert_eq!(host.frames, before + 1);
+        host.in_step = false;
+        app.message(&mut host, Message::Battery(None));
+        assert_eq!(host.frames, before + 2, "nothing else would paint it");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

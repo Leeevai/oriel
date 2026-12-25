@@ -13,7 +13,8 @@ mod tray;
 mod window;
 
 use crate::{
-    Clip, Display, Handler, Host, Message, Preferences, Proxy, Request, Wanted, sampler::Sampler,
+    Clip, Display, Handler, Host, Message, Preferences, Proxy, Request, Wanted, clock::Clock,
+    sampler::Sampler,
 };
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -30,7 +31,7 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
 };
-use objc2_quartz_core::{CADisplayLink, CATransaction};
+use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
 use oriel_core::media::MediaCommand;
 use oriel_draw::{Pixmap, PxRect, Rect};
 use oriel_ui::Pointer;
@@ -38,8 +39,11 @@ use std::{
     cell::{Cell, RefCell},
     ptr::NonNull,
     sync::mpsc::{Receiver, channel},
-    time::Instant,
 };
+
+/// What is to happen within this many seconds waits for the display to ask for
+/// the next frame. A frame takes 0.0167 seconds on most displays.
+const SOON: f64 = 0.016;
 
 /// The program and the window system together, on the main thread.
 struct Runtime {
@@ -164,7 +168,7 @@ impl Delegate {
 /// The window system, for the program.
 struct MacHost {
     mtm: MainThreadMarker,
-    started: Instant,
+    clock: Clock,
     displays: Vec<Display>,
     window: window::Window,
     /// Where the window is: the display, and the area on it.
@@ -201,7 +205,7 @@ impl MacHost {
         });
         Self {
             mtm,
-            started: Instant::now(),
+            clock: Clock::new(),
             displays: screens::displays(mtm),
             window: window::Window::new(mtm),
             placed: None,
@@ -236,10 +240,18 @@ impl MacHost {
 
     /// Runs frames along with the display, or stops doing so.
     fn animate(&mut self, on: bool) {
-        if self.link.is_none() && on {
-            self.link = self.window.display_link();
+        self.clock.run(on);
+        if !on && self.link.is_none() {
+            return;
         }
-        if let Some(link) = &self.link {
+        let link = self.link.get_or_insert_with(|| self.window.display_link());
+        if link.isPaused() == on {
+            if on {
+                // As fast as the display can, which may be another one by now.
+                let rate = self.window.rate();
+                let range = CAFrameRateRange::new(rate.min(60.0), rate, rate);
+                link.setPreferredFrameRateRange(range);
+            }
             link.setPaused(!on);
         }
     }
@@ -247,7 +259,7 @@ impl MacHost {
 
 impl Host for MacHost {
     fn now(&self) -> f64 {
-        self.started.elapsed().as_secs_f64()
+        self.clock.now()
     }
 
     fn preferences(&self) -> Preferences {
@@ -295,19 +307,18 @@ impl Host for MacHost {
         }
     }
 
+    fn in_step(&self) -> bool {
+        self.clock.in_step()
+    }
+
     fn wake_at(&mut self, time: Option<f64>) {
         self.stop_timer();
-        let Some(time) = time else {
-            self.animate(false);
+        let soon = time.is_some_and(|time| time - self.clock.now() < SOON);
+        self.animate(soon);
+        let Some(time) = time.filter(|_| !soon) else {
             return;
         };
-        let wait = time - self.now();
-        // Anything within a frame goes with the display.
-        if wait < 0.016 {
-            self.animate(true);
-            return;
-        }
-        self.animate(false);
+        let wait = time - self.clock.elapsed();
         let block = RcBlock::new(|_timer: NonNull<NSTimer>| with(Runtime::wake));
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_repeats_block(wait.max(0.0), false, &block)

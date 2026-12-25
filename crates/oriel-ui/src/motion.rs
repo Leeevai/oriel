@@ -1,7 +1,8 @@
 //! Movement over time.
 
-/// The time between two frames of a movement, in seconds.
-pub const FRAME: f64 = 1.0 / 60.0;
+/// The shortest time between two frames of a movement, in seconds. How many
+/// there really are is up to the display.
+pub const FRAME: f64 = 1.0 / 240.0;
 
 /// A value on its way to another one: quick at first, then slower.
 #[derive(Clone, Copy, Debug, Default)]
