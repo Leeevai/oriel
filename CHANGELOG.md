@@ -38,6 +38,8 @@ Versioning](https://semver.org/).
   went to.
 - The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.
 - *Quit*, below the general settings. Before, only the menu of the icon had it.
+- Colours can be written like `#ff9f0a`, `fa0`, `rgb(255, 159, 10)` or `orange`, in the
+  settings and with `oriel set`.
 
 ### Fixed
 

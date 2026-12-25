@@ -5,7 +5,7 @@
 //! The settings page, the command line and the reference in `docs/settings.md`
 //! are made from it, so a new setting cannot be missing from one of them.
 
-use crate::{keys::Chord, themes::THEMES, translate};
+use crate::{keys::Chord, kind, themes::THEMES, translate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -125,6 +125,49 @@ fn is_color(text: &str) -> bool {
     digits.len() == 6 && digits.chars().all(|digit| digit.is_ascii_hexdigit())
 }
 
+/// Names of colours that people may type, in lower case.
+const COLORS: &[(&str, &str)] = &[
+    ("black", "#000000"),
+    ("white", "#ffffff"),
+    ("grey", "#8e8e93"),
+    ("gray", "#8e8e93"),
+    ("red", "#ff453a"),
+    ("orange", "#ff9f0a"),
+    ("yellow", "#ffd60a"),
+    ("green", "#30d158"),
+    ("mint", "#63e6e2"),
+    ("teal", "#40c8e0"),
+    ("cyan", "#64d2ff"),
+    ("blue", "#3d9bff"),
+    ("indigo", "#5e5ce6"),
+    ("purple", "#bf5af2"),
+    ("pink", "#ff375f"),
+    ("brown", "#ac8e68"),
+];
+
+/// Reads a colour as people write it: `#ff9f0a`, `fa0`, `rgb(255, 159, 10)` or `orange`.
+fn read_color(text: &str) -> Option<String> {
+    let text = text.trim().to_lowercase();
+    if let Some((_, color)) = COLORS.iter().find(|(name, _)| *name == text) {
+        return Some((*color).into());
+    }
+    let digits = text.strip_prefix('#').unwrap_or(&text);
+    let is_code = digits.chars().all(|digit| digit.is_ascii_hexdigit());
+    match digits.len() {
+        3 if is_code => {
+            let twice = digits.chars().flat_map(|digit| [digit; 2]);
+            Some(format!("#{}", twice.collect::<String>()))
+        }
+        // The last two of eight say how solid it is, which does not matter here.
+        6 | 8 if is_code => Some(format!("#{}", &digits[..6])),
+        _ if digits.len() < text.len() => None,
+        _ => {
+            let [r, g, b, _] = kind::color(&text)?;
+            Some(format!("#{r:02x}{g:02x}{b:02x}"))
+        }
+    }
+}
+
 impl Entry {
     /// Whether it changes something only on a Mac.
     fn needs_mac(&self) -> bool {
@@ -215,7 +258,7 @@ impl Entry {
     }
 
     /// Reads a value the way people type it: `on` or `yes`, a number with or
-    /// without its unit, the name of an option, a list separated by commas.
+    /// without its unit, the name of an option or a colour, a list separated by commas.
     pub fn parse(&self, text: &str) -> Option<Value> {
         let text = text.trim();
         let find = |options: &[(&str, &str)], text: &str| {
@@ -252,6 +295,7 @@ impl Entry {
                 .into(),
             Kind::List(_) => parts().collect(),
             Kind::Screen if text.eq_ignore_ascii_case(WORKED_ON_NAME) => WORKED_ON.into(),
+            Kind::Color => read_color(text)?.into(),
             _ => text.into(),
         };
         self.accept(&value)
@@ -1236,7 +1280,7 @@ pub fn reference() -> String {
                 }
                 Kind::Choice(options) => names(options),
                 Kind::Order(options) => format!("any of {}", names(options)),
-                Kind::Color => "a colour such as `#7c9cff`".into(),
+                Kind::Color => "a colour such as `#7c9cff` or `orange`".into(),
                 Kind::Text(_) => "text".into(),
                 Kind::List(_) => "texts separated by commas".into(),
                 Kind::Font => "an installed font family".into(),
@@ -1534,10 +1578,34 @@ mod tests {
             parse("player.ignore_apps", "Safari,, Chrome"),
             Some(json!(["Safari", "Chrome"]))
         );
-        assert_eq!(
-            parse("appearance.accent", "#ABCDEF"),
-            Some(json!("#abcdef"))
-        );
+    }
+
+    #[test]
+    fn colours_can_be_typed_in_many_ways() {
+        let accent = entry("appearance.accent").unwrap();
+        for (text, color) in [
+            ("#ABCDEF", "#abcdef"),
+            ("ffaa00", "#ffaa00"),
+            (" #fa0 ", "#ffaa00"),
+            ("123", "#112233"),
+            ("#ff9f0a80", "#ff9f0a"),
+            ("rgb(255, 170, 0)", "#ffaa00"),
+            ("RGB(100%, 0%, 0%)", "#ff0000"),
+            ("hsl(120, 100%, 50%)", "#00ff00"),
+            ("Orange", "#ff9f0a"),
+            ("grey", "#8e8e93"),
+        ] {
+            assert_eq!(accent.parse(text), Some(json!(color)), "{text}");
+        }
+        for text in [
+            "", "#", "ff", "#ffaa", "#ffaa0", "#ffaa000", "##ffaa00", "#orange", "rgb(1, 2",
+            "#é12", "ggg", "orang",
+        ] {
+            assert_eq!(accent.parse(text), None, "{text}");
+        }
+        for (name, color) in COLORS {
+            assert!(is_color(color), "{name}");
+        }
     }
 
     #[test]

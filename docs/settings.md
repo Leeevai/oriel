@@ -28,13 +28,13 @@ Themes set several of these at once: Midnight, Artwork, Graphite, Snow, Paper, O
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Background**<br>What is behind everything on the panel. Aurora is light in the colours of what is playing. | `appearance.background` | Aurora | `aurora` (Aurora), `artwork` (Blurred artwork), `gradient` (Gradient), `solid` (One colour) |
-| **Background colour**<br>The colour of the panel, and the first colour of a gradient. | `appearance.background_color` | #000000 | a colour such as `#7c9cff` |
-| **Second colour**<br>The colour a gradient ends with. | `appearance.gradient_color` | #2b1b54 | a colour such as `#7c9cff` |
+| **Background colour**<br>The colour of the panel, and the first colour of a gradient. | `appearance.background_color` | #000000 | a colour such as `#7c9cff` or `orange` |
+| **Second colour**<br>The colour a gradient ends with. | `appearance.gradient_color` | #2b1b54 | a colour such as `#7c9cff` or `orange` |
 | **Gradient direction**<br>The direction of the gradient. 180° goes from top to bottom. | `appearance.gradient_angle` | 180° | 0 to 360° |
 | **Colour strength**<br>How strongly aurora and blurred artwork colour the background. | `appearance.artwork_strength` | 45% | 5 to 100% |
 | **Opacity**<br>How solid the open panel is. The screen shines through below 100%. | `appearance.opacity` | 100% | 30 to 100% |
 | **Accent**<br>Where the accent colour comes from. Artwork picks one that suits what is playing. | `appearance.accent_from` | Artwork | `artwork` (Artwork), `custom` (Own colour) |
-| **Accent colour**<br>The accent colour when nothing is playing, or always if you chose your own. | `appearance.accent` | #7c9cff | a colour such as `#7c9cff` |
+| **Accent colour**<br>The accent colour when nothing is playing, or always if you chose your own. | `appearance.accent` | #7c9cff | a colour such as `#7c9cff` or `orange` |
 | **Corner radius**<br>Radius of the bottom corners of the open panel. | `appearance.corner_radius` | 26 pt | 0 to 48 pt |
 | **Corner smoothing**<br>How gradually corners bend. 0% gives plain quarter circles. | `appearance.corner_smoothing` | 60% | 0 to 100% |
 | **Top curves**<br>Size of the curves that join the panel to the edge of the screen. | `appearance.flare` | 12 pt | 0 to 28 pt |
@@ -142,11 +142,11 @@ What the computer is doing.
 | **Busiest apps**<br>List the apps that use the most. | `stats.processes` | On | `on`, `off` |
 | **Temperature**<br>The unit of temperatures. | `stats.temperature` | Celsius | `celsius` (Celsius), `fahrenheit` (Fahrenheit) |
 | **Warn above**<br>Use a warning colour above this share. | `stats.warn_above` | 85% | 50 to 100% |
-| **CPU colour**<br>Colour of the CPU. | `stats.cpu_color` | #ff9f0a | a colour such as `#7c9cff` |
-| **Memory colour**<br>Colour of the memory. | `stats.memory_color` | #3d9bff | a colour such as `#7c9cff` |
-| **Disk colour**<br>Colour of the disk. | `stats.disk_color` | #bf5af2 | a colour such as `#7c9cff` |
-| **Network colour**<br>Colour of the network. | `stats.network_color` | #30d158 | a colour such as `#7c9cff` |
-| **GPU colour**<br>Colour of the graphics processor. | `stats.gpu_color` | #ff375f | a colour such as `#7c9cff` |
+| **CPU colour**<br>Colour of the CPU. | `stats.cpu_color` | #ff9f0a | a colour such as `#7c9cff` or `orange` |
+| **Memory colour**<br>Colour of the memory. | `stats.memory_color` | #3d9bff | a colour such as `#7c9cff` or `orange` |
+| **Disk colour**<br>Colour of the disk. | `stats.disk_color` | #bf5af2 | a colour such as `#7c9cff` or `orange` |
+| **Network colour**<br>Colour of the network. | `stats.network_color` | #30d158 | a colour such as `#7c9cff` or `orange` |
+| **GPU colour**<br>Colour of the graphics processor. | `stats.gpu_color` | #ff375f | a colour such as `#7c9cff` or `orange` |
 
 ## Shelf
 
