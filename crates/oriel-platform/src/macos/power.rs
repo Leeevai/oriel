@@ -1,6 +1,6 @@
 //! Following the computer: sleep, the screen and the lock.
 
-use super::with;
+use super::{screens, with};
 use crate::{Message, SystemEvent};
 use block2::RcBlock;
 use objc2::{
@@ -8,8 +8,10 @@ use objc2::{
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidSleepNotification,
-    NSWorkspaceScreensDidWakeNotification, NSWorkspaceWillSleepNotification,
+    NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidWakeNotification,
+    NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
+    NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
     NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSNotificationName,
@@ -46,6 +48,15 @@ impl Observers {
         };
         for name in wakes {
             observers.listen(&workspace, name, || tell(SystemEvent::Active));
+        }
+        let spaces = unsafe {
+            [
+                NSWorkspaceActiveSpaceDidChangeNotification,
+                NSWorkspaceDidActivateApplicationNotification,
+            ]
+        };
+        for name in spaces {
+            observers.listen(&workspace, name, check_full_screen);
         }
         // The lock is only told of by the whole system.
         let system: Retained<NSNotificationCenter> =
@@ -85,5 +96,17 @@ fn tell(event: SystemEvent) {
         runtime
             .handler
             .message(&mut runtime.host, Message::System(event));
+    });
+}
+
+/// Looks whether an application has the whole screen the panel is on.
+fn check_full_screen() {
+    with(|runtime| {
+        let display = runtime.host.placed.map_or(0, |(display, _)| display);
+        let full = screens::fullscreen_on(runtime.host.mtm, display);
+        runtime.handler.message(
+            &mut runtime.host,
+            Message::System(SystemEvent::FullScreen(full)),
+        );
     });
 }

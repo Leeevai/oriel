@@ -184,6 +184,8 @@ struct MacHost {
     shortcuts: Option<keys::Shortcuts>,
     /// What the system is asked to tell about itself.
     _power: power::Observers,
+    /// Whether the window was ordered out, for an empty area.
+    hidden: bool,
 }
 
 impl MacHost {
@@ -213,6 +215,7 @@ impl MacHost {
             tray: None,
             shortcuts: None,
             _power: power::Observers::start(),
+            hidden: false,
         }
     }
 
@@ -262,10 +265,20 @@ impl Host for MacHost {
         if self.placed == Some((display, area)) {
             return;
         }
+        // No area at all means the window is not wanted on the screen.
+        if area.is_empty() {
+            self.window.set_hidden(true);
+            self.hidden = true;
+            self.placed = Some((display, area));
+            return;
+        }
         let Some(frame) = screens::frame(self.mtm, display) else {
             return;
         };
         self.window.place(frame, area);
+        if std::mem::take(&mut self.hidden) {
+            self.window.set_hidden(false);
+        }
         self.placed = Some((display, area));
     }
 

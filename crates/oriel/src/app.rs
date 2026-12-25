@@ -63,6 +63,10 @@ pub struct App {
     clips_save_at: Option<f64>,
     /// Whether the computer sleeps, its screens are dark, or it is locked.
     resting: bool,
+    /// Whether an application has the whole screen.
+    fullscreen: bool,
+    /// Whether the person asked for Oriel to stay out of sight.
+    hidden: bool,
 }
 
 impl App {
@@ -93,6 +97,8 @@ impl App {
             store: Store::nowhere(),
             clips_save_at: None,
             resting: false,
+            fullscreen: false,
+            hidden: false,
         }
     }
 
@@ -131,6 +137,9 @@ impl App {
             self.perform(host, action);
         }
         self.sync_watching(host);
+        let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
+        self.shell
+            .hide(self.hidden || (covered && !self.shell.is_open()));
         let window = self.shell.window(&self.state, now);
         let changed = self.shell.paint(&self.state, &mut self.pixels, now);
         host.place(self.display, window);
@@ -317,7 +326,7 @@ impl App {
         match event {
             SystemEvent::Resting => self.resting = true,
             SystemEvent::Active => self.resting = false,
-            SystemEvent::FullScreen(_) => {}
+            SystemEvent::FullScreen(full) => self.fullscreen = full,
         }
     }
 
@@ -326,14 +335,24 @@ impl App {
         let now = host.now();
         match request {
             Request::Toggle => {
-                if self.shell.is_open() {
+                if self.hidden {
+                    self.hidden = false;
+                } else if self.shell.is_open() {
                     self.shell.close(&self.state, now);
                 } else {
                     self.shell.open(&self.state, None, true, now);
                 }
             }
-            Request::Show(view) => self.shell.open(&self.state, Some(view), true, now),
-            Request::Hide => self.shell.close(&self.state, now),
+            Request::Show(view) => {
+                self.hidden = false;
+                self.shell.open(&self.state, Some(view), true, now);
+            }
+            Request::Hide => {
+                self.hidden = !self.hidden;
+                if self.hidden {
+                    self.shell.close(&self.state, now);
+                }
+            }
             Request::Media(command) => host.media(command),
             Request::Quit => host.quit(),
         }
@@ -942,6 +961,24 @@ mod tests {
             host.asked,
             ["stats every 2s", "battery true", "clipboard true"]
         );
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn full_screen_hides_the_panel_until_it_is_asked_for() {
+        let (mut app, mut host, folder) = start("fullscreen");
+        app.message(&mut host, Message::System(SystemEvent::FullScreen(true)));
+        assert!(app.shell.is_hidden());
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        assert!(app.shell.is_open() && !app.shell.is_hidden());
+        app.message(&mut host, Message::Asked(Request::Toggle));
+        assert!(app.shell.is_hidden(), "closed again, it hides again");
+        app.message(&mut host, Message::System(SystemEvent::FullScreen(false)));
+        assert!(!app.shell.is_hidden());
+        app.message(&mut host, Message::Asked(Request::Hide));
+        assert!(app.shell.is_hidden(), "asked to, it hides anywhere");
+        app.message(&mut host, Message::Asked(Request::Hide));
+        assert!(!app.shell.is_hidden());
         fs::remove_dir_all(&folder).ok();
     }
 

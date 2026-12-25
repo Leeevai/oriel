@@ -152,6 +152,15 @@ impl Window {
         );
     }
 
+    /// Takes the window off the screen, or puts it back.
+    pub fn set_hidden(&self, hidden: bool) {
+        if hidden {
+            self.panel.orderOut(None);
+        } else {
+            self.panel.orderFrontRegardless();
+        }
+    }
+
     /// Takes the keyboard, or gives it back to whoever had it.
     pub fn take_keys(&self, wanted: bool) {
         if wanted {

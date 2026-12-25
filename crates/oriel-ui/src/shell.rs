@@ -21,6 +21,8 @@ pub struct Shell {
     nowhere: Pixmap,
     /// Whether the panel opened for files held over it, and closes when they leave.
     opened_for_files: bool,
+    /// Whether the window is kept off the screen.
+    hidden: bool,
 }
 
 impl Shell {
@@ -33,6 +35,7 @@ impl Shell {
             painted: Rect::default(),
             nowhere: Pixmap::new(0, 0),
             opened_for_files: false,
+            hidden: false,
         }
     }
 
@@ -159,6 +162,18 @@ impl Shell {
         self.panel.view
     }
 
+    /// Keeps the window off the screen, or lets it back.
+    pub fn hide(&mut self, hidden: bool) {
+        if hidden != self.hidden {
+            self.hidden = hidden;
+            self.memory.dirty_all();
+        }
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
     /// Whether something goes on that should not be interrupted.
     fn is_busy(&self) -> bool {
         let memory = &self.memory;
@@ -196,9 +211,13 @@ impl Shell {
             .min_by(f64::total_cmp)
     }
 
-    /// The window that is needed now, in logical units of the screen.
+    /// The window that is needed now, in logical units of the screen. It is
+    /// empty while the window is hidden.
     pub fn window(&mut self, state: &State, now: f64) -> Rect {
         self.sync(state, now);
+        if self.hidden {
+            return Rect::default();
+        }
         self.panel.window(now)
     }
 
@@ -430,6 +449,20 @@ mod tests {
         );
         desk.click(20.0, 100.0);
         assert_eq!(desk.shell.take_actions(), [Action::Tap]);
+    }
+
+    #[test]
+    fn a_hidden_panel_needs_no_window() {
+        let mut desk = Desk::new(Settings::default());
+        assert!(!desk.paint().is_empty());
+        desk.shell.hide(true);
+        assert_eq!(desk.shell.window(&desk.state, desk.now), Rect::default());
+        assert!(desk.paint().is_empty());
+        desk.shell.hide(false);
+        assert!(
+            !desk.paint().is_empty(),
+            "it is painted again when it is back"
+        );
     }
 
     #[test]
