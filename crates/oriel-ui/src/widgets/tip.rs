@@ -21,7 +21,10 @@ impl Ui<'_> {
         }
         let due = self.memory.hot_since + DELAY;
         if self.now() < due {
-            self.redraw_at(due, area);
+            // Whoever clicked knows what it is, and would see what is below.
+            if due.is_finite() {
+                self.redraw_at(due, area);
+            }
         } else {
             self.memory.tip = Some(Tip {
                 area,
@@ -97,5 +100,32 @@ mod tests {
         );
         bench.paint(page);
         assert!(bench.memory.tip_area.is_none());
+    }
+
+    #[test]
+    fn a_click_takes_the_tip_away() {
+        let mut bench = Bench::new(120, 80);
+        let page = |ui: &mut Ui| {
+            let area = Rect::new(50.0, 10.0, 20.0, 20.0);
+            let response = ui.interact(Id::new("icon"), area);
+            ui.tip(&response, area, "Settings");
+            ui.overlays(Rect::new(0.0, 0.0, 120.0, 80.0));
+        };
+        let over = Event::Moved(Point::new(60.0, 20.0));
+        bench.send(over.clone(), page);
+        bench.paint(page);
+        bench.now += DELAY;
+        bench.paint(page);
+        assert!(bench.memory.tip_area.is_some());
+        bench.click(60.0, 20.0, page);
+        bench.now += 10.0;
+        bench.paint(page);
+        assert!(bench.memory.tip_area.is_none(), "it was understood");
+        // It comes back with the pointer.
+        bench.send(Event::Moved(Point::new(5.0, 5.0)), page);
+        bench.send(over, page);
+        bench.now += DELAY;
+        bench.paint(page);
+        assert!(bench.memory.tip_area.is_some());
     }
 }

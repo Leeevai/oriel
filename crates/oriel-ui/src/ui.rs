@@ -439,6 +439,8 @@ impl<'a> Ui<'a> {
     pub fn finish(mut self) {
         self.move_focus();
         if matches!(self.event, Some(Event::Pressed { .. })) {
+            // No tip from now on, until the pointer comes to something else.
+            self.memory.hot_since = f64::INFINITY;
             if self.memory.focus.take().is_some() {
                 self.redraw(self.clip);
             }
