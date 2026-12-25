@@ -1,11 +1,11 @@
 //! What is playing, with a few numbers beside it.
 
-use super::readings;
+use super::{idle, readings};
 use crate::{Action, Id, Pointer, State, Ui, cover, panel::Panel};
 use oriel_core::{
     format,
     media::MediaCommand,
-    settings::{EndTime, Progress},
+    settings::{EndTime, Idle, Progress},
 };
 use oriel_draw::{Align, Icon, IconStyle, Paint, Path, Point, Rect};
 
@@ -17,44 +17,72 @@ const BAR: f32 = 60.0;
 
 pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let mut rest = area;
-    if state.settings.player.enabled {
-        let place = artwork(area);
-        rest.cut_left(HEIGHT.min(area.h));
-        let id = Id::new("artwork");
-        let response = ui.interact(id, place);
-        // It gives way a little under the finger.
-        let pressed = ui.ease_bool(id, response.held && response.hovered, place);
-        let shown = place.inset(pressed * 2.0);
-        if !panel.carries {
-            cover::draw(ui, shown, state, &mut panel.covers);
-        }
-        if state.media.has_content() {
-            ui.point_with(&response, Pointer::Hand);
-            ui.tip(&response, place, &format!("Show {}", player_name(state)));
-            if response.clicked {
-                panel.actions.push(Action::ShowPlayer);
-            }
-        }
-        rest.cut_left(18.0);
+    readings(ui, &mut rest, state);
+    if rest.w <= 60.0 {
+        return;
     }
+    let plays = has_player(state);
+    let seen = ui.ease_bool(Id::new("plays"), plays, area);
+    let paints = ui.is_painting();
+    if plays {
+        ui.faded(seen, |ui| player(ui, rest, state, panel));
+    }
+    if seen < 1.0 && (paints || !plays) && state.settings.player.idle != Idle::Player {
+        ui.faded(1.0 - seen, |ui| idle::draw(ui, rest, state, panel));
+    }
+}
+
+/// Whether the player is there, and not what takes its place.
+fn has_player(state: &State) -> bool {
+    let player = &state.settings.player;
+    player.enabled && (player.idle == Idle::Player || state.media.has_content())
+}
+
+/// Draws a few numbers at the right, or everywhere if there is nothing else.
+fn readings(ui: &mut Ui, rest: &mut Rect, state: &State) {
     let metrics = &state.settings.stats.home;
-    if state.settings.stats.enabled && !metrics.is_empty() {
-        let (width, gap) = if !state.settings.player.enabled {
-            (rest.w, 0.0)
-        } else if rest.w > 300.0 {
-            (116.0, 20.0)
-        } else {
-            (92.0, 14.0)
-        };
-        // The player comes first where there is no room for both.
-        if !state.settings.player.enabled || rest.w - width - gap >= PLAYER {
-            readings::column(ui, rest.cut_right(width), metrics, state);
-            rest.cut_right(gap);
+    if !state.settings.stats.enabled || metrics.is_empty() {
+        return;
+    }
+    let player = &state.settings.player;
+    if !player.enabled && player.idle == Idle::Player {
+        readings::column(ui, std::mem::take(rest), metrics, state);
+        return;
+    }
+    let (width, gap) = if rest.w - HEIGHT > 318.0 {
+        (116.0, 20.0)
+    } else {
+        (92.0, 14.0)
+    };
+    // The player comes first where there is no room for both.
+    if rest.w - HEIGHT - 18.0 - width - gap >= PLAYER {
+        readings::column(ui, rest.cut_right(width), metrics, state);
+        rest.cut_right(gap);
+    }
+}
+
+/// The artwork, and the player beside it.
+fn player(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let mut rest = area;
+    let place = artwork(area);
+    rest.cut_left(HEIGHT.min(area.h));
+    let id = Id::new("artwork");
+    let response = ui.interact(id, place);
+    // It gives way a little under the finger.
+    let pressed = ui.ease_bool(id, response.held && response.hovered, place);
+    let shown = place.inset(pressed * 2.0);
+    if !panel.carries {
+        cover::draw(ui, shown, state, &mut panel.covers);
+    }
+    if state.media.has_content() {
+        ui.point_with(&response, Pointer::Hand);
+        ui.tip(&response, place, &format!("Show {}", player_name(state)));
+        if response.clicked {
+            panel.actions.push(Action::ShowPlayer);
         }
     }
-    if state.settings.player.enabled && rest.w > 60.0 {
-        player(ui, rest.centered(rest.w, HEIGHT), state, panel);
-    }
+    rest.cut_left(18.0);
+    controls(ui, rest.centered(rest.w, HEIGHT), state, panel);
 }
 
 /// Where the artwork is on the page.
@@ -68,7 +96,7 @@ fn player_name(state: &State) -> &str {
 }
 
 /// The title, and everything to control the player with.
-fn player(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+fn controls(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let media = &state.media;
     let (title, artist) = if media.has_content() {

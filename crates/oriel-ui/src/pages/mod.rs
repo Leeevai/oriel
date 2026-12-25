@@ -5,6 +5,7 @@ mod clipboard;
 mod counters;
 mod files;
 pub(crate) mod home;
+mod idle;
 pub(crate) mod launcher;
 mod notes;
 mod readings;

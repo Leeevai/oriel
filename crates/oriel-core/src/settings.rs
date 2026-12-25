@@ -552,6 +552,13 @@ choices! {
         Off = "off" "None",
     }
 
+    /// What takes the place of the player while nothing plays.
+    Idle {
+        #[default]
+        Clock = "clock" "The time",
+        Player = "player" "An empty player",
+    }
+
     /// Where the colour of something in the player comes from.
     Tint {
         #[default]
@@ -739,6 +746,8 @@ settings! {
     player: Player, "Player", "music-notes" {
         /// Show what is playing.
         enabled: bool = true, "Player", Kind::Toggle;
+        /// What the home page shows while nothing plays.
+        idle: Idle = Idle::default(), "When nothing plays", Kind::Choice(Idle::OPTIONS);
         /// Show the artwork beside the closed shape.
         closed_artwork: bool = true, "Artwork when closed", Kind::Toggle;
         /// Show the title beside the closed shape.

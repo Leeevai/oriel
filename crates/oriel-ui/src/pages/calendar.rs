@@ -32,7 +32,7 @@ pub(crate) struct Shown {
 
 impl Shown {
     /// Chooses a day, and turns to its month.
-    fn choose(&mut self, day: NaiveDate, today: NaiveDate) {
+    pub fn choose(&mut self, day: NaiveDate, today: NaiveDate) {
         self.day = (day != today).then_some(day);
         self.show_month(day, today);
     }
@@ -550,7 +550,7 @@ fn draw_event(
 }
 
 /// When something is on some day, and whether that is now or soon.
-fn when(day: NaiveDate, event: &Event, state: &State) -> (String, bool) {
+pub(super) fn when(day: NaiveDate, event: &Event, state: &State) -> (String, bool) {
     let midnight = day.and_time(NaiveTime::MIN);
     let next = midnight + TimeDelta::days(1);
     let (start, end) = (state.clock_at(event.start), state.clock_at(event.end));
