@@ -18,3 +18,7 @@ mod mail;
 mod memory;
 mod pictures;
 mod x11;
+
+/// What the desktop knows this program as, which is also the name of its file
+/// among the applications.
+pub(crate) const ID: &str = "io.github.leeevai.Oriel";

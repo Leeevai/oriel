@@ -1087,6 +1087,7 @@ dependencies = [
  "oriel-ui",
  "resvg",
  "rustix",
+ "serde",
  "serde_json",
  "starship-battery",
  "sysinfo",
