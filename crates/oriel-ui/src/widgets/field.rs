@@ -1,13 +1,16 @@
 //! Fields for text.
 
-use super::{Draft, Marked, marked::Boxes};
+use super::{
+    Draft, Marked,
+    marked::{Boxes, Style},
+};
 use crate::{
     Editor, Event, Id, Key, Modifiers, Motion, Pointer, Response, Ui,
     spoken::{Kind, Wish},
 };
 use oriel_core::marks;
-use oriel_draw::{Align, Icon, Paragraph, Point, Rect, Shape, TextStyle};
-use std::hash::Hash;
+use oriel_draw::{Align, Icon, Point, Rect, Shape, TextStyle};
+use std::{borrow::Cow, hash::Hash};
 
 /// How long the cursor is shown, and then hidden, in seconds.
 const BLINK: f64 = 0.55;
@@ -77,8 +80,6 @@ pub(crate) struct Editing {
     column: Option<f32>,
     /// When something last happened. The cursor starts blinking from then.
     touched: f64,
-    /// The text as it was last laid out.
-    laid_out: Option<Marked>,
     /// Whether the cursor came by itself, and nothing was typed since.
     pub(crate) quiet: bool,
     /// The text, where what is kept is not the text itself.
@@ -94,36 +95,23 @@ impl Editing {
             scrolled: 0.0,
             column: None,
             touched: now,
-            laid_out: None,
             quiet: false,
             draft: None,
         }
     }
 
     /// The text with what is being composed in it.
-    fn shown(&self, text: &str) -> String {
+    fn shown<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if self.composing.is_empty() {
+            return Cow::Borrowed(text);
+        }
         let (before, after) = text.split_at(self.editor.cursor());
-        [before, &self.composing, after].concat()
+        Cow::Owned([before, &self.composing, after].concat())
     }
 
-    /// Lays out the text, or takes it from the last time.
-    fn lay_out(
-        &mut self,
-        ui: &mut Ui,
-        text: &str,
-        marks: bool,
-        style: &TextStyle,
-        width: Option<f32>,
-    ) -> Marked {
-        let shown = self.shown(text);
-        let cursor = Some(self.editor.cursor() + self.composing.len());
-        let known = self.laid_out.take();
-        Marked::new(ui, known, &shown, marks, cursor, style, width)
-    }
-
-    /// Where the cursor is drawn in the laid out text.
-    fn cursor(&self, paragraph: &Paragraph) -> Rect {
-        paragraph.cursor(self.editor.cursor() + self.composing.len())
+    /// Where the cursor is in the text that is shown.
+    fn cursor(&self) -> usize {
+        self.editor.cursor() + self.composing.len()
     }
 }
 
@@ -289,7 +277,7 @@ impl Ui<'_> {
                 &response,
             )
         } else {
-            let edited = self.edit_line(&mut editing, inside, text, &field, &response);
+            let edited = self.edit_line(&mut editing, id, inside, text, &field, &response);
             (edited, false)
         };
         // Escape leaves the field, and so does a click somewhere else.
@@ -316,17 +304,18 @@ impl Ui<'_> {
     fn edit_line(
         &mut self,
         editing: &mut Editing,
+        id: Id,
         area: Rect,
         text: &str,
         field: &Field,
         response: &Response,
     ) -> Edited {
-        let style = self.look.text(field.size).lines(1);
-        let laid_out = editing.lay_out(self, text, false, &style, None);
-        let paragraph = &laid_out.paragraph;
+        let style = Style::new(self, &self.look.text(field.size), false, None);
+        let mut marked = self.memory.marked.remove(&id).unwrap_or_default();
+        marked.follow(&editing.shown(text), Some(editing.cursor()), style);
         // Keep the cursor in sight.
-        let cursor = editing.cursor(paragraph);
-        let furthest = (paragraph.size().w - area.w + 2.0).max(0.0);
+        let cursor = marked.cursor(self.canvas.fonts(), editing.cursor());
+        let furthest = (marked.width() - area.w + 2.0).max(0.0);
         let least = cursor.x - area.w + 2.0;
         editing.scrolled = editing
             .scrolled
@@ -338,13 +327,13 @@ impl Ui<'_> {
             area.y + (area.h - cursor.h) / 2.0,
         );
 
-        self.point_at_text(editing, paragraph, text, origin, response);
-        let edited = self.change_text(editing, paragraph, text, field, area);
+        self.point_at_text(editing, &mut marked, text, origin, response);
+        let edited = self.change_text(editing, &mut marked, text, field, area);
         // The cursor needs a bit of room at both ends.
         self.clipped(area.inset_xy(-BESIDE, 0.0), |ui| {
-            ui.draw_text(editing, &laid_out, origin, !field.fixed);
+            ui.draw_text(editing, &mut marked, origin, !field.fixed);
         });
-        editing.laid_out = Some(laid_out);
+        self.keep_lines(id, marked);
         edited
     }
 
@@ -358,15 +347,11 @@ impl Ui<'_> {
         marks: bool,
         style: &TextStyle,
     ) -> Edited {
-        let known = self.memory.marked.take();
-        let marked = Marked::new(self, known, text, marks, None, style, Some(area.w));
-        let height = marked.paragraph.size().h;
-        let boxes = self.scroll(id, area, height, |ui, whole| {
-            let origin = Point::new(whole.x, whole.y);
+        let style = Style::new(self, style, marks, Some(area.w));
+        let boxes = self.lines(id, area, (text, None), style, |ui, marked, origin| {
             marked.draw(ui, origin);
-            marked.boxes(ui, id, text, origin, style.size)
+            marked.boxes(ui, id, origin)
         });
-        self.memory.marked = Some(marked);
         Edited {
             text: change_box(&mut Editor::default(), text, boxes),
             entered: false,
@@ -383,27 +368,22 @@ impl Ui<'_> {
         field: &Field,
         response: &Response,
     ) -> (Edited, bool) {
-        let (marks, style) = (field.marks, self.look.text(field.size).lines(0));
-        let laid_out = editing.lay_out(self, text, marks, &style, Some(area.w));
-        let paragraph = &laid_out.paragraph;
-        // The text that was laid out, before anything changes it.
-        let shown = editing.shown(text);
+        let style = Style::new(self, &self.look.text(field.size), field.marks, Some(area.w));
         let before = editing.editor.cursor();
         let wide = area.inset_xy(-BESIDE, 0.0);
-        let (mut edited, boxes) = self.scroll(id, wide, paragraph.size().h, |ui, whole| {
-            let origin = Point::new(whole.x + BESIDE, whole.y);
-            ui.point_at_text(editing, paragraph, text, origin, response);
-            let edited = ui.change_text(editing, paragraph, text, field, area);
-            ui.draw_text(editing, &laid_out, origin, !field.fixed);
-            (edited, laid_out.boxes(ui, id, &shown, origin, style.size))
+        // As it is before anything changes it.
+        let shown = editing.shown(text);
+        let shown = (&*shown, Some(editing.cursor()));
+        let (mut edited, boxes) = self.lines(id, wide, shown, style, |ui, marked, at| {
+            let origin = Point::new(at.x + BESIDE, at.y);
+            ui.point_at_text(editing, marked, text, origin, response);
+            let edited = ui.change_text(editing, marked, text, field, area);
+            ui.draw_text(editing, marked, origin, !field.fixed);
+            (edited, marked.boxes(ui, id, origin))
         });
-        editing.laid_out = Some(laid_out);
         if edited.text.is_some() || editing.editor.cursor() != before {
-            let text = edited.text.as_deref().unwrap_or(text);
-            let laid_out = editing.lay_out(self, text, marks, &style, Some(area.w));
-            let cursor = editing.cursor(&laid_out.paragraph);
-            self.scroll_to(id, wide, cursor.y, cursor.bottom());
-            editing.laid_out = Some(laid_out);
+            let shown = editing.shown(edited.text.as_deref().unwrap_or(text));
+            self.show_cursor(id, wide, (&shown, editing.cursor()), style);
         }
         let on_box = boxes.pressed;
         if editing.composing.is_empty() {
@@ -417,7 +397,7 @@ impl Ui<'_> {
     fn point_at_text(
         &mut self,
         editing: &mut Editing,
-        paragraph: &Paragraph,
+        marked: &mut Marked,
         text: &str,
         origin: Point,
         response: &Response,
@@ -425,9 +405,8 @@ impl Ui<'_> {
         let Some(at) = response.drag else {
             return;
         };
-        let at = paragraph
-            .offset_at(Point::new(at.x - origin.x, at.y - origin.y))
-            .min(text.len());
+        let at = Point::new(at.x - origin.x, at.y - origin.y);
+        let at = marked.offset_at(self.canvas.fonts(), at).min(text.len());
         match (&self.event, response.pressed) {
             (Some(Event::Pressed { held, .. }), Some(1)) => editing.editor.place(at, held.shift),
             (Some(Event::Pressed { .. }), Some(2)) => editing.editor.select_word(text, at),
@@ -443,7 +422,7 @@ impl Ui<'_> {
     fn change_text(
         &mut self,
         editing: &mut Editing,
-        paragraph: &Paragraph,
+        marked: &mut Marked,
         text: &str,
         field: &Field,
         area: Rect,
@@ -507,8 +486,19 @@ impl Ui<'_> {
             } if held.shortcut() => {
                 self.text_shortcut(&mut editing.editor, &mut changed, *letter, held.shift)
             }
+            Event::Key {
+                key: key @ (Key::Up | Key::Down),
+                held,
+            } if lines && !held.to_end() => {
+                let (fonts, cursor) = (self.canvas.fonts(), editing.editor.cursor());
+                let up = *key == Key::Up;
+                let to = marked.step(fonts, cursor, &mut editing.column, up);
+                editing.editor.place(to, held.shift);
+                true
+            }
             Event::Key { key, held } => {
-                move_cursor(editing, paragraph, &mut changed, lines, *key, *held)
+                editing.column = None;
+                move_cursor(&mut editing.editor, &mut changed, *key, *held)
             }
             _ => false,
         };
@@ -547,19 +537,18 @@ impl Ui<'_> {
         true
     }
 
-    fn draw_text(&mut self, editing: &Editing, laid_out: &Marked, origin: Point, cursor: bool) {
+    fn draw_text(&mut self, editing: &Editing, marked: &mut Marked, origin: Point, cursor: bool) {
         if !self.is_painting() {
             return;
         }
-        let paragraph = &laid_out.paragraph;
         let look = self.look;
         let selection = editing.editor.selection();
-        for mark in paragraph.marks(selection) {
+        for mark in marked.marks(selection) {
             self.canvas
                 .rect(mark.shifted(origin.x, origin.y), look.accent.faded(0.38));
         }
         let start = editing.editor.cursor();
-        for mark in paragraph.marks(start..start + editing.composing.len()) {
+        for mark in marked.marks(start..editing.cursor()) {
             let line = Rect {
                 y: mark.bottom() - 1.0,
                 h: 1.0,
@@ -568,11 +557,12 @@ impl Ui<'_> {
             self.canvas
                 .rect(line.shifted(origin.x, origin.y), look.text);
         }
-        laid_out.draw(self, origin);
+        marked.draw(self, origin);
         if !cursor {
             return;
         }
-        let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
+        let cursor = marked.cursor(self.canvas.fonts(), editing.cursor());
+        let cursor = cursor.shifted(origin.x, origin.y);
         // Before the letter behind it, and not on top of that.
         let place = Rect {
             x: cursor.x - 1.0,
@@ -597,17 +587,8 @@ fn change_box(editor: &mut Editor, text: &str, boxes: Boxes) -> Option<String> {
 }
 
 /// Handles the keys that move the cursor and delete. Returns whether `key` is one.
-fn move_cursor(
-    editing: &mut Editing,
-    paragraph: &Paragraph,
-    text: &mut String,
-    lines: bool,
-    key: Key,
-    held: Modifiers,
-) -> bool {
-    let editor = &mut editing.editor;
-    let to_end = cfg!(target_os = "macos") && held.command;
-    let column = editing.column.take();
+fn move_cursor(editor: &mut Editor, text: &mut String, key: Key, held: Modifiers) -> bool {
+    let to_end = held.to_end();
     let motion = match key {
         Key::Left | Key::Backspace if to_end => Motion::LineStart,
         Key::Left | Key::Backspace if held.words() => Motion::WordLeft,
@@ -621,21 +602,6 @@ fn move_cursor(
         Key::End => Motion::LineEnd,
         Key::Up if to_end => Motion::Start,
         Key::Down if to_end => Motion::End,
-        Key::Up | Key::Down if lines => {
-            let cursor = paragraph.cursor(editor.cursor());
-            let x = column.unwrap_or(cursor.x);
-            let y = cursor.center().y + if key == Key::Up { -cursor.h } else { cursor.h };
-            let to = if y < 0.0 {
-                0
-            } else if y > paragraph.size().h {
-                text.len()
-            } else {
-                paragraph.offset_at(Point::new(x, y))
-            };
-            editor.place(to, held.shift);
-            editing.column = Some(x);
-            return true;
-        }
         _ => return false,
     };
     if matches!(key, Key::Backspace | Key::Delete) {

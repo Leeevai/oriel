@@ -32,6 +32,11 @@ impl Modifiers {
             self.control
         }
     }
+
+    /// Whether arrows go as far as they can: with Command on a Mac.
+    pub fn to_end(self) -> bool {
+        cfg!(target_os = "macos") && self.command
+    }
 }
 
 /// A key that does something other than typing, or a letter pressed with a modifier.

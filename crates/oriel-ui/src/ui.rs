@@ -65,8 +65,8 @@ pub struct Memory {
     pub(crate) light: backdrop::Kept,
     /// What the panel is filled with, below everything else.
     pub(crate) ground: Option<Paint>,
-    /// The last text with several lines that was shown without a cursor.
-    pub(crate) marked: Option<Marked>,
+    /// The texts in fields, as they were laid out last.
+    pub(crate) marked: HashMap<Id, Marked>,
     /// Areas that have to be painted again at some time. They stay until that has
     /// happened, whatever else is painted or takes place before.
     pub(crate) wakes: Vec<(f64, Rect)>,
@@ -146,7 +146,7 @@ impl Memory {
     pub(crate) fn close_all(&mut self) {
         self.menu = None;
         self.editing = None;
-        self.marked = None;
+        self.marked.clear();
         self.recording = None;
         self.focus = None;
         self.held = None;
@@ -201,7 +201,7 @@ pub struct Ui<'a> {
     /// What was written down so far, if this pass does that.
     pub(crate) listing: Option<Box<Listing>>,
     /// Whether this is about a screen reader, which may be ahead of what can be seen.
-    far: bool,
+    pub(crate) far: bool,
     /// What a key scrolls if nothing else uses it.
     pub(crate) offer: Option<Offer>,
 }
@@ -703,6 +703,7 @@ impl<'a> Ui<'a> {
             self.memory
                 .pickers
                 .retain(|_, picker| picker.frame == frame);
+            self.memory.marked.retain(|_, text| text.frame == frame);
             self.memory.frame = frame.wrapping_add(1);
         }
     }

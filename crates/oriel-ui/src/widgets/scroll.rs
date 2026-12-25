@@ -346,6 +346,19 @@ impl Ui<'_> {
         self.memory.scrolls.insert(Id::new(id), scroll);
     }
 
+    /// How far something is scrolled, and where it is going.
+    pub(super) fn scrolled(&self, id: impl Hash) -> [f32; 2] {
+        let scroll = self.memory.scrolls.get(&Id::new(id));
+        let scroll = scroll.copied().unwrap_or_default();
+        [scroll.offset, scroll.target]
+    }
+
+    /// Goes along with content that has moved, so that it looks the same.
+    pub(super) fn move_scrolled(&mut self, id: impl Hash, [offset, target]: [f32; 2]) {
+        let scroll = self.memory.scrolls.entry(Id::new(id)).or_default();
+        (scroll.offset, scroll.target) = (offset, target);
+    }
+
     fn scroll_into(&mut self, id: Id, area: Rect, room: f32, from: f32, to: f32) {
         let scroll = self.memory.scrolls.entry(id).or_default();
         scroll.target = scroll.target.min(from).max(to - room);

@@ -123,6 +123,8 @@ Versioning](https://semver.org/).
   itself. Before, nothing changed while music was playing.
 - The speed of the network and the disks, and the total traffic, count as Finder and other
   file managers do. Before, a file of 1 GB was only 0.93 GB of traffic.
+- Very long notes open, scroll and take what you type almost as quickly as short ones, and
+  need a fraction of the memory. Before, every letter had all of the text laid out again.
 - On a narrow panel, there is one of the two at a time: the note, or the list of all notes.
   *Notes*, above the note, leads to the list. Before, they were beside each other, and the
   note had room for a word or two.
