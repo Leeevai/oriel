@@ -11,4 +11,5 @@ publish = false
 [dependencies]
 oriel-core = { workspace = true }
 oriel-draw = { workspace = true }
+oriel-platform = { workspace = true }
 oriel-ui = { workspace = true }

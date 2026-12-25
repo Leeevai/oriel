@@ -1,6 +1,7 @@
 //! Chores for working on Oriel. Run them with `cargo xtask NAME`.
 
 mod frames;
+mod pacing;
 mod sample;
 mod shots;
 
@@ -16,6 +17,7 @@ cargo xtask NAME
   docs           write docs/settings.md
   shots [DIR]    draw the pictures of the documentation, or put them somewhere else
   frames         time every frame of every movement; run it with --release
+  pacing         play every movement in a window, to see how evenly frames come
 ";
 
 fn main() -> ExitCode {
@@ -29,6 +31,7 @@ fn main() -> ExitCode {
             frames::all();
             Ok(())
         }
+        Some("pacing") => pacing::run().map_err(io::Error::other),
         _ => {
             eprint!("{USAGE}");
             return ExitCode::FAILURE;

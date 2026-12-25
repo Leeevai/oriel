@@ -16,46 +16,65 @@ use std::time::Instant;
 const RATE: f64 = 120.0;
 const SCALE: f32 = 2.0;
 
+/// Something the panel does, and for how many seconds to watch it.
+pub(crate) struct Movement {
+    pub name: &'static str,
+    pub seconds: f64,
+    pub start: fn(&mut Desk),
+}
+
+const fn movement(name: &'static str, seconds: f64, start: fn(&mut Desk)) -> Movement {
+    Movement {
+        name,
+        seconds,
+        start,
+    }
+}
+
+/// Everything that moves, one after the other.
+pub(crate) const MOVEMENTS: &[Movement] = &[
+    movement("open, nothing cached", 0.7, |desk| desk.show(Page::Home)),
+    movement("close", 0.7, Desk::close),
+    movement("open again", 0.7, |desk| desk.show(Page::Home)),
+    movement("rest on the home page", 5.0, |_| {}),
+    movement("turn to the shelf", 0.7, |desk| desk.show(Page::Shelf)),
+    movement("turn to the stats", 0.7, |desk| desk.show(Page::Stats)),
+    movement("turn to the settings", 0.7, |desk| {
+        desk.open(View::Settings)
+    }),
+    movement("turn to the clipboard", 0.7, |desk| {
+        desk.show(Page::Clipboard);
+    }),
+    movement("scroll the clipboard", 2.0, |desk| desk.scrolling = true),
+    movement("point at the clipboard", 2.0, |desk| desk.pointing = true),
+    movement("close again", 0.7, Desk::close),
+    movement("closed, music playing", 5.0, |_| {}),
+];
+
 /// Paints every movement and prints what its frames took.
 pub fn all() {
     println!(
         "{:28} {:>7} {:>9} {:>9} {:>9} {:>9}",
         "", "frames", "mean ms", "95% ms", "worst ms", "% of core"
     );
-    let mut desk = Desk::new();
-    desk.play("open, nothing cached", 0.7, |desk| desk.show(Page::Home));
-    desk.play("close", 0.7, Desk::close);
-    desk.play("open again", 0.7, |desk| desk.show(Page::Home));
-    desk.play("rest on the home page", 10.0, |_| {});
-    for (name, page) in [
-        ("turn to the shelf", Page::Shelf),
-        ("turn to the clipboard", Page::Clipboard),
-        ("turn to the stats", Page::Stats),
-    ] {
-        desk.play(name, 0.7, |desk| desk.show(page));
+    let mut desk = Desk::new(sample::state(Settings::default(), SCALE));
+    for movement in MOVEMENTS {
+        desk.play(movement);
     }
-    desk.play("turn to the settings", 0.7, |desk| {
-        desk.open(View::Settings);
-    });
-    desk.show(Page::Clipboard);
-    desk.play("scroll the clipboard", 2.0, |desk| desk.scrolling = true);
-    desk.play("point at the clipboard", 2.0, |desk| desk.pointing = true);
-    desk.play("close again", 0.7, Desk::close);
-    desk.play("closed, music playing", 10.0, |_| {});
 }
 
-struct Desk {
-    state: State,
-    shell: Shell,
-    target: Pixmap,
-    now: f64,
-    scrolling: bool,
-    pointing: bool,
+/// The panel and a state to show, without a window.
+pub(crate) struct Desk {
+    pub state: State,
+    pub shell: Shell,
+    pub target: Pixmap,
+    pub now: f64,
+    pub scrolling: bool,
+    pub pointing: bool,
 }
 
 impl Desk {
-    fn new() -> Self {
-        let mut state = sample::state(Settings::default(), SCALE);
+    pub fn new(mut state: State) -> Self {
         // A long history, as it is after a few days.
         for number in 0..2000_u32 {
             let text = format!("Line {number} of something that was copied from somewhere");
@@ -86,8 +105,13 @@ impl Desk {
         self.shell.close(&self.state, self.now);
     }
 
-    /// Starts something and paints for some seconds.
-    fn play(&mut self, name: &str, seconds: f64, start: impl FnOnce(&mut Self)) {
+    /// Starts a movement and paints for as long as it takes.
+    fn play(&mut self, movement: &Movement) {
+        let Movement {
+            name,
+            seconds,
+            start,
+        } = movement;
         let began = self.now;
         let (mut took, mut all) = (Vec::new(), 0.0);
         let clock = Instant::now();
@@ -132,7 +156,7 @@ impl Desk {
     }
 
     /// Two fingers on the trackpad, or a pointer that wanders over the rows.
-    fn move_pointer(&mut self, step: usize) {
+    pub fn move_pointer(&mut self, step: usize) {
         let body = self.shell.body(self.now);
         let middle = Point::new(body.x + body.w * 0.4, body.y + body.h * 0.6);
         let event = if self.scrolling {
