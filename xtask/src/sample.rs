@@ -2,6 +2,7 @@
 
 use oriel_core::{
     clipboard::ClipContent,
+    launcher::App,
     media::MediaState,
     settings::Settings,
     stats::{
@@ -9,7 +10,9 @@ use oriel_core::{
         ProcessInfo, StatsSnapshot, Temperature,
     },
 };
-use oriel_draw::{Cache, Canvas, Color, Paint, Path, Picture, Pixmap, Point, Rect, Size};
+use oriel_draw::{
+    Cache, Canvas, Color, Icon, IconStyle, Paint, Path, Picture, Pixmap, Point, Rect, Size,
+};
 use oriel_ui::{Cover, Screen, State};
 use std::sync::Arc;
 
@@ -94,7 +97,61 @@ pub fn state(settings: Settings, scale: f32) -> State {
     state
         .pictures
         .insert("/Users/sam/Desktop/Night Swim.jpg".into(), photo);
+    let path = |name: &str| format!("/Applications/{name}.app");
+    let app = |(name, ..): &(&str, _, _)| App {
+        name: (*name).into(),
+        path: path(name),
+    };
+    state.set_apps(APPS.iter().map(app).collect());
+    for (name, icon, colors) in APPS {
+        let picture = Picture::new(app_icon(*icon, *colors));
+        state.icons.insert(path(name), Some(picture));
+    }
+    for (name, times) in [("Browser", 9), ("Editor", 7), ("Chat", 5), ("Mail", 3)] {
+        for _ in 0..times {
+            state.uses.count(&path(name), state.unix);
+        }
+    }
     state
+}
+
+/// The applications of that computer, with what their icons show.
+const APPS: &[(&str, Icon, [&str; 2])] = &[
+    ("Books", Icon::BookOpen, ["#ffb14a", "#f2762e"]),
+    ("Browser", Icon::Compass, ["#5cc8ff", "#1f6ff2"]),
+    ("Calculator", Icon::Calculator, ["#6c727c", "#33363d"]),
+    ("Calendar", Icon::CalendarBlank, ["#ff7a70", "#e0362f"]),
+    ("Camera", Icon::Camera, ["#9aa2ad", "#565c66"]),
+    ("Chat", Icon::ChatCircle, ["#7be97a", "#1fae4b"]),
+    ("Editor", Icon::Code, ["#4a5570", "#1c2130"]),
+    ("Files", Icon::Folder, ["#7cc4ff", "#2f7fe6"]),
+    ("Games", Icon::GameController, ["#c58bff", "#7a3ff2"]),
+    ("Mail", Icon::EnvelopeSimple, ["#6fd0ff", "#2470f0"]),
+    ("Maps", Icon::MapPin, ["#8fe38a", "#2aa56a"]),
+    ("Music", Icon::MusicNotes, ["#ff7a9c", "#f0355f"]),
+    ("Notes", Icon::NotePencil, ["#ffe07a", "#f0ad1e"]),
+    ("Photos", Icon::Image, ["#ffb1d2", "#c65bd8"]),
+    ("Podcasts", Icon::Microphone, ["#cf8cff", "#8a36d9"]),
+    ("Recorder", Icon::Waveform, ["#ff8f6b", "#d8382e"]),
+    ("Settings", Icon::GearSix, ["#a5abb5", "#666c77"]),
+    ("Terminal", Icon::TerminalWindow, ["#4d5159", "#16181c"]),
+    ("Translate", Icon::Translate, ["#66d9d0", "#1b8f9e"]),
+    ("Videos", Icon::FilmStrip, ["#8796ff", "#3d46d8"]),
+    ("Weather", Icon::CloudArrowDown, ["#8fd3ff", "#3a8de0"]),
+];
+
+/// An icon for an application: a symbol on a rounded square.
+fn app_icon(icon: Icon, colors: [&str; 2]) -> Pixmap {
+    let mut target = Pixmap::new(128, 128);
+    let (area, mut cache) = (target.bounds(), Cache::new());
+    let mut canvas = Canvas::new(&mut target, &mut cache, 1.0, area);
+    canvas.set_corner_smoothing(0.6);
+    let body = Rect::new(0.0, 0.0, 128.0, 128.0).inset(10.0);
+    let colors = colors.map(|hex| Color::from_hex(hex).unwrap());
+    canvas.rounded(body, 25.0, Paint::vertical(body, &colors));
+    let white = Color::rgb(255, 255, 255);
+    canvas.icon(body.centered(66.0, 66.0), icon, IconStyle::Filled, white);
+    target
 }
 
 fn measurement(step: f64) -> StatsSnapshot {

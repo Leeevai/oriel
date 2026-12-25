@@ -1,14 +1,15 @@
 //! The panel in situations that are easy to forget.
 
-use super::{CLIPBOARD, HOME, SETTINGS, SHELF, STATS, Shot, TIMERS};
+use super::{CLIPBOARD, HOME, LAUNCHER, SETTINGS, SHELF, STATS, Shot, TIMERS};
 use oriel_core::{
+    launcher::Uses,
     media::MediaState,
     settings::{Background, Gauge, Graph, Icons, Metric, Shape},
     stats::DiskInfo,
     timers::{Command, Over, Phase, Plan},
 };
 use oriel_draw::Point;
-use oriel_ui::{Button, Event, Modifiers, News, Shell, State};
+use oriel_ui::{Button, Event, Key, Modifiers, News, Shell, State};
 
 pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-idle", 60.0, None).with(nothing_plays),
@@ -95,6 +96,49 @@ pub(super) const LOOKS: &[Shot] = &[
         }
     }),
     Shot::new("clipboard-light", 300.0, CLIPBOARD).with(light),
+    Shot::new("launcher-new", 310.0, LAUNCHER).with(|state| {
+        state.uses = Uses::default();
+        state.icons.clear();
+    }),
+    Shot::new("launcher-keys", 310.0, LAUNCHER).then(|shell, state, now| {
+        for key in [Key::Down, Key::Right, Key::Down, Key::Right] {
+            press(shell, state, key, now);
+        }
+    }),
+    Shot::new("launcher-found", 310.0, LAUNCHER).then(|shell, state, now| {
+        type_in(shell, state, "ca", now);
+        press(shell, state, Key::Down, now);
+    }),
+    Shot::new("launcher-sum", 310.0, LAUNCHER).then(|shell, state, now| {
+        type_in(shell, state, "1249 + 19%", now);
+    }),
+    Shot::new("launcher-units", 310.0, LAUNCHER).then(|shell, state, now| {
+        type_in(shell, state, "5 ft 11 in in cm", now);
+    }),
+    Shot::new("launcher-timer", 310.0, LAUNCHER).then(|shell, state, now| {
+        type_in(shell, state, "9 min pasta", now);
+    }),
+    Shot::new("launcher-marks", 310.0, LAUNCHER)
+        .with(|state| {
+            state.settings.launcher.bookmarks = vec![
+                "Tide tables tides.example.org".into(),
+                "Timetable https://trains.example.org/%s".into(),
+            ];
+        })
+        .then(|shell, state, now| {
+            type_in(shell, state, "ti", now);
+        }),
+    Shot::new("launcher-light", 310.0, LAUNCHER)
+        .with(light)
+        .then(|shell, state, now| type_in(shell, state, "no", now)),
+    Shot::new("launcher-narrow", 310.0, LAUNCHER).with(|state| {
+        narrow(state);
+        state.settings.launcher.names = false;
+        state.settings.launcher.icons = 52.0;
+    }),
+    Shot::new("launcher-menu", 310.0, LAUNCHER).then(|shell, state, now| {
+        click(shell, state, (200.0, 130.0), Button::Secondary, now);
+    }),
     Shot::new("stats-bars", 280.0, STATS).with(|state| {
         state.settings.stats.graph = Graph::Bars;
         state.settings.stats.processes = false;
@@ -211,7 +255,7 @@ pub(super) const LOOKS: &[Shot] = &[
             state.settings.shortcuts.next = "F9".into();
         })
         .then(|shell, state, now| {
-            section::<8>(shell, state, now);
+            section::<9>(shell, state, now);
             click(shell, state, (430.0, 193.0), Button::Primary, now);
         }),
     Shot::new("settings-narrow", 360.0, SETTINGS)
@@ -270,6 +314,17 @@ fn click(shell: &mut Shell, state: &State, at: (f32, f32), button: Button, now: 
     };
     shell.handle(state, Some(press), now);
     shell.handle(state, Some(Event::Released(button)), now);
+}
+
+fn press(shell: &mut Shell, state: &State, key: Key, now: f64) {
+    let held = Modifiers::default();
+    shell.handle(state, Some(Event::Key { key, held }), now);
+}
+
+/// Types into the search field at the top of the page.
+fn type_in(shell: &mut Shell, state: &State, text: &str, now: f64) {
+    click(shell, state, (90.0, 52.0), Button::Primary, now);
+    shell.handle(state, Some(Event::Typed(text.into())), now);
 }
 
 /// Shows one section of the settings.
