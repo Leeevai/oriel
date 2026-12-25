@@ -204,6 +204,8 @@ Versioning](https://semver.org/).
   ran over the buttons before.
 - On a narrow panel, the calendar has the events below the month, where there is room to
   read them. On a low one, the points below a day keep away from the days in the next row.
+- Where there is little room, the launcher writes a name in full before anything beside it,
+  and long results get smaller instead of losing their last digits.
 
 ## [0.2.2] - 2026-12-25
 

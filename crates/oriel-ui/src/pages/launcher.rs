@@ -10,7 +10,7 @@ use oriel_core::{
     settings::{self, Page},
     timers,
 };
-use oriel_draw::{Align, Icon, Rect, Size};
+use oriel_draw::{Align, Icon, Rect, Size, TextStyle};
 use std::{rc::Rc, sync::Arc};
 
 const HEIGHT: f32 = 236.0;
@@ -19,6 +19,10 @@ const TOP: f32 = 40.0;
 pub(crate) const FIELD: &str = "launcher";
 /// Height of something that was found.
 const ROW: f32 = 36.0;
+/// The least width at which the words beside a name still say something.
+const LEAST_NOTE: f32 = 48.0;
+/// How small a long result can get, as a share of its usual size.
+const SMALLEST: f32 = 0.6;
 /// Height of the words above some icons.
 const CAPTION: f32 = 21.0;
 
@@ -373,23 +377,42 @@ fn draw_hit(
             .icon(key, Icon::ArrowElbowDownLeft, look.icons, look.dim);
         inside.cut_right(5.0);
     }
-    if chosen || response.hovered {
-        let style = look.dim(11.0).align(Align::Right);
-        let place = inside.cut_right(60.0);
-        ui.later(|ui| ui.text(place, verb, &style));
-        inside.cut_right(8.0);
-    }
     // Results are what someone looks for, so they are larger.
     let result = matches!(hit, Hit::Result { .. } | Hit::Converted { .. });
-    let style = if result {
+    let mut style = if result {
         look.bold(16.0).digits()
     } else {
         look.text(13.0)
     };
-    let width = ui.canvas.measure(&title, &style, inside.w).w;
-    ui.text(inside.cut_left(width + 1.0), &title, &style);
+    let mut width = |text: &str, style: &TextStyle| {
+        let style = style.lines(1);
+        ui.canvas.measure(text, &style, f32::MAX).w + 1.0
+    };
+    let (dim, small) = (look.dim(11.5), look.dim(11.0).align(Align::Right));
+    let (mut title_width, note_width) = (width(&title, &style), width(&note, &dim));
+    let verb_width = width(verb, &small);
+    let beside = if result {
+        // A number without its end or its note would be another one.
+        let share = (inside.w - 8.0 - note_width) / title_width;
+        let share = share.clamp(SMALLEST, 1.0);
+        style.size *= share;
+        title_width *= share;
+        note_width
+    } else {
+        note_width.min(LEAST_NOTE)
+    };
+    // The name is more important than what is beside it, and the verb is the least.
+    let taken = title_width + 8.0 + beside;
+    if (chosen || response.hovered) && taken + 8.0 + verb_width <= inside.w {
+        let place = inside.cut_right(verb_width);
+        ui.later(|ui| ui.text(place, verb, &small));
+        inside.cut_right(8.0);
+    }
+    ui.text(inside.cut_left(title_width), &title, &style);
     inside.cut_left(8.0);
-    ui.text(inside, &note, &look.dim(11.5));
+    if result || inside.w >= beside {
+        ui.text(inside, &note, &dim);
+    }
     response.focused
 }
 

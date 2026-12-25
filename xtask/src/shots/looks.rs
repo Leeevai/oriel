@@ -78,6 +78,7 @@ pub(super) const LIMITED: &[&str] = &[
     "closed-battery-low",
     "closed-volume",
     "closed-speakers",
+    "launcher-own",
     "timers-rounds",
     "settings-panel",
     "settings-colour",
@@ -451,6 +452,14 @@ pub(super) const LOOKS: &[Shot] = &[
         .with(|state| state.settings.general.numbers = Numbers::Comma)
         .then(|shell, state, now| {
             type_in(shell, state, "26,2 mi in m", now);
+        }),
+    Shot::new("launcher-angle", 310.0, LAUNCHER)
+        .with(|state| {
+            state.settings.panel.width = NARROWEST;
+            state.settings.appearance.font_size = 140.0;
+        })
+        .then(|shell, state, now| {
+            type_in(shell, state, "sin(90)", now);
         }),
     Shot::new("launcher-own", 310.0, LAUNCHER).then(|shell, state, now| {
         type_in(shell, state, "hide", now);
