@@ -4,7 +4,7 @@ use crate::{
     Action, Camera, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage, State,
     Ui, View, glance::Glances, pages::shelf::Target, panel::Panel,
 };
-use oriel_core::settings::Page;
+use oriel_core::{calendar::Access, settings::Page};
 use oriel_draw::{Cache, Canvas, Color, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
@@ -464,7 +464,8 @@ impl Shell {
     /// Opens or closes the panel, if it is time to.
     pub fn tick(&mut self, state: &State, now: f64) {
         // Whoever answers the system comes back from there.
-        let asks = state.camera == Camera::Asking && self.is_open();
+        let asks = state.camera == Camera::Asking || state.access == Access::Asked;
+        let asks = asks && self.is_open();
         if std::mem::replace(&mut self.asks, asks) && !asks && self.is_open() {
             self.panel.presence.stay();
         }
@@ -1159,11 +1160,21 @@ mod tests {
 
     #[test]
     fn whoever_answers_the_system_finds_the_panel_open() {
+        for page in [Page::Mirror, Page::Calendar] {
+            answers_the_system(page);
+        }
+    }
+
+    fn answers_the_system(page: Page) {
         let mut desk = Desk::new(Settings::default());
         desk.shell
-            .open(&desk.state, Some(View::Page(Page::Mirror)), desk.now);
+            .open(&desk.state, Some(View::Page(page)), desk.now);
         desk.point(500.0, 100.0);
-        desk.state.camera = Camera::Asking;
+        if page == Page::Mirror {
+            desk.state.camera = Camera::Asking;
+        } else {
+            desk.state.access = Access::Asked;
+        }
         desk.shell.handle(&desk.state, None, desk.now);
         desk.point(500.0, 500.0);
         desk.wait(30.0);
@@ -1171,6 +1182,7 @@ mod tests {
         assert!(desk.shell.is_open(), "the question is somewhere else");
 
         desk.state.camera = Camera::Starting;
+        desk.state.access = Access::Granted;
         desk.shell.handle(&desk.state, None, desk.now);
         desk.point(500.0, 400.0);
         desk.wait(8.0);

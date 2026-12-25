@@ -349,6 +349,10 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("calendar-new", 280.0, CALENDAR).with(|state| {
         state.agenda = Agenda::default();
     }),
+    Shot::new("calendar-asked", 280.0, CALENDAR).with(|state| {
+        state.agenda = Agenda::default();
+        state.access = Access::Asked;
+    }),
     Shot::new("calendar-denied", 280.0, CALENDAR).with(|state| {
         state.agenda = Agenda::default();
         state.access = Access::Denied;

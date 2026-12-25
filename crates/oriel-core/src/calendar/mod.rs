@@ -21,6 +21,8 @@ pub enum Access {
     Missing,
     /// The person was not asked yet.
     Unasked,
+    /// The system asks them right now.
+    Asked,
     Denied,
     Granted,
 }

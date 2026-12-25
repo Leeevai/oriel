@@ -625,6 +625,11 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             "From the calendar of this Mac, or from a link",
             Some(("Show my events", Action::AskCalendar)),
         ),
+        Access::Asked => (
+            "May Oriel see your calendar?",
+            "macOS asks you that right now",
+            None,
+        ),
         Access::Missing => (
             "Your events can be here",
             "Most online calendars have a link for that",
@@ -633,6 +638,9 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     };
     let mut rows = area.centered(area.w, 112.0);
     super::nothing(ui, rows.cut_top(70.0), Icon::CalendarBlank, title, hint);
+    if state.access == Access::Asked {
+        return;
+    }
     let link = "Add a link";
     let gap = 6.0;
     let width = ui.button_width(link);
@@ -660,7 +668,7 @@ mod tests {
     use super::*;
     use crate::{Modifiers, Screen, bench::Bench};
     use chrono::NaiveDateTime;
-    use oriel_core::settings::{SECTIONS, Settings};
+    use oriel_core::settings::{Page, SECTIONS, Settings};
     use oriel_draw::Size;
 
     const AREA: Rect = Rect::new(0.0, 0.0, 500.0, HEIGHT);
@@ -806,6 +814,14 @@ mod tests {
         assert_eq!(asked, [Action::AskCalendar]);
         assert_eq!(panel.view, View::Settings, "the other one leads there");
         assert_eq!(SECTIONS[panel.local.section].id, "calendar");
+
+        panel.view = View::Page(Page::Calendar);
+        state.access = Access::Asked;
+        for x in (230..490).step_by(10) {
+            bench.click(x as f32, row, |ui| draw(ui, AREA, &state, &mut panel));
+        }
+        assert!(panel.actions.is_empty(), "the system wants an answer first");
+        assert_eq!(panel.view, View::Page(Page::Calendar));
 
         state.access = Access::Denied;
         let first = (230..490).step_by(10).find_map(|x| {

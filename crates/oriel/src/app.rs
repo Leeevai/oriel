@@ -690,6 +690,9 @@ impl App {
     /// Takes in whether the calendar of the system can be read.
     fn calendar_access(&mut self, host: &dyn Host, access: Access) {
         let before = std::mem::replace(&mut self.state.access, access);
+        if access == Access::Asked {
+            return;
+        }
         let answers = std::mem::take(&mut self.asks_calendar);
         if access != Access::Granted {
             self.state.agenda.remove(SYSTEM_CALENDAR);
@@ -2027,6 +2030,7 @@ mod tests {
         assert!(!asks(&host, "ask calendar") && !asks(&host, "calendar true"));
 
         app.perform(&mut host, Action::AskCalendar);
+        app.message(&mut host, Message::CalendarAccess(Access::Asked));
         assert!(asks(&host, "ask calendar") && !asks(&host, "calendar true"));
         app.message(&mut host, Message::CalendarAccess(Access::Granted));
         assert!(app.state.settings.calendar.system);

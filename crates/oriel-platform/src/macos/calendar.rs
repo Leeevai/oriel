@@ -37,6 +37,8 @@ const SETTLE: Duration = Duration::from_secs(1);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Question {
     Unasked,
+    /// It is on the screen.
+    Asked,
     /// It was answered, with yes or no.
     Answered(bool),
 }
@@ -55,6 +57,7 @@ fn judge(status: EKAuthorizationStatus, question: Question, can_ask: bool) -> Ac
         // After an update, the system asks once more. Until the next start it goes on
         // saying that it did not, so the answer has to be remembered.
         (EKAuthorizationStatus::NotDetermined, Question::Answered(true)) => Access::Granted,
+        (EKAuthorizationStatus::NotDetermined, Question::Asked) => Access::Asked,
         (EKAuthorizationStatus::NotDetermined, Question::Unasked) if can_ask => Access::Unasked,
         (EKAuthorizationStatus::NotDetermined, Question::Unasked) => Access::Missing,
         _ => Access::Denied,
@@ -88,10 +91,13 @@ pub(crate) fn check(proxy: Proxy) {
 
 /// Asks the person whether the calendar can be read, unless they have said so before.
 pub(crate) fn ask(proxy: Proxy) {
-    if can_ask() {
+    let can_ask = can_ask();
+    if can_ask {
+        *lock(&QUESTION) = Question::Asked;
+    }
+    proxy.send(Message::CalendarAccess(access()));
+    if can_ask {
         request(proxy);
-    } else {
-        proxy.send(Message::CalendarAccess(access()));
     }
 }
 
@@ -295,6 +301,7 @@ mod tests {
     fn an_answer_counts_even_if_the_system_forgets_it() {
         let unasked = EKAuthorizationStatus::NotDetermined;
         assert_eq!(judge(unasked, Question::Unasked, true), Access::Unasked);
+        assert_eq!(judge(unasked, Question::Asked, true), Access::Asked);
         assert_eq!(judge(unasked, Question::Unasked, false), Access::Missing);
         let (yes, no) = (Question::Answered(true), Question::Answered(false));
         assert_eq!(judge(unasked, yes, true), Access::Granted);
