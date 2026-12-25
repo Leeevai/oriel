@@ -93,20 +93,16 @@ mod tests {
         let mut bench = Bench::new(100, 20);
         bench.paint(|ui| {
             let style = ui.look.text(11.0);
-            for (name, first, rest) in [
-                ("a.txt", "a.txt", ""),
-                (
-                    "Minutes of the meeting.pdf",
-                    "Minutes of",
-                    "the meeting.pdf",
-                ),
-                (
-                    "tide-times-lighthouses.pdf",
-                    "tide-times-",
-                    "lighthouses.pdf",
-                ),
+            for (first, gap, rest) in [
+                ("a.txt", "", ""),
+                ("Minutes of the", " ", "meeting.pdf"),
+                ("tide-times-", "", "lighthouses.pdf"),
             ] {
-                assert_eq!(ui.in_two(name, &style, 86.0), [first, rest], "{name}");
+                let name = format!("{first}{gap}{rest}");
+                // As wide as the longer line.
+                let mut wide = |text: &str| ui.canvas.measure(text, &style, f32::MAX).w;
+                let width = wide(first).max(wide(rest)) + 2.0;
+                assert_eq!(ui.in_two(&name, &style, width), [first, rest], "{name}");
             }
             let [first, rest] = ui.in_two(&"m".repeat(60), &style, 80.0);
             assert!(first.len() > 5 && rest.contains('…'), "{first} {rest}");
