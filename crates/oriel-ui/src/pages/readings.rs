@@ -334,23 +334,31 @@ fn ring(ui: &mut Ui, area: Rect, reading: &Reading) {
     let look = ui.look;
     let side = area.w.min(area.h - 4.0);
     let place = area.centered(side, side);
-    if let Some(share) = reading.share {
-        let share = settle(ui, ("ring", &reading.name), share, place);
-        ui.ring(place, 4.5, share, reading.color);
-    }
+    let share = reading.share.unwrap_or(0.0);
+    let share = settle(ui, ("ring", &reading.name), share, place);
+    ui.ring(place, 4.5, share, reading.color);
     let middle = place.center();
-    let line = |y: f32, h: f32| Rect::new(place.x + 5.0, middle.y + y, side - 10.0, h);
-    let value = reading.value.replace(' ', "");
+    let line = |y: f32, h: f32| Rect::new(place.x + 4.0, middle.y + y, side - 8.0, h);
+    let (value, below) = in_ring(reading);
     ui.text(
         line(-10.0, 12.0),
         &value,
         &look.bold(10.5).digits().align(Align::Center),
     );
-    ui.text(
-        line(1.0, 9.0),
-        &reading.name,
-        &look.dim(7.5).align(Align::Center),
-    );
+    ui.text(line(1.0, 9.0), &below, &look.dim(7.5).align(Align::Center));
+}
+
+/// What stands in the middle of a ring: the value, and what it is. A value without
+/// a whole has a longer unit, which goes to the second line.
+fn in_ring(reading: &Reading) -> (String, String) {
+    let whole = || (reading.value.replace(' ', ""), reading.name.clone());
+    if reading.share.is_some() {
+        return whole();
+    }
+    match reading.value.rsplit_once(' ') {
+        Some((number, unit)) => (number.replace(' ', ""), unit.into()),
+        None => whole(),
+    }
 }
 
 fn number(ui: &mut Ui, area: Rect, reading: &Reading) {
@@ -531,6 +539,18 @@ mod tests {
     fn temperatures_are_in_the_unit_people_chose() {
         assert_eq!(degrees(54.4, Temperature::Celsius), "54 °C");
         assert_eq!(degrees(100.0, Temperature::Fahrenheit), "212 °F");
+    }
+
+    #[test]
+    fn long_units_go_below_the_number_in_a_ring() {
+        let (mut state, look) = (state(), look());
+        let mut stats = StatsSnapshot::default();
+        stats.network.rx_bps = 5.7 * 1024.0;
+        state.stats = Some(stats);
+        let network = read(Metric::Network, &state, &look).unwrap();
+        assert_eq!(in_ring(&network), ("↓5.7".into(), "KB/s".into()));
+        let cpu = read(Metric::Cpu, &state, &look).unwrap();
+        assert_eq!(in_ring(&cpu), ("0%".into(), "CPU".into()));
     }
 
     #[test]
