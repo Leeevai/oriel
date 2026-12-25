@@ -1,8 +1,11 @@
 //! The panel in situations that are easy to forget.
 
-use super::{CALENDAR, CLIPBOARD, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS};
+use super::{
+    CALENDAR, CLIPBOARD, COUNTERS, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS,
+};
 use oriel_core::{
     calendar::{Access, Agenda},
+    counters::{self, Counters},
     launcher::Uses,
     media::MediaState,
     notes::{Note, Notes},
@@ -24,6 +27,13 @@ pub(super) const LOOKS: &[Shot] = &[
             title: "Call with the lighthouse".into(),
             minutes: 5,
             call: true,
+        };
+        shell.tell(state, news, 60.0, now);
+    }),
+    Shot::new("closed-goal", 100.0, None).then(|shell, state, now| {
+        let news = News::Goal {
+            name: "Water".into(),
+            progress: "3 of 8 glasses".into(),
         };
         shell.tell(state, news, 60.0, now);
     }),
@@ -299,16 +309,76 @@ pub(super) const LOOKS: &[Shot] = &[
         narrow(state);
         count(state, &[("Tea", 240, 61), ("", 600, 100)]);
     }),
-    Shot::new("settings-1", 360.0, SETTINGS).then(section::<1>),
-    Shot::new("settings-2", 360.0, SETTINGS).then(section::<2>),
-    Shot::new("settings-3", 360.0, SETTINGS).then(section::<3>),
-    Shot::new("settings-4", 360.0, SETTINGS).then(section::<4>),
-    Shot::new("settings-5", 360.0, SETTINGS).then(section::<5>),
-    Shot::new("settings-6", 360.0, SETTINGS).then(section::<6>),
-    Shot::new("settings-7", 360.0, SETTINGS).then(section::<7>),
-    Shot::new("settings-8", 360.0, SETTINGS).then(section::<8>),
-    Shot::new("settings-9", 360.0, SETTINGS).then(section::<9>),
-    Shot::new("settings-10", 360.0, SETTINGS).then(section::<10>),
+    Shot::new("counters-none", 240.0, COUNTERS).with(|state| {
+        state.counters = Counters::default();
+    }),
+    Shot::new("counters-one", 240.0, COUNTERS).with(|state| {
+        counters(state, &[("Water 2000 ml", 5)]);
+    }),
+    Shot::new("counters-two", 240.0, COUNTERS).with(|state| {
+        counters(state, &[("Push-ups 50 by 10", 5), ("Pages", 214)]);
+    }),
+    Shot::new("counters-done", 240.0, COUNTERS).with(|state| {
+        counters(
+            state,
+            &[
+                ("Water 8 glasses", 8),
+                ("Steps 10000", 12),
+                ("Tea 3 cups", 1),
+            ],
+        );
+    }),
+    Shot::new("counters-days", 240.0, COUNTERS).with(|state| {
+        let days = [
+            ("Marathon 25 Dec", 0),
+            ("Exam in 1 day", 0),
+            ("Moved in 2 Sep 2019", 0),
+            ("Grandma's birthday 3 May", 0),
+        ];
+        counters(state, &days);
+    }),
+    Shot::new("counters-many", 240.0, COUNTERS)
+        .with(|state| {
+            let many = [
+                ("Glasses of water at my desk 8", 3),
+                ("Run 5 km", 2),
+                ("Fruit 5", 4),
+                ("Read 30 pages", 0),
+            ];
+            counters(state, &many);
+        })
+        .then(|shell, state, now| move_to(shell, state, (90.0, 120.0), now)),
+    Shot::new("counters-menu", 240.0, COUNTERS).then(|shell, state, now| {
+        click(shell, state, (240.0, 100.0), Button::Secondary, now);
+    }),
+    Shot::new("counters-typed", 240.0, COUNTERS).then(|shell, state, now| {
+        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        shell.handle(state, Some(Event::Typed("Exam 14 Feb".into())), now);
+    }),
+    Shot::new("counters-light", 240.0, COUNTERS).with(light),
+    Shot::new("counters-narrow", 240.0, COUNTERS).with(narrow),
+    Shot::new("settings-appearance", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "appearance", now)),
+    Shot::new("settings-panel", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "panel", now)),
+    Shot::new("settings-player", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "player", now)),
+    Shot::new("settings-clipboard", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "clipboard", now)),
+    Shot::new("settings-stats", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "stats", now)),
+    Shot::new("settings-shelf", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "shelf", now)),
+    Shot::new("settings-launcher", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "launcher", now)),
+    Shot::new("settings-calendar", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "calendar", now)),
+    Shot::new("settings-notes", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "notes", now)),
+    Shot::new("settings-timers", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "timers", now)),
+    Shot::new("settings-counters", 360.0, SETTINGS)
+        .then(|shell, state, now| section(shell, state, "counters", now)),
     Shot::new("settings-found", 360.0, SETTINGS)
         .with(|state| state.settings.stats.interval = 5.0)
         .then(|shell, state, now| {
@@ -326,12 +396,12 @@ pub(super) const LOOKS: &[Shot] = &[
             state.settings.shortcuts.next = "F9".into();
         })
         .then(|shell, state, now| {
-            section::<11>(shell, state, now);
+            section(shell, state, "shortcuts", now);
             click(shell, state, (430.0, 193.0), Button::Primary, now);
         }),
     Shot::new("settings-narrow", 360.0, SETTINGS)
         .with(narrow)
-        .then(section::<5>),
+        .then(|shell, state, now| section(shell, state, "stats", now)),
     Shot::new("settings-light", 360.0, SETTINGS).with(light),
 ];
 
@@ -381,6 +451,22 @@ fn count(state: &mut State, countdowns: &[(&str, u64, u64)]) {
     state.timers.tick(state.unix, &plan);
 }
 
+/// Replaces the counters. What is counted is at some number of steps.
+fn counters(state: &mut State, texts: &[(&str, usize)]) {
+    state.counters = Counters::default();
+    let today = state.time.date();
+    for (text, steps) in texts {
+        let (name, what) = counters::read(text, today).expect("it can be read");
+        let mut obey = |command| state.counters.obey(command, today);
+        obey(counters::Command::Add { name, what });
+        let id = state.counters.list.last().map_or(0, |counter| counter.id);
+        for _ in 0..*steps {
+            let step = counters::Command::Step { id, back: false };
+            state.counters.obey(step, today);
+        }
+    }
+}
+
 /// Moves the pointer to a place in the panel.
 fn move_to(shell: &mut Shell, state: &State, (x, y): (f32, f32), now: f64) {
     let body = shell.body(now);
@@ -411,9 +497,11 @@ fn type_in(shell: &mut Shell, state: &State, text: &str, now: f64) {
 }
 
 /// Shows one section of the settings.
-fn section<const INDEX: usize>(shell: &mut Shell, state: &State, now: f64) {
-    let mut y = 84.0 + 28.0 * INDEX as f32;
-    if INDEX > 7 {
+fn section(shell: &mut Shell, state: &State, id: &str, now: f64) {
+    let index = SECTIONS.iter().position(|section| section.id == id);
+    let index = index.expect("the section exists");
+    let mut y = 84.0 + 28.0 * index as f32;
+    if index > 7 {
         // The last ones only come into sight at the end of the list.
         move_to(shell, state, (80.0, 200.0), now);
         let down = Event::Scrolled {

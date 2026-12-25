@@ -4,6 +4,7 @@ use chrono::{NaiveTime, TimeDelta};
 use oriel_core::{
     calendar::{Access, Event},
     clipboard::ClipContent,
+    counters::{self, Command, What},
     launcher::App,
     media::MediaState,
     notes::Note,
@@ -116,6 +117,14 @@ pub fn state(settings: Settings, scale: f32) -> State {
         changed: state.unix - minutes_ago * 60_000,
     });
     state.notes.take_in(notes.collect());
+    let today = state.time.date();
+    for (text, count, streak) in COUNTERS {
+        let (name, what) = counters::read(text, today).expect("it can be read");
+        state.counters.obey(Command::Add { name, what }, today);
+        if let Some(What::Tally(tally)) = state.counters.list.last_mut().map(|new| &mut new.what) {
+            (tally.count, tally.streak) = (*count, *streak);
+        }
+    }
     state.access = Access::Unasked;
     let midnight = state.time.date().and_time(NaiveTime::MIN);
     let events = EVENTS.iter().map(|(day, (from, to), title, place, color)| {
@@ -172,6 +181,14 @@ const EVENTS: &[Planned] = &[
     (13, (840, 900), "Tide tables review", "Room 4", BLUE),
     (17, (0, 5 * DAY), "Days off", "", GREEN),
     (24, (1080, 1200), "Choir", "Old customs house", PINK),
+];
+
+/// What is counted there, how much of it there was, and on how many days in a row
+/// there was enough.
+const COUNTERS: &[(&str, u32, u32)] = &[
+    ("Water 8 glasses", 5, 6),
+    ("Books 12 in total", 7, 0),
+    ("Trip to the coast 14 Feb", 0, 0),
 ];
 
 /// The notes on that computer, and how many minutes ago they were written.
