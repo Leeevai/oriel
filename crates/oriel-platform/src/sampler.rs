@@ -1,9 +1,8 @@
 //! Measures the computer on its own thread, only while something shows it.
 
-use crate::{Message, Proxy, Wanted, gpu, processes::Processes};
+use crate::{Message, Proxy, Wanted, gpu, heat::Heat, processes::Processes};
 use oriel_core::stats::{
     BatteryInfo, BatteryState, CpuSample, DiskInfo, MemorySample, NetworkSample, StatsSnapshot,
-    Temperature,
 };
 use starship_battery::State;
 use std::{
@@ -11,9 +10,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use sysinfo::{
-    Components, CpuRefreshKind, DiskKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System,
-};
+use sysinfo::{CpuRefreshKind, DiskKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
 
 /// How often the battery is read, in seconds.
 const BATTERY_EVERY: f64 = 30.0;
@@ -114,7 +111,7 @@ impl Loop<'_> {
         let Some(meter) = &mut self.meter else {
             return;
         };
-        meter.components(wanted.temperature);
+        meter.heat(wanted.temperature);
         if fresh {
             // The first reading only sets a starting point. A real one follows soon.
             meter.measure(wanted);
@@ -165,7 +162,7 @@ struct Meter {
     networks: Networks,
     disks: Disks,
     processes: Processes,
-    components: Option<Components>,
+    heat: Option<Heat>,
     /// When the network was read last.
     network_read: Instant,
     ticks: u32,
@@ -206,20 +203,20 @@ impl Meter {
             networks: Networks::new_with_refreshed_list().ok()?,
             disks: Disks::new_with_refreshed_list().ok()?,
             processes: Processes::default(),
-            components: None,
+            heat: None,
             network_read: Instant::now(),
             ticks: 0,
         };
-        meter.components(wanted.temperature);
+        meter.heat(wanted.temperature);
         Some(meter)
     }
 
-    /// Reads temperatures too, or stops doing so.
-    fn components(&mut self, wanted: bool) {
-        if wanted && self.components.is_none() {
-            self.components = Components::new_with_refreshed_list().ok();
+    /// Reads the temperature too, or stops doing so.
+    fn heat(&mut self, wanted: bool) {
+        if wanted && self.heat.is_none() {
+            self.heat = Heat::new();
         } else if !wanted {
-            self.components = None;
+            self.heat = None;
         }
     }
 
@@ -265,23 +262,8 @@ impl Meter {
                 file_system: disk.file_system().to_string_lossy().into_owned(),
             })
             .collect();
-        let temperatures = match &mut self.components {
-            // Where there were none at first, asking again takes long each time. On
-            // Windows, only administrators may read them.
-            Some(components) if wanted.temperature && !components.is_empty() => {
-                components.refresh(true);
-                components
-                    .iter()
-                    .filter_map(|component| {
-                        Some(Temperature {
-                            label: component.label().to_string(),
-                            celsius: component.temperature()?,
-                        })
-                    })
-                    .collect()
-            }
-            _ => Vec::new(),
-        };
+        let heat = self.heat.as_mut();
+        let temperature = heat.and_then(|heat| heat.read(wanted.interval));
         let (process_count, top_processes) = if wanted.processes {
             self.processes.read(&mut self.system, BUSIEST)
         } else {
@@ -295,7 +277,7 @@ impl Meter {
             disks,
             battery: None,
             gpus: if wanted.gpu { gpu::read() } else { Vec::new() },
-            temperatures,
+            temperature,
             load_average: System::load_average()
                 .map_or([0.0; 3], |load| [load.one, load.five, load.fifteen]),
             uptime: System::uptime().unwrap_or(0),

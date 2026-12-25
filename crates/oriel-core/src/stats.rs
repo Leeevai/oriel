@@ -203,13 +203,6 @@ pub struct GpuSample {
     pub memory_total: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Temperature {
-    pub label: String,
-    pub celsius: f32,
-}
-
 /// Static facts about the machine, gathered once.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -239,7 +232,8 @@ pub struct StatsSnapshot {
     pub disks: Vec<DiskInfo>,
     pub battery: Option<BatteryInfo>,
     pub gpus: Vec<GpuSample>,
-    pub temperatures: Vec<Temperature>,
+    /// Of the hottest part of the processor, in degrees Celsius.
+    pub temperature: Option<f32>,
     /// One, five and fifteen minute load averages.
     pub load_average: [f64; 3],
     /// Seconds since boot.

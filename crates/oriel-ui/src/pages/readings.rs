@@ -87,8 +87,7 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
         Metric::Battery => percent(state.battery.as_ref()?.percent),
         Metric::Temperature => match stats {
             Some(stats) => {
-                let hottest = stats.temperatures.iter().map(|part| part.celsius);
-                let celsius = hottest.max_by(f32::total_cmp)?;
+                let celsius = stats.temperature?;
                 (
                     degrees(celsius, settings.temperature),
                     Some(celsius / 100.0),

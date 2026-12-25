@@ -10,6 +10,7 @@
 
 mod clock;
 mod gpu;
+mod heat;
 mod line;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -173,7 +174,7 @@ pub struct Wanted {
     pub interval: f64,
     /// Whether to count the processes and find the busiest.
     pub processes: bool,
-    /// Whether to read temperatures.
+    /// Whether to read how hot the processor is.
     pub temperature: bool,
     /// Whether to read how busy the graphics processor is.
     pub gpu: bool,

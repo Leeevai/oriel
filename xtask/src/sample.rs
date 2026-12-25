@@ -11,7 +11,7 @@ use oriel_core::{
     settings::Settings,
     stats::{
         BatteryInfo, BatteryState, CpuSample, DiskInfo, GpuSample, MemorySample, NetworkSample,
-        ProcessInfo, StatsSnapshot, Temperature,
+        ProcessInfo, StatsSnapshot,
     },
 };
 use oriel_draw::{
@@ -307,10 +307,7 @@ fn measurement(step: f64) -> StatsSnapshot {
             cpu: *cpu,
         })
         .collect(),
-        temperatures: vec![Temperature {
-            label: "CPU".into(),
-            celsius: 51.0,
-        }],
+        temperature: Some(51.0),
         load_average: [1.9, 2.2, 2.0],
         uptime: 3 * 86_400 + 5 * 3600,
         process_count: 412,
