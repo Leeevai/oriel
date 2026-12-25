@@ -2,6 +2,7 @@
 //! time, and sleeps in between.
 
 mod bus;
+mod camera;
 mod clipboard;
 mod desktop;
 mod dragged;
@@ -20,7 +21,7 @@ mod wayland;
 mod x11;
 
 use crate::{
-    Clip, Display, Frame, Handler, Host, Message, Preferences, Proxy, Request, Wanted,
+    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
     clock::Clock, sampler::Sampler,
 };
 use bus::{Bus, Order};
@@ -108,6 +109,7 @@ struct LinuxHost {
     clicks: bool,
     clipboard: Clipboard,
     watches_clipboard: bool,
+    camera: Option<camera::Camera>,
     locale: locale::Locale,
     bus: Bus,
     sampler: Option<Sampler>,
@@ -146,6 +148,7 @@ impl LinuxHost {
             bus: Bus::new(proxy.clone()),
             clipboard: Clipboard::new(keeper, proxy.clone()),
             watches_clipboard: false,
+            camera: None,
             proxy,
             inbox,
             asked_to_end,
@@ -304,6 +307,16 @@ impl Host for LinuxHost {
     fn ask_calendar(&mut self) {}
 
     fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
+
+    fn watch_camera(&mut self, lens: Option<&Lens>) {
+        let same = |lens| self.camera.as_ref().is_some_and(|on| on.change(lens));
+        if lens.is_some_and(same) {
+            return;
+        }
+        // One has to be off before another one goes on.
+        self.camera = None;
+        self.camera = lens.map(|lens| camera::Camera::start(lens, self.proxy()));
+    }
 
     fn boot_id(&self) -> String {
         let id = fs::read_to_string("/proc/sys/kernel/random/boot_id");

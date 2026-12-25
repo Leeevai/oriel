@@ -1125,6 +1125,7 @@ dependencies = [
  "dispatch2",
  "futures-util",
  "global-hotkey",
+ "image",
  "ksni",
  "libc",
  "mach2",
