@@ -536,14 +536,13 @@ mod tests {
         };
         let home = View::Page(Page::Home);
         desk.shell.open(&desk.state, Some(home), true, desk.now);
-        // It takes a few frames until the title comes into sight.
-        while !desk.shell.is_loading() {
-            desk.now = desk.shell.next_wake().unwrap().max(desk.now);
-            desk.paint();
-        }
-        while desk.shell.is_loading() {
-            let due = desk.shell.next_wake().unwrap();
-            assert!(due <= desk.now + 0.06, "it looks again soon");
+        let version = |desk: &Desk| desk.shell.cache.fonts.version();
+        let before = version(&desk);
+        // It takes a few frames until the title comes into sight. The fonts may be
+        // there right after that, or some time later.
+        while version(&desk) == before {
+            let due = desk.shell.next_wake().expect("it looks again");
+            assert!(!desk.shell.is_loading() || due <= desk.now + 0.06);
             desk.now = desk.now.max(due);
             std::thread::yield_now();
             desk.paint();
