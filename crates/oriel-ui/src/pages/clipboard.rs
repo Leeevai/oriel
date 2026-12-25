@@ -25,6 +25,8 @@ const THUMB: f32 = 26.0;
 const SURE: f64 = 3.0;
 /// Width of an icon that filters.
 const FILTER: f32 = 28.0;
+/// Width of what sets the button to clear everything apart from those.
+const APART: f32 = 13.0;
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let query = panel.local.clip_search.trim().to_string();
@@ -265,6 +267,13 @@ fn clear(ui: &mut Ui, area: &mut Rect, state: &State, panel: &mut Panel) -> bool
         let place = area.cut_right(FILTER);
         let response = ui.icon_button("clear", place, Icon::Broom, 15.0, false);
         ui.tip(&response, place, "Clear all that is not pinned");
+        if panel.local.found.groups.len() > 1 {
+            // It is not one of the icons that only change what is shown.
+            let line = area.cut_right(APART).centered(1.0, 14.0);
+            ui.canvas.rect(line, ui.look.line);
+        } else {
+            area.cut_right(6.0);
+        }
         if response.clicked {
             panel.local.clears_until = ui.now() + SURE;
             ui.redraw_everything();
@@ -752,8 +761,8 @@ mod tests {
     fn an_icon_shows_only_one_kind_of_thing() {
         let (state, mut panel) = with_clips(&["words", "https://example.org", "more words"]);
         let mut bench = Bench::new(500, 230);
-        // The clear button is at the right, and the two icons are beside it.
-        let links = 500.0 - FILTER - FILTER / 2.0;
+        // The clear button is at the right, and the two icons are beside its line.
+        let links = 500.0 - FILTER - APART - FILTER / 2.0;
         bench.click(links, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.local.clip_group, Some(Group::Links));
         assert_eq!(*find(&state, &mut panel, ""), [1]);

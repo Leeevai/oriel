@@ -33,6 +33,8 @@ Versioning](https://semver.org/).
 - On the closed shape, the ring of a countdown is beside its time when something else is at the
   left, such as the clock.
 - What you add to the closed shape comes and goes gently, such as the next event.
+- In the clipboard history, a line sets the broom, which clears everything, apart from the
+  icons that only change what is shown.
 
 ### Added
 
