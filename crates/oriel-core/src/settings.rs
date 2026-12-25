@@ -886,6 +886,8 @@ settings! {
         toggle: String = "CmdOrCtrl+Shift+Space".into(), "Open the panel", Kind::Shortcut;
         /// Open the clipboard history.
         clipboard: String = "CmdOrCtrl+Shift+V".into(), "Open the clipboard", Kind::Shortcut;
+        /// Open the launcher.
+        launcher: String = String::new(), "Open the launcher", Kind::Shortcut;
         /// Hide Oriel, or show it again.
         hide: String = String::new(), "Hide Oriel", Kind::Shortcut;
         /// Play or pause.

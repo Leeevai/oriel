@@ -186,6 +186,7 @@ Keys that work in every app.
 | --- | --- | --- | --- |
 | **Open the panel**<br>Open or close the panel. | `shortcuts.toggle` | CmdOrCtrl+Shift+Space | keys such as `Ctrl+Shift+V` |
 | **Open the clipboard**<br>Open the clipboard history. | `shortcuts.clipboard` | CmdOrCtrl+Shift+V | keys such as `Ctrl+Shift+V` |
+| **Open the launcher**<br>Open the launcher. | `shortcuts.launcher` | None | keys such as `Ctrl+Shift+V` |
 | **Hide Oriel**<br>Hide Oriel, or show it again. | `shortcuts.hide` | None | keys such as `Ctrl+Shift+V` |
 | **Play or pause**<br>Play or pause. | `shortcuts.play_pause` | None | keys such as `Ctrl+Shift+V` |
 | **Next track**<br>Go to the next track. | `shortcuts.next` | None | keys such as `Ctrl+Shift+V` |

@@ -391,6 +391,10 @@ impl App {
                 Request::Show(View::Page(Page::Clipboard)),
                 keys.clipboard.clone(),
             ),
+            (
+                Request::Show(View::Page(Page::Launcher)),
+                keys.launcher.clone(),
+            ),
             (Request::Hide, keys.hide.clone()),
             (
                 Request::Media(MediaCommand::Toggle),
