@@ -10,6 +10,7 @@
 mod bench;
 mod event;
 mod look;
+pub mod motion;
 mod ui;
 
 pub use event::{Button, Event, Key, Modifiers, Pointer};

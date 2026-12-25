@@ -6,9 +6,15 @@
 //! exactly that. Widgets run the same code in both, and what they have to
 //! remember in between is kept in [`Memory`].
 
-use crate::{Button, Event, Look, Pointer};
+use crate::{
+    Button, Event, Look, Pointer,
+    motion::{FRAME, Tween},
+};
 use oriel_draw::{Canvas, Point, Rect, TextStyle};
-use std::hash::{DefaultHasher, Hash, Hasher as _};
+use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher as _},
+};
 
 /// Tells widgets apart from one pass to the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,6 +56,9 @@ pub struct Memory {
     pub(crate) hot: Option<(Id, Rect)>,
     /// The widget on which the button went down.
     pub(crate) held: Option<Id>,
+    tweens: HashMap<Id, (Tween, u32)>,
+    /// Counts paint passes.
+    frame: u32,
 }
 
 /// What the pointer does with a widget.
@@ -218,6 +227,39 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Moves smoothly to `target` whenever that changes. `area` is where the
+    /// movement can be seen.
+    pub fn ease(&mut self, id: Id, target: f32, area: Rect) -> f32 {
+        self.ease_from(id, target, target, 0.16, area)
+    }
+
+    /// The same with a value to start from when it is first seen, and a time.
+    pub fn ease_from(&mut self, id: Id, start: f32, target: f32, seconds: f32, area: Rect) -> f32 {
+        let (now, frame) = (self.now, self.memory.frame);
+        let known = self.memory.tweens.get(&id).map(|(tween, _)| *tween);
+        let mut tween = known.unwrap_or(Tween::resting(start));
+        if !self.painting {
+            // Moving starts with the next frame.
+            if tween.target() != target {
+                self.redraw(area);
+            }
+            return tween.at(now);
+        }
+        if tween.target() != target {
+            tween.go(target, seconds * self.look.pace, now);
+        }
+        if !tween.is_done(now) {
+            self.redraw_at(now + FRAME, area);
+        }
+        self.memory.tweens.insert(id, (tween, frame));
+        tween.at(now)
+    }
+
+    /// 1 while `on`, 0 otherwise, and everything between on the way.
+    pub fn ease_bool(&mut self, id: Id, on: bool, area: Rect) -> f32 {
+        self.ease(id, if on { 1.0 } else { 0.0 }, area)
+    }
+
     /// Ends the pass.
     pub fn finish(mut self) {
         let id = |hot: Option<(Id, Rect)>| hot.map(|(id, _)| id);
@@ -232,6 +274,11 @@ impl<'a> Ui<'a> {
             if let Some((_, area)) = self.under {
                 self.redraw(area);
             }
+        }
+        if self.painting {
+            let frame = self.memory.frame;
+            self.memory.tweens.retain(|_, (_, used)| *used == frame);
+            self.memory.frame = frame.wrapping_add(1);
         }
     }
 }
@@ -311,5 +358,26 @@ mod tests {
         };
         assert!(bench.click(10.0, 5.0, page));
         assert!(!bench.click(25.0, 5.0, page));
+    }
+
+    #[test]
+    fn values_move_from_frame_to_frame() {
+        let mut bench = Bench::new(40, 40);
+        let id = Id::new("value");
+        assert_eq!(
+            bench.paint(|ui| ui.ease(id, 1.0, LEFT)),
+            1.0,
+            "it starts where it should be"
+        );
+        assert_eq!(bench.send(Event::Left, |ui| ui.ease(id, 3.0, LEFT)), 1.0);
+        assert!(!bench.memory.dirty.is_empty(), "an update asks for a frame");
+        assert_eq!(bench.paint(|ui| ui.ease(id, 3.0, LEFT)), 1.0);
+        assert!(!bench.memory.wakes.is_empty());
+        bench.now += 0.05;
+        let halfway = bench.paint(|ui| ui.ease(id, 3.0, LEFT));
+        assert!(halfway > 1.0 && halfway < 3.0);
+        bench.now += 1.0;
+        assert_eq!(bench.paint(|ui| ui.ease(id, 3.0, LEFT)), 3.0);
+        assert!(bench.memory.wakes.is_empty(), "nothing is left to do");
     }
 }
