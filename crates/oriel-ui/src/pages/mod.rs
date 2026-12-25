@@ -74,6 +74,8 @@ pub(crate) struct Local {
     pub calendar: calendar::Shown,
     /// The note that is shown, as it is typed.
     pub note: notes::Draft,
+    /// Whether the list of notes is shown where there is no room for a note beside it.
+    pub lists_notes: bool,
     /// The text that is translated.
     pub translate: translate::Draft,
     /// What the mirror needs and shows.
@@ -87,6 +89,7 @@ impl Local {
         (self.clip_row, self.clip_group) = (None, None);
         self.launcher_text.clear();
         self.launcher_at = None;
+        self.lists_notes = false;
     }
 }
 

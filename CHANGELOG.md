@@ -40,6 +40,11 @@ Versioning](https://semver.org/).
 
 - The speed of the network and the disks, and the total traffic, count as Finder and other
   file managers do. Before, a file of 1 GB was only 0.93 GB of traffic.
+- On a narrow panel, there is one of the two at a time: the note, or the list of all notes.
+  *Notes*, above the note, leads to the list. Before, they were beside each other, and the
+  note had room for a word or two.
+- The arrow keys go from one note in the list to the next, once <kbd>Tab</kbd> has gone to
+  one. The two lines of a note there do not touch any more when the text is large.
 - On a narrow panel, the two texts of a translation are one below the other. Before, the
   names of the languages ran into the button between them.
 - Opening Oriel once more on a Mac opens the panel, as it does elsewhere. Before, nothing

@@ -135,7 +135,8 @@ join it.
 
 Text files in a folder, which other programs can open too. The first line is the title of a
 note. `#` makes a heading, `-` a list and `- [ ]` a box to tick. *Folder* in the settings
-puts them somewhere else, such as a folder that is synchronized.
+puts them somewhere else, such as a folder that is synchronized. On a narrow panel, *Notes*
+above the text leads to the list.
 
 ### Stats
 

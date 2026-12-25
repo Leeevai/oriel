@@ -74,6 +74,8 @@ pub(super) const LIMITED: &[&str] = &[
     "settings-panel",
     "welcome",
     "translate-old",
+    "notes-list",
+    "notes-delete",
 ];
 
 pub(super) const LOOKS: &[Shot] = &[
@@ -457,6 +459,16 @@ pub(super) const LOOKS: &[Shot] = &[
         })
         .then(|shell, state, now| {
             click(shell, state, (509.0, 261.0), Button::Primary, now);
+        }),
+    Shot::new("notes-list", 310.0, NOTES)
+        .with(|state| state.settings.panel.width = NARROWEST)
+        .then(|shell, state, now| {
+            click(shell, state, (40.0, 49.0), Button::Primary, now);
+        }),
+    Shot::new("notes-delete", 310.0, NOTES)
+        .with(|state| state.settings.panel.width = NARROWEST)
+        .then(|shell, state, now| {
+            click(shell, state, (220.0, 49.0), Button::Primary, now);
         }),
     Shot::new("stats-bars", 280.0, STATS).with(|state| {
         state.settings.stats.graph = Graph::Bars;

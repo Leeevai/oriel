@@ -11,7 +11,17 @@ use oriel_draw::{Icon, Rect, TextStyle};
 
 pub(crate) const HEIGHT: f32 = 236.0;
 const FIELD: &str = "note";
+/// The list of notes.
+const LIST: &str = "notes";
 const ROW: f32 = 42.0;
+/// The row above the list, or above a note that has no list beside it.
+const TOP: f32 = 26.0;
+/// The space between that and what is below.
+const UNDER: f32 = 4.0;
+/// How wide the page has to be for the list beside the note.
+const BESIDE: f32 = 340.0;
+/// How long going from one to the other takes, in seconds.
+const TURN: f32 = 0.2;
 /// How long the button to delete a note waits for a second click, in seconds.
 const SURE: f64 = 3.0;
 
@@ -46,10 +56,112 @@ impl Draft {
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     follow(ui, state, &mut panel.local);
     press_keys(ui, state, &mut panel.local);
+    if super::width(state) < BESIDE {
+        one_of_both(ui, area, state, panel);
+        return;
+    }
     let side = area.cut_left((area.w * 0.34).clamp(120.0, 180.0));
     area.cut_left(10.0);
     list(ui, side, state, panel);
+    let mut below = area.cut_bottom(22.0);
+    area.cut_bottom(UNDER);
     write(ui, area, state, panel);
+    below.cut_left(10.0);
+    tools(ui, below, state, panel);
+}
+
+/// The note or the list, where there is no room for both.
+fn one_of_both(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    // Whoever writes sees what.
+    panel.local.lists_notes &= !ui.is_editing(FIELD);
+    let lists = panel.local.lists_notes;
+    let target = f32::from(lists);
+    let listed = ui.ease_from(Id::new("list of notes"), target, target, TURN, area);
+    let there = if lists { listed } else { 1.0 - listed };
+    // The one that leaves is quicker, so that the two do not get in each other's way.
+    let left = (1.0 - there * 2.2).max(0.0);
+    if ui.is_painting() && left > 0.0 {
+        slide(ui, area, !lists, left, state, panel);
+    }
+    slide(ui, area, lists, there, state, panel);
+    if panel.local.lists_notes && !lists && !ui.is_painting() {
+        // The keyboard may have gone to a note in it.
+        list(ui, area, state, panel);
+    }
+}
+
+/// Shows the list or the note, of which only a `share` is there. The list is at the left.
+fn slide(ui: &mut Ui, area: Rect, lists: bool, share: f32, state: &State, panel: &mut Panel) {
+    let side = if lists { -30.0 } else { 30.0 };
+    let saved = ui.canvas.save();
+    ui.canvas.shift((1.0 - share) * side, 0.0);
+    ui.faded(share, |ui| {
+        if lists {
+            list(ui, area, state, panel);
+        } else {
+            alone(ui, area, state, panel);
+        }
+    });
+    ui.canvas.restore(saved);
+}
+
+/// The note without a list beside it, below the way back to that.
+fn alone(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+    let mut top = area.cut_top(TOP);
+    area.cut_top(UNDER);
+    back(ui, &mut top, area, state, &mut panel.local);
+    write(ui, area, state, panel);
+    new_button(ui, &mut top, state, &mut panel.local);
+    top.cut_left(8.0);
+    tools(ui, top, state, panel);
+}
+
+/// The button that leads to the list, which has its rows in `area` then.
+fn back(ui: &mut Ui, row: &mut Rect, area: Rect, state: &State, local: &mut Local) {
+    let (look, label) = (ui.look, "Notes");
+    let style = look.bold(12.0);
+    let width = ui.canvas.measure(label, &style, f32::MAX).w.ceil();
+    let place = row.cut_left(width + 29.0);
+    ui.canvas.rounded(place, 9.0, look.fill);
+    let response = ui.tile(Id::new("list the notes"), place, 9.0);
+    let mut inside = place.inset_xy(8.0, 0.0);
+    let arrow = inside.cut_left(9.0).centered(10.0, 10.0);
+    ui.canvas
+        .icon(arrow, Icon::CaretLeft, look.icons, look.text);
+    inside.cut_left(3.0);
+    ui.text(inside, label, &style);
+    if !response.clicked {
+        return;
+    }
+    local.lists_notes = true;
+    ui.memory.editing = None;
+    let file = &local.note.file;
+    let at = state.notes.iter().position(|note| note.file == *file);
+    let height = row_height(ui);
+    let top = at.unwrap_or(0) as f32 * height;
+    ui.scroll_to(LIST, area, top, top + height);
+    // The keyboard goes on from the note that was shown.
+    ui.go_along(row_id(file));
+    ui.redraw_everything();
+}
+
+/// How high a note is in the list. Larger text needs more.
+fn row_height(ui: &Ui) -> f32 {
+    (ROW * ui.look.type_scale.max(1.0)).round()
+}
+
+fn row_id(file: &str) -> Id {
+    Id::new(("note", file))
+}
+
+/// The button for a new note, at the right end of a row.
+fn new_button(ui: &mut Ui, row: &mut Rect, state: &State, local: &mut Local) {
+    let place = row.cut_right(30.0);
+    let response = ui.icon_button("new note", place, Icon::NotePencil, 16.0, false);
+    ui.tip(&response, place, "New note");
+    if response.clicked {
+        begin(ui, state, local);
+    }
 }
 
 /// Shows the note that was changed last, unless someone chose another one.
@@ -93,14 +205,9 @@ fn press_keys(ui: &mut Ui, state: &State, local: &mut Local) {
 
 /// The notes there are, below how many that is and a button for a new one.
 fn list(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let mut top = area.cut_top(26.0);
-    area.cut_top(4.0);
-    let place = top.cut_right(30.0);
-    let response = ui.icon_button("new note", place, Icon::NotePencil, 16.0, false);
-    ui.tip(&response, place, "New note");
-    if response.clicked {
-        begin(ui, state, &mut panel.local);
-    }
+    let mut top = area.cut_top(TOP);
+    area.cut_top(UNDER);
+    new_button(ui, &mut top, state, &mut panel.local);
     let count = match state.notes.iter().len() {
         0 => "No notes yet".into(),
         1 => "1 note".into(),
@@ -117,18 +224,19 @@ fn list(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         changed: state.unix,
     });
     let notes: Vec<&Note> = fresh.iter().chain(state.notes.iter()).collect();
-    let height = notes.len() as f32 * ROW;
-    ui.scroll("notes", area, height, |ui, full| {
-        let place = |top: f32| Rect::new(full.x, full.y + top, full.w, ROW);
+    walk(ui, area, &notes);
+    let height = row_height(ui);
+    ui.scroll(LIST, area, notes.len() as f32 * height, |ui, full| {
+        let place = |top: f32| Rect::new(full.x, full.y + top, full.w, height);
         if let Some(at) = notes.iter().position(|note| note.file == file) {
-            let light = place(ui.ease(Id::new("note light"), at as f32 * ROW, full));
+            let light = place(ui.ease(Id::new("note light"), at as f32 * height, full));
             let color = ui.look.fill_strong;
             ui.exactly(|ui| {
                 ui.canvas.rounded(light.inset_xy(0.0, 1.0), 9.0, color);
             });
         }
         for (index, note) in notes.iter().enumerate() {
-            let top = index as f32 * ROW;
+            let top = index as f32 * height;
             if ui.sees(place(top)) {
                 let id = Id::new(("note place", &note.file));
                 let row = place(ui.ease(id, top, full));
@@ -139,13 +247,39 @@ fn list(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     });
 }
 
+/// The arrow keys go from the note that the Tab key went to on to the others.
+fn walk(ui: &mut Ui, area: Rect, notes: &[&Note]) {
+    let tabbed = ui.memory.tabbed();
+    let at = notes
+        .iter()
+        .position(|note| tabbed == Some(row_id(&note.file)));
+    let next = match (at, &ui.event) {
+        (Some(at), Some(Event::Key { key: Key::Up, .. })) => at.saturating_sub(1),
+        (Some(at), Some(Event::Key { key: Key::Down, .. })) => (at + 1).min(notes.len() - 1),
+        _ => return,
+    };
+    ui.go_along(row_id(&notes[next].file));
+    let height = row_height(ui);
+    let top = next as f32 * height;
+    ui.scroll_to(LIST, area, top, top + height);
+    ui.event = None;
+    ui.redraw(area);
+}
+
 fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, panel: &mut Panel) {
     let look = ui.look;
-    let id = Id::new(("note", &note.file));
+    let id = row_id(&note.file);
     let response = ui.tile(id, row.inset_xy(0.0, 1.0), 9.0);
-    if response.clicked && note.file != panel.local.note.file {
-        panel.local.note = Draft::of(note);
-        ui.memory.editing = None;
+    if response.clicked {
+        let local = &mut panel.local;
+        if note.file != local.note.file {
+            local.note = Draft::of(note);
+            ui.memory.editing = None;
+        }
+        if std::mem::take(&mut local.lists_notes) && response.focused {
+            // There is nothing else to do with it for the keyboard.
+            ui.edit(FIELD, &local.note.text);
+        }
         ui.redraw_everything();
     }
     let (title, when, more) = if fresh {
@@ -157,7 +291,7 @@ fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, pan
         (note.title(), when, note.more())
     };
     let mut lines = row.inset_xy(9.0, 5.0);
-    ui.text(lines.cut_top(17.0), title, &look.bold(12.0));
+    ui.text(lines.cut_top(lines.h * 0.53), title, &look.bold(12.0));
     let style = look.dim(10.5);
     if !when.is_empty() {
         let width = ui.canvas.measure(&when, &style, lines.w).w;
@@ -182,10 +316,8 @@ fn things_to_do(note: &Note) -> Vec<(Icon, &'static str, Action)> {
     ]
 }
 
-/// The text of the note, with a line below that says something about it.
-fn write(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let mut below = area.cut_bottom(22.0);
-    area.cut_bottom(4.0);
+/// The text of the note.
+fn write(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let field = Field {
         hint: "Write something down",
         lines: true,
@@ -201,52 +333,66 @@ fn write(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         panel.actions.push(Action::WriteNote { file, text });
         ui.redraw_everything();
     }
+}
+
+/// What there is to say about the note, and to do with it.
+fn tools(ui: &mut Ui, mut row: Rect, state: &State, panel: &mut Panel) {
+    let draft = &mut panel.local.note;
     let Some(note) = state.notes.get(&draft.file) else {
         return;
     };
     let sure = ui.now() < draft.goes_until;
     if sure {
-        ui.redraw_at(draft.goes_until, below);
-        let label = "Move to the trash";
-        let place = below.cut_right(ui.button_width(label));
+        ui.redraw_at(draft.goes_until, row);
+        let mut label = "Move to the trash";
+        if ui.button_width(label) > row.w {
+            label = "Delete";
+        }
+        let place = row.cut_right(ui.button_width(label)).inset_xy(0.0, 1.0);
         if ui.button("delete note", place, label, Tone::Danger) {
             panel.actions.push(Action::DeleteNote(note.file.clone()));
             draft.goes_until = 0.0;
             ui.memory.editing = None;
+            // Which one comes next is only seen there, if the list is not beside it.
+            panel.local.lists_notes = true;
         }
     } else {
-        let place = below.cut_right(24.0);
+        let place = row.cut_right(24.0);
         let response = ui.icon_button("ask to delete", place, Icon::Trash, 14.0, false);
         ui.tip(&response, place, "Delete");
         if response.clicked {
             draft.goes_until = ui.now() + SURE;
             ui.redraw_everything();
         }
-        let place = below.cut_right(24.0);
+        let place = row.cut_right(24.0);
         if ui.copy_button("copy note", place, 14.0) {
             panel.actions.push(Action::Copy(note.text.clone()));
         }
     }
-    below.cut_left(10.0);
     let style = ui.look.dim(11.0).digits();
-    ui.text(below, &about(note, state), &style);
+    let lines = about(note, state);
+    let fits = |line: &&String| ui.canvas.measure(line, &style, f32::MAX).w <= row.w;
+    if let Some(line) = lines.iter().find(fits) {
+        ui.text(row, line, &style);
+    }
     // What it says about the time is right for a minute.
-    ui.redraw_at(ui.now() + 60.0, below);
+    ui.redraw_at(ui.now() + 60.0, row);
 }
 
-/// How long a note is, and when it was changed.
-fn about(note: &Note, state: &State) -> String {
+/// How long a note is, and when it was changed. After that, the same in fewer words.
+fn about(note: &Note, state: &State) -> Vec<String> {
     let when = match format::ago(note.changed, state.unix).as_str() {
         "now" => "changed just now".into(),
         ago => format!("changed {ago}"),
     };
     if !state.settings.notes.words {
-        return when;
+        return vec![when];
     }
-    match note.words() {
-        1 => format!("1 word, {when}"),
-        count => format!("{count} words, {when}"),
-    }
+    let words = match note.words() {
+        1 => "1 word".into(),
+        count => format!("{count} words"),
+    };
+    vec![format!("{words}, {when}"), words]
 }
 
 #[cfg(test)]
@@ -256,24 +402,33 @@ mod tests {
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
-    const AREA: Rect = Rect::new(0.0, 0.0, 504.0, HEIGHT);
-
     struct Desk {
         bench: Bench,
         state: State,
         panel: Panel,
+        area: Rect,
         /// What was asked for that the notes themselves cannot do.
         asked: Vec<Action>,
     }
 
     impl Desk {
         fn new(texts: &[&str]) -> Self {
+            Self::with(texts, Settings::default())
+        }
+
+        fn narrow(texts: &[&str]) -> Self {
+            let mut settings = Settings::default();
+            settings.panel.width = 280.0;
+            Self::with(texts, settings)
+        }
+
+        fn with(texts: &[&str], settings: Settings) -> Self {
             let screen = Screen {
                 size: Size { w: 800.0, h: 600.0 },
                 scale: 1.0,
                 notch: None,
             };
-            let mut state = State::new(Settings::default(), screen);
+            let mut state = State::new(settings, screen);
             let notes = texts.iter().enumerate().map(|(index, text)| Note {
                 file: format!("{index}.md"),
                 text: (*text).into(),
@@ -283,6 +438,7 @@ mod tests {
             let panel = Panel::new(&state);
             Self {
                 bench: Bench::new(504, 236),
+                area: Rect::new(0.0, 0.0, super::super::width(&state), HEIGHT),
                 state,
                 panel,
                 asked: Vec::new(),
@@ -301,8 +457,8 @@ mod tests {
         }
 
         fn send(&mut self, event: Event) {
-            let (state, panel) = (&self.state, &mut self.panel);
-            self.bench.send(event, |ui| draw(ui, AREA, state, panel));
+            let (state, panel, area) = (&self.state, &mut self.panel, self.area);
+            self.bench.send(event, |ui| draw(ui, area, state, panel));
             self.obey();
         }
 
@@ -311,8 +467,8 @@ mod tests {
         }
 
         fn click(&mut self, x: f32, y: f32) {
-            let (state, panel) = (&self.state, &mut self.panel);
-            self.bench.click(x, y, |ui| draw(ui, AREA, state, panel));
+            let (state, panel, area) = (&self.state, &mut self.panel, self.area);
+            self.bench.click(x, y, |ui| draw(ui, area, state, panel));
             self.obey();
         }
 
@@ -398,7 +554,7 @@ mod tests {
     #[test]
     fn deleting_takes_a_second_click() {
         let mut desk = Desk::new(&["first", "last"]);
-        let (x, y) = (AREA.right() - 12.0, AREA.bottom() - 11.0);
+        let (x, y) = (desk.area.right() - 12.0, desk.area.bottom() - 11.0);
         desk.click(x, y);
         assert_eq!(desk.texts(), ["last", "first"]);
         desk.click(x, y);
@@ -407,6 +563,47 @@ mod tests {
         assert_eq!(desk.panel.local.note.text, "first");
         desk.click(x - 24.0, y);
         assert_eq!(desk.asked, [Action::Copy("first".into())]);
+    }
+
+    #[test]
+    fn a_narrow_page_has_the_note_or_the_list() {
+        let mut desk = Desk::narrow(&["first", "last"]);
+        let list = (30.0, TOP / 2.0);
+        desk.send(Event::Left);
+        assert_eq!(desk.panel.local.note.text, "last");
+        desk.click(list.0, list.1);
+        desk.click(40.0, TOP + UNDER + 1.5 * ROW);
+        assert_eq!(desk.panel.local.note.text, "first");
+        assert!(!desk.panel.local.lists_notes);
+        // What is typed goes to the note, wherever the list is.
+        desk.click(list.0, list.1);
+        assert!(desk.panel.local.lists_notes);
+        desk.send(Event::Typed("!".into()));
+        desk.send(Event::Left);
+        assert!(!desk.panel.local.lists_notes);
+        assert_eq!(desk.texts(), ["first!", "last"]);
+        // After a note is gone, there is a choice of others.
+        let (x, y) = (desk.area.right() - 30.0 - 12.0, TOP / 2.0);
+        desk.click(x, y);
+        desk.click(x, y);
+        assert_eq!(desk.texts(), ["last"]);
+        assert!(desk.panel.local.lists_notes);
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_the_list_and_back() {
+        let mut desk = Desk::narrow(&["first", "last"]);
+        let none = Modifiers::default();
+        desk.press(Key::Tab, none);
+        desk.press(Key::Enter, none);
+        assert!(desk.panel.local.lists_notes);
+        // It is at the note that was shown.
+        desk.press(Key::Down, none);
+        desk.press(Key::Down, none);
+        desk.press(Key::Enter, none);
+        assert!(!desk.panel.local.lists_notes);
+        desk.send(Event::Typed("!".into()));
+        assert_eq!(desk.texts(), ["first!", "last"]);
     }
 
     #[test]
@@ -435,9 +632,10 @@ mod tests {
         let mut desk = Desk::new(&["one two"]);
         desk.state.unix = 100_000;
         let note = desk.state.notes.iter().next().unwrap().clone();
-        assert_eq!(about(&note, &desk.state), "2 words, changed 1 min ago");
+        let lines = ["2 words, changed 1 min ago", "2 words"];
+        assert_eq!(about(&note, &desk.state), lines);
         desk.state.settings.notes.words = false;
         desk.state.unix = 0;
-        assert_eq!(about(&note, &desk.state), "changed just now");
+        assert_eq!(about(&note, &desk.state), ["changed just now"]);
     }
 }
