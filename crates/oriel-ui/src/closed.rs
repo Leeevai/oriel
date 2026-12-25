@@ -74,8 +74,8 @@ impl Content {
             right += VISUALIZER + GAP;
         }
         if let Some(timer) = self.timer {
-            // Its mark is at the other end, unless the artwork is there.
-            if self.artwork {
+            // Its mark is at the other end, unless something else is there.
+            if left > 0.0 {
                 right += MARK + 5.0;
             } else {
                 left += MARK + GAP;
@@ -271,6 +271,9 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         ui.ease_bool(id, there, body)
     };
     let artwork = seen("artwork", content.artwork);
+    let (left, right) = fit.glances;
+    let others = content.artwork || panel.glances.sides((left, 0)).0 > 0.0;
+    let beside = seen("mark beside the time", others);
     let visualizer = seen("visualizer", content.visualizer);
     let timed = seen("timer", content.timer.is_some());
     let filed = seen("files", content.files > 0);
@@ -309,10 +312,10 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     }
     if let Some(timer) = panel.closed.timer.filter(|_| timed > 0.0) {
         let place = at_right(&mut row, time_width(timer), timed);
-        // Its mark is beside the time or, without artwork, at the other end.
-        let beside = at_right(&mut row, MARK + 5.0, timed * artwork);
-        let mark = Rect { w: MARK, ..beside };
-        let alone = row.cut_left((MARK + GAP) * timed * (1.0 - artwork));
+        // Its mark is beside the time or, if nothing else is there, at the other end.
+        let near = at_right(&mut row, MARK + 5.0, timed * beside);
+        let mark = Rect { w: MARK, ..near };
+        let alone = row.cut_left((MARK + GAP) * timed * (1.0 - beside));
         let end = Rect { w: MARK, ..alone };
         ui.faded(timed, |ui| {
             let style = ui.look.bold(11.5).digits().align(Align::Right);
@@ -320,7 +323,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
             let place = place.shifted(0.0, -0.25);
             let said = || words(timer);
             ui.says(place, said, |ui| ui.text(place, &time(timer), &style));
-            for (mark, seen) in [(mark, artwork), (end, 1.0 - artwork)] {
+            for (mark, seen) in [(mark, beside), (end, 1.0 - beside)] {
                 if seen > 0.0 {
                     ui.faded(seen, |ui| {
                         draw_timer(ui, mark.centered(MARK, MARK), place, timer);
@@ -338,7 +341,6 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         });
         row.cut_right(GAP * filed);
     }
-    let (left, right) = fit.glances;
     panel.glances.draw_left(ui, &mut row, left, state, body);
     panel.glances.draw_right(ui, &mut row, right, state, body);
     if let Some(due) = panel.glances.due(state, ui.now()) {
@@ -652,6 +654,14 @@ mod tests {
         state.media.playing = true;
         let (_, with_music) = sides(Content::of(&state));
         assert!(with_music > right + VISUALIZER);
+        // So they are beside anything else at the left.
+        state.media = MediaState::default();
+        state.settings.panel.closed_left = vec![Glance::Time];
+        let look = Look::new(&state.settings.appearance, None, state.wishes);
+        let glances = Glances::new(&state, &look, &mut Fonts::default(), &Glances::default());
+        let (clock, beside) = content.sides(&place, &glances, (1, 0));
+        assert_eq!(clock, glances.sides((1, 0)).0 + END.1);
+        assert_eq!(beside, right + MARK + 5.0);
         state.settings.timers.closed = false;
         assert_eq!(Content::of(&state).timer, None);
     }
