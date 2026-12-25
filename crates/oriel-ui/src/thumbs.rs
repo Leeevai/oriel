@@ -33,7 +33,13 @@ impl Thumbs {
         self.pictures.get(path).and_then(Option::as_ref)
     }
 
-    /// Lets go of what is not on the list any more.
+    /// Whether one was looked for and is still known.
+    #[cfg(test)]
+    pub fn has(&self, path: &str) -> bool {
+        self.pictures.contains_key(path)
+    }
+
+    /// Lets go of what is not on the list.
     pub fn keep_only(&mut self, paths: impl Iterator<Item = String>) {
         let wanted: std::collections::HashSet<String> = paths.collect();
         self.pictures.retain(|path, _| wanted.contains(path));

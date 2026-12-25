@@ -66,6 +66,8 @@ pub enum Action {
     Launch(String),
     /// Find out what the icon of an application looks like.
     Icon(String),
+    /// Let go of all icons but those of these applications, by their paths.
+    KeepIcons(Vec<String>),
     /// Ask the person whether the calendar of the system can be read.
     AskCalendar,
     /// Store the text of a note, by the name of its file.

@@ -742,6 +742,7 @@ impl App {
                     host.picture_of(&path, side.ceil() as usize);
                 }
             }
+            Action::KeepIcons(paths) => self.state.icons.retain(|path, _| paths.contains(path)),
             Action::AskCalendar => {
                 self.asks_calendar = true;
                 host.ask_calendar();

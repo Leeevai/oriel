@@ -13,6 +13,7 @@ use crate::{
     transition::{Ends, Extent, Passage, Pose, Sight, Springs, Turn, Way},
 };
 use oriel_core::{
+    clipboard::ClipContent,
     media::MediaState,
     settings::{Closing, FirstPage, Motion, Opening, Page, Turning},
 };
@@ -40,6 +41,10 @@ const SWIPE: f32 = 50.0;
 
 /// What the closed shape is for a screen reader: a button.
 pub(crate) const CLOSED: &str = "closed shape";
+
+/// How many entries of the clipboard keep their pictures while it is closed. No more can
+/// be seen before somebody scrolls.
+const FIRST_CLIPS: usize = 20;
 
 pub(crate) struct Panel {
     pub place: Place,
@@ -233,6 +238,27 @@ impl Panel {
             _ if first || !View::all(state).contains(&view) => View::first(state),
             _ => view,
         };
+    }
+
+    /// Lets go of pictures that came into sight by scrolling. Those that are seen first
+    /// stay, so that it opens again as quickly.
+    pub fn give_back(&mut self, state: &State) {
+        let rows = state
+            .clips
+            .find("", None, state.settings.clipboard.pinned_first);
+        let first = rows.into_iter().take(FIRST_CLIPS);
+        let clips = first.filter_map(|row| state.clips.at(row));
+        self.thumbs
+            .keep_only(clips.filter_map(|clip| match &clip.content {
+                ClipContent::Image { thumbnail, .. } => Some(thumbnail.clone()),
+                _ => None,
+            }));
+        let height = pages::height(View::Page(Page::Launcher), state, &self.local);
+        let room = Rect::new(0.0, 0.0, state.settings.panel.width, height);
+        let icons = pages::launcher::first(room, state);
+        if state.icons.len() > icons.len() {
+            self.actions.push(Action::KeepIcons(icons));
+        }
     }
 
     /// Pulls the shape to where it should be. `pace` is 0 if nothing should move.

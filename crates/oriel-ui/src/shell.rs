@@ -33,6 +33,8 @@ pub struct Shell {
     nowhere: Pixmap,
     /// Whether the panel opened for files held over it, and closes when they leave.
     opened_for_files: bool,
+    /// Whether it was open since it last gave back what that takes.
+    was_open: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
     /// Whether the system asks for something that the open page needs.
@@ -56,6 +58,7 @@ impl Shell {
             painted: Rect::default(),
             nowhere: Pixmap::new(0, 0),
             opened_for_files: false,
+            was_open: false,
             hidden: false,
             asks: false,
             fonts_due: None,
@@ -548,8 +551,13 @@ impl Shell {
         self.tick(state, now);
         self.panel.listens &= self.is_open();
         self.panel.launches &= self.is_open();
-        if !self.is_open() && self.panel.is_closed(now) {
+        if self.is_open() {
+            self.was_open = true;
+        } else if self.panel.is_closed(now) {
             self.panel.rest(state);
+            if std::mem::take(&mut self.was_open) {
+                self.panel.give_back(state);
+            }
         }
         let last = &self.panel.glances;
         let glances = Glances::new(state, &self.closed, &mut self.cache.fonts, last);
@@ -668,6 +676,7 @@ mod tests {
     use crate::{Button, Cover, Modifiers, Screen, spoken::Kind};
     use oriel_core::{
         clipboard::ClipContent,
+        launcher::App,
         media::MediaState,
         settings::{Closing, FirstPage, Motion, Opening, Settings, Shape, Turning},
     };
@@ -1472,6 +1481,55 @@ mod tests {
                 assert_eq!(words(&desk), "");
             }
         }
+    }
+
+    #[test]
+    fn only_pictures_that_are_seen_first_stay_when_the_panel_closes() {
+        let mut desk = Desk::new(Settings::default());
+        for number in 0..60 {
+            let path = format!("/{number}.png");
+            let content = ClipContent::Image {
+                width: 9,
+                height: number,
+                size: 9,
+                path: path.clone(),
+                thumbnail: path,
+                digest: number.into(),
+            };
+            desk.state.clips.push(content, None, number.into());
+        }
+        let app = |number: u32| App {
+            name: format!("{number:03}"),
+            path: format!("/{number:03}.app"),
+        };
+        desk.state.set_apps((0..200).map(app).collect());
+        let icon = |app: &App| (app.path.clone(), None);
+        desk.state.icons = desk.state.apps.iter().map(icon).collect();
+        desk.show(Page::Clipboard);
+        for number in 0..60 {
+            desk.shell.panel.thumbs.get(&format!("/{number}.png"));
+        }
+        desk.wait(1.0);
+        assert_eq!(
+            desk.shell.take_actions(),
+            [],
+            "it needs them while it is open"
+        );
+        desk.shell.close(&desk.state, desk.now);
+        desk.wait(0.05);
+        assert_eq!(desk.shell.take_actions(), [], "and while it closes");
+        desk.wait(2.0);
+        let thumbs = &desk.shell.panel.thumbs;
+        assert!(thumbs.has("/59.png") && !thumbs.has("/0.png"));
+        let actions = desk.shell.take_actions();
+        let [Action::KeepIcons(kept)] = &actions[..] else {
+            panic!("{actions:?}");
+        };
+        assert_eq!(kept[0], "/000.app");
+        assert!((20..100).contains(&kept.len()), "{}", kept.len());
+        desk.state.icons.retain(|path, _| kept.contains(path));
+        desk.wait(2.0);
+        assert_eq!(desk.shell.take_actions(), [], "once is enough");
     }
 
     #[test]

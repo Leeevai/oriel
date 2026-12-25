@@ -74,8 +74,9 @@ could do this. Only the file is larger, by 0.3 to 0.4 MB.
 **It rests with you.** While the display is dark, the computer sleeps or is locked, it does
 nothing at all.
 
-**Memory is given back.** The closed shape needs a small picture. The large one, laid out
-text and pictures in their sizes go when the panel closes. A long clipboard history keeps
+**Memory is given back.** The closed shape needs a small picture, so the large one goes when
+the panel closes. So do the icons and small pictures that came into sight by scrolling. What
+is seen first stays, and the panel opens again as quickly. A long clipboard history keeps
 its pictures on the disk, not in memory. An allocator likes to keep large blocks for whoever
 needs one next, which can be 200 MB after somebody copied a picture. So those come straight
 from the system, and go back to it at once. On Windows, the system keeps a copied bitmap in

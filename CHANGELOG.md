@@ -286,6 +286,9 @@ Versioning](https://semver.org/).
   neither translate nor ask for your calendar or the camera.
 - The pages about building Oriel name the Rust that it takes, which is 1.95. An older one
   was said to be enough, and was not.
+- When the panel closes, Oriel gives back the memory that only the open one needs. Before,
+  it kept the large picture of the panel, and every icon and small picture that you had
+  scrolled past.
 - `oriel set` refuses a number that a setting cannot have, and says from where to where it
   goes. Before, it stored the nearest one without a word.
 - `oriel get mirror.zoom` says 1.3 when that is what you set. Before, it was

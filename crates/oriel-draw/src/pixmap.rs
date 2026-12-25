@@ -78,8 +78,15 @@ impl Pixmap {
     pub fn reset(&mut self, width: usize, height: usize) {
         self.width = width;
         self.height = height;
-        self.pixels.clear();
-        self.pixels.resize(width * height, 0);
+        let (length, room) = (width * height, self.pixels.capacity());
+        if (length..=length * 2).contains(&room) {
+            self.pixels.clear();
+            self.pixels.resize(length, 0);
+        } else {
+            // The room of a much larger one goes back, before there is another.
+            self.pixels = Vec::new();
+            self.pixels = vec![0; length];
+        }
     }
 
     /// Encodes the buffer as a PNG image.
@@ -122,6 +129,17 @@ mod tests {
         let mut map = Pixmap::from_pixels(1, 1, vec![9]);
         map.reset(2, 2);
         assert_eq!(map, Pixmap::new(2, 2));
+    }
+
+    #[test]
+    fn a_small_one_does_not_keep_the_room_of_a_large_one() {
+        let mut map = Pixmap::from_pixels(100, 10, vec![9; 1000]);
+        map.reset(90, 10);
+        assert_eq!(map, Pixmap::new(90, 10));
+        assert!(map.pixels.capacity() >= 1000, "about the same stays");
+        map.reset(10, 10);
+        assert_eq!(map, Pixmap::new(10, 10));
+        assert!(map.pixels.capacity() < 200);
     }
 
     #[test]

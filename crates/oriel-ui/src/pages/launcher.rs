@@ -40,6 +40,15 @@ pub(crate) fn height(local: &Local) -> f32 {
     (TOP + rows * ROW).min(HEIGHT)
 }
 
+/// The applications whose icons are seen before somebody scrolls, and some more, by their
+/// paths.
+pub(crate) fn first(area: Rect, state: &State) -> Vec<String> {
+    let grid = Grid::new(area, state);
+    let rows = (area.h / grid.cell.h) as usize + 2;
+    let cells = grid.cells.iter().take(rows * grid.columns);
+    cells.map(|&at| state.apps[at].path.clone()).collect()
+}
+
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     start(ui, panel);
     let mut top = area.cut_top(TOP);
