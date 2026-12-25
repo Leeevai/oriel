@@ -2,7 +2,8 @@
 
 use crate::{Id, Pointer, State, Ui, View};
 use chrono::Timelike;
-use oriel_draw::{Icon, Rect};
+use oriel_core::stats::{BatteryInfo, BatteryState};
+use oriel_draw::{Align, Icon, Rect, TextStyle};
 
 /// Width of an icon with the space around it.
 const TAB: f32 = 31.0;
@@ -31,6 +32,14 @@ pub(crate) fn draw(
         });
     }
     right.cut_right(6.0);
+    if let Some(info) = state
+        .battery
+        .as_ref()
+        .filter(|_| state.settings.panel.show_battery)
+    {
+        battery(ui, right.cut_right(29.0).centered(29.0, 14.0), info);
+        right.cut_right(9.0);
+    }
     if state.settings.panel.show_clock {
         let time = state.clock();
         let style = ui.look.bold(12.0).digits();
@@ -94,6 +103,58 @@ fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> bool {
     ui.point_with(&response, Pointer::Hand);
     ui.tip(&response, place, view.name());
     response.clicked
+}
+
+/// Draws a battery with the charge in it.
+fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
+    let look = ui.look;
+    let mut body = area;
+    let cap = body.cut_right(3.0);
+    ui.canvas.rounded(cap.centered(2.0, 5.0), 1.0, look.dim);
+    body.w -= 0.5;
+    let charging = matches!(info.state, BatteryState::Charging | BatteryState::Full);
+    let color = if charging {
+        look.good
+    } else if info.percent < 20.0 {
+        look.bad
+    } else {
+        look.text
+    };
+    let share = (info.percent / 100.0).clamp(0.0, 1.0);
+    ui.canvas.rounded(body, 4.5, look.text.faded(0.25));
+    ui.clipped(
+        Rect {
+            w: body.w * share,
+            ..body
+        },
+        |ui| {
+            ui.canvas.rounded(body, 4.5, color);
+        },
+    );
+    // Parts of the number are on the charge and parts are not.
+    let text = format!("{:.0}", info.percent);
+    let style = look.bold(10.0).align(Align::Center);
+    let on = TextStyle {
+        color: color.readable(),
+        ..style
+    };
+    let off = TextStyle {
+        color: look.text,
+        ..style
+    };
+    ui.clipped(
+        Rect {
+            w: body.w * share,
+            ..body
+        },
+        |ui| ui.text(body, &text, &on),
+    );
+    let rest = Rect {
+        x: body.x + body.w * share,
+        w: body.w * (1.0 - share),
+        ..body
+    };
+    ui.clipped(rest, |ui| ui.text(body, &text, &off));
 }
 
 #[cfg(test)]
