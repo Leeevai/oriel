@@ -217,7 +217,7 @@ fn possible(entry: &Entry) -> String {
         Kind::Number { min, max, .. } => format!("a number from {min} to {max}"),
         Kind::Choice(options) => format!("one of {}", names(options)),
         Kind::Order(options) => format!("some of {}, with commas between them", names(options)),
-        Kind::Color => "a color such as #7c9cff".into(),
+        Kind::Color => "a colour such as #7c9cff".into(),
         Kind::Shortcut => "a shortcut such as Ctrl+Shift+F5".into(),
         _ => "a text".into(),
     }
@@ -327,6 +327,7 @@ mod tests {
         assert!(said("set clipboard.keep long").contains("session, boot, forever"));
         assert!(said("set clipboard.enabled maybe").contains("on or off"));
         assert!(said("set stats.interval fast").contains("a number from"));
+        assert!(said("set appearance.accent x").contains("a colour such as"));
         assert!(said("path home").contains("notes"));
     }
 
