@@ -15,10 +15,12 @@ use objc2_core_foundation::{
     CFData, CFDate, CFDictionary, CFNumber, CFRetained, CFString, CFType,
     kCFAbsoluteTimeIntervalSince1970,
 };
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
 use std::{
     cell::RefCell,
     ffi::{CStr, c_char, c_void},
     io::{self, Write},
+    ptr::NonNull,
     sync::OnceLock,
 };
 
@@ -43,6 +45,8 @@ struct MediaRemote {
     is_playing: unsafe extern "C" fn(Queue, *const FlagBlock),
     get_client: Option<unsafe extern "C" fn(Queue, *const ClientBlock)>,
     client_bundle: Option<unsafe extern "C" fn(*mut c_void) -> *const CFString>,
+    /// The names of the notifications about changes.
+    changes: Vec<String>,
 }
 
 impl MediaRemote {
@@ -76,6 +80,14 @@ impl MediaRemote {
             },
             get_client: optional(symbol(c"MRMediaRemoteGetNowPlayingClient")),
             client_bundle: optional(symbol(c"MRNowPlayingClientGetBundleIdentifier")),
+            changes: [
+                c"kMRMediaRemoteNowPlayingInfoDidChangeNotification",
+                c"kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification",
+                c"kMRMediaRemoteNowPlayingApplicationDidChangeNotification",
+            ]
+            .into_iter()
+            .map(|name| notification_name(symbol(name), name))
+            .collect(),
         })
     }
 }
@@ -84,6 +96,15 @@ impl MediaRemote {
 fn optional<F: Copy>(pointer: *mut c_void) -> Option<F> {
     assert_eq!(std::mem::size_of::<F>(), std::mem::size_of::<*mut c_void>());
     (!pointer.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&pointer) })
+}
+
+/// The name of a notification: what the framework's own string says, or the
+/// name of the symbol if that cannot be read.
+fn notification_name(pointer: *mut c_void, symbol: &CStr) -> String {
+    let string = unsafe { pointer.cast::<*const NSString>().as_ref() }
+        .and_then(|inner| unsafe { inner.as_ref() })
+        .map(|name| name.to_string());
+    string.unwrap_or_else(|| symbol.to_string_lossy().into_owned())
 }
 
 static FUNCTIONS: OnceLock<MediaRemote> = OnceLock::new();
@@ -102,6 +123,20 @@ pub extern "C" fn oriel_nowplaying_main(_interpreter: *mut c_void, _subroutine: 
     let functions = FUNCTIONS.get_or_init(|| loaded);
     let queue = DispatchQueue::main() as Queue;
     unsafe { (functions.register)(queue) };
+    let center = NSNotificationCenter::defaultCenter();
+    for name in &functions.changes {
+        let block = RcBlock::new(|_: NonNull<NSNotification>| refresh());
+        // The observer lives as long as the process.
+        let observer = unsafe {
+            center.addObserverForName_object_queue_usingBlock(
+                Some(&NSString::from_str(name)),
+                None,
+                None,
+                &block,
+            )
+        };
+        std::mem::forget(observer);
+    }
     emit(&serde_json::json!({ "ready": true }));
     refresh();
     dispatch2::dispatch_main();
