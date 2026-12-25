@@ -12,7 +12,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 get() {
-    curl --fail --silent --show-error --location --proto-redir =https \
+    curl --fail --silent --show-error --location --proto-redir =https --retry 3 \
         --output "$work/$1" "$from/$1"
 }
 
