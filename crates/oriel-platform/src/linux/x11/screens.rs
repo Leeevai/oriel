@@ -27,6 +27,12 @@ pub(crate) struct Place {
     pub scale: f32,
 }
 
+impl Place {
+    pub fn has(&self, x: i32, y: i32) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+}
+
 #[derive(Default, PartialEq)]
 pub(crate) struct Screens {
     pub displays: Vec<Display>,
@@ -73,6 +79,11 @@ impl Screens {
 
     pub fn place(&self, display: usize) -> Option<Place> {
         self.places.get(display).copied()
+    }
+
+    /// The display that has a pixel.
+    pub fn at(&self, x: i32, y: i32) -> Option<usize> {
+        self.places.iter().position(|place| place.has(x, y))
     }
 }
 

@@ -216,6 +216,12 @@ impl Panel {
         }
     }
 
+    /// Starts over from the edge of the screen.
+    pub fn arrive(&mut self) {
+        let width = self.small.target().w;
+        (self.small, self.trail) = (Extent::resting(Size { w: width, h: 0.0 }), None);
+    }
+
     /// Whether the shape stopped moving.
     pub fn is_still(&self, now: f64) -> bool {
         self.passage.is_done(now) && self.end().is_done(now)

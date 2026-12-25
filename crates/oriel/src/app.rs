@@ -7,6 +7,7 @@ use crate::{
     files::Kept,
     notes,
     translator::{self, Means, Translator},
+    work::Work,
 };
 use jiff::{
     SignedDuration,
@@ -17,7 +18,7 @@ use oriel_core::{
     clipboard::{ClipContent, ClipboardHistory, Push},
     media::{MediaCommand, MediaState, NowPlaying},
     notes::Notes,
-    settings::{Glance, Keep, Metric, Page, Settings},
+    settings::{Glance, Keep, Metric, Page, Settings, WORKED_ON},
     stats::{BatteryInfo, BatteryState, LowBattery},
     timers::Plan,
 };
@@ -63,6 +64,9 @@ const CAMERA_WARM_UP: f64 = 10.0;
 /// How long it has for each of the next ones.
 const CAMERA_PATIENCE: f64 = 4.0;
 
+/// How long the system has to notice what fills a screen that the panel comes to, before
+/// it can be seen there, in seconds.
+const ARRIVAL: f64 = 0.03;
 /// How long somebody has to stop typing before their text is translated.
 const TYPING: f64 = 0.4;
 
@@ -88,6 +92,8 @@ struct Watching {
     mirror: bool,
     /// What is needed from the camera while it is on.
     lens: Option<Lens>,
+    /// Whether the panel goes along to the display with the window in front.
+    front: bool,
 }
 
 pub struct App {
@@ -96,6 +102,9 @@ pub struct App {
     pixels: Pixmap,
     /// Which display the panel is on.
     display: usize,
+    /// The display that it goes to once it is closed, and does not move any more.
+    going: Option<usize>,
+    work: Work,
     folders: Folders,
     settings_file: Kept,
     /// Whether this is the first start.
@@ -183,6 +192,8 @@ impl App {
             shell: Shell::new(&state),
             pixels: Pixmap::new(0, 0),
             display: 0,
+            going: None,
+            work: Work::default(),
             settings_file,
             first,
             timers_file: Kept::new(folders.data.join("timers.json")),
@@ -231,23 +242,51 @@ impl App {
         self.clips_save_at = Some(host.now() + CLIPS_SAVE_DELAY);
     }
 
-    /// Picks the display the panel belongs on, and takes its measurements.
-    fn choose_display(&mut self, displays: &[Display]) {
-        let wanted = &self.state.settings.panel.screen;
-        let named = displays
-            .iter()
-            .position(|display| !wanted.is_empty() && display.name == *wanted);
-        let index = named
-            .or_else(|| displays.iter().position(|d| d.screen.notch.is_some()))
-            .or_else(|| displays.iter().position(|d| d.main))
-            .unwrap_or(0);
-        self.display = index;
+    /// Whether the panel goes to the display that somebody works on.
+    fn goes_along(&self) -> bool {
+        self.state.settings.panel.screen == WORKED_ON
+    }
+
+    /// Picks the display the panel belongs on.
+    fn choose_display(&mut self, host: &mut dyn Host) {
+        let mut wanted = self.state.settings.panel.screen.clone();
+        let mut worked = None;
+        if self.goes_along() {
+            // Whoever uses the panel should not have to look for it.
+            let open = self.shell.is_open();
+            let here = self.state.screens.get(self.display).filter(|_| open);
+            wanted = here.cloned().unwrap_or_default();
+            self.work = Work::default();
+            worked = self.work.look(host.front_display(), host.pointer_display());
+        }
+        let displays = host.displays();
+        let find = |is: &dyn Fn(&Display) -> bool| displays.iter().position(is);
+        let index = find(&|display| !wanted.is_empty() && display.name == wanted)
+            .or(worked.filter(|index| *index < displays.len()))
+            .or_else(|| find(&|display| display.screen.notch.is_some()))
+            .or_else(|| find(&|display| display.main));
         self.state.screens = displays.iter().map(|d| d.name.clone()).collect();
+        self.go_to(displays, index.unwrap_or(0));
+    }
+
+    /// Puts the panel on a display, and takes the measurements of that.
+    fn go_to(&mut self, displays: &[Display], index: usize) {
+        (self.display, self.going) = (index, None);
         if let Some(display) = displays.get(index) {
             if display.screen.scale != self.state.screen.scale {
                 self.state.icons.clear();
             }
             self.state.screen = display.screen;
+        }
+    }
+
+    /// Goes to somebody who asks for the panel, if it goes along with them.
+    fn come(&mut self, host: &mut dyn Host) {
+        if self.goes_along() && !self.shell.is_open() {
+            let worked = self.work.look(host.front_display(), host.pointer_display());
+            if let Some(display) = worked.or(self.going) {
+                self.go_to(host.displays(), display);
+            }
         }
     }
 
@@ -270,6 +309,14 @@ impl App {
             }
             // What they changed can be shown anywhere, not only where the click was.
             self.shell.handle(&self.state, None, now);
+        }
+        if let Some(display) = self.going.filter(|_| self.shell.rests(now)) {
+            self.go_to(host.displays(), display);
+            self.shell.arrive(&self.state, now);
+            // Nobody should see it in front of something that fills that screen.
+            host.hide(display);
+            host.wake_at(Some(now + ARRIVAL));
+            return;
         }
         if !self.shell.is_open() {
             // Something may have changed when somebody comes back.
@@ -358,7 +405,11 @@ impl App {
                 .then(|| calendar::known_range(self.state.time.date())),
             mirror: self.watching.mirror,
             lens: self.watching.lens.take(),
+            front: self.goes_along(),
         };
+        if wanted.front != self.watching.front {
+            host.follow_front(wanted.front);
+        }
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
         }
@@ -671,7 +722,7 @@ impl App {
     /// Follows a setting that changed, where more than the drawing has to.
     fn apply_setting(&mut self, host: &mut dyn Host, key: &str) {
         match key {
-            "panel.screen" => self.choose_display(host.displays()),
+            "panel.screen" => self.choose_display(host),
             // It may be about what plays right now.
             "player.ignore_apps" => self.show_playing(),
             "stats.history" => {
@@ -796,12 +847,20 @@ impl App {
             }
             SystemEvent::FullScreen(full) => self.fullscreen = full,
             SystemEvent::Power => host.check_battery(),
+            SystemEvent::Went(display) => {
+                self.work.look(Some(display), host.pointer_display());
+                let away = self.goes_along() && display != self.display;
+                self.going = away.then_some(display);
+            }
         }
     }
 
     /// Does what the menu bar or a shortcut asks.
     fn asked(&mut self, host: &mut dyn Host, request: Request) {
         let now = host.now();
+        if !matches!(request, Request::Hide | Request::Media(_) | Request::Quit) {
+            self.come(host);
+        }
         match request {
             Request::Toggle => {
                 if self.hidden {
@@ -1356,7 +1415,7 @@ impl Handler for App {
         }
         self.state.languages = translator::own_languages();
         self.state.translation.nobody = self.translates() == Means::Nobody;
-        self.choose_display(host.displays());
+        self.choose_display(host);
         if self.trace {
             let displays = host.displays();
             eprintln!(
@@ -1510,7 +1569,7 @@ impl Handler for App {
 
     fn displays_changed(&mut self, host: &mut dyn Host) {
         self.keep_time(host);
-        self.choose_display(host.displays());
+        self.choose_display(host);
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
     }
@@ -1570,6 +1629,9 @@ mod tests {
         frames: usize,
         /// Which display that was on.
         display: usize,
+        /// Which ones the window in front and the pointer are on.
+        front: Option<usize>,
+        pointer: Option<usize>,
         /// Whether the display asks for frames.
         in_step: bool,
         time: f64,
@@ -1608,6 +1670,18 @@ mod tests {
         fn hide(&mut self, display: usize) {
             self.display = display;
             self.asked.push("hide".into());
+        }
+
+        fn follow_front(&mut self, on: bool) {
+            self.asked.push(format!("follow {on}"));
+        }
+
+        fn front_display(&mut self) -> Option<usize> {
+            self.front
+        }
+
+        fn pointer_display(&mut self) -> Option<usize> {
+            self.pointer
         }
 
         fn in_step(&self) -> bool {
@@ -3011,8 +3085,8 @@ mod tests {
         fs::remove_dir_all(folder).ok();
     }
 
-    #[test]
-    fn the_display_with_a_notch_wins() {
+    /// The main display, and a laptop with a notch beside it.
+    fn two_displays() -> Vec<Display> {
         let screen = |notch| Screen {
             size: Size {
                 w: 1000.0,
@@ -3021,7 +3095,7 @@ mod tests {
             scale: 2.0,
             notch,
         };
-        let displays = [
+        vec![
             Display {
                 name: "Outside".into(),
                 screen: screen(None),
@@ -3032,9 +3106,109 @@ mod tests {
                 screen: screen(Some(oriel_draw::Rect::new(400.0, 0.0, 200.0, 32.0))),
                 main: false,
             },
-        ];
+        ]
+    }
+
+    /// A panel that goes along with somebody who works on the first of two displays.
+    fn start_along(name: &str) -> (App, Recorder, PathBuf) {
+        let (mut app, mut host, folder) = start(name);
+        host.displays = two_displays();
+        (host.front, host.pointer) = (Some(0), Some(0));
+        app.displays_changed(&mut host);
+        assert_eq!(host.display, 1, "the one with a notch");
+        app.perform(&mut host, Action::Set("panel.screen", WORKED_ON.into()));
+        rest(&mut app, &mut host);
+        assert_eq!(host.display, 0);
+        assert!(host.asked.contains(&"follow true".to_owned()));
+        (app, host, folder)
+    }
+
+    fn go(app: &mut App, host: &mut Recorder, display: usize) {
+        host.front = Some(display);
+        app.message(host, Message::System(SystemEvent::Went(display)));
+    }
+
+    #[test]
+    fn the_closed_shape_goes_where_somebody_works() {
+        let (mut app, mut host, folder) = start_along("along");
+        let frames = host.frames;
+        go(&mut app, &mut host, 1);
+        let asked = host.asked.last().map(String::as_str);
+        assert_eq!((host.display, asked), (1, Some("hide")));
+        assert_eq!(host.frames, frames, "something may fill that screen");
+        host.time += ARRIVAL;
+        app.wake(&mut host);
+        assert_eq!(host.frames, frames + 1);
+        assert!(
+            app.shell.body(host.time).h < 32.0,
+            "it comes out of the edge"
+        );
+        rest(&mut app, &mut host);
+        assert_eq!(app.shell.body(host.time).h, 32.0);
+        assert_eq!(app.state.screen, host.displays[1].screen);
+        // The pointer alone does not take it along.
+        host.pointer = Some(1);
+        go(&mut app, &mut host, 1);
+        host.pointer = Some(0);
+        rest(&mut app, &mut host);
+        assert_eq!(host.display, 1);
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_shortcut_opens_the_panel_where_somebody_works() {
+        let (mut app, mut host, folder) = start_along("asked-along");
+        let toggle = |app: &mut App, host: &mut Recorder| {
+            app.message(host, Message::Asked(Request::Toggle));
+            host.display
+        };
+        assert_eq!(toggle(&mut app, &mut host), 0);
+        // While it is open, it stays.
+        go(&mut app, &mut host, 1);
+        rest(&mut app, &mut host);
+        assert!(app.shell.is_open());
+        assert_eq!(toggle(&mut app, &mut host), 0, "it closes there first");
+        rest(&mut app, &mut host);
+        assert_eq!(host.display, 1);
+        // Neither the pointer nor a window that was taken along was told of.
+        host.pointer = Some(1);
+        assert_eq!(toggle(&mut app, &mut host), 1);
+        toggle(&mut app, &mut host);
+        host.pointer = Some(0);
+        assert_eq!(toggle(&mut app, &mut host), 0);
+        toggle(&mut app, &mut host);
+        assert_eq!(toggle(&mut app, &mut host), 0, "nobody went anywhere");
+        toggle(&mut app, &mut host);
+        host.front = Some(0);
+        assert_eq!(toggle(&mut app, &mut host), 0);
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn going_along_does_not_take_the_open_panel_away() {
+        let (mut app, mut host, folder) = start_along("open-along");
+        app.perform(&mut host, Action::Set("panel.screen", "Built-in".into()));
+        app.message(&mut host, Message::Asked(Request::Show(View::Settings)));
+        assert_eq!(host.display, 1);
+        app.perform(&mut host, Action::Set("panel.screen", WORKED_ON.into()));
+        rest(&mut app, &mut host);
+        assert_eq!(host.display, 1, "that is where they chose it");
+        // The other one is gone, and with it the place where they worked.
+        host.displays.remove(0);
+        (host.front, host.pointer) = (None, None);
+        app.displays_changed(&mut host);
+        assert_eq!(host.display, 0);
+        assert!(app.state.screen.notch.is_some());
+        app.perform(&mut host, Action::Set("panel.screen", "".into()));
+        app.flush(&mut host);
+        assert_eq!(host.asked.last().map(String::as_str), Some("follow false"));
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn the_display_with_a_notch_wins() {
         let (mut app, mut host, folder) = start("screens");
-        host.displays = displays.into();
+        host.displays = two_displays();
         app.displays_changed(&mut host);
         assert_eq!(host.display, 1);
         assert_eq!(app.state.screens, ["Outside", "Built-in"]);

@@ -56,7 +56,7 @@ Where the panel is, how large it is and when it opens.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Shape**<br>The shape at the top of the screen. Automatic draws a notch, which hides behind a real one. | `panel.shape` | Automatic | `auto` (Automatic), `notch` (Notch), `island` (Island) |
-| **Screen**<br>The screen to be on. Empty for the main one. | `panel.screen` | Main screen | the name of a screen |
+| **Screen**<br>The screen to be on. It can also go along to the one with the window you use. | `panel.screen` | Main screen | the name of a screen, or `active` (Where I work) |
 | **Position**<br>Place along the top of screens without a notch. 50% is the middle. | `panel.position` | 50% | 0 to 100% |
 | **Width**<br>Width of the open panel. | `panel.width` | 540 pt | 400 to 900 pt |
 | **Height**<br>Height of the pages. Pages with lists show more rows. | `panel.height` | 100% | 80 to 180% |

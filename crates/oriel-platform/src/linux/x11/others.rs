@@ -1,6 +1,11 @@
 //! What the windows of other programs do.
 
-use super::{link::Link, scout::Scout, screens::Place, window::Panel};
+use super::{
+    link::Link,
+    scout::Scout,
+    screens::{Place, Screens},
+    window::Panel,
+};
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, MapState,
     PropertyNotifyEvent, Window,
@@ -9,7 +14,7 @@ use x11rb::protocol::xproto::{
 /// Looks after the window in front.
 #[derive(Default)]
 pub(crate) struct Others {
-    front: Window,
+    pub front: Window,
     /// Whether that is on another screen than the panel, or there is none.
     away: bool,
     /// The one on top of the panel's screen then.
@@ -69,6 +74,17 @@ impl Others {
         })
     }
 
+    /// The display with the window in front. The desktop is everywhere.
+    pub fn display(&self, link: &Link, screens: &Screens) -> Option<usize> {
+        let atoms = &link.atoms;
+        let kind = link.numbers(self.front, atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM);
+        if kind.contains(&atoms._NET_WM_WINDOW_TYPE_DESKTOP) {
+            return None;
+        }
+        let (x, y) = middle(link, self.front)?;
+        screens.at(x, y)
+    }
+
     fn find_front(&self, link: &Link) -> Window {
         let front = link.numbers(link.root, link.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW);
         let front = front.first().copied().unwrap_or_default();
@@ -110,21 +126,24 @@ fn is_full(link: &Link, window: Window) -> bool {
             .contains(&atoms._NET_WM_STATE_FULLSCREEN)
 }
 
+/// The pixel in the middle of a window, if there is such a window.
+fn middle(link: &Link, window: Window) -> Option<(i32, i32)> {
+    if window == x11rb::NONE {
+        return None;
+    }
+    let size = link.conn.get_geometry(window).ok()?.reply().ok()?;
+    let at = link.conn.translate_coordinates(window, link.root, 0, 0);
+    let at = at.ok()?.reply().ok()?;
+    let (width, height) = (i32::from(size.width), i32::from(size.height));
+    Some((
+        i32::from(at.dst_x) + width / 2,
+        i32::from(at.dst_y) + height / 2,
+    ))
+}
+
 /// Whether there is such a window, and its middle is on a screen.
 fn is_on(link: &Link, window: Window, screen: Place) -> bool {
-    let middle = || {
-        let size = link.conn.get_geometry(window).ok()?.reply().ok()?;
-        let at = link.conn.translate_coordinates(window, link.root, 0, 0);
-        let at = at.ok()?.reply().ok()?;
-        let (width, height) = (i32::from(size.width), i32::from(size.height));
-        Some((
-            i32::from(at.dst_x) + width / 2 - screen.x,
-            i32::from(at.dst_y) + height / 2 - screen.y,
-        ))
-    };
-    window != x11rb::NONE
-        && middle()
-            .is_some_and(|(x, y)| (0..screen.width).contains(&x) && (0..screen.height).contains(&y))
+    middle(link, window).is_some_and(|(x, y)| screen.has(x, y))
 }
 
 /// The window on top of a screen, apart from those that always are.

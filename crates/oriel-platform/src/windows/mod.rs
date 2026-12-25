@@ -61,7 +61,7 @@ use windows::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
             Input::KeyboardAndMouse::VK_F4,
             WindowsAndMessaging::{
-                DispatchMessageW, GetMessageW, MSG, PostMessageW, TranslateMessage,
+                DispatchMessageW, GetCursorPos, GetMessageW, MSG, PostMessageW, TranslateMessage,
             },
         },
     },
@@ -458,6 +458,23 @@ impl Host for WinHost {
     fn hide(&mut self, display: usize) {
         self.window.hide();
         self.go_to(display);
+    }
+
+    fn follow_front(&mut self, on: bool) {
+        self.observer.follow(on, power::front(&self.places));
+    }
+
+    fn front_display(&mut self) -> Option<usize> {
+        power::front(&self.places).map(|(_, display)| display)
+    }
+
+    fn pointer_display(&mut self) -> Option<usize> {
+        let mut at = POINT::default();
+        unsafe { GetCursorPos(&mut at) }.ok()?;
+        let has = |place: &RECT| {
+            (place.left..place.right).contains(&at.x) && (place.top..place.bottom).contains(&at.y)
+        };
+        self.places.iter().position(has)
     }
 
     fn in_step(&self) -> bool {

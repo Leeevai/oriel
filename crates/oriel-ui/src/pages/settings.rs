@@ -4,7 +4,9 @@ use super::{Local, about, themes};
 use crate::{
     Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, spoken, widgets::Field,
 };
-use oriel_core::settings::{self, Entry, Kind, SECTIONS, Section, Settings, Values};
+use oriel_core::settings::{
+    self, Entry, Kind, SECTIONS, Section, Settings, Values, WORKED_ON, WORKED_ON_NAME,
+};
 use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
 use serde_json::{Value, json};
 
@@ -414,15 +416,17 @@ fn control(
         }
         Kind::Screen => {
             let stored = value.as_str().unwrap_or_default();
-            let mut names: Vec<&str> = state.screens.iter().map(String::as_str).collect();
+            let mut options = vec!["", WORKED_ON];
+            options.extend(state.screens.iter().map(String::as_str));
             // It stays chosen while it is not connected.
-            if !stored.is_empty() && !names.contains(&stored) {
-                names.push(stored);
+            if !options.contains(&stored) {
+                options.push(stored);
             }
-            let at = names.iter().position(|name| *name == stored);
-            names.insert(0, "Automatic");
-            let picked = choice(ui, id, line, &names, at.map_or(0, |at| at + 1))?;
-            Some(json!(if picked == 0 { "" } else { names[picked] }))
+            let mut names = options.clone();
+            names[..2].copy_from_slice(&["Automatic", WORKED_ON_NAME]);
+            let at = options.iter().position(|option| *option == stored);
+            let picked = choice(ui, id, line, &names, at.unwrap_or(0))?;
+            Some(json!(options[picked]))
         }
         Kind::Shortcut => {
             let place = line.cut_right(CONTROL);

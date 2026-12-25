@@ -1,7 +1,7 @@
 //! Following the computer: sleep, the screen, the lock, the charger and the region.
 
 use super::{front, region_changed, screens, with};
-use crate::{Message, SystemEvent};
+use crate::{Message, SystemEvent, runtime::Runtime};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -124,6 +124,10 @@ impl Observers {
             front::changed(notification);
             follow_full_screen();
         });
+        // This has no name in the headers. It is for windows of one application on two
+        // screens.
+        let another = NSString::from_str("NSWorkspaceActiveDisplayDidChangeNotification");
+        observers.listen(&workspace, &another, |_| with(Runtime::look_for_front));
         // The lock is only told of by the whole system.
         let system: Retained<NSNotificationCenter> =
             Retained::into_super(NSDistributedNotificationCenter::defaultCenter());
@@ -195,5 +199,22 @@ fn check_full_screen() {
         if std::mem::replace(&mut runtime.host.full, full) != full {
             runtime.message(Message::System(SystemEvent::FullScreen(full)));
         }
+        runtime.look_for_front();
     });
+}
+
+impl Runtime {
+    /// Tells if somebody went to another window, or took theirs to another screen.
+    fn look_for_front(&mut self) {
+        let host = &mut self.host;
+        if !host.follows {
+            return;
+        }
+        let worked = screens::front(&host.places);
+        // While windows change, there may be none.
+        if let Some((_, display)) = worked.filter(|_| worked != host.worked) {
+            host.worked = worked;
+            self.message(Message::System(SystemEvent::Went(display)));
+        }
+    }
 }

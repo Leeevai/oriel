@@ -89,6 +89,8 @@ switch *Let desktop apps access your camera* on in the privacy settings.
   came or went.
 - The taskbar says when an application takes a whole screen. The panel hides while *Hide in
   full screen* is on, and comes back for a shortcut.
+- With *Where I work*, Windows says when another window comes to the front or was moved.
+  Where the pointer is, Oriel only asks for a shortcut.
 - A click elsewhere is seen with raw input, only while the panel is open. Touching the
   screen elsewhere does not close it.
 - `oriel.exe` has no console, so a terminal does not wait for what it says. `oriel.cmd` in

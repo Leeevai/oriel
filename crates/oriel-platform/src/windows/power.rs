@@ -5,7 +5,9 @@ use super::window;
 use crate::{Message, SystemEvent, runtime::Runtime, runtime::with};
 use windows::Win32::{
     Foundation::{HANDLE, HWND, LPARAM, POINT, RECT},
-    Graphics::Gdi::ClientToScreen,
+    Graphics::Gdi::{
+        ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow,
+    },
     System::{
         Power::{
             HPOWERNOTIFY, POWERBROADCAST_SETTING, RegisterPowerSettingNotification,
@@ -21,12 +23,13 @@ use windows::Win32::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
         Shell::{ABM_NEW, ABM_REMOVE, APPBARDATA, SHAppBarMessage},
         WindowsAndMessaging::{
-            DEVICE_NOTIFY_WINDOW_HANDLE, EVENT_SYSTEM_FOREGROUND, GA_ROOT, GWL_STYLE, GetAncestor,
-            GetClassNameW, GetClientRect, GetWindowLongPtrW, IsZoomed, PBT_APMPOWERSTATUSCHANGE,
+            DEVICE_NOTIFY_WINDOW_HANDLE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND,
+            GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetClientRect,
+            GetForegroundWindow, GetWindowLongPtrW, IsZoomed, PBT_APMPOWERSTATUSCHANGE,
             PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE, WINEVENT_OUTOFCONTEXT,
-            WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT,
-            WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
-            WindowFromPoint,
+            WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WTS_CONSOLE_CONNECT,
+            WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
+            WTS_SESSION_UNLOCK, WindowFromPoint,
         },
     },
 };
@@ -46,6 +49,10 @@ pub(crate) struct Observer {
     window: HWND,
     screens: Option<HPOWERNOTIFY>,
     front: HWINEVENTHOOK,
+    /// Tells when a window was moved, while somebody is followed.
+    moved: Option<HWINEVENTHOOK>,
+    /// The window that they were in last, and its display.
+    last: Option<(isize, usize)>,
     rest: Rest,
     /// Whether an application has the whole screen that the panel is on.
     full: bool,
@@ -68,8 +75,6 @@ impl Rest {
 
 impl Observer {
     pub fn start(window: HWND) -> Self {
-        let front = EVENT_SYSTEM_FOREGROUND;
-        let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let observer = unsafe {
             WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION).ok();
             Self {
@@ -80,13 +85,26 @@ impl Observer {
                     DEVICE_NOTIFY_WINDOW_HANDLE,
                 )
                 .ok(),
-                front: SetWinEventHook(front, front, None, Some(came_to_front), 0, 0, flags),
+                front: hook(EVENT_SYSTEM_FOREGROUND),
+                moved: None,
+                last: None,
                 rest: Rest::default(),
                 full: false,
             }
         };
         observer.watch_taskbar();
         observer
+    }
+
+    /// Tells when somebody goes to another window, or stops doing so.
+    pub fn follow(&mut self, on: bool, last: Option<(isize, usize)>) {
+        self.last = last;
+        if on {
+            self.moved
+                .get_or_insert_with(|| hook(EVENT_SYSTEM_MOVESIZEEND));
+        } else if let Some(moved) = self.moved.take() {
+            unsafe { UnhookWinEvent(moved) }.ok().ok();
+        }
     }
 
     /// The taskbar knows best when an application takes a whole screen or gives it
@@ -110,6 +128,7 @@ impl Observer {
 impl Drop for Observer {
     fn drop(&mut self) {
         self.tell_taskbar(ABM_REMOVE);
+        self.follow(false, None);
         unsafe {
             UnhookWinEvent(self.front).ok().ok();
             if let Some(screens) = self.screens {
@@ -120,7 +139,13 @@ impl Drop for Observer {
     }
 }
 
-/// Another window is in front now.
+/// Has the system tell of something that windows of other programs do.
+fn hook(event: u32) -> HWINEVENTHOOK {
+    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    unsafe { SetWinEventHook(event, event, None, Some(came_to_front), 0, 0, flags) }
+}
+
+/// Another window is in front now, or the same one is somewhere else.
 unsafe extern "system" fn came_to_front(
     _hook: HWINEVENTHOOK,
     _event: u32,
@@ -130,7 +155,36 @@ unsafe extern "system" fn came_to_front(
     _thread: u32,
     _time: u32,
 ) {
-    with(Runtime::screen_taken);
+    with(|runtime| {
+        runtime.screen_taken();
+        runtime.look_for_front();
+    });
+}
+
+/// The window that somebody works in, and which of the screens it is on.
+pub(crate) fn front(places: &[RECT]) -> Option<(isize, usize)> {
+    let window = unsafe { GetForegroundWindow() };
+    // The taskbar, the desktop, and what shows all windows are only there on the way to
+    // another one.
+    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    if window.is_invalid() || style & WS_EX_TOOLWINDOW.0 != 0 || OWN.contains(&&*class(window)) {
+        return None;
+    }
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONULL) };
+    unsafe { GetMonitorInfoW(monitor, &mut info) }.ok().ok()?;
+    let display = places.iter().position(|place| *place == info.rcMonitor)?;
+    Some((window.0 as isize, display))
+}
+
+/// What windows like this one are called.
+fn class(window: HWND) -> String {
+    let mut name = [0; 64];
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..length as usize])
 }
 
 /// Whether the screens are off, from a message about power.
@@ -195,6 +249,19 @@ impl Runtime {
             self.message(Message::System(SystemEvent::FullScreen(full)));
         }
     }
+
+    /// Tells if somebody went to another window, or took theirs to another screen.
+    fn look_for_front(&mut self) {
+        let observer = &mut self.host.observer;
+        if observer.moved.is_none() {
+            return;
+        }
+        let front = front(&self.host.places);
+        if let Some((_, display)) = front.filter(|_| front != observer.last) {
+            observer.last = front;
+            self.message(Message::System(SystemEvent::Went(display)));
+        }
+    }
 }
 
 /// Whether an application has the whole of a screen. If the panel is in the way,
@@ -208,9 +275,7 @@ fn is_full(screen: RECT) -> Option<bool> {
     if window.is_invalid() {
         return Some(false);
     }
-    let mut name = [0; 64];
-    let length = unsafe { GetClassNameW(window, &mut name) };
-    let name = String::from_utf16_lossy(&name[..length as usize]);
+    let name = class(window);
     if name == window::CLASS {
         return None;
     }

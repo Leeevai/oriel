@@ -4,14 +4,14 @@ use super::window::LEVEL;
 use crate::Display;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSApplication, NSApplicationPresentationOptions as Hides, NSRunningApplication, NSScreen,
-    NSWorkspace,
+    NSApplication, NSApplicationPresentationOptions as Hides, NSEvent, NSRunningApplication,
+    NSScreen, NSWorkspace,
 };
-use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType, CGRect};
+use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect};
 use objc2_core_graphics::{
     CGRectMakeWithDictionaryRepresentation, CGWindowLevelForKey, CGWindowLevelKey,
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowAlpha,
-    kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
+    kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
 use objc2_foundation::NSRect;
 use oriel_draw::{Rect, Size};
@@ -62,7 +62,9 @@ fn application(process: i32) -> Option<String> {
 }
 
 /// A window, as the window server describes it.
+#[derive(Default)]
 struct Seen {
+    number: i64,
     layer: i64,
     process: i32,
     alpha: f64,
@@ -79,12 +81,57 @@ impl Seen {
             return None;
         }
         Some(Self {
+            number: number(unsafe { kCGWindowNumber })?.as_i64()?,
             layer: number(unsafe { kCGWindowLayer })?.as_i64()?,
             process: number(unsafe { kCGWindowOwnerPID })?.as_i32()?,
             alpha: number(unsafe { kCGWindowAlpha }).map_or(1.0, |n| n.as_f64().unwrap_or(1.0)),
             bounds,
         })
     }
+}
+
+/// The windows on all screens, from the front to the back.
+fn windows() -> Vec<Seen> {
+    let on_screen = CGWindowListOption::OptionOnScreenOnly;
+    let Some(windows) = CGWindowListCopyWindowInfo(on_screen, kCGNullWindowID) else {
+        return Vec::new();
+    };
+    // Each window is described by a dictionary of strings to numbers and dictionaries.
+    let windows: &CFArray<CFDictionary<CFType, CFType>> = unsafe { windows.cast_unchecked() };
+    (0..windows.len())
+        .filter_map(|at| Seen::read(&*windows.get(at)?))
+        .collect()
+}
+
+/// The number of the window that somebody works in, and the screen that its middle is on.
+pub(crate) fn front(places: &[NSRect]) -> Option<(i64, usize)> {
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    let process = app.processIdentifier();
+    let windows = windows().into_iter();
+    let window = windows
+        .filter(|window| (window.layer, window.process) == (0, process))
+        .find(|window| window.alpha > 0.0)?;
+    let area = window.bounds;
+    // Core Graphics counts from the top of the main screen, AppKit from its bottom.
+    let middle = CGPoint {
+        x: area.origin.x + area.size.width / 2.0,
+        y: places.first()?.size.height - area.origin.y - area.size.height / 2.0,
+    };
+    Some((window.number, holder(places, middle)?))
+}
+
+/// The screen that the pointer is on.
+pub(crate) fn pointer(places: &[NSRect]) -> Option<usize> {
+    holder(places, NSEvent::mouseLocation())
+}
+
+/// Which of the areas has a point. At the top of a screen, the pointer is as high as that.
+fn holder(places: &[NSRect], at: CGPoint) -> Option<usize> {
+    places.iter().position(|place| {
+        let (left, bottom) = (place.origin.x, place.origin.y);
+        let (right, top) = (left + place.size.width, bottom + place.size.height);
+        (left..right).contains(&at.x) && bottom < at.y && at.y <= top
+    })
 }
 
 /// The application that is in front of the others.
@@ -175,32 +222,23 @@ pub(crate) fn fullscreen_on(mtm: MainThreadMarker, index: usize) -> bool {
         menu_bar: index == 0 || NSScreen::screensHaveSeparateSpaces(mtm),
         active: active(mtm),
     };
-    any_window(|window| stage.is_taken(window, application))
+    windows()
+        .iter()
+        .any(|window| stage.is_taken(window, application))
 }
 
 /// Whether a window of an application can be seen, and not only something in the menu bar.
 pub(super) fn has_window(process: i32) -> bool {
     let below_the_menu_bar = 0..24;
-    any_window(|window| window.process == process && below_the_menu_bar.contains(&window.layer))
-}
-
-/// Whether there is such a window on a screen.
-fn any_window(is_it: impl Fn(&Seen) -> bool) -> bool {
-    let on_screen = CGWindowListOption::OptionOnScreenOnly;
-    let Some(windows) = CGWindowListCopyWindowInfo(on_screen, kCGNullWindowID) else {
-        return false;
-    };
-    // Each window is described by a dictionary of strings to numbers and dictionaries.
-    let windows: &CFArray<CFDictionary<CFType, CFType>> = unsafe { windows.cast_unchecked() };
-    (0..windows.len())
-        .filter_map(|at| Seen::read(&*windows.get(at)?))
-        .any(|window| is_it(&window))
+    windows()
+        .iter()
+        .any(|window| window.process == process && below_the_menu_bar.contains(&window.layer))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_core_foundation::{CGPoint, CGSize};
+    use objc2_core_foundation::CGSize;
 
     fn area(x: f64, y: f64, w: f64, h: f64) -> CGRect {
         CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))
@@ -233,6 +271,7 @@ mod tests {
                 process: 1,
                 alpha: 1.0,
                 bounds,
+                ..Seen::default()
             };
             stage.is_taken(&window, |_| Some(owner.into()))
         };
@@ -261,6 +300,7 @@ mod tests {
                 process,
                 alpha: 1.0,
                 bounds,
+                ..Seen::default()
             };
             stage.is_taken(&window, |_| None)
         };
@@ -289,6 +329,7 @@ mod tests {
                 process,
                 alpha: 1.0,
                 bounds: stage.screen,
+                ..Seen::default()
             };
             stage.is_taken(&window, |_| None)
         };
@@ -309,6 +350,7 @@ mod tests {
             process: 7,
             alpha: 1.0,
             bounds: bare(None).screen,
+            ..Seen::default()
         };
         assert!(!bare(None).is_taken(&window, |_| None), "only zoomed");
         assert!(!bare(alone(1)).is_taken(&window, |_| None));
@@ -321,12 +363,32 @@ mod tests {
     }
 
     #[test]
+    fn a_point_is_on_one_screen() {
+        // The second one is on the right, and its lower edge is higher.
+        let places = [
+            area(0.0, 0.0, 1512.0, 982.0),
+            area(1512.0, 200.0, 1920.0, 1080.0),
+        ];
+        for (x, y, on) in [
+            (0.0, 982.0, Some(0)),
+            (1511.9, 1.0, Some(0)),
+            (1512.0, 201.0, Some(1)),
+            (3000.0, 1280.0, Some(1)),
+            (3000.0, 100.0, None),
+            (-1.0, 500.0, None),
+        ] {
+            assert_eq!(holder(&places, CGPoint::new(x, y)), on, "{x}, {y}");
+        }
+    }
+
+    #[test]
     fn what_cannot_be_seen_covers_nothing() {
         let mut window = Seen {
             layer: 0,
             process: 1,
             alpha: 0.1,
             bounds: stage(None).screen,
+            ..Seen::default()
         };
         for active in [None, alone(1)] {
             window.alpha = 0.1;

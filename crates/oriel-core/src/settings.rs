@@ -77,6 +77,11 @@ const fn number(min: f64, max: f64, step: f64, unit: &'static str) -> Kind {
     }
 }
 
+/// What stands for the screen that somebody works on, in place of the name of one.
+pub const WORKED_ON: &str = "active";
+/// The same, for people.
+pub const WORKED_ON_NAME: &str = "Where I work";
+
 /// The most of something that is kept, where 0 keeps everything.
 const fn limit(max: f64, step: f64) -> Kind {
     Kind::Number {
@@ -246,6 +251,7 @@ impl Entry {
                 .collect::<Option<Vec<_>>>()?
                 .into(),
             Kind::List(_) => parts().collect(),
+            Kind::Screen if text.eq_ignore_ascii_case(WORKED_ON_NAME) => WORKED_ON.into(),
             _ => text.into(),
         };
         self.accept(&value)
@@ -296,7 +302,12 @@ impl Entry {
                     Kind::Screen => "Main screen",
                     _ => "None",
                 };
-                if text.is_empty() { empty } else { text }.into()
+                match (self.kind, text) {
+                    (_, "") => empty,
+                    (Kind::Screen, WORKED_ON) => WORKED_ON_NAME,
+                    _ => text,
+                }
+                .into()
             }
         }
     }
@@ -848,7 +859,7 @@ settings! {
     panel: Panel, "Panel", "app-window" {
         /// The shape at the top of the screen. Automatic draws a notch, which hides behind a real one.
         shape: Shape = Shape::default(), "Shape", Kind::Choice(Shape::OPTIONS);
-        /// The screen to be on. Empty for the main one.
+        /// The screen to be on. It can also go along to the one with the window you use.
         screen: String = String::new(), "Screen", Kind::Screen;
         /// Place along the top of screens without a notch. 50% is the middle.
         position: f32 = 50.0, "Position", percent(0.0, 100.0);
@@ -1229,7 +1240,9 @@ pub fn reference() -> String {
                 Kind::Text(_) => "text".into(),
                 Kind::List(_) => "texts separated by commas".into(),
                 Kind::Font => "an installed font family".into(),
-                Kind::Screen => "the name of a screen".into(),
+                Kind::Screen => {
+                    format!("the name of a screen, or `{WORKED_ON}` ({WORKED_ON_NAME})")
+                }
                 Kind::Shortcut => "keys such as `Ctrl+Shift+V`".into(),
             };
             let (label, help) = (entry.label, entry.help);
@@ -1507,6 +1520,14 @@ mod tests {
         assert_eq!(parse("panel.width", ""), None);
         assert_eq!(parse("clipboard.limit", "no limit"), Some(json!(0)));
         assert_eq!(parse("panel.shape", "Island"), Some(json!("island")));
+        assert_eq!(
+            parse("panel.screen", "where I work"),
+            Some(json!(WORKED_ON))
+        );
+        assert_eq!(
+            parse("panel.screen", "DELL U2720Q"),
+            Some(json!("DELL U2720Q"))
+        );
         assert_eq!(parse("stats.home", "GPU, cpu"), Some(json!(["gpu", "cpu"])));
         assert_eq!(parse("stats.home", "gpu, moon"), None);
         assert_eq!(
@@ -1536,6 +1557,7 @@ mod tests {
         assert_eq!(show("stats.home", json!(["cpu", "gpu"])), "CPU, GPU");
         assert_eq!(show("player.ignore_apps", json!([])), "None");
         assert_eq!(show("appearance.font", json!("")), "Inter");
+        assert_eq!(show("panel.screen", json!(WORKED_ON)), "Where I work");
     }
 
     #[test]

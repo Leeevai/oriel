@@ -4,8 +4,8 @@ use super::State;
 use crate::{Message, SystemEvent, linux::desktop::News};
 use std::sync::{Arc, Mutex, PoisonError};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, event_created_child, globals::GlobalList,
-    protocol::wl_output::WlOutput,
+    Connection, Dispatch, Proxy, QueueHandle, backend::ObjectId, event_created_child,
+    globals::GlobalList, protocol::wl_output::WlOutput,
 };
 use wayland_protocols_wlr::foreign_toplevel::v1::client::{
     zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
@@ -31,6 +31,10 @@ pub(super) struct Fronts {
     full: bool,
     /// How often a window came to the front.
     turns: u32,
+    /// Whether to tell when somebody goes to another window, the one that they were in
+    /// last, and its display.
+    pub follows: bool,
+    pub last: Option<(ObjectId, usize)>,
 }
 
 struct Window {
@@ -69,6 +73,17 @@ impl<S: PartialEq> Known<S> {
     fn leave(&mut self, screen: S) {
         self.screens.retain(|other| *other != screen);
         self.left = Some(screen);
+    }
+
+    /// The one screen that it is on. In full screen, Sway takes windows off all of them.
+    fn screen(&self, exists: impl Fn(&S) -> bool) -> Option<&S> {
+        let mut on = self.screens.iter().filter(|on| exists(on));
+        match (on.next(), on.next()) {
+            (None, _) => self.left.as_ref().filter(|left| exists(left)),
+            (one, None) => one,
+            // It is on its way from one to the other.
+            _ => None,
+        }
     }
 
     /// Whether it is on a screen, as far as anybody can tell. In full screen, Sway
@@ -144,6 +159,25 @@ impl State {
         if std::mem::replace(&mut self.fronts.full, full) != full {
             let event = SystemEvent::FullScreen(full);
             self.news.push(News::Message(Message::System(event)));
+        }
+        self.look_for_front();
+    }
+
+    /// The window in front, and which display it is on.
+    pub(super) fn front(&self) -> Option<(ObjectId, usize)> {
+        let mut windows = self.fronts.windows.iter();
+        let window = windows.find(|window| window.state.active)?;
+        let screen = window.state.screen(|screen| self.screens.has(screen))?;
+        Some((window.handle.id(), self.screens.number(screen)?))
+    }
+
+    /// Tells if somebody went to another window, or took theirs to another screen.
+    pub(super) fn look_for_front(&mut self) {
+        let front = self.front().filter(|_| self.fronts.follows);
+        if let Some((_, display)) = front.as_ref().filter(|_| front != self.fronts.last) {
+            let went = SystemEvent::Went(*display);
+            self.news.push(News::Message(Message::System(went)));
+            self.fronts.last = front;
         }
     }
 
@@ -255,6 +289,21 @@ mod tests {
         all[0].full = true;
         assert!(taken(&all, RIGHT));
         assert!(!taken(&all, LEFT));
+    }
+
+    #[test]
+    fn it_is_on_one_screen_or_on_its_way() {
+        let exists = |screen: &char| [LEFT, RIGHT].contains(screen);
+        let [mut window] = windows([LEFT]);
+        assert_eq!(window.screen(exists), Some(&LEFT));
+        window.screens.push(RIGHT);
+        assert_eq!(window.screen(exists), None);
+        window.leave(LEFT);
+        assert_eq!(window.screen(exists), Some(&RIGHT));
+        window.leave(RIGHT);
+        assert_eq!(window.screen(exists), Some(&RIGHT), "it fills that");
+        window.leave('?');
+        assert_eq!(window.screen(exists), None, "that was unplugged");
     }
 
     #[test]

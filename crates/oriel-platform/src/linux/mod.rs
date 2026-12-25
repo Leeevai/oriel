@@ -215,6 +215,18 @@ impl Host for LinuxHost {
         self.desktop.hide(display);
     }
 
+    fn follow_front(&mut self, on: bool) {
+        self.desktop.follow_front(on);
+    }
+
+    fn front_display(&mut self) -> Option<usize> {
+        self.desktop.front_display()
+    }
+
+    fn pointer_display(&mut self) -> Option<usize> {
+        self.desktop.pointer_display()
+    }
+
     fn in_step(&self) -> bool {
         self.clock.in_step()
     }

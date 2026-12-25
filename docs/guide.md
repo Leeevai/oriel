@@ -45,6 +45,10 @@ are in the settings of the panel.
 date, the next event, the battery, or what the processor, memory, network and disks are
 doing.
 
+With more than one screen, *Screen* in the settings of the panel says which one it is on.
+*Where I work* takes it along to the screen with the window that you use, and a shortcut
+opens the panel there, or where the pointer went since.
+
 If the shape is in your way, switch on *Hide when idle*. Then it is only there when it has
 something to show. `oriel hide` and a shortcut of your choice take it off the screen
 altogether.

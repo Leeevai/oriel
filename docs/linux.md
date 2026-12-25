@@ -110,4 +110,9 @@ be in the group `video`. Another program that uses the camera keeps it for itsel
   panel is always behind such an application, and so is the notice about a low battery. Sway
   does not say which screen it is. So the one that the application was on counts, and every
   screen for one that starts like that.
+- With *Where I work*, the window manager or compositor says which window is in front. In an
+  X11 session, Oriel also asks where the pointer is when you use a shortcut. Wayland tells
+  that to nobody, but new windows come up on the screen where you work, so Oriel looks where
+  an invisible one does. KDE Plasma says nothing about other windows: there, the panel only
+  goes along when you use a shortcut. On GNOME, Oriel only hears of windows that use X11.
 - The calendar only reads links and files. There is no common calendar on Linux.

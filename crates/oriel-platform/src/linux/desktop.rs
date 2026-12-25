@@ -33,6 +33,10 @@ pub(crate) trait Desktop {
     fn displays(&self) -> &[Display];
     fn present(&mut self, frame: &Frame);
     fn hide(&mut self, display: usize);
+    /// Tells when somebody goes to another window, or stops doing so.
+    fn follow_front(&mut self, on: bool);
+    fn front_display(&mut self) -> Option<usize>;
+    fn pointer_display(&mut self) -> Option<usize>;
     /// Tells of every frame of the display, or stops doing so.
     fn animate(&mut self, on: bool);
     fn show_pointer(&mut self, pointer: Pointer);

@@ -138,6 +138,12 @@ impl Screens {
         self.outputs.iter().any(|known| known.output == *output)
     }
 
+    /// The number that the program has for a screen.
+    pub fn number(&self, output: &WlOutput) -> Option<usize> {
+        let mut known = self.outputs.iter().filter(|output| output.known);
+        known.position(|known| known.output == *output)
+    }
+
     fn find(&mut self, number: u32) -> Option<&mut Output> {
         self.outputs
             .iter_mut()

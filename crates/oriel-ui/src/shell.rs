@@ -293,12 +293,22 @@ impl Shell {
 
     /// Whether there is a notice that has to be seen, also where the panel stays away.
     pub fn insists(&self, now: f64) -> bool {
-        let gone = self.panel.presence.stage() == Stage::Closed && self.panel.is_still(now);
-        self.panel.news == Some(News::LowBattery) && !gone
+        self.panel.news == Some(News::LowBattery) && !self.rests(now)
     }
 
     pub fn is_open(&self) -> bool {
         self.panel.presence.is_open()
+    }
+
+    /// Whether there is nothing but the closed shape, which does not move.
+    pub fn rests(&self, now: f64) -> bool {
+        self.panel.presence.stage() == Stage::Closed && self.panel.is_still(now)
+    }
+
+    /// Has the closed shape come out of the edge, as on a screen that it was not on.
+    pub fn arrive(&mut self, state: &State, now: f64) {
+        self.panel.arrive();
+        self.handle(state, None, now);
     }
 
     /// What the panel shows, or would show when it opens.

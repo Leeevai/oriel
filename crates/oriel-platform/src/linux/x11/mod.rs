@@ -60,6 +60,10 @@ pub(crate) struct X11 {
     typing: Typing,
     frames: Frames,
     others: Others,
+    /// Whether to tell when somebody goes to another window, the one that they were in
+    /// last, and its display.
+    follows: bool,
+    front: Option<(u32, usize)>,
     shortcuts: Shortcuts,
     drops: Drops,
     drag: Option<Drag>,
@@ -83,6 +87,8 @@ impl X11 {
             typing: Typing::new(&link),
             frames: Frames::new(&link, panel.id),
             others: Others::new(&link),
+            follows: false,
+            front: None,
             shortcuts: Shortcuts::default(),
             drops: Drops::default(),
             drag: None,
@@ -99,6 +105,18 @@ impl X11 {
         place
             .or_else(|| self.screens.place(0))
             .expect("there is always a screen")
+    }
+
+    /// Tells if somebody went to another window.
+    fn look_for_front(&mut self, news: &mut Vec<News>) {
+        let display = self.others.display(&self.link, &self.screens);
+        let front = display.map(|display| (self.others.front, display));
+        // While windows change, there may be none.
+        if self.follows && front.is_some() && front != self.front {
+            self.front = front;
+            let went = display.map(SystemEvent::Went);
+            news.extend(went.map(|went| News::Message(Message::System(went))));
+        }
     }
 
     /// Sorts out what the server said.
@@ -201,11 +219,12 @@ impl X11 {
                 let known = u32::from(AtomEnum::RESOURCE_MANAGER);
                 if event.window == link.root && event.atom == known {
                     self.changed = true;
-                } else if self.others.concerns(link, &event)
-                    && let Some(full) = self.others.look(link, &self.panel, screen)
-                {
-                    let full = SystemEvent::FullScreen(full);
-                    news.push(News::Message(Message::System(full)));
+                } else if self.others.concerns(link, &event) {
+                    if let Some(full) = self.others.look(link, &self.panel, screen) {
+                        let full = SystemEvent::FullScreen(full);
+                        news.push(News::Message(Message::System(full)));
+                    }
+                    self.look_for_front(news);
                 }
             }
             Event::XfixesSelectionNotify(event) => {
@@ -304,6 +323,26 @@ impl Desktop for X11 {
     fn hide(&mut self, display: usize) {
         self.display = display;
         self.panel.hide(&self.link);
+    }
+
+    fn follow_front(&mut self, on: bool) {
+        self.follows = on;
+        let display = self.front_display();
+        self.front = display.map(|display| (self.others.front, display));
+    }
+
+    fn front_display(&mut self) -> Option<usize> {
+        self.others.display(&self.link, &self.screens)
+    }
+
+    fn pointer_display(&mut self) -> Option<usize> {
+        // In a Wayland session, it is only known over windows for X11.
+        if self.link.guest {
+            return None;
+        }
+        let at = self.link.conn.query_pointer(self.link.root).ok()?;
+        let at = at.reply().ok()?;
+        self.screens.at(i32::from(at.root_x), i32::from(at.root_y))
     }
 
     fn animate(&mut self, on: bool) {

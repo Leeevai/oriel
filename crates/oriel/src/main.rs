@@ -11,6 +11,7 @@ mod files;
 mod notes;
 mod translator;
 mod web;
+mod work;
 
 use command::Command;
 use oriel_platform::{Folders, Line};

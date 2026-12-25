@@ -185,6 +185,8 @@ pub enum SystemEvent {
     FullScreen(bool),
     /// The charger came or went.
     Power,
+    /// Somebody went to a window on this display, while that is followed.
+    Went(usize),
 }
 
 /// What to measure, and how often.
@@ -353,6 +355,13 @@ pub trait Host {
     /// Takes the window off the screen, until something is presented again. That will
     /// be on this display, so what others do there matters until then.
     fn hide(&mut self, display: usize);
+    /// Tells with [`SystemEvent::Went`] when another window is in front, or the same one on
+    /// another display, or stops doing so.
+    fn follow_front(&mut self, on: bool);
+    /// Which display the window in front is on, if the system says so.
+    fn front_display(&mut self) -> Option<usize>;
+    /// Which display the pointer is on, if the system says so.
+    fn pointer_display(&mut self) -> Option<usize>;
     /// Whether [`Handler::wake`] is about to come for the next frame anyway, so
     /// that nothing has to be painted before.
     fn in_step(&self) -> bool;

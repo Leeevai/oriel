@@ -9,6 +9,7 @@ mod front;
 mod outside;
 mod panel;
 mod pointer;
+mod probe;
 mod screens;
 mod typing;
 
@@ -252,6 +253,25 @@ impl Desktop for Wayland {
         self.state.pointing.forget();
         self.sync_keys();
         self.conn.flush().ok();
+    }
+
+    fn follow_front(&mut self, on: bool) {
+        self.state.fronts.follows = on;
+        self.state.fronts.last = self.state.front();
+    }
+
+    fn front_display(&mut self) -> Option<usize> {
+        let state = &self.state;
+        let front = state.front().map(|(_, display)| display);
+        front.or_else(|| {
+            let screen = probe::find(&self.conn, &state.globals)?;
+            state.screens.number(&screen)
+        })
+    }
+
+    /// Only the window under the pointer hears of it.
+    fn pointer_display(&mut self) -> Option<usize> {
+        None
     }
 
     fn animate(&mut self, on: bool) {

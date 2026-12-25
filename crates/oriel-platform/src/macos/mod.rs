@@ -187,6 +187,10 @@ pub(crate) struct MacHost {
     hidden: bool,
     /// Whether an application has the whole screen the window is on.
     full: bool,
+    /// Whether to tell when somebody goes to another window, the one that they were in
+    /// last, and its display.
+    follows: bool,
+    worked: Option<(i64, usize)>,
     /// What watches for clicks in other applications.
     clicks: Option<Retained<AnyObject>>,
     front: front::Front,
@@ -228,6 +232,8 @@ impl MacHost {
             _signals: signals::Signals::start(),
             hidden: false,
             full: false,
+            follows: false,
+            worked: None,
             clicks: None,
             front: front::Front::default(),
         }
@@ -327,6 +333,19 @@ impl Host for MacHost {
             self.window.set_hidden(true);
         }
         self.go_to(display);
+    }
+
+    fn follow_front(&mut self, on: bool) {
+        self.follows = on;
+        self.worked = screens::front(&self.places).filter(|_| on);
+    }
+
+    fn front_display(&mut self) -> Option<usize> {
+        screens::front(&self.places).map(|(_, display)| display)
+    }
+
+    fn pointer_display(&mut self) -> Option<usize> {
+        screens::pointer(&self.places)
     }
 
     fn in_step(&self) -> bool {
