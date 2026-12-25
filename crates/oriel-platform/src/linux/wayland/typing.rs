@@ -19,7 +19,9 @@ use wayland_client::{
         wl_seat::WlSeat,
     },
 };
-use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::KeyboardInteractivity;
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity,
+};
 
 /// Some compositors take the keyboard away within this time after they were told
 /// that the panel does not insist on it.
@@ -64,10 +66,16 @@ impl Typing {
         self.mode
     }
 
-    /// Whether clicks elsewhere have to be watched for, since the keyboard stays
-    /// here even then.
-    pub fn needs_watch(&self) -> bool {
-        self.insists && self.wanted != Keyboard::Nothing
+    /// Where clicks elsewhere have to be watched for, if they have to: behind all
+    /// windows, since a click there gives the keyboard to nobody else. Or in front
+    /// of them, where the keyboard stays here whatever happens.
+    pub fn watches(&self) -> Option<Layer> {
+        let place = if self.insists {
+            Layer::Top
+        } else {
+            Layer::Bottom
+        };
+        (self.wanted != Keyboard::Nothing).then_some(place)
     }
 
     /// What is held, as far as the compositor tells.

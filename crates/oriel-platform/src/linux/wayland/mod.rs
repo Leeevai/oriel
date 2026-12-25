@@ -196,9 +196,8 @@ impl State {
     fn sync_keys(&mut self, queue: &QueueHandle<Self>) {
         self.panel.set_keys(self.typing.mode());
         let display = self.panel.output(&self.screens);
-        let watch = self.typing.needs_watch() && self.outside.wanted;
-        self.outside
-            .show(&self.globals, queue, display.filter(|_| watch));
+        let place = self.typing.watches().filter(|_| self.outside.wanted);
+        self.outside.show(&self.globals, queue, display.zip(place));
     }
 
     /// Whether a surface is the panel.

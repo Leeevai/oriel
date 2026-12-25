@@ -1,6 +1,6 @@
-//! Clicks that are not on the panel. Where the panel only has the keyboard as long
-//! as nobody else can, something has to notice them: a window that covers the
-//! screen, and that nobody can see.
+//! Clicks that are not on the panel. While it has the keyboard, some of them go
+//! unnoticed otherwise: a window that covers the screen, and that nobody can see,
+//! tells about them.
 
 use super::{Globals, State, buffers::Buffer, screens::Output};
 use wayland_client::{QueueHandle, protocol::wl_surface::WlSurface};
@@ -27,19 +27,23 @@ struct Window {
 }
 
 impl Outside {
-    /// Watches a screen, or none.
-    pub fn show(&mut self, globals: &Globals, queue: &QueueHandle<State>, on: Option<&Output>) {
-        let screen = on.map(|output| output.number);
+    /// Watches one layer of a screen, or nothing.
+    pub fn show(
+        &mut self,
+        globals: &Globals,
+        queue: &QueueHandle<State>,
+        on: Option<(&Output, Layer)>,
+    ) {
+        let screen = on.map(|(output, _)| output.number);
         if screen == self.window.as_ref().map(|window| window.screen) {
             return;
         }
         self.window = None;
-        let (Some(output), Some(viewporter)) = (on, &globals.viewporter) else {
+        let (Some((output, place)), Some(viewporter)) = (on, &globals.viewporter) else {
             return;
         };
         let surface = globals.compositor.create_surface(queue, ());
-        // The panel is above this.
-        let (screen, place) = (Some(&output.output), Layer::Top);
+        let screen = Some(&output.output);
         let name = "oriel-outside".into();
         let layer = globals
             .layers
