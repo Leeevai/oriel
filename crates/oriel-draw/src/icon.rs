@@ -23,6 +23,18 @@ impl Icon {
             IconStyle::Outlined => DATA[self as usize][2],
         }
     }
+
+    /// Its name in the Phosphor collection, such as `gear-six`.
+    pub fn name(self) -> &'static str {
+        DATA[self as usize][0]
+    }
+
+    /// Finds an icon by its name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        DATA.binary_search_by_key(&name, |entry| entry[0])
+            .ok()
+            .map(|at| Self::ALL[at])
+    }
 }
 
 #[cfg(test)]
@@ -44,5 +56,14 @@ mod tests {
                 assert!(stencil.left >= 0 && stencil.top >= 0, "{icon:?} {style:?}");
             }
         }
+    }
+
+    #[test]
+    fn names_lead_back_to_their_icon() {
+        for icon in Icon::ALL {
+            assert_eq!(Icon::from_name(icon.name()), Some(icon));
+        }
+        assert_eq!(Icon::GearSix.name(), "gear-six");
+        assert_eq!(Icon::from_name("no such icon"), None);
     }
 }
