@@ -229,8 +229,12 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
     let mut response = match &counter.what {
         What::Tally(tally) => {
             water(ui, id, area, tally.share(), color);
-            // Everywhere on it, a click counts one more.
-            ui.tile(id, area, RADIUS)
+            let response = ui.tile(id, area, RADIUS);
+            if response.clicked {
+                // Everywhere on it, a click counts one more.
+                step(panel, counter.id, false);
+            }
+            response
         }
         What::Date(_) => {
             // The picture once more, large and hardly to be seen.
@@ -239,9 +243,6 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
             ui.interact(id, area)
         }
     };
-    if response.clicked {
-        step(panel, counter.id, false);
-    }
     let mut inside = area.inset_xy(13.0, 11.0);
 
     let mut top = inside.cut_top(18.0);
