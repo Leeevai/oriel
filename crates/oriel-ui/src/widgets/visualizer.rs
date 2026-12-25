@@ -2,7 +2,7 @@
 
 use crate::{Id, Ui};
 use oriel_core::settings::Visualizer;
-use oriel_draw::{Color, Rect};
+use oriel_draw::{Color, Path, Point, Rect};
 use std::hash::Hash;
 
 /// How high a part stands at some time, from 0 to 1. It looks like music, but
@@ -44,17 +44,61 @@ impl Ui<'_> {
             let next = colors[(at.ceil() as usize).min(colors.len() - 1)];
             colors[at as usize].mix(next, at.fract())
         };
-        // Bars, for now.
-        let count = ((area.w / 4.4).round() as usize).clamp(3, 48);
-        for (part, column) in area.columns(count, 1.9).enumerate() {
-            let height = (area.h * level(part)).max(column.w);
-            let place = Rect {
-                y: area.bottom() - height,
-                h: height,
-                ..column
-            };
-            self.canvas
-                .rounded(place, column.w / 2.0, color(part, count));
+        match style {
+            Visualizer::Off => {}
+            Visualizer::Bars | Visualizer::Mirror => {
+                let count = ((area.w / 4.4).round() as usize).clamp(3, 48);
+                for (part, column) in area.columns(count, 1.9).enumerate() {
+                    let height = (area.h * level(part)).max(column.w);
+                    let place = if style == Visualizer::Bars {
+                        Rect {
+                            y: area.bottom() - height,
+                            h: height,
+                            ..column
+                        }
+                    } else {
+                        column.centered(column.w, height)
+                    };
+                    self.canvas
+                        .rounded(place, column.w / 2.0, color(part, count));
+                }
+            }
+            Visualizer::Wave => {
+                let count = ((area.w / 3.0) as usize).max(4);
+                let mut path = Path::new();
+                let points: Vec<_> = (0..=count)
+                    .map(|part| {
+                        let x = part as f32 / count as f32;
+                        // Calm at both ends.
+                        let calm = (x * std::f32::consts::PI).sin();
+                        let swing = ((time * 7.0) as f32 - x * 11.0).sin() * calm * level(part / 4);
+                        Point::new(area.x + area.w * x, area.center().y - swing * area.h * 0.55)
+                    })
+                    .collect();
+                path.smooth_through(&points);
+                self.canvas.stroke_path(&path, 1.8, color(count / 2, count));
+            }
+            Visualizer::Dots => {
+                let count = ((area.w / 6.0).round() as usize).clamp(3, 32);
+                for (part, column) in area.columns(count, 0.0).enumerate() {
+                    let radius = (column.w.min(area.h) / 2.0 - 0.4) * level(part).max(0.3);
+                    self.canvas
+                        .circle(column.center(), radius, color(part, count));
+                }
+            }
+            Visualizer::Rings => {
+                let largest = area.w.min(area.h) / 2.0;
+                for ring in 0..3 {
+                    // Rings grow from the middle and fade away.
+                    let grown = ((time * 0.9 + f64::from(ring) / 3.0).fract()) as f32 * life;
+                    let mut path = Path::new();
+                    path.arc(area.center(), (largest * grown).max(1.0), 0.0, 1.0);
+                    let color = color(ring as usize, 3).faded(1.0 - grown);
+                    self.canvas.stroke_path(&path, 1.6, color);
+                }
+                let heart = largest * (0.2 + 0.25 * level(0));
+                self.canvas.circle(area.center(), heart, color(0, 3));
+            }
         }
     }
 }
