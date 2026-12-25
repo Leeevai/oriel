@@ -1,7 +1,10 @@
 //! The battery, as the system reports it.
 
 use oriel_core::stats::{BatteryInfo, BatteryState};
-use starship_battery::State;
+use starship_battery::{State, units::Time};
+
+/// No battery lasts longer than ten days, or takes longer to charge, in seconds.
+const LONGEST: f32 = 864_000.0;
 
 /// The charge in percent. Computers without a battery may have a place for one, which is
 /// neither full nor empty.
@@ -13,6 +16,13 @@ fn charge(battery: &starship_battery::Battery) -> Option<f32> {
 /// A number that says something. Some computers do not know all of them.
 fn known(value: f32) -> Option<f32> {
     (value.is_finite() && value > 0.0).then_some(value)
+}
+
+/// How long something takes, in seconds. Right after a charger comes or goes, nobody knows
+/// that yet. A Mac says 65,535 minutes then, which would be weeks.
+fn span(time: Option<Time>) -> Option<u64> {
+    let seconds = time?.value;
+    (seconds > 0.0 && seconds < LONGEST).then_some(seconds as u64)
 }
 
 /// The battery, as the system reports it.
@@ -41,8 +51,6 @@ impl Cells {
             self.battery = None;
             return None;
         }
-        let seconds =
-            |time: Option<starship_battery::units::Time>| time.map(|time| time.value as u64);
         Some(BatteryInfo {
             percent: charge(battery)?,
             state: match battery.state() {
@@ -52,8 +60,8 @@ impl Cells {
                 State::Empty => BatteryState::Empty,
                 _ => BatteryState::Unknown,
             },
-            time_to_full: seconds(battery.time_to_full()),
-            time_to_empty: seconds(battery.time_to_empty()),
+            time_to_full: span(battery.time_to_full()),
+            time_to_empty: span(battery.time_to_empty()),
             health: known(battery.state_of_health().value * 100.0),
             cycles: battery.cycle_count(),
             power: known(battery.energy_rate().value),
@@ -64,6 +72,7 @@ impl Cells {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use starship_battery::units::time::minute;
 
     #[test]
     fn what_nobody_knows_is_not_zero() {
@@ -71,5 +80,15 @@ mod tests {
         for value in [0.0, f32::NAN, f32::INFINITY] {
             assert_eq!(known(value), None);
         }
+    }
+
+    #[test]
+    fn a_time_that_nobody_knows_yet_is_not_weeks() {
+        let minutes = |count| span(Some(Time::new::<minute>(count)));
+        assert_eq!(minutes(265.0), Some(15_900));
+        for unknown in [0.0, 65_535.0, f32::NAN] {
+            assert_eq!(minutes(unknown), None);
+        }
+        assert_eq!(span(None), None);
     }
 }

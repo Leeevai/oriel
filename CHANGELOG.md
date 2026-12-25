@@ -6,6 +6,11 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On MacBooks, the time that the battery lasts is left out while macOS works it out. Before,
+  it was 1092 hours for some minutes after the charger came or went.
+
 ## [0.2.2] - 2026-12-25
 
 ### Changed
