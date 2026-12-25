@@ -170,21 +170,19 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         ..Field::default()
     };
     start_search(ui, panel);
-    // Enter belongs to the row that the arrow keys went to, if there is one.
-    let is_enter = |event: &Event| {
-        matches!(
-            event,
-            Event::Key {
-                key: Key::Enter,
-                ..
-            }
-        )
+    // Some keys belong to the row that the arrow keys went to, if there is one.
+    let chosen = panel.local.clip_row.is_some();
+    let for_row = |event: &mut Event| match event {
+        Event::Key { key, held } => match key {
+            Key::Enter => chosen,
+            Key::Backspace | Key::Delete => chosen && held.shortcut(),
+            _ => false,
+        },
+        _ => false,
     };
-    let enter = ui
-        .event
-        .take_if(|event| panel.local.clip_row.is_some() && is_enter(event));
+    let kept = ui.event.take_if(for_row);
     let edited = ui.field("clip-search", area, &panel.local.clip_search, field);
-    ui.event = enter.or(ui.event.take());
+    ui.event = kept.or(ui.event.take());
     if let Some(text) = edited.text {
         panel.local.clip_search = text;
         panel.local.clip_row = None;
@@ -629,6 +627,38 @@ mod tests {
         send(&mut panel, Event::Typed("t".into()));
         assert_eq!(panel.local.clip_search, "t", "typing goes to the field");
         assert_eq!(panel.local.clip_row, None);
+    }
+
+    #[test]
+    fn a_shortcut_forgets_the_chosen_row_instead_of_the_search() {
+        let (state, mut panel) = with_clips(&["three", "two", "one"]);
+        let mut bench = Bench::new(500, 230);
+        let mut send = |panel: &mut Panel, event| {
+            bench.send(event, |ui| draw(ui, AREA, &state, panel));
+        };
+        panel.listens = true;
+        panel.local.starts_search = true;
+        let held = crate::Modifiers {
+            command: true,
+            control: true,
+            ..crate::Modifiers::default()
+        };
+        let forget = Event::Key {
+            key: Key::Backspace,
+            held,
+        };
+        send(&mut panel, Event::Typed("t".into()));
+        send(&mut panel, press(Key::Down));
+        send(&mut panel, forget.clone());
+        let first = state.clips.at(find(&state, &mut panel, "t")[0]).unwrap().id;
+        assert_eq!(panel.actions, [Action::ForgetClip(first)]);
+        assert_eq!(panel.local.clip_search, "t", "the search is still there");
+        send(&mut panel, press(Key::Up));
+        send(&mut panel, forget);
+        assert_eq!(
+            panel.local.clip_search, "",
+            "without a row it is for the field"
+        );
     }
 
     #[test]
