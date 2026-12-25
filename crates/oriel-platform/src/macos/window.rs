@@ -17,8 +17,8 @@ use objc2_app_kit::{
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString,
-    NSURL,
+    NSArray, NSObjectProtocol, NSPoint, NSPointInRect, NSRect, NSRunLoop, NSRunLoopCommonModes,
+    NSSize, NSString, NSURL,
 };
 use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer};
 use oriel_draw::{Pixmap, Point, PxRect, Rect};
@@ -345,10 +345,17 @@ define_class!(
         fn drag_ended(
             &self,
             _session: &NSDraggingSession,
-            _at: NSPoint,
+            at: NSPoint,
             operation: NSDragOperation,
         ) {
             self.send(oriel_ui::Event::Released(oriel_ui::Button::Primary));
+            // Nor that the pointer has left it.
+            if self
+                .window()
+                .is_some_and(|window| !NSPointInRect(at, window.frame()))
+            {
+                self.send(oriel_ui::Event::Left);
+            }
             let files = self.ivars().dragged.take();
             if operation != NSDragOperation::None && !files.is_empty() {
                 with(|runtime| runtime.message(Message::Taken(files)));

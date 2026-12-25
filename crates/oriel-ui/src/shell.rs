@@ -59,6 +59,7 @@ impl Shell {
             }
             return;
         }
+        let event = self.files(state, event, now);
         let (pointer, pressed) = match &event {
             Some(Event::Moved(at)) => (Some(*at), false),
             Some(Event::Left) => (None, false),
@@ -88,7 +89,6 @@ impl Shell {
                 ..
             })
         );
-        let event = self.files(state, event, now);
         self.panel.aim(state, self.look.pace, now);
         let used = self.update(state, event, now);
         while std::mem::take(&mut self.memory.again) {
@@ -107,7 +107,8 @@ impl Shell {
         match event {
             Some(Event::FilesDropped(paths)) => {
                 let target = std::mem::take(&mut self.panel.local.target);
-                self.panel.local.dropping = None;
+                // That is where the pointer is, though it has not moved since.
+                self.memory.pointer = self.panel.local.dropping.take();
                 self.opened_for_files = false;
                 if state.settings.shelf.enabled {
                     self.panel.actions.push(match target {
@@ -126,12 +127,14 @@ impl Shell {
                     return None;
                 }
                 let came = self.panel.local.dropping.replace(at).is_none();
+                // Buttons do not notice what is held over them.
+                self.memory.pointer = None;
                 if came && settings.open_on_drag {
-                    if !self.is_open() {
-                        self.opened_for_files = true;
-                    }
+                    self.opened_for_files = !self.is_open();
                     self.visit(state, View::Page(Page::Shelf), now);
-                    self.panel.presence.open(true);
+                    if self.opened_for_files {
+                        self.panel.presence.open(true);
+                    }
                 }
                 if came {
                     self.memory.dirty_all();
@@ -139,6 +142,7 @@ impl Shell {
                 None
             }
             Some(Event::FilesLeft) => {
+                self.memory.pointer = None;
                 self.panel.local.dropping = None;
                 self.panel.local.target = Target::Shelf;
                 if std::mem::take(&mut self.opened_for_files) {
@@ -263,7 +267,8 @@ impl Shell {
         let memory = &self.memory;
         let editing = memory.editing.as_ref();
         let typing = editing.is_some_and(|editing| !editing.quiet) || memory.recording.is_some();
-        memory.held.is_some() || memory.menu.is_some() || typing
+        let files = self.panel.local.dropping.is_some();
+        memory.held.is_some() || memory.menu.is_some() || typing || files
     }
 
     /// What the panel, or something on it, needs the keyboard for.
@@ -1010,6 +1015,51 @@ mod tests {
         desk.wait(1.0);
         desk.shell.handle(&desk.state, None, desk.now);
         assert_eq!(desk.shell.view(), pages[0]);
+    }
+
+    #[test]
+    fn nothing_is_pointed_at_while_files_are_held_over_the_panel() {
+        let mut desk = Desk::new(Settings::default());
+        desk.show(Page::Shelf);
+        desk.wait(1.0);
+        let body = desk.shell.body(desk.now);
+        // The pointer brings files, and passes an icon on its way.
+        desk.point(body.x + 33.0, 18.0);
+        desk.wait(2.0);
+        let memory = &desk.shell.memory;
+        assert!(memory.hot.is_some() && memory.tip_area.is_some());
+        let place = body.center();
+        desk.send(Event::FilesOver(place));
+        desk.wait(2.0);
+        let memory = &desk.shell.memory;
+        assert!(memory.hot.is_none() && memory.tip_area.is_none());
+        assert!(desk.shell.is_open(), "they are still there");
+        // Then it is where it let go of them.
+        desk.send(Event::FilesDropped(vec!["/a.txt".into()]));
+        assert_eq!(desk.shell.memory.pointer, Some(place));
+        desk.wait(2.0);
+        assert!(desk.shell.is_open());
+        desk.send(Event::Left);
+        desk.wait(2.0);
+        assert!(!desk.shell.is_open());
+    }
+
+    #[test]
+    fn the_panel_closes_when_files_go_on() {
+        let mut desk = Desk::new(Settings::default());
+        for open in [false, true] {
+            if open {
+                desk.point(500.0, 10.0);
+                desk.wait(2.0);
+            }
+            assert_eq!(desk.shell.is_open(), open);
+            desk.send(Event::FilesOver(Point::new(500.0, 80.0)));
+            desk.wait(2.0);
+            assert!(desk.shell.is_open());
+            desk.send(Event::FilesLeft);
+            desk.wait(2.0);
+            assert!(!desk.shell.is_open());
+        }
     }
 
     #[test]
