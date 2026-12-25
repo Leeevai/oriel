@@ -3,6 +3,7 @@
 use crate::{
     Action, Place, Presence, State, Ui, View, backdrop, header,
     motion::{FRAME, Spring, Tween},
+    pages,
 };
 use oriel_core::settings::Motion;
 use oriel_draw::{Rect, Size};
@@ -51,9 +52,10 @@ impl Panel {
 
     fn open_size(&self, state: &State) -> Size {
         let width = state.settings.panel.width.max(self.place.idle.w);
+        let content = pages::height(self.view, state) + state.settings.appearance.padding;
         Size {
             w: width,
-            h: self.header_height() + 140.0,
+            h: self.header_height() + content,
         }
     }
 
@@ -156,5 +158,7 @@ impl Panel {
             self.view = view;
             ui.redraw_everything();
         }
+        area.cut_bottom(padding);
+        pages::draw(ui, area, self.view, state, self);
     }
 }

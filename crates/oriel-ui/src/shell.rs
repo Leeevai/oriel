@@ -60,6 +60,8 @@ impl Shell {
         while std::mem::take(&mut self.memory.again) {
             self.update(state, None, now);
         }
+        // A page may have changed how high it is.
+        self.panel.aim(state, self.look.pace, now);
     }
 
     /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.

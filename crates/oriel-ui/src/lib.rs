@@ -10,11 +10,13 @@ mod action;
 mod backdrop;
 #[cfg(test)]
 mod bench;
+mod cover;
 mod edit;
 mod event;
 mod header;
 mod look;
 pub mod motion;
+mod pages;
 mod panel;
 mod place;
 mod presence;
