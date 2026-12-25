@@ -1,5 +1,6 @@
 //! Chores for working on Oriel. Run them with `cargo xtask NAME`.
 
+mod demo;
 mod film;
 mod frames;
 mod icon;
@@ -24,6 +25,7 @@ cargo xtask NAME
   limits [DIR] [NAME]
                  draw every page with settings at their limits
   film [DIR]     draw every movement as a strip of frames
+  demo [DIR]     draw every frame of a short film for the README
   frames         time every frame of every movement; run it with --release
   icon           draw the icon of the program for every system
   pacing         play every movement in a window, to see how evenly frames come
@@ -48,6 +50,10 @@ fn main() -> ExitCode {
         Some("film") => {
             let folder = env::args().nth(2).map(PathBuf::from);
             film::all(&folder.unwrap_or_else(|| root().join("target/film")))
+        }
+        Some("demo") => {
+            let folder = env::args().nth(2).map(PathBuf::from);
+            demo::all(&folder.unwrap_or_else(|| root().join("target/demo")))
         }
         Some("frames") => {
             frames::all();

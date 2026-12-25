@@ -308,6 +308,13 @@ fn measurement(step: f64) -> StatsSnapshot {
     }
 }
 
+/// Measures the computer once more.
+pub fn measure(state: &mut State, step: u32, now: f64) {
+    let stats = measurement(step.into());
+    state.history.push(&stats);
+    (state.stats, state.measured) = (Some(stats), now);
+}
+
 /// Goes on to another track, with artwork in other colours.
 pub fn play_other(state: &mut State) {
     play(state, "Long Way Down", 187.0, 0.0, other_cover());
