@@ -1,7 +1,7 @@
 //! The one window. It is above all others, and a click does not give it the
 //! keyboard.
 
-use super::{drag, drop, events, surface::Surface, tray};
+use super::{drag, drop, events, power, surface::Surface, tray};
 use crate::runtime::{Runtime, with};
 use oriel_draw::{Pixmap, PxRect};
 use oriel_ui::{Button, Event, Keyboard, Pointer};
@@ -25,7 +25,7 @@ use windows::{
                 },
                 RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices,
             },
-            Shell::NIN_SELECT,
+            Shell::{ABN_FULLSCREENAPP, NIN_SELECT},
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetMessagePos,
                 GetMessageTime, HTCLIENT, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, KillTimer,
@@ -37,13 +37,14 @@ use windows::{
                 WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT,
                 WM_IME_STARTCOMPOSITION, WM_INPUT, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
                 WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-                WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSCHAR,
-                WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMECHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE,
+                WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMECHANGE, WM_TIMER,
+                WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
-    core::{Error, Result, w},
+    core::{Error, HSTRING, PCWSTR, Result},
 };
 
 /// Another thread sent something.
@@ -54,8 +55,12 @@ pub(crate) const FRAME: u32 = WM_APP + 1;
 pub(crate) const DRAG: u32 = WM_APP + 2;
 /// Something happened to the icon in the taskbar.
 pub(crate) const TRAY: u32 = WM_APP + 3;
+/// The taskbar says something to all bars.
+pub(crate) const TASKBAR: u32 = WM_APP + 4;
 /// The icon was chosen with the keyboard. The system has no name for it here.
 const KEY_SELECT: u32 = NIN_SELECT + 1;
+/// What windows of this kind are called.
+pub(crate) const CLASS: &str = "Oriel";
 /// The timer for what happens later.
 const LATER: usize = 1;
 /// What mice are called among all devices that people use: a page and a number.
@@ -73,11 +78,12 @@ pub(crate) struct Window {
 impl Window {
     /// Makes a window that is not on the screen yet.
     pub fn new() -> Result<Self> {
+        let name = HSTRING::from(CLASS);
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(answer),
             hInstance: unsafe { GetModuleHandleW(None) }?.into(),
-            lpszClassName: w!("Oriel"),
+            lpszClassName: PCWSTR(name.as_ptr()),
             ..Default::default()
         };
         if unsafe { RegisterClassExW(&class) } == 0 {
@@ -88,8 +94,8 @@ impl Window {
         let handle = unsafe {
             CreateWindowExW(
                 kind,
-                class.lpszClassName,
-                w!("Oriel"),
+                &name,
+                &name,
                 WS_POPUP,
                 0,
                 0,
@@ -298,6 +304,14 @@ unsafe extern "system" fn answer(
             WM_CONTEXTMENU => tray::show_menu(window, halves(wparam.0 as u32)),
             _ => {}
         },
+        TASKBAR if wparam.0 as u32 == ABN_FULLSCREENAPP => with(Runtime::screen_taken),
+        WM_POWERBROADCAST => {
+            let event = wparam.0 as u32;
+            let dark = power::is_dark(event, lparam);
+            with(move |runtime| runtime.power_changed(event, dark));
+            return LRESULT(1);
+        }
+        WM_WTSSESSION_CHANGE => with(move |runtime| runtime.session_changed(wparam.0 as u32)),
         WM_TIMER => with(|runtime| {
             // It would come again and again.
             runtime.host.window.stop_timer();
@@ -371,11 +385,7 @@ unsafe extern "system" fn answer(
             drop::forbid(window);
             unsafe { PostQuitMessage(0) };
         }
-        _ if message == tray::new_taskbar() => with(|runtime| {
-            if let Some(tray) = &runtime.host.tray {
-                tray.show();
-            }
-        }),
+        _ if message == tray::new_taskbar() => with(Runtime::greet_taskbar),
         _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
     LRESULT(0)

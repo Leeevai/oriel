@@ -12,6 +12,7 @@ mod keys;
 mod login;
 mod media;
 mod pictures;
+mod power;
 mod preferences;
 mod programs;
 mod registry;
@@ -107,6 +108,7 @@ pub(crate) struct WinHost {
     media: Option<media::Media>,
     tray: Option<tray::Tray>,
     shortcuts: keys::Shortcuts,
+    observer: power::Observer,
     /// Whether clicks elsewhere are reported, as long as the panel is open.
     watching: bool,
     /// When the icon in the taskbar was used last, or a click next to the panel
@@ -145,6 +147,7 @@ impl WinHost {
             media: None,
             tray: None,
             shortcuts: keys::Shortcuts::new(handle),
+            observer: power::Observer::start(handle),
             watching: false,
             toggled: f64::MIN,
             proxy,
@@ -220,6 +223,14 @@ impl Runtime {
         self.host.placed = None;
         self.host.fit_tray();
         self.handler.displays_changed(&mut self.host);
+    }
+
+    /// There is a new taskbar, which knows nothing of the old one.
+    fn greet_taskbar(&mut self) {
+        self.host.observer.watch_taskbar();
+        if let Some(tray) = &self.host.tray {
+            tray.show();
+        }
     }
 
     /// The person changed how the system is set up.
