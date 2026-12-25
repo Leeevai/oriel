@@ -16,6 +16,9 @@ use crate::windows::pipe::Listener;
 
 /// How long the program has to do what it was asked for.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long to wait after somebody could not be heard, at first and at most. If it
+/// happens again and again, the wait gets longer each time.
+const PAUSES: (Duration, Duration) = (Duration::from_millis(20), Duration::from_secs(60));
 /// Nobody asks for something longer than this, in bytes.
 const LONGEST: u64 = 4 << 20;
 
@@ -106,9 +109,20 @@ impl Line {
             return;
         };
         let work = move || {
-            while let Ok(stream) = listener.accept() {
-                if let Err(error) = answer(stream, &proxy) {
-                    eprintln!("oriel: could not answer a command: {error}");
+            let mut pause = PAUSES.0;
+            loop {
+                match listener.accept() {
+                    Ok(stream) => {
+                        pause = PAUSES.0;
+                        if let Err(error) = answer(stream, &proxy) {
+                            eprintln!("oriel: could not answer a command: {error}");
+                        }
+                    }
+                    // Often, whoever it was is just gone already.
+                    Err(_) => {
+                        thread::sleep(pause);
+                        pause = (pause * 2).min(PAUSES.1);
+                    }
                 }
             }
         };
