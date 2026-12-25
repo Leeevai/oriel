@@ -155,10 +155,11 @@ impl Panel {
         self.local.forget();
         let view = self.visits.take().unwrap_or(self.view);
         let first = state.settings.panel.first_page == FirstPage::First;
-        self.view = if first || !View::all(state).contains(&view) {
-            View::first(state)
-        } else {
-            view
+        self.view = match view {
+            // It waits for an answer, however often the panel closes.
+            View::Welcome => view,
+            _ if first || !View::all(state).contains(&view) => View::first(state),
+            _ => view,
         };
     }
 

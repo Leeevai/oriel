@@ -169,7 +169,7 @@ impl Shell {
     fn visit(&mut self, state: &State, view: View, now: f64) {
         let chosen = self.panel.visits.unwrap_or(self.panel.view);
         self.go_to(state, view, now);
-        self.panel.visits = Some(chosen);
+        self.panel.visits = (view != View::Welcome).then_some(chosen);
     }
 
     /// Opens the panel, with a view that is only for this time or the usual one. If it
@@ -1157,13 +1157,13 @@ mod tests {
         desk.click(500.0, 10.0);
         assert!(desk.shell.is_open());
         assert_eq!(desk.shell.view(), View::Page(Page::Clipboard));
-        // Later, the panel opens where it was.
-        desk.shell.panel.view = View::Settings;
+        // Later, there is the page from before.
         desk.shell.close(&desk.state, desk.now);
-        desk.now += 1.0;
+        desk.wait(1.0);
         desk.point(500.0, 400.0);
         desk.click(500.0, 10.0);
-        assert_eq!(desk.shell.view(), View::Settings);
+        assert!(desk.shell.is_open());
+        assert_eq!(desk.shell.view(), View::Page(Page::Home));
     }
 
     #[test]
