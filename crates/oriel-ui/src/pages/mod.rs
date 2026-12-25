@@ -93,13 +93,25 @@ impl Local {
 /// What a page says when there is nothing to show.
 pub(crate) fn nothing(ui: &mut Ui, area: Rect, icon: Icon, title: &str, hint: &str) {
     let look = ui.look;
-    let mut rows = area.centered(area.w, 66.0);
+    let title_style = look.bold(13.5).align(Align::Center).lines(2);
+    let hint_style = look.dim(11.5).align(Align::Center).lines(3);
+    let mut height = |text, style| ui.canvas.measure(text, style, area.w).h;
+    let (first, second) = (height(title, &title_style), height(hint, &hint_style));
+    let (first_row, second_row) = (first.max(19.0), second.max(18.0));
+    let mut rows = area.centered(area.w, 29.0 + first_row + second_row);
     let mark = rows.cut_top(24.0).centered(22.0, 22.0);
     ui.canvas.icon(mark, icon, look.icons, look.dim);
     rows.cut_top(5.0);
-    let title_style = look.bold(13.5).align(Align::Center);
-    ui.text(rows.cut_top(19.0), title, &title_style);
-    ui.text(rows, hint, &look.dim(11.5).align(Align::Center));
+    let row = rows.cut_top(first_row).centered(area.w, first);
+    ui.text(row, title, &title_style);
+    ui.text(rows.centered(area.w, second), hint, &hint_style);
+}
+
+/// How wide a page is once the panel is open, as if the text had its usual size.
+pub(crate) fn width(state: &State) -> f32 {
+    let appearance = &state.settings.appearance;
+    let width = state.settings.panel.width - 2.0 * appearance.padding;
+    width * 100.0 / appearance.font_size
 }
 
 /// Height of a page.
@@ -114,7 +126,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Stats) => 210.0,
         View::Page(Page::Timers) => timers::HEIGHT,
         View::Page(Page::Counters) => counters::HEIGHT,
-        View::Page(Page::Translate) => translate::HEIGHT,
+        View::Page(Page::Translate) => translate::height(state),
         View::Page(Page::Mirror) => mirror::HEIGHT,
         View::Settings => 290.0,
         View::Welcome => welcome::height(state),

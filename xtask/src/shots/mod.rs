@@ -149,11 +149,13 @@ fn picture(shot: &Shot, more: impl Fn(&mut State)) -> Pixmap {
     (shot.act)(&mut shell, &state, now);
     rest(&mut shell, &mut now);
     let window = shell.window(&state, now);
-    // Large panels and large text need more of the screen.
+    // Large panels and large text need more of the screen, and so do pages that put
+    // things below each other for want of room.
     let (place, text) = (&state.settings.panel, state.settings.appearance.font_size);
+    let below = if place.width < 340.0 { 1.3 } else { 1.0 };
     let size = Size {
         w: place.width.max(540.0) + 120.0,
-        h: shot.height * (place.height / 100.0).max(1.0) * (text / 100.0).max(1.0),
+        h: shot.height * below * (place.height / 100.0).max(1.0) * (text / 100.0).max(1.0),
     };
     on_wallpaper(panel, window, size, &state.screen)
 }

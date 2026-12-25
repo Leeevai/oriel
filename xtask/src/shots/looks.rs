@@ -73,6 +73,7 @@ pub(super) const LIMITED: &[&str] = &[
     "timers-rounds",
     "settings-panel",
     "welcome",
+    "translate-old",
 ];
 
 pub(super) const LOOKS: &[Shot] = &[

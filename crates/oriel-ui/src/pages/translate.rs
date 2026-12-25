@@ -14,7 +14,11 @@ use oriel_core::{
 };
 use oriel_draw::{Align, Color, Icon, Rect, Shape, TextStyle};
 
-pub(crate) const HEIGHT: f32 = 204.0;
+const HEIGHT: f32 = 204.0;
+/// The same with one text below the other.
+const STACKED: f32 = 284.0;
+/// How wide the page has to be for both texts beside each other.
+const BESIDE: f32 = 340.0;
 /// The field for the text.
 const TEXT: &str = "text to translate";
 /// The field with what became of it.
@@ -24,6 +28,8 @@ const RADIUS: f32 = 13.0;
 const ROW: f32 = 24.0;
 /// The space above the first of them.
 const ABOVE: f32 = 7.0;
+/// The space below the text where no row is there.
+const BELOW: f32 = 8.0;
 /// The space between the two sides.
 const GAP: f32 = 12.0;
 /// The button that is on it.
@@ -88,25 +94,46 @@ fn answer(state: &State) -> Option<&Result<Translated, Problem>> {
     answered.map(|(_, answer)| answer)
 }
 
+pub(crate) fn height(state: &State) -> f32 {
+    if is_stacked(state) { STACKED } else { HEIGHT }
+}
+
+/// Whether one text is below the other, because there is no room beside each other.
+fn is_stacked(state: &State) -> bool {
+    super::width(state) < BESIDE
+}
+
 pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     if state.translation.nobody {
         explain(ui, area, state, panel);
         return;
     }
     press_keys(ui, state, panel);
-    let mut right = area;
-    let left = right.cut_left((area.w - GAP) / 2.0);
-    right.cut_left(GAP);
-    source(ui, left, state, panel);
-    result(ui, right, state, panel);
-    let row = Rect::new(area.x, area.y + ABOVE, area.w, ROW);
-    let place = row.centered(SWAP, SWAP);
+    let (first, second, between) = sides(area, is_stacked(state));
+    source(ui, first, state, panel);
+    result(ui, second, state, panel);
+    let place = between.centered(SWAP, SWAP);
     swap_button(ui, place, state, panel);
     if !ui.is_painting()
         && let Some(action) = panel.local.translate.asks(state)
     {
         panel.actions.push(action);
         ui.redraw_everything();
+    }
+}
+
+/// The places of the two texts, and the one between them that has the button to swap.
+fn sides(area: Rect, stacked: bool) -> (Rect, Rect, Rect) {
+    let mut second = area;
+    if stacked {
+        let first = second.cut_top(((area.h - GAP) / 2.0).round());
+        let between = second.cut_top(GAP);
+        (first, second, between)
+    } else {
+        let first = second.cut_left((area.w - GAP) / 2.0);
+        second.cut_left(GAP);
+        let row = Rect::new(area.x, area.y + ABOVE, area.w, ROW);
+        (first, second, row)
     }
 }
 
@@ -158,19 +185,60 @@ fn press_keys(ui: &mut Ui, state: &State, panel: &mut Panel) {
     }
 }
 
-/// One of the two sides. Returns the rows above and below the text, and its place.
-fn card(ui: &mut Ui, area: Rect, lit: f32) -> (Rect, Rect, Rect) {
+/// What is on one of the two sides.
+struct Card {
+    /// Where the name of the language goes.
+    language: Rect,
+    text: Rect,
+    /// Where there is a button, and something to say about the text. Without a place
+    /// of its own, that is beside the language.
+    below: Option<Rect>,
+}
+
+impl Card {
+    /// Takes the place of a button.
+    fn button(&mut self) -> Rect {
+        let row = self.below.as_mut().unwrap_or(&mut self.language);
+        row.cut_right(ROW)
+    }
+
+    /// Says something about the text. Beside the language, that is only there if there
+    /// is room for all of it.
+    fn say(&self, ui: &mut Ui, line: &str, style: &TextStyle) -> Rect {
+        if let Some(mut row) = self.below {
+            row.cut_left(6.0);
+            return ui.text(row, line, style);
+        }
+        let row = self.language.inset_xy(4.0, 0.0);
+        if ui.canvas.measure(line, style, f32::MAX).w > row.w {
+            return Rect::default();
+        }
+        ui.text(row, line, &style.align(Align::Right))
+    }
+}
+
+/// Draws the background of one of the two sides.
+fn card(ui: &mut Ui, area: Rect, lit: f32, stacked: bool) -> Card {
     let look = ui.look;
     let shape = Shape::Rounded(area, RADIUS.into());
     ui.canvas.fill(shape, look.card);
     if lit > 0.0 {
         ui.canvas.outline(shape, 1.0, look.accent.faded(0.5 * lit));
     }
-    let mut middle = area.inset_xy(2.0, 0.0);
-    let above = middle.cut_top(ABOVE + ROW);
-    let below = middle.cut_bottom(ROW + 5.0);
+    let mut text = area.inset_xy(2.0, 0.0);
+    let above = text.cut_top(ABOVE + ROW);
+    let below = text.cut_bottom(if stacked { BELOW } else { ROW + 5.0 });
     let row = |row: Rect, down: f32| Rect::new(row.x + 4.0, row.y + down, row.w - 8.0, ROW);
-    (row(above, ABOVE), row(below, 0.0), middle)
+    let mut language = row(above, ABOVE);
+    if !stacked {
+        // Beside it is the button to swap.
+        language.cut_right(SWAP / 2.0);
+    }
+    Card {
+        language,
+        text,
+        below: (!stacked).then(|| row(below, 0.0)),
+    }
 }
 
 /// The languages to choose from, and how many of them are those of the person.
@@ -184,12 +252,13 @@ fn choices(state: &State) -> (Vec<&'static str>, usize) {
     (list, own)
 }
 
-/// The name of a language, with a menu for all of them. `first` is an option for no
-/// language at all. Returns what was picked, where that is nothing.
+/// The name of a language, with a menu for all of them. It takes its place from `row`.
+/// `first` is an option for no language at all. Returns what was picked, where that is
+/// nothing.
 fn language(
     ui: &mut Ui,
     id: &'static str,
-    mut row: Rect,
+    row: &mut Rect,
     (shown, note): (&str, &str),
     first: Option<&str>,
     chosen: Option<&str>,
@@ -197,18 +266,24 @@ fn language(
 ) -> Option<Option<&'static str>> {
     let (look, id) = (ui.look, Id::new(id));
     let style = look.bold(12.0);
-    let width = ui.canvas.measure(shown, &style, row.w).w.ceil();
+    // The space at both ends, and the arrow.
+    let around = 27.0;
+    let width = ui.canvas.measure(shown, &style, f32::MAX).w.ceil();
     let faint = look.dim(11.0);
-    let noted = if note.is_empty() {
-        0.0
-    } else {
-        ui.canvas.measure(note, &faint, row.w).w.ceil() + 5.0
-    };
-    let target = (width + noted + 27.0).min(row.w - SWAP / 2.0);
-    let place = row.cut_left(target);
+    let mut noted = 0.0;
+    if !note.is_empty() {
+        noted = ui.canvas.measure(note, &faint, f32::MAX).w.ceil() + 5.0;
+    }
+    if width + noted + around > row.w {
+        noted = 0.0;
+    }
+    let place = row.cut_left(width + noted + around);
     let response = ui.tile(id, place, 8.0);
     ui.point_with(&response, crate::Pointer::Hand);
     let mut inside = place.inset_xy(6.0, 0.0);
+    let arrow = inside.cut_right(9.0).centered(9.0, 9.0);
+    ui.canvas.icon(arrow, Icon::CaretDown, look.icons, look.dim);
+    inside.cut_right(5.0);
     ui.changing_text(
         id.part("name"),
         inside.cut_left(width + 1.0),
@@ -218,11 +293,8 @@ fn language(
     );
     if noted > 0.0 {
         inside.cut_left(4.0);
-        ui.text(inside.cut_left(noted - 4.0), note, &faint);
+        ui.text(inside, note, &faint);
     }
-    inside.cut_left(5.0);
-    let arrow = inside.cut_left(9.0).centered(9.0, 9.0);
-    ui.canvas.icon(arrow, Icon::CaretDown, look.icons, look.dim);
     if response.clicked {
         let (codes, own) = choices(state);
         let before = usize::from(first.is_some());
@@ -254,7 +326,8 @@ fn source(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let editing = ui.is_editing(TEXT);
     let lit = ui.ease_bool(Id::new("translate lit"), editing, area);
-    let (above, mut below, middle) = card(ui, area, lit);
+    let mut card = card(ui, area, lit, is_stacked(state));
+    let clear = (!panel.local.translate.text.is_empty()).then(|| card.button());
     let draft = &mut panel.local.translate;
     let detected = match answer(state) {
         Some(Ok(answer)) if draft.from.is_none() && !draft.text.is_empty() => {
@@ -268,7 +341,8 @@ fn source(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         (None, None) => ("Any language", ""),
     };
     let first = Some("Detect the language");
-    if let Some(from) = language(ui, "from language", above, label, first, draft.from, state) {
+    let row = &mut card.language;
+    if let Some(from) = language(ui, "from language", row, label, first, draft.from, state) {
         draft.from = from;
         ui.redraw_everything();
     }
@@ -280,16 +354,22 @@ fn source(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         size: size(&draft.text, state),
         ..Field::default()
     };
-    if let Some(text) = ui.field(TEXT, middle, &draft.text, field).text {
+    if let Some(text) = ui.field(TEXT, card.text, &draft.text, field).text {
         draft.text = text;
         ui.redraw_everything();
     }
 
     if draft.text.is_empty() {
-        offer(ui, below, state, panel);
+        let place = card.below.unwrap_or_else(|| {
+            let mut free = card.text.inset_xy(4.0, 0.0);
+            free.cut_bottom(ROW)
+        });
+        offer(ui, place, state, panel);
         return;
     }
-    let place = below.cut_right(ROW);
+    let Some(place) = clear else {
+        return;
+    };
     let response = ui.icon_button("clear translation", place, Icon::X, 13.0, false);
     ui.tip(&response, place, "Begin anew");
     if response.clicked {
@@ -299,9 +379,14 @@ fn source(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     }
     let length = draft.text.chars().count();
     let (count, color) = if length > LONGEST {
+        let of = match card.below {
+            Some(_) => format!(" of {length} characters"),
+            None => String::new(),
+        };
+        let place = card.below.unwrap_or(card.language);
         (
-            format!("The first {LONGEST} of {length} characters"),
-            ui.legible(look.warning, below, look.card),
+            format!("The first {LONGEST}{of}"),
+            ui.legible(look.warning, place, look.card),
         )
     } else {
         (format!("{length} characters"), look.faint)
@@ -310,8 +395,7 @@ fn source(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         color,
         ..look.dim(10.5).digits()
     };
-    below.cut_left(6.0);
-    ui.text(below, &count, &style);
+    card.say(ui, &count, &style);
 }
 
 /// Offers what was copied last, if that is something to translate.
@@ -349,7 +433,8 @@ fn offer(ui: &mut Ui, mut row: Rect, state: &State, panel: &mut Panel) {
 /// What became of the text.
 fn result(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
-    let (above, mut below, middle) = card(ui, area, 0.0);
+    let stacked = is_stacked(state);
+    let mut card = card(ui, area, 0.0, stacked);
     let draft = &mut panel.local.translate;
     let (wanted, _) = draft.pair(state);
     let found = answer(state).filter(|_| !draft.text.trim().is_empty());
@@ -359,7 +444,9 @@ fn result(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         _ => wanted,
     };
     let label = (name(into), "");
-    let picked = language(ui, "to language", above, label, None, Some(into), state);
+    let copy = matches!(found, Some(Ok(_))).then(|| card.button());
+    let row = &mut card.language;
+    let picked = language(ui, "to language", row, label, None, Some(into), state);
     if let Some(picked) = picked.flatten() {
         draft.to = Some(picked);
         let settings = &state.settings.translate;
@@ -384,25 +471,30 @@ fn result(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             };
             // While the next one is on its way, this one steps back.
             let there = ui.ease(Id::new("answer"), if waits { 0.45 } else { 1.0 }, area);
-            ui.faded(there, |ui| ui.field(RESULT, middle, &answer.text, field));
-            let place = below.cut_right(ROW);
-            if ui.copy_button("copy translation", place, 14.0) {
+            ui.faded(there, |ui| ui.field(RESULT, card.text, &answer.text, field));
+            if copy.is_some_and(|place| ui.copy_button("copy translation", place, 14.0)) {
                 panel.actions.push(Action::Copy(answer.text.clone()));
             }
-            below.cut_left(6.0);
             let style = TextStyle {
                 color: look.faint,
                 ..look.dim(10.5)
             };
-            let who = means(state);
-            let response = ui.interact(Id::new("who translates"), below);
-            ui.tip(&response, below, who.1);
-            ui.text(below, &who.0, &style);
+            let (who, means) = means(state);
+            let place = card.say(ui, &who, &style);
+            let response = ui.interact(Id::new("who translates"), place);
+            ui.tip(&response, place, means);
         }
-        Some(Err(problem)) if !waits => explain_problem(ui, area, problem, state, panel),
-        _ if waits => wait(ui, middle.inset_xy(10.0, 10.0)),
+        Some(Err(problem)) if !waits => {
+            let place = if stacked { card.text } else { area };
+            explain_problem(ui, place, problem, state, panel);
+        }
+        _ if waits => wait(ui, card.text.inset_xy(10.0, 10.0)),
         _ => {
-            let line = Rect { h: 22.0, ..middle }.inset_xy(10.0, 0.0);
+            let line = Rect {
+                h: 22.0,
+                ..card.text
+            }
+            .inset_xy(10.0, 0.0);
             let line = Rect {
                 y: line.y + 7.0,
                 ..line
@@ -435,11 +527,11 @@ fn explain_problem(ui: &mut Ui, area: Rect, problem: &Problem, state: &State, pa
             Some("Open the settings"),
         ),
         Problem::TooOld => (
-            "macOS translates by itself from version 26. Before that, a server can do it.".into(),
+            "macOS translates from version 26 on. Until then, a server can.".into(),
             Some("Open the settings"),
         ),
         Problem::Unknown => (
-            "Which language is this? Choose it at the left.".into(),
+            "Which language is this? Choose it above your text.".into(),
             None,
         ),
         Problem::Missing { from, to } => (
@@ -457,10 +549,15 @@ fn explain_problem(ui: &mut Ui, area: Rect, problem: &Problem, state: &State, pa
         Problem::Other(text) => (text.clone(), None),
     };
     let look = ui.look;
-    let style = look.dim(12.5).align(Align::Center).lines(3);
-    let width = area.w - 40.0;
+    // There is less room with one text below the other.
+    let (size, sides, gap) = match is_stacked(state) {
+        true => (11.5, 10.0, 6.0),
+        false => (12.5, 20.0, 12.0),
+    };
+    let style = look.dim(size).align(Align::Center).lines(3);
+    let width = area.w - 2.0 * sides;
     let height = ui.canvas.measure(&text, &style, width).h;
-    let button = if label.is_some() { 38.0 } else { 0.0 };
+    let button = if label.is_some() { 26.0 + gap } else { 0.0 };
     let mut place = area.centered(width, height + button);
     ui.text(place.cut_top(height), &text, &style);
     if let Some(label) = label {
@@ -514,8 +611,11 @@ fn swap_button(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     ui.canvas.fill(shape, color);
     ui.canvas.outline(shape, 0.5, look.line);
     let mark = round.centered(14.0 * small, 14.0 * small);
-    ui.canvas
-        .icon(mark, Icon::ArrowsLeftRight, look.icons, look.text);
+    let arrows = match is_stacked(state) {
+        true => Icon::ArrowsDownUp,
+        false => Icon::ArrowsLeftRight,
+    };
+    ui.canvas.icon(mark, arrows, look.icons, look.text);
     ui.focus_ring(&response, round, round.w / 2.0);
     if response.clicked {
         swap(state, &mut panel.local);
@@ -560,36 +660,37 @@ fn size(text: &str, state: &State) -> f32 {
 mod tests {
     use super::*;
     use crate::{Modifiers, Screen, bench::Bench};
-    use oriel_core::settings::Settings;
+    use oriel_core::settings::{Page, Settings};
     use oriel_draw::Size;
-
-    const AREA: Rect = Rect::new(0.0, 0.0, 504.0, HEIGHT);
 
     struct Desk {
         bench: Bench,
         state: State,
         panel: Panel,
+        area: Rect,
     }
 
     impl Desk {
         fn new() -> Self {
+            Self::with(Settings::default())
+        }
+
+        fn with(settings: Settings) -> Self {
             let screen = Screen {
                 size: Size { w: 800.0, h: 600.0 },
                 scale: 1.0,
                 notch: None,
             };
-            let state = State::new(Settings::default(), screen);
+            let state = State::new(settings, screen);
             let panel = Panel::new(&state);
+            let page = View::Page(Page::Translate);
+            let height = super::super::height(page, &state, &panel.local);
             Self {
-                bench: Bench::new(504, 260),
+                bench: Bench::new(504, 300),
+                area: Rect::new(0.0, 0.0, super::super::width(&state), height),
                 state,
                 panel,
             }
-        }
-
-        fn page(state: &State, panel: &mut Panel, ui: &mut Ui) {
-            draw(ui, AREA, state, panel);
-            ui.overlays(Rect::new(0.0, 0.0, 504.0, 260.0));
         }
 
         /// What was asked for since the last time.
@@ -598,14 +699,14 @@ mod tests {
         }
 
         fn send(&mut self, event: Event) -> Vec<Action> {
-            let (state, panel) = (&self.state, &mut self.panel);
-            self.bench.send(event, |ui| Self::page(state, panel, ui));
+            let (state, panel, area) = (&self.state, &mut self.panel, self.area);
+            self.bench.send(event, |ui| page(ui, area, state, panel));
             self.asked()
         }
 
         fn click(&mut self, x: f32, y: f32) -> Vec<Action> {
-            let (state, panel) = (&self.state, &mut self.panel);
-            self.bench.click(x, y, |ui| Self::page(state, panel, ui));
+            let (state, panel, area) = (&self.state, &mut self.panel, self.area);
+            self.bench.click(x, y, |ui| page(ui, area, state, panel));
             self.asked()
         }
 
@@ -617,6 +718,11 @@ mod tests {
             translation.asked = Some(question.clone());
             translation.hear(question, Ok(Translated { text, from, to }));
         }
+    }
+
+    fn page(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+        draw(ui, area, state, panel);
+        ui.overlays(Rect::new(0.0, 0.0, 504.0, 300.0));
     }
 
     fn ask(text: &str, to: &str, second: &str) -> Action {
@@ -651,6 +757,26 @@ mod tests {
         assert_eq!(desk.click(252.0, middle), [ask("Good day", "de", "en")]);
         desk.answer("en", "de", "Guten Tag");
         assert_eq!(desk.click(252.0, middle), [ask("Guten Tag", "en", "es")]);
+    }
+
+    #[test]
+    fn on_a_narrow_page_one_text_is_below_the_other() {
+        for height in [80.0, 100.0] {
+            let mut settings = Settings::default();
+            (settings.panel.width, settings.panel.height) = (280.0, height);
+            let mut desk = Desk::with(settings);
+            let (area, middle) = (desk.area, desk.area.center());
+            desk.send(Event::Typed("Guten Tag".into()));
+            desk.answer("de", "en", "Good day");
+            // Their buttons are beside the languages.
+            let button = area.right() - 6.0 - ROW / 2.0;
+            let row = ABOVE + ROW / 2.0;
+            let copied = desk.click(button, middle.y + GAP / 2.0 + row);
+            assert_eq!(copied, [Action::Copy("Good day".into())]);
+            let swapped = desk.click(middle.x, middle.y);
+            assert_eq!(swapped, [ask("Good day", "de", "en")]);
+            assert_eq!(desk.click(button, row), [Action::Translate(None)]);
+        }
     }
 
     #[test]
