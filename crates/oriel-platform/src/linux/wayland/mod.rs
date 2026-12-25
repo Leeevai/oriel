@@ -303,7 +303,7 @@ impl Desktop for Wayland {
     }
 
     /// Only the desktop itself can do that here.
-    fn shortcuts(&mut self, _wanted: &[(Request, Chord)]) -> Option<Vec<String>> {
+    fn shortcuts(&mut self, _wanted: &[(Request, Chord)]) -> Option<Vec<Chord>> {
         None
     }
 

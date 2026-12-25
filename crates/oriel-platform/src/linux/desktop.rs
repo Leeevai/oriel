@@ -41,7 +41,7 @@ pub(crate) trait Desktop {
     fn drag(&mut self, paths: &[String]);
     /// Registers shortcuts, if the window system itself can do that, and says
     /// which are taken.
-    fn shortcuts(&mut self, wanted: &[(Request, Chord)]) -> Option<Vec<String>>;
+    fn shortcuts(&mut self, wanted: &[(Request, Chord)]) -> Option<Vec<Chord>>;
     /// Something that lets another program put its window in front.
     fn token(&mut self) -> Option<String>;
 }

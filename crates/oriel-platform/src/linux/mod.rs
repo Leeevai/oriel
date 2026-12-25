@@ -361,22 +361,30 @@ impl Host for LinuxHost {
         self.bus.send(Order::Tray(on));
     }
 
-    fn shortcuts(&mut self, wanted: &[(Request, String)]) {
-        let mut chords = Vec::new();
-        for (request, keys) in wanted.iter().filter(|(_, keys)| !keys.trim().is_empty()) {
+    fn shortcuts(&mut self, wanted: &[(Request, String)]) -> Vec<String> {
+        let wanted = wanted.iter().filter(|(_, keys)| !keys.trim().is_empty());
+        let (mut chords, mut names, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+        for (request, keys) in wanted {
             match Chord::parse(keys) {
-                Some(chord) => chords.push((request.clone(), chord)),
-                None => eprintln!("oriel: {keys} is not a shortcut"),
-            }
-        }
-        match self.desktop.shortcuts(&chords) {
-            Some(failed) => {
-                for failure in failed {
-                    eprintln!("oriel: cannot register the shortcut {failure}");
+                Some(chord) => {
+                    chords.push((request.clone(), chord));
+                    names.push(keys);
                 }
+                None => failed.push(keys.clone()),
             }
-            None => self.bus.send(Order::Shortcuts(chords)),
         }
+        if let Some(taken) = self.desktop.shortcuts(&chords) {
+            let all = chords.iter().zip(names);
+            let lost = all.filter(|((_, chord), _)| taken.contains(chord));
+            failed.extend(lost.map(|(_, keys)| keys.clone()));
+        } else {
+            // The desktop asks the person, and the answer comes some time later.
+            self.bus.send(Order::Shortcuts(chords));
+        }
+        for keys in &failed {
+            eprintln!("oriel: cannot register the shortcut {keys}");
+        }
+        failed
     }
 
     fn open_at_login(&mut self, on: bool) -> Result<(), String> {

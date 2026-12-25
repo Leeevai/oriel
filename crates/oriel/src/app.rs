@@ -701,7 +701,7 @@ impl App {
                 keys.previous.clone(),
             ),
         ];
-        host.shortcuts(&wanted);
+        self.state.taken_keys = host.shortcuts(&wanted);
     }
 
     /// Takes in what the computer does by itself.
@@ -1506,9 +1506,13 @@ mod tests {
             self.asked.push(format!("tray {on}"));
         }
 
-        fn shortcuts(&mut self, wanted: &[(Request, String)]) {
-            let set = wanted.iter().filter(|(_, keys)| !keys.is_empty()).count();
-            self.asked.push(format!("{set} shortcuts"));
+        fn shortcuts(&mut self, wanted: &[(Request, String)]) -> Vec<String> {
+            let keys = wanted.iter().map(|(_, keys)| keys.clone());
+            let set: Vec<String> = keys.filter(|keys| !keys.is_empty()).collect();
+            self.asked.push(format!("{} shortcuts", set.len()));
+            // Another program has these.
+            let taken = |keys: &String| keys == "Cmd+Shift+H";
+            set.into_iter().filter(taken).collect()
         }
 
         fn open_at_login(&mut self, on: bool) -> Result<(), String> {
@@ -2205,6 +2209,7 @@ mod tests {
         let keys = serde_json::json!("Cmd+Shift+H");
         app.perform(&mut host, Action::Set("shortcuts.hide", keys));
         assert_eq!(host.asked.last().map(String::as_str), Some("3 shortcuts"));
+        assert_eq!(app.state.taken_keys, ["Cmd+Shift+H"]);
         fs::remove_dir_all(&folder).ok();
     }
 

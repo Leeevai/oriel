@@ -43,7 +43,7 @@ impl Shortcuts {
         })
     }
 
-    /// Registers these in place of the earlier ones. Says which could not be.
+    /// Registers these in place of the earlier ones. Returns the keys that could not be.
     pub fn set(&mut self, wanted: &[(Request, String)]) -> Vec<String> {
         self.manager.unregister_all(&self.registered).ok();
         self.registered.clear();
@@ -65,7 +65,10 @@ impl Shortcuts {
                     map.insert(hotkey.id(), request.clone());
                     self.registered.push(hotkey);
                 }
-                Err(error) => failed.push(format!("{keys}: {error}")),
+                Err(error) => {
+                    eprintln!("oriel: cannot register the shortcut {keys}: {error}");
+                    failed.push(keys.clone());
+                }
             }
         }
         if let Ok(mut known) = self.requests.lock() {

@@ -457,20 +457,16 @@ impl Host for MacHost {
         }
     }
 
-    fn shortcuts(&mut self, wanted: &[(Request, String)]) {
+    fn shortcuts(&mut self, wanted: &[(Request, String)]) -> Vec<String> {
         if self.shortcuts.is_none() {
             match keys::Shortcuts::new(self.proxy.clone()) {
                 Ok(shortcuts) => self.shortcuts = Some(shortcuts),
-                Err(error) => {
-                    eprintln!("oriel: shortcuts are not available: {error}");
-                    return;
-                }
+                Err(error) => eprintln!("oriel: shortcuts are not available: {error}"),
             }
         }
-        if let Some(shortcuts) = &mut self.shortcuts {
-            for failure in shortcuts.set(wanted) {
-                eprintln!("oriel: cannot register the shortcut {failure}");
-            }
+        match &mut self.shortcuts {
+            Some(shortcuts) => shortcuts.set(wanted),
+            None => wanted.iter().map(|(_, keys)| keys.clone()).collect(),
         }
     }
 

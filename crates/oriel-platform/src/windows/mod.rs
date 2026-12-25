@@ -572,8 +572,8 @@ impl Host for WinHost {
         }
     }
 
-    fn shortcuts(&mut self, wanted: &[(Request, String)]) {
-        self.shortcuts.set(wanted);
+    fn shortcuts(&mut self, wanted: &[(Request, String)]) -> Vec<String> {
+        self.shortcuts.set(wanted)
     }
 
     fn open_at_login(&mut self, on: bool) -> Result<(), String> {

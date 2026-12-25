@@ -655,7 +655,8 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("settings-keys", 360.0, SETTINGS)
         .with(|state| {
             state.settings.shortcuts.hide = "Ctrl+Alt+Up".into();
-            state.settings.shortcuts.next = "F9".into();
+            state.settings.shortcuts.launcher = "F9".into();
+            state.taken_keys = vec!["F9".into()];
         })
         .then(|shell, state, now| {
             section(shell, state, "shortcuts", now);

@@ -396,7 +396,8 @@ fn control(
         Kind::Shortcut => {
             let place = line.cut_right(CONTROL);
             let keys = value.as_str().unwrap_or_default();
-            ui.shortcut(id, place.centered(place.w, 25.0), keys)
+            let taken = state.taken_keys.iter().any(|taken| taken == keys);
+            ui.shortcut(id, place.centered(place.w, 25.0), keys, taken)
                 .map(Value::String)
         }
         Kind::Color => color(ui, id, line.cut_right(112.0), value),

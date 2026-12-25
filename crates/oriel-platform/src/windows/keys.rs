@@ -26,10 +26,11 @@ impl Shortcuts {
         }
     }
 
-    /// Registers these in place of the earlier ones. The window is told when one is
-    /// pressed.
-    pub fn set(&mut self, wanted: &[(Request, String)]) {
+    /// Registers these in place of the earlier ones, and returns the keys that could not
+    /// be. The window is told when one is pressed.
+    pub fn set(&mut self, wanted: &[(Request, String)]) -> Vec<String> {
         self.clear();
+        let mut failed = Vec::new();
         for (request, keys) in wanted {
             if keys.trim().is_empty() {
                 continue;
@@ -38,9 +39,11 @@ impl Shortcuts {
                 Ok(()) => self.requests.push(request.clone()),
                 Err(error) => {
                     eprintln!("oriel: cannot register the shortcut {keys}: {error}");
+                    failed.push(keys.clone());
                 }
             }
         }
+        failed
     }
 
     fn register(&self, keys: &str) -> Result<(), String> {

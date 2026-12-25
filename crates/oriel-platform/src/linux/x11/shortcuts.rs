@@ -23,7 +23,7 @@ pub(crate) struct Shortcuts {
 impl Shortcuts {
     /// Takes other shortcuts instead of the ones before. The answer is those that
     /// belong to somebody else already.
-    pub fn set(&mut self, link: &Link, keys: &Keys, wanted: &[(Request, Chord)]) -> Vec<String> {
+    pub fn set(&mut self, link: &Link, keys: &Keys, wanted: &[(Request, Chord)]) -> Vec<Chord> {
         self.wanted = wanted.to_vec();
         self.renew(link, keys)
     }
@@ -33,12 +33,15 @@ impl Shortcuts {
     }
 
     /// Finds the keys again, which may be at other places on another keyboard.
-    pub fn renew(&mut self, link: &Link, keys: &Keys) -> Vec<String> {
-        for (code, held, _) in self.taken.drain(..) {
+    pub fn renew(&mut self, link: &Link, keys: &Keys) -> Vec<Chord> {
+        let lets_go = |code: u8, held: u16| {
             for lock in LOCKS {
                 let held = ModMask::from(held | lock);
                 link.conn.ungrab_key(code, link.root, held).ok();
             }
+        };
+        for (code, held, _) in self.taken.drain(..) {
+            lets_go(code, held);
         }
         let mut failed = Vec::new();
         for (request, chord) in &self.wanted {
@@ -56,7 +59,13 @@ impl Shortcuts {
             };
             match code {
                 Some(code) if grabs(code) => self.taken.push((code, held, request.clone())),
-                _ => failed.push(chord.to_string()),
+                _ => {
+                    // Others may have it only together with one of the locks.
+                    if let Some(code) = code {
+                        lets_go(code, held);
+                    }
+                    failed.push(chord.clone());
+                }
             }
         }
         failed

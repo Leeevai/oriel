@@ -2,7 +2,7 @@
 
 use crate::{Event, Id, Key, Modifiers, Pointer, Ui};
 use oriel_core::keys::Chord;
-use oriel_draw::{Align, Rect, Shape};
+use oriel_draw::{Align, Icon, Rect, Shape};
 use std::hash::Hash;
 
 /// Height of a key.
@@ -18,9 +18,16 @@ pub(crate) struct Recording {
 }
 
 impl Ui<'_> {
-    /// Shows keys. After a click it takes the next ones that are pressed, and
-    /// returns them as the settings keep them, or an empty text for none.
-    pub fn shortcut(&mut self, id: impl Hash, area: Rect, keys: &str) -> Option<String> {
+    /// Shows keys, with a mark if they are `taken` by something else. After a click it
+    /// takes the next ones that are pressed, and returns them as the settings keep them,
+    /// or an empty text for none.
+    pub fn shortcut(
+        &mut self,
+        id: impl Hash,
+        area: Rect,
+        keys: &str,
+        taken: bool,
+    ) -> Option<String> {
         let id = Id::new(id);
         let mut response = self.interact(id, area);
         let recording = self.memory.recording.filter(|recording| recording.id == id);
@@ -47,7 +54,13 @@ impl Ui<'_> {
             .rounded(area, radius, fill.mix(look.fill_strong, lit * 0.6));
         self.focus_ring(&response, area, radius);
         if let Some(chord) = chord {
-            self.caps(area.inset_xy((area.h - CAP) / 2.0, 0.0), &chord);
+            let mut rest = self.caps(area.inset_xy((area.h - CAP) / 2.0, 0.0), &chord);
+            if taken {
+                let mark = rest.cut_right(18.0).centered(14.0, 14.0);
+                self.canvas
+                    .icon(mark, Icon::Warning, look.icons, look.warning);
+                self.tip(&response, area, "Something else has these keys already");
+            }
             return pressed;
         }
         let text = match recording {
@@ -64,8 +77,9 @@ impl Ui<'_> {
         pressed
     }
 
-    /// Draws the keys of a chord at the right end of `area`.
-    pub fn caps(&mut self, mut area: Rect, chord: &Chord) {
+    /// Draws the keys of a chord at the right end of `area`, and returns what is left
+    /// of it.
+    pub fn caps(&mut self, mut area: Rect, chord: &Chord) -> Rect {
         let look = self.look;
         let style = look.text(11.5).weight(550).align(Align::Center);
         for cap in chord.caps().into_iter().rev() {
@@ -76,6 +90,7 @@ impl Ui<'_> {
             self.text(place, cap, &style);
             area.cut_right(GAP);
         }
+        area
     }
 
     /// Takes what is pressed while keys are recorded.
@@ -153,14 +168,14 @@ mod tests {
 
     fn press(bench: &mut Bench, key: Key, held: Modifiers) -> Option<String> {
         bench.send(Event::Key { key, held }, |ui| {
-            ui.shortcut("keys", AREA, "F5")
+            ui.shortcut("keys", AREA, "F5", false)
         })
     }
 
     /// A widget that was clicked.
     fn recording() -> Bench {
         let mut bench = Bench::new(200, 25);
-        let start = bench.click(80.0, 12.0, |ui| ui.shortcut("keys", AREA, "F5"));
+        let start = bench.click(80.0, 12.0, |ui| ui.shortcut("keys", AREA, "F5", false));
         assert_eq!(start, None);
         assert!(bench.memory.recording.is_some());
         bench
@@ -189,6 +204,20 @@ mod tests {
     }
 
     #[test]
+    fn keys_that_something_else_has_are_marked() {
+        let mut bench = Bench::new(200, 25);
+        let mut lit = |taken| {
+            bench.target.clear(bench.target.bounds());
+            bench.paint(|ui| ui.shortcut("keys", AREA, "F5", taken));
+            // Left of the only key there is.
+            let row = &bench.target.row(14)[100..130];
+            row.iter().filter(|pixel| **pixel >> 24 > 100).count()
+        };
+        assert_eq!(lit(false), 0);
+        assert!(lit(true) > 4);
+    }
+
+    #[test]
     fn a_key_that_types_needs_another_one_with_it() {
         let mut bench = recording();
         assert_eq!(press(&mut bench, Key::Character('k'), NONE), None);
@@ -207,7 +236,7 @@ mod tests {
         assert_eq!(bench.memory.recording, None);
 
         let mut bench = recording();
-        let page = |ui: &mut Ui| ui.shortcut("keys", AREA, "F5");
+        let page = |ui: &mut Ui| ui.shortcut("keys", AREA, "F5", false);
         assert_eq!(bench.click(180.0, 12.0, page), None);
         assert_eq!(bench.memory.recording, None);
     }
@@ -215,7 +244,7 @@ mod tests {
     #[test]
     fn enter_can_be_recorded_after_starting_with_it() {
         let mut bench = Bench::new(200, 25);
-        let page = |ui: &mut Ui| ui.shortcut("keys", AREA, "F5");
+        let page = |ui: &mut Ui| ui.shortcut("keys", AREA, "F5", false);
         let tab = Event::Key {
             key: Key::Tab,
             held: NONE,

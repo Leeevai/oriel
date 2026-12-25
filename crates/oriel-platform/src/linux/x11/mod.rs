@@ -338,7 +338,7 @@ impl Desktop for X11 {
         self.drag = Drag::start(&self.link, &self.panel, device, paths, scale);
     }
 
-    fn shortcuts(&mut self, wanted: &[(Request, Chord)]) -> Option<Vec<String>> {
+    fn shortcuts(&mut self, wanted: &[(Request, Chord)]) -> Option<Vec<Chord>> {
         // In a Wayland session, keys only come here while an X11 window has them.
         if self.link.guest {
             return None;
@@ -352,7 +352,10 @@ impl Desktop for X11 {
         let keys = self.typing.keys.as_ref();
         Some(match keys {
             Some(keys) => self.shortcuts.set(&self.link, keys, wanted),
-            None => vec!["because libxkbcommon-x11 is missing".into()],
+            None => {
+                eprintln!("oriel: shortcuts need libxkbcommon-x11");
+                wanted.iter().map(|(_, chord)| chord.clone()).collect()
+            }
         })
     }
 

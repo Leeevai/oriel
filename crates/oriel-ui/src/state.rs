@@ -46,6 +46,8 @@ pub struct State {
     pub pictures: HashMap<String, Picture>,
     /// The names of all screens.
     pub screens: Vec<String>,
+    /// Shortcuts that do nothing, because something else has their keys.
+    pub taken_keys: Vec<String>,
     pub timers: Timers,
     pub counters: Counters,
     /// The applications that are installed, sorted by their names.
@@ -88,6 +90,7 @@ impl State {
             stats: None,
             measured: f64::NEG_INFINITY,
             screens: Vec::new(),
+            taken_keys: Vec::new(),
             timers: Timers::default(),
             counters: Counters::default(),
             apps: Arc::default(),
