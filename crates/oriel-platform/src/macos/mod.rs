@@ -187,7 +187,7 @@ impl MacHost {
             camera: None,
             tray: None,
             shortcuts: None,
-            _power: power::Observers::start(),
+            _power: power::Observers::start(mtm),
             _signals: signals::Signals::start(),
             hidden: false,
             full: false,

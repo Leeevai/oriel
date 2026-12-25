@@ -4,19 +4,21 @@ use super::{screens, with};
 use crate::{Message, SystemEvent};
 use block2::RcBlock;
 use objc2::{
+    MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
-    runtime::{AnyObject, ProtocolObject},
+    runtime::{AnyObject, NSObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSApplication, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
     NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidWakeNotification,
     NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceWillSleepNotification,
 };
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource, kCFRunLoopCommonModes};
 use objc2_foundation::{
-    NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSNotificationName,
-    NSObjectProtocol, NSString, NSTimer,
+    NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSNotification,
+    NSNotificationCenter, NSNotificationName, NSObjectNSKeyValueObserverRegistration,
+    NSObjectProtocol, NSString, NSTimer, ns_string,
 };
 use objc2_io_kit::IOPSCreateLimitedPowerNotification;
 use std::{
@@ -28,6 +30,50 @@ use std::{
 /// that leaves full screen still has all of the screen for a moment.
 const LATER: [f64; 2] = [0.8, 2.5];
 
+define_class!(
+    /// Hears when the active application hides the menu bar and the Dock, or shows them
+    /// again. Some fill the screen by themselves then, which nothing else tells.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "OrielBars"]
+    struct Bars;
+
+    impl Bars {
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn changed(
+            &self,
+            _path: *mut AnyObject,
+            _object: *mut AnyObject,
+            _change: *mut AnyObject,
+            _context: *mut c_void,
+        ) {
+            follow_full_screen();
+        }
+    }
+);
+
+impl Bars {
+    fn start(mtm: MainThreadMarker) -> Retained<Self> {
+        let this: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), init] };
+        let app = NSApplication::sharedApplication(mtm);
+        let options = NSKeyValueObservingOptions::empty();
+        unsafe {
+            app.addObserver_forKeyPath_options_context(&this, Self::path(), options, null_mut());
+        }
+        this
+    }
+
+    /// Where the application has what the active one does with them.
+    fn path() -> &'static NSString {
+        ns_string!("currentSystemPresentationOptions")
+    }
+
+    fn stop(&self) {
+        let app = NSApplication::sharedApplication(self.mtm());
+        unsafe { app.removeObserver_forKeyPath(self, Self::path()) };
+    }
+}
+
 /// What a notification center gave for a block, to take it back with.
 type Token = Retained<ProtocolObject<dyn NSObjectProtocol>>;
 
@@ -35,12 +81,14 @@ type Token = Retained<ProtocolObject<dyn NSObjectProtocol>>;
 pub(crate) struct Observers {
     tokens: Vec<(Retained<NSNotificationCenter>, Token)>,
     charger: Option<CFRetained<CFRunLoopSource>>,
+    bars: Retained<Bars>,
 }
 
 impl Observers {
-    pub fn start() -> Self {
+    pub fn start(mtm: MainThreadMarker) -> Self {
         let mut observers = Self {
             tokens: Vec::new(),
+            bars: Bars::start(mtm),
             charger: unsafe {
                 IOPSCreateLimitedPowerNotification(Some(charger_changed), null_mut())
             },
@@ -110,6 +158,7 @@ impl Drop for Observers {
         if let Some(charger) = &self.charger {
             charger.invalidate();
         }
+        self.bars.stop();
     }
 }
 

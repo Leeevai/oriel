@@ -26,7 +26,7 @@ use oriel_ui::{Keyboard, Pointer};
 use std::cell::{Cell, RefCell};
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
-const LEVEL: isize = 26;
+pub(super) const LEVEL: isize = 26;
 /// The side of a file's icon while it is dragged, in logical units.
 const DRAG_ICON: f64 = 64.0;
 

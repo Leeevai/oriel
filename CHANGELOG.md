@@ -17,7 +17,7 @@ Versioning](https://semver.org/).
 
 - On MacBooks with a notch, the panel stays away while an app is in full screen, as the
   setting says. Before, it came back after a moment. On every Mac, it now also hides when
-  two apps share the screen.
+  two apps share the screen, and for players such as VLC that fill it in their own way.
 - On MacBooks, the stats page only says how long the battery lasts once macOS knows. Before,
   it was 1092 hours for some minutes after the charger came or went.
 - A battery that is plugged in and stops at 80% to last for more years is not called full or

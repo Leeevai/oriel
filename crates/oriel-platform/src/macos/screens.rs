@@ -1,8 +1,12 @@
 //! The screens, as the system describes them.
 
+use super::window::LEVEL;
 use crate::Display;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSRunningApplication, NSScreen};
+use objc2_app_kit::{
+    NSApplication, NSApplicationPresentationOptions as Hides, NSRunningApplication, NSScreen,
+    NSWorkspace,
+};
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType, CGRect};
 use objc2_core_graphics::{
     CGRectMakeWithDictionaryRepresentation, CGWindowLevelForKey, CGWindowLevelKey,
@@ -85,40 +89,80 @@ impl Seen {
             bounds,
         })
     }
+}
 
-    /// Whether it is there because an application has the whole of this screen.
+/// A screen that an application may have for itself.
+struct Stage {
+    screen: CGRect,
+    /// How much of its top is beside the camera.
+    camera: f64,
+    /// The active application, if it hides the menu bar and the Dock.
+    alone: Option<i32>,
+}
+
+impl Stage {
+    /// Whether a window is there because an application has the whole screen.
     /// `application` says which one a process is.
-    fn tells_of_full_screen(
-        &self,
-        screen: CGRect,
-        application: impl Fn(i32) -> Option<String>,
-    ) -> bool {
-        let close = |a: f64, b: f64| (a - b).abs() < 1.0;
-        let all = close(self.bounds.origin.x, screen.origin.x)
-            && close(self.bounds.origin.y, screen.origin.y)
-            && close(self.bounds.size.width, screen.size.width)
-            && close(self.bounds.size.height, screen.size.height);
+    fn is_taken(&self, window: &Seen, application: impl Fn(i32) -> Option<String>) -> bool {
+        let covers = |all_but: f64| {
+            let close = |a: f64, b: f64| (a - b).abs() < 1.0;
+            let (it, all) = (window.bounds, self.screen);
+            close(it.origin.x, all.origin.x)
+                && close(it.origin.y, all.origin.y + all_but)
+                && close(it.size.width, all.size.width)
+                && close(it.size.height, all.size.height - all_but)
+        };
         // Under a notch, a window in full screen is hardly larger than any other, and two
         // of them can share a screen. But there is always something black behind them,
         // right above the wallpaper.
         let wallpaper = CGWindowLevelForKey(CGWindowLevelKey::DesktopWindowLevelKey);
-        let of_the_system =
-            || application(self.process).is_some_and(|app| BACKDROPS.contains(&app.as_str()));
-        let backdrop = self.layer == i64::from(wallpaper) + 1;
-        // Some applications do without it, and put a window over everything.
-        let mine = self.process == std::process::id() as i32;
-        let window = self.layer == 0 && !mine && self.alpha >= 0.5;
-        all && (window || backdrop && of_the_system())
+        if window.layer == i64::from(wallpaper) + 1 {
+            let owner = covers(0.0).then(|| application(window.process)).flatten();
+            return owner.is_some_and(|app| BACKDROPS.contains(&app.as_str()));
+        }
+        // Some applications do without it, and put a window over everything. Many of them
+        // hide the menu bar and the Dock for that. Then it can also be above other windows,
+        // or leave out what is beside the camera.
+        let mine = window.process == std::process::id() as i32;
+        let alone = self.alone == Some(window.process);
+        let below_the_panel = (0..=LEVEL as i64).contains(&window.layer);
+        !mine
+            && window.alpha >= 0.5
+            && if alone {
+                below_the_panel && (covers(0.0) || covers(self.camera))
+            } else {
+                window.layer == 0 && covers(0.0)
+            }
     }
+}
+
+/// The active application, if it hides the menu bar and the Dock.
+fn alone(mtm: MainThreadMarker) -> Option<i32> {
+    let hidden = NSApplication::sharedApplication(mtm).currentSystemPresentationOptions();
+    let menu_bar = hidden.intersects(Hides::HideMenuBar | Hides::AutoHideMenuBar);
+    let dock = hidden.intersects(Hides::HideDock | Hides::AutoHideDock);
+    if !(menu_bar && dock) {
+        return None;
+    }
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    Some(front.processIdentifier())
 }
 
 /// Whether an application has the whole of a screen.
 pub(crate) fn fullscreen_on(mtm: MainThreadMarker, index: usize) -> bool {
-    let (Some(main), Some(mut screen)) = (frame(mtm, 0), frame(mtm, index)) else {
+    let screens = NSScreen::screens(mtm);
+    if index >= screens.len() {
         return false;
-    };
+    }
+    let (main, on) = (screens.objectAtIndex(0), screens.objectAtIndex(index));
     // Core Graphics counts from the top of the main screen, AppKit from its bottom.
-    screen.origin.y = main.size.height - screen.origin.y - screen.size.height;
+    let mut screen = on.frame();
+    screen.origin.y = main.frame().size.height - screen.origin.y - screen.size.height;
+    let stage = Stage {
+        screen,
+        camera: on.safeAreaInsets().top,
+        alone: alone(mtm),
+    };
     let on_screen = CGWindowListOption::OptionOnScreenOnly;
     let Some(windows) = CGWindowListCopyWindowInfo(on_screen, kCGNullWindowID) else {
         return false;
@@ -127,7 +171,7 @@ pub(crate) fn fullscreen_on(mtm: MainThreadMarker, index: usize) -> bool {
     let windows: &CFArray<CFDictionary<CFType, CFType>> = unsafe { windows.cast_unchecked() };
     (0..windows.len())
         .filter_map(|at| Seen::read(&*windows.get(at)?))
-        .any(|window| window.tells_of_full_screen(screen, application))
+        .any(|window| stage.is_taken(&window, application))
 }
 
 #[cfg(test)]
@@ -139,46 +183,80 @@ mod tests {
         CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))
     }
 
+    /// The screen of a laptop with a notch.
+    fn stage(alone: Option<i32>) -> Stage {
+        Stage {
+            screen: area(0.0, 0.0, 1512.0, 982.0),
+            camera: 32.0,
+            alone,
+        }
+    }
+
     #[test]
     fn full_screen_is_not_the_same_as_large() {
-        let screen = area(0.0, 0.0, 1512.0, 982.0);
-        let tells = |owner: &str, layer, bounds| {
+        let stage = stage(None);
+        let screen = stage.screen;
+        let taken = |owner: &str, layer, bounds| {
             let window = Seen {
                 layer,
                 process: 1,
                 alpha: 1.0,
                 bounds,
             };
-            window.tells_of_full_screen(screen, |_| Some(owner.into()))
+            stage.is_taken(&window, |_| Some(owner.into()))
         };
         let ([dock, manager], other) = (BACKDROPS, "com.example.app");
         let above_wallpaper = -2_147_483_622;
-        assert!(tells(dock, above_wallpaper, screen));
-        assert!(tells(manager, above_wallpaper, screen));
-        assert!(tells(other, 0, screen));
+        assert!(taken(dock, above_wallpaper, screen));
+        assert!(taken(manager, above_wallpaper, screen));
+        assert!(taken(other, 0, screen));
         // Under a notch, both of these are only windows.
-        assert!(!tells(other, 0, area(0.0, 32.0, 1512.0, 950.0)));
-        assert!(!tells(other, 0, area(0.0, 38.0, 1512.0, 944.0)));
+        assert!(!taken(other, 0, area(0.0, 32.0, 1512.0, 950.0)));
+        assert!(!taken(other, 0, area(0.0, 38.0, 1512.0, 944.0)));
         // The wallpaper is always there, and some programs have their own.
-        assert!(!tells(manager, above_wallpaper - 2, screen));
-        assert!(!tells(other, above_wallpaper, screen));
+        assert!(!taken(manager, above_wallpaper - 2, screen));
+        assert!(!taken(other, above_wallpaper, screen));
         let beside = area(1512.0, 0.0, 1512.0, 982.0);
-        assert!(!tells(dock, above_wallpaper, beside), "another screen");
+        assert!(!taken(dock, above_wallpaper, beside), "another screen");
+    }
+
+    #[test]
+    fn some_fill_the_screen_by_themselves() {
+        let stage = stage(Some(7));
+        let below_the_camera = area(0.0, 32.0, 1512.0, 950.0);
+        let taken = |process, layer, bounds| {
+            let window = Seen {
+                layer,
+                process,
+                alpha: 1.0,
+                bounds,
+            };
+            stage.is_taken(&window, |_| None)
+        };
+        assert!(taken(7, 0, below_the_camera));
+        assert!(taken(7, 3, below_the_camera), "above other windows");
+        assert!(taken(7, 25, stage.screen));
+        assert!(!taken(7, 0, area(0.0, 38.0, 1512.0, 944.0)));
+        // What others draw over the screen says nothing.
+        assert!(!taken(1, 3, stage.screen));
+        assert!(!taken(1, 0, below_the_camera));
     }
 
     #[test]
     fn what_cannot_be_seen_covers_nothing() {
-        let screen = area(0.0, 0.0, 1512.0, 982.0);
         let mut window = Seen {
             layer: 0,
             process: 1,
             alpha: 0.1,
-            bounds: screen,
+            bounds: stage(None).screen,
         };
-        assert!(!window.tells_of_full_screen(screen, |_| None));
-        window.alpha = 1.0;
-        assert!(window.tells_of_full_screen(screen, |_| None));
+        for alone in [None, Some(1)] {
+            window.alpha = 0.1;
+            assert!(!stage(alone).is_taken(&window, |_| None));
+            window.alpha = 1.0;
+            assert!(stage(alone).is_taken(&window, |_| None));
+        }
         window.process = std::process::id() as i32;
-        assert!(!window.tells_of_full_screen(screen, |_| None), "its own");
+        assert!(!stage(None).is_taken(&window, |_| None), "its own");
     }
 }
