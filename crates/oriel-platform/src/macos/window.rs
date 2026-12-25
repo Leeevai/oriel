@@ -1,13 +1,17 @@
 //! The one window: a panel above the menu bar, on every space.
 
-use super::{events, with};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
+use super::{Runtime, events, with};
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
+};
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSEvent, NSPanel, NSTrackingArea, NSTrackingAreaOptions, NSView,
     NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
-use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
-use objc2_quartz_core::CALayer;
+use objc2_foundation::{
+    NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize,
+};
+use objc2_quartz_core::{CADisplayLink, CALayer};
 use oriel_draw::{Pixmap, Point, Rect};
 use std::cell::RefCell;
 
@@ -82,6 +86,16 @@ impl Window {
         };
         self.layer.setContentsScale(f64::from(scale));
         unsafe { self.layer.setContents(Some(image.as_ref())) };
+    }
+
+    /// A link to the display the window is on, which calls back for every frame.
+    pub fn display_link(&self) -> Option<Retained<CADisplayLink>> {
+        let link = unsafe {
+            self.view
+                .displayLinkWithTarget_selector(&self.view, sel!(tick:))
+        };
+        unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
+        Some(link)
     }
 }
 
@@ -189,6 +203,12 @@ define_class!(
             if let Some(event) = events::key(event) {
                 self.send(event);
             }
+        }
+
+        /// The display is about to show another frame.
+        #[unsafe(method(tick:))]
+        fn tick(&self, _link: &CADisplayLink) {
+            with(Runtime::wake);
         }
     }
 );

@@ -13,6 +13,7 @@ use objc2::{
 };
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
 use objc2_foundation::{NSObjectProtocol, NSTimer};
+use objc2_quartz_core::CADisplayLink;
 use oriel_draw::{Pixmap, PxRect, Rect};
 use std::{cell::RefCell, ptr::NonNull, time::Instant};
 
@@ -130,6 +131,7 @@ struct MacHost {
     /// Where the window is: the display, and the area on it.
     placed: Option<(usize, Rect)>,
     timer: Option<Retained<NSTimer>>,
+    link: Option<Retained<CADisplayLink>>,
 }
 
 impl MacHost {
@@ -141,12 +143,23 @@ impl MacHost {
             window: window::Window::new(mtm),
             placed: None,
             timer: None,
+            link: None,
         }
     }
 
     fn stop_timer(&mut self) {
         if let Some(timer) = self.timer.take() {
             timer.invalidate();
+        }
+    }
+
+    /// Runs frames along with the display, or stops doing so.
+    fn animate(&mut self, on: bool) {
+        if self.link.is_none() && on {
+            self.link = self.window.display_link();
+        }
+        if let Some(link) = &self.link {
+            link.setPaused(!on);
         }
     }
 }
@@ -182,9 +195,16 @@ impl Host for MacHost {
     fn wake_at(&mut self, time: Option<f64>) {
         self.stop_timer();
         let Some(time) = time else {
+            self.animate(false);
             return;
         };
         let wait = time - self.now();
+        // Anything within a frame goes with the display.
+        if wait < 0.016 {
+            self.animate(true);
+            return;
+        }
+        self.animate(false);
         let block = RcBlock::new(|_timer: NonNull<NSTimer>| with(Runtime::wake));
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_repeats_block(wait.max(0.0), false, &block)
