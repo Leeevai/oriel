@@ -1,0 +1,433 @@
+//! What someone may mean who types a few letters into the launcher.
+
+use crate::{
+    calc, fuzzy,
+    kind::{self, Kind},
+    settings::{self, Engine, Page},
+    timers, units,
+};
+use serde::{Deserialize, Serialize};
+use std::{cmp::Reverse, collections::HashMap};
+
+/// An installed application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct App {
+    pub name: String,
+    /// What the system opens it by, such as its path.
+    pub path: String,
+}
+
+/// Something to choose.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Hit {
+    /// An application: its place in the list, and the letters that were meant.
+    App { index: usize, letters: Vec<usize> },
+    /// A page of Oriel.
+    Page(Page),
+    /// The result of a calculation, as it is shown and as it is copied.
+    Result { shown: String, plain: String },
+    /// An amount in another unit.
+    Converted { shown: String, plain: String },
+    /// A countdown to start, with its length in milliseconds.
+    Countdown { name: String, length: u64 },
+    /// A bookmark.
+    Bookmark { name: String, link: String },
+    /// A link that was typed.
+    Link(String),
+    /// A search on a website: its name, what is looked for, and the link.
+    Search {
+        site: String,
+        words: String,
+        link: String,
+    },
+}
+
+/// The most things that are offered for one text.
+const MOST: usize = 12;
+
+/// Everything there is to choose from.
+pub struct Choice<'a> {
+    pub apps: &'a [App],
+    pub uses: &'a Uses,
+    pub settings: &'a settings::Launcher,
+    pub pages: &'a [Page],
+    /// The time in milliseconds since 1970.
+    pub now: u64,
+}
+
+impl Choice<'_> {
+    /// What fits, the best one first.
+    pub fn find(&self, text: &str) -> Vec<Hit> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let mut hits = Vec::new();
+        if self.settings.calculate {
+            hits.extend(result(text));
+            hits.extend(converted(text));
+        }
+        // A keyword before some words searches on the website of a bookmark.
+        let marks: Vec<Bookmark> = self.bookmarks().collect();
+        if let Some((keyword, words)) = text.split_once(char::is_whitespace) {
+            let mark = marks.iter().find(|mark| mark.is_called(keyword));
+            hits.extend(mark.and_then(|mark| mark.search(words.trim())));
+        }
+        let link = is_link(text).then(|| Hit::Link(with_scheme(text)));
+        hits.extend(link);
+        hits.extend(self.names(text, &marks));
+        if let Some((name, length)) = timers::read_exact(text) {
+            hits.push(Hit::Countdown { name, length });
+        }
+        hits.truncate(MOST - 1);
+        hits.extend(search(self.settings.engine, text));
+        hits
+    }
+
+    /// Applications, bookmarks and pages with a name like `text`.
+    fn names(&self, text: &str, marks: &[Bookmark]) -> Vec<Hit> {
+        let mut found: Vec<(i32, Hit)> = Vec::new();
+        for (index, app) in self.apps.iter().enumerate() {
+            if let Some(fit) = fuzzy::find(text, &app.name) {
+                let uses = self.uses.score(&app.path, self.now);
+                // What is used all the time wins against a name that fits a bit better.
+                let bonus = (uses.min(20.0) * 2.0) as i32;
+                let letters = fit.at;
+                found.push((fit.score + bonus, Hit::App { index, letters }));
+            }
+        }
+        for mark in marks {
+            if let Some(fit) = fuzzy::find(text, mark.name) {
+                found.push((fit.score, mark.open()));
+            }
+        }
+        for page in self.pages {
+            if let Some(fit) = fuzzy::find(text, page.label()) {
+                // An application with such a name is meant more often.
+                found.push((fit.score - 12, Hit::Page(*page)));
+            }
+        }
+        found.sort_by_key(|(score, _)| Reverse(*score));
+        // Letters that are all over a name mean nothing if another one fits well.
+        let best = found.first().map_or(0, |(score, _)| *score);
+        found.retain(|(score, _)| *score * 3 >= best);
+        found.into_iter().map(|(_, hit)| hit).collect()
+    }
+
+    /// The applications to show before anything is typed: those that were pinned,
+    /// then those that are used most.
+    pub fn often(&self, most: usize) -> Vec<usize> {
+        let place = |name: &String| {
+            let mut apps = self.apps.iter();
+            apps.position(|app| app.name.eq_ignore_ascii_case(name))
+        };
+        let mut chosen: Vec<usize> = self.settings.pinned.iter().filter_map(place).collect();
+        let mut used: Vec<(f32, usize)> = (0..self.apps.len())
+            .filter(|index| !chosen.contains(index))
+            .map(|index| (self.uses.score(&self.apps[index].path, self.now), index))
+            .filter(|(score, _)| *score > 0.1)
+            .collect();
+        used.sort_by(|a, b| b.0.total_cmp(&a.0));
+        chosen.extend(used.into_iter().map(|(_, index)| index));
+        chosen.truncate(most);
+        chosen
+    }
+
+    fn bookmarks(&self) -> impl Iterator<Item = Bookmark<'_>> {
+        self.settings
+            .bookmarks
+            .iter()
+            .filter_map(|text| Bookmark::read(text))
+    }
+}
+
+/// A bookmark, as people write it: a name and a link, such as `Mail mail.example.org`.
+/// In a link with `%s`, that stands for words to look for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bookmark<'a> {
+    pub name: &'a str,
+    pub link: &'a str,
+}
+
+impl<'a> Bookmark<'a> {
+    pub fn read(text: &'a str) -> Option<Self> {
+        let text = text.trim();
+        let (name, link) = match text.rsplit_once(char::is_whitespace) {
+            Some((name, link)) => (name.trim(), link),
+            None => (kind::link_parts(text).0, text),
+        };
+        let real = is_link(link) || link.contains("://");
+        (real && !name.is_empty()).then_some(Self { name, link })
+    }
+
+    fn is_called(&self, name: &str) -> bool {
+        self.name.to_lowercase() == name.to_lowercase()
+    }
+
+    fn open(&self) -> Hit {
+        // Without words, a search leads to the website itself.
+        let link = match self.link.contains("%s") {
+            true => {
+                let scheme = self.link.find("://").map_or(0, |at| at + 3);
+                let end = self.link[scheme..].find('/');
+                &self.link[..end.map_or(self.link.len(), |at| scheme + at)]
+            }
+            false => self.link,
+        };
+        Hit::Bookmark {
+            name: self.name.into(),
+            link: with_scheme(link),
+        }
+    }
+
+    fn search(&self, words: &str) -> Option<Hit> {
+        let fits = self.link.contains("%s") && !words.is_empty();
+        fits.then(|| Hit::Search {
+            site: self.name.into(),
+            words: words.into(),
+            link: with_scheme(self.link).replace("%s", &encoded(words)),
+        })
+    }
+}
+
+fn result(text: &str) -> Option<Hit> {
+    let value = calc::evaluate(text)?;
+    Some(Hit::Result {
+        shown: calc::show(value, true),
+        plain: calc::show(value, false),
+    })
+}
+
+fn converted(text: &str) -> Option<Hit> {
+    let converted = units::convert(text)?;
+    let unit = converted.unit;
+    let gap = if unit == "°" { "" } else { " " };
+    Some(Hit::Converted {
+        shown: format!("{}{gap}{unit}", units::show(converted.value)),
+        plain: calc::show(converted.value, false),
+    })
+}
+
+fn search(engine: Engine, words: &str) -> Option<Hit> {
+    let link = match engine {
+        Engine::Google => "https://www.google.com/search?q=",
+        Engine::DuckDuckGo => "https://duckduckgo.com/?q=",
+        Engine::Bing => "https://www.bing.com/search?q=",
+        Engine::Brave => "https://search.brave.com/search?q=",
+        Engine::Ecosia => "https://www.ecosia.org/search?q=",
+        Engine::Startpage => "https://www.startpage.com/do/search?q=",
+        Engine::Qwant => "https://www.qwant.com/?q=",
+        Engine::Kagi => "https://kagi.com/search?q=",
+        Engine::Perplexity => "https://www.perplexity.ai/search?q=",
+        Engine::Wikipedia => "https://en.wikipedia.org/w/index.php?search=",
+        Engine::None => return None,
+    };
+    Some(Hit::Search {
+        site: engine.label().into(),
+        words: words.into(),
+        link: format!("{link}{}", encoded(words)),
+    })
+}
+
+fn is_link(text: &str) -> bool {
+    Kind::of_text(text) == Kind::Link
+}
+
+/// A link that a browser takes. People also write links like `www.example.org`.
+pub fn with_scheme(link: &str) -> String {
+    if link.contains("://") {
+        link.into()
+    } else {
+        format!("https://{link}")
+    }
+}
+
+/// Writes text the way it has to be in a link.
+fn encoded(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            result.push(char::from(byte));
+        } else {
+            result += &format!("%{byte:02X}");
+        }
+    }
+    result
+}
+
+/// How much is left of a use after some time, in days until it is half.
+const HALF: f64 = 14.0;
+/// What was used less than this is forgotten.
+const FORGOTTEN: f32 = 0.02;
+
+/// What was opened with the launcher. What is used often and what was used
+/// lately count more.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Uses(HashMap<String, (f32, u64)>);
+
+impl Uses {
+    /// Remembers that something was opened now.
+    pub fn count(&mut self, path: &str, now: u64) {
+        let score = self.score(path, now) + 1.0;
+        self.0.insert(path.into(), (score, now));
+        let scores: Vec<String> = self.0.keys().cloned().collect();
+        for path in scores {
+            if self.score(&path, now) < FORGOTTEN {
+                self.0.remove(&path);
+            }
+        }
+    }
+
+    /// How much something is used.
+    pub fn score(&self, path: &str, now: u64) -> f32 {
+        let Some((score, at)) = self.0.get(path) else {
+            return 0.0;
+        };
+        let days = now.saturating_sub(*at) as f64 / 86_400_000.0;
+        score * 0.5_f64.powf(days / HALF) as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: u64 = 86_400_000;
+
+    fn apps(names: &[&str]) -> Vec<App> {
+        let app = |name: &&str| App {
+            name: name.to_string(),
+            path: format!("/Applications/{name}.app"),
+        };
+        names.iter().map(app).collect()
+    }
+
+    /// What is found, in words.
+    fn found(text: &str, change: impl FnOnce(&mut settings::Launcher, &mut Uses)) -> Vec<String> {
+        let apps = apps(&["Calendar", "Calculator", "Safari", "Music", "Terminal"]);
+        let mut settings = settings::Launcher::default();
+        let mut uses = Uses::default();
+        change(&mut settings, &mut uses);
+        let choice = Choice {
+            apps: &apps,
+            uses: &uses,
+            settings: &settings,
+            pages: &[Page::Home, Page::Timers],
+            now: 100 * DAY,
+        };
+        let words = |hit: Hit| match hit {
+            Hit::App { index, .. } => apps[index].name.clone(),
+            Hit::Page(page) => format!("page {}", page.label()),
+            Hit::Result { plain, .. } => format!("= {plain}"),
+            Hit::Converted { shown, .. } => format!("= {shown}"),
+            Hit::Countdown { name, length } => format!("{length} ms {name}"),
+            Hit::Bookmark { link, .. } | Hit::Link(link) => link,
+            Hit::Search { site, link, .. } => format!("{site}: {link}"),
+        };
+        choice.find(text).into_iter().map(words).collect()
+    }
+
+    fn plain(text: &str) -> Vec<String> {
+        found(text, |settings, _| settings.engine = Engine::None)
+    }
+
+    #[test]
+    fn applications_are_found_by_their_letters() {
+        assert_eq!(plain("saf"), ["Safari"]);
+        assert_eq!(plain("term"), ["Terminal"]);
+        assert_eq!(plain("time"), ["page Timers"]);
+        assert!(plain("  ").is_empty());
+        assert!(plain("xyzzy").is_empty());
+    }
+
+    #[test]
+    fn what_is_used_often_comes_first() {
+        assert_eq!(plain("cal")[..2], ["Calendar", "Calculator"]);
+        let found = found("cal", |settings, uses| {
+            settings.engine = Engine::None;
+            for day in 95..100 {
+                uses.count("/Applications/Calculator.app", day * DAY);
+            }
+        });
+        assert_eq!(found, ["Calculator", "Calendar"]);
+    }
+
+    #[test]
+    fn results_come_before_everything_else() {
+        assert_eq!(plain("1,200 * 3"), ["= 3600"]);
+        assert_eq!(plain("10 km in mi"), ["= 6.21 mi"]);
+        assert_eq!(plain("4 min tea"), ["240000 ms tea"]);
+        assert!(plain("iphone 17").is_empty(), "that is no countdown");
+        let off = found("2 + 2", |settings, _| {
+            settings.engine = Engine::None;
+            settings.calculate = false;
+        });
+        assert!(off.is_empty());
+    }
+
+    #[test]
+    fn everything_else_can_be_searched() {
+        let link = "Google: https://www.google.com/search?q=caf%C3%A9%20%26%20bar";
+        assert_eq!(found("café & bar", |_, _| ()), [link]);
+        let last = found("saf", |_, _| ()).pop().unwrap();
+        assert!(last.starts_with("Google"));
+        assert_eq!(plain("example.org/a"), ["https://example.org/a"]);
+    }
+
+    #[test]
+    fn bookmarks_can_be_opened_or_searched() {
+        let marks = |settings: &mut settings::Launcher, _: &mut Uses| {
+            settings.engine = Engine::None;
+            settings.bookmarks = vec![
+                "My mail mail.example.org".into(),
+                "wiki https://wiki.example.org/find?q=%s".into(),
+                "https://docs.example.org/start".into(),
+                "not a link".into(),
+            ];
+        };
+        assert_eq!(found("my m", marks)[0], "https://mail.example.org");
+        assert_eq!(found("docs", marks), ["https://docs.example.org/start"]);
+        assert_eq!(found("wiki", marks), ["https://wiki.example.org"]);
+        let search = "wiki: https://wiki.example.org/find?q=two%20words";
+        assert_eq!(found("Wiki two words", marks)[0], search);
+    }
+
+    #[test]
+    fn pinned_applications_come_before_used_ones() {
+        let apps = apps(&["Calendar", "Mail", "Music", "Safari"]);
+        let settings = settings::Launcher {
+            pinned: vec!["safari".into(), "Gone".into()],
+            ..Default::default()
+        };
+        let mut uses = Uses::default();
+        uses.count("/Applications/Mail.app", 50 * DAY);
+        for _ in 0..3 {
+            uses.count("/Applications/Music.app", 50 * DAY);
+        }
+        let mut choice = Choice {
+            apps: &apps,
+            uses: &uses,
+            settings: &settings,
+            pages: &[],
+            now: 50 * DAY,
+        };
+        assert_eq!(choice.often(8), [3, 2, 1]);
+        assert_eq!(choice.often(2), [3, 2]);
+        // After a long time, only the pinned one is left.
+        choice.now = 300 * DAY;
+        assert_eq!(choice.often(8), [3]);
+    }
+
+    #[test]
+    fn old_uses_are_forgotten() {
+        let mut uses = Uses::default();
+        uses.count("old", 0);
+        uses.count("new", 14 * DAY);
+        assert!((uses.score("old", 14 * DAY) - 0.5).abs() < 1e-3);
+        uses.count("new", 200 * DAY);
+        assert_eq!(uses.0.len(), 1);
+        let text = serde_json::to_string(&uses).unwrap();
+        assert_eq!(serde_json::from_str::<Uses>(&text).unwrap(), uses);
+    }
+}

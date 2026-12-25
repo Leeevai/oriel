@@ -10,6 +10,7 @@ pub mod format;
 pub mod fuzzy;
 pub mod keys;
 pub mod kind;
+pub mod launcher;
 pub mod media;
 pub mod paths;
 pub mod settings;
