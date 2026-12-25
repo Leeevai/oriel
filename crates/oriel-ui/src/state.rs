@@ -9,6 +9,7 @@ use oriel_core::{
     settings::{Clock, Settings},
     shelf::Shelf,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
+    timers::Timers,
 };
 use oriel_draw::{Color, Picture};
 use std::{collections::HashMap, sync::Arc};
@@ -40,6 +41,7 @@ pub struct State {
     pub pictures: HashMap<String, Picture>,
     /// The names of all screens.
     pub screens: Vec<String>,
+    pub timers: Timers,
 }
 
 impl State {
@@ -61,6 +63,7 @@ impl State {
             stats: None,
             measured: f64::NEG_INFINITY,
             screens: Vec::new(),
+            timers: Timers::default(),
         }
     }
 

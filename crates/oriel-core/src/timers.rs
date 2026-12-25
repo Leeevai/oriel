@@ -211,6 +211,10 @@ pub enum Command {
     ResetRounds,
 }
 
+/// How late a phase can end so that the next one still starts by itself. After
+/// that, nobody was there.
+const LATE: u64 = 5 * 60_000;
+
 /// All timers.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -317,11 +321,11 @@ impl Timers {
             }
         }
         let rounds = &mut self.rounds;
-        if rounds.watch.is_running() && rounds.left(now, plan) == 0 {
+        let end = rounds.watch.reaches(plan.length(rounds.phase));
+        if let Some(end) = end.filter(|end| *end <= now) {
             let phase = rounds.phase;
             rounds.go_on(plan);
-            if plan.goes_on {
-                // Even if the computer slept for hours, only one phase is over.
+            if plan.goes_on && now - end < LATE {
                 rounds.watch.start(now);
             }
             over.push(Over::Phase {
@@ -529,20 +533,25 @@ mod tests {
     }
 
     #[test]
-    fn sleeping_through_a_phase_ends_only_that_one() {
+    fn the_next_phase_waits_if_nobody_was_there() {
         let mut timers = Timers::default();
         timers.obey(Command::ToggleRounds, 0, &PLAN);
-        let hours = 5 * 60 * MINUTE;
-        assert_eq!(timers.tick(hours, &PLAN).len(), 1);
-        assert_eq!(timers.rounds.left(hours, &PLAN), PLAN.pause);
-        // With a pause in between, the next one waits.
+        assert_eq!(timers.tick(5 * 60 * MINUTE, &PLAN).len(), 1);
+        assert_eq!(timers.rounds.phase, Phase::Pause);
+        assert!(!timers.rounds.watch.is_running());
+    }
+
+    #[test]
+    fn the_next_phase_can_wait_for_a_click() {
+        let mut timers = Timers::default();
+        timers.obey(Command::ToggleRounds, 0, &PLAN);
         let plan = Plan {
             goes_on: false,
             ..PLAN
         };
-        assert_eq!(timers.tick(2 * hours, &plan).len(), 1);
+        assert_eq!(timers.tick(25 * MINUTE, &plan).len(), 1);
         assert!(!timers.rounds.watch.is_running());
-        assert_eq!(timers.rounds.phase, Phase::Work);
+        assert_eq!(timers.rounds.left(26 * MINUTE, &plan), PLAN.pause);
     }
 
     #[test]

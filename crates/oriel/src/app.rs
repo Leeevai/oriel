@@ -6,6 +6,7 @@ use oriel_core::{
     media::{MediaCommand, NowPlaying},
     settings::{Keep, Metric, Page, Settings},
     stats::{BatteryInfo, BatteryState},
+    timers::Plan,
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
@@ -50,6 +51,7 @@ pub struct App {
     display: usize,
     folders: Folders,
     settings_file: Kept,
+    timers_file: Kept,
     /// Whether to say on the error output what happens.
     pub trace: bool,
     playing: NowPlaying,
@@ -93,8 +95,9 @@ impl App {
             state,
             pixels: Pixmap::new(0, 0),
             display: 0,
-            folders,
             settings_file,
+            timers_file: Kept::new(folders.data.join("timers.json")),
+            folders,
             trace: false,
             playing: NowPlaying::default(),
             decoded: None,
@@ -147,7 +150,6 @@ impl App {
 
     fn follow(&mut self, host: &mut dyn Host, paint: bool) {
         let now = host.now();
-        self.keep_time(host);
         for action in self.shell.take_actions() {
             self.perform(host, action);
         }
@@ -290,6 +292,11 @@ impl App {
                 self.shelf_changed();
             }
             Action::Share(paths) => host.share(&paths),
+            Action::Timer(command) => {
+                let plan = Plan::new(&self.state.settings.timers);
+                self.state.timers.obey(command, self.state.unix, &plan);
+                self.timers_file.changed(host.now() + SAVE_DELAY);
+            }
             Action::Drag(paths) => host.drag(&paths),
             Action::Tap => {
                 if self.state.settings.general.haptics {
@@ -523,15 +530,26 @@ impl App {
             .retain(|path, _| items.iter().any(|item| item.path == *path));
     }
 
+    /// Ends the timers that are over.
+    fn end_timers(&mut self, host: &dyn Host) {
+        let plan = Plan::new(&self.state.settings.timers);
+        let over = self.state.timers.tick(self.state.unix, &plan);
+        if !over.is_empty() {
+            self.timers_file.changed(host.now() + SAVE_DELAY);
+        }
+    }
+
     /// When something has to happen next.
     fn next_wake(&self, now: f64) -> Option<f64> {
+        let at = |unix: u64| now + unix.saturating_sub(self.state.unix) as f64 / 1000.0;
+        let plan = Plan::new(&self.state.settings.timers);
         let wakes = [
             self.shell.next_wake(),
             self.settings_file.due(),
+            self.timers_file.due(),
             self.clips_save_at,
-            self.playing
-                .due()
-                .map(|due| now + (due.saturating_sub(self.state.unix)) as f64 / 1000.0),
+            self.playing.due().map(at),
+            self.state.timers.next_end(&plan).map(at),
         ];
         wakes.into_iter().flatten().min_by(f64::total_cmp)
     }
@@ -539,6 +557,9 @@ impl App {
     fn save_if_due(&mut self, now: f64) {
         self.settings_file
             .save(now, || self.state.settings.to_json());
+        self.timers_file.save(now, || {
+            serde_json::to_string(&self.state.timers).unwrap_or_default()
+        });
         if self.clips_save_at.is_some_and(|at| at <= now) {
             self.clips_save_at = None;
             if let Err(error) = self.store.save(&self.state.clips) {
@@ -608,6 +629,7 @@ impl App {
 
 impl Handler for App {
     fn start(&mut self, host: &mut dyn Host) {
+        self.keep_time(host);
         self.choose_display(host.displays());
         if self.trace {
             let displays = host.displays();
@@ -622,6 +644,10 @@ impl Handler for App {
         let limit = self.state.settings.clipboard.limit as usize;
         self.state.clips.set_max_entries(limit);
         self.store.tidy(&self.state.clips);
+        let timers = self.timers_file.read();
+        self.state.timers = timers
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
         host.show_tray(self.state.settings.general.tray_icon);
         self.register_shortcuts(host);
         // The list of login items is the system's, and may have been changed there.
@@ -636,11 +662,13 @@ impl Handler for App {
     }
 
     fn event(&mut self, host: &mut dyn Host, event: Event) {
+        self.keep_time(host);
         self.shell.handle(&self.state, Some(event), host.now());
         self.flush(host);
     }
 
     fn message(&mut self, host: &mut dyn Host, message: Message) {
+        self.keep_time(host);
         match message {
             Message::Media { state, artwork } => self.hear(host, state, artwork),
             Message::Cover(cover) => {
@@ -685,8 +713,10 @@ impl Handler for App {
     }
 
     fn wake(&mut self, host: &mut dyn Host) {
+        self.keep_time(host);
         let now = host.now();
         self.save_if_due(now);
+        self.end_timers(host);
         if self.playing.settle(self.state.unix) {
             self.show_playing(host);
             self.shell.handle(&self.state, None, now);
@@ -695,6 +725,7 @@ impl Handler for App {
     }
 
     fn displays_changed(&mut self, host: &mut dyn Host) {
+        self.keep_time(host);
         self.choose_display(host.displays());
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -905,6 +936,30 @@ mod tests {
         host.in_step = false;
         app.message(&mut host, Message::Battery(None));
         assert_eq!(host.frames, before + 2, "nothing else would paint it");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn timers_end_and_survive_a_restart() {
+        let (mut app, mut host, folder) = start("timers");
+        for (name, length) in [("Long", 60_000), ("Short", 1)] {
+            let name = name.into();
+            let command = oriel_core::timers::Command::Add { name, length };
+            app.perform(&mut host, Action::Timer(command));
+        }
+        assert!(app.next_wake(0.0).is_some_and(|at| at < 0.1));
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        app.wake(&mut host);
+        let over = |app: &App| {
+            let countdowns = app.state.timers.countdowns.iter();
+            countdowns.map(|c| c.over).collect::<Vec<_>>()
+        };
+        assert_eq!(over(&app), [true, false]);
+        assert!(app.next_wake(0.0).is_some_and(|at| at <= SAVE_DELAY));
+        app.stop(&mut host);
+        let mut again = App::new(Folders::under(&folder));
+        again.start(&mut host);
+        assert_eq!(over(&again), [true, false]);
         fs::remove_dir_all(folder).ok();
     }
 

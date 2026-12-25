@@ -1,6 +1,6 @@
 //! What the interface asks for.
 
-use oriel_core::media::MediaCommand;
+use oriel_core::{media::MediaCommand, timers};
 
 /// Something to do that the interface cannot do itself.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,4 +43,6 @@ pub enum Action {
     Drag(Vec<String>),
     /// Share files the way the system does, such as by AirDrop.
     Share(Vec<String>),
+    /// Start, pause or change a timer.
+    Timer(timers::Command),
 }
