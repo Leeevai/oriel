@@ -253,7 +253,7 @@ fn color(y: u8, u: u8, v: u8) -> [u8; 4] {
 /// how much each counts.
 struct Taps {
     first: usize,
-    weights: Vec<u32>,
+    weights: Vec<u16>,
 }
 
 /// Shows `length` pixels from `start` on as `target` ones. The source has `source`.
@@ -269,18 +269,89 @@ fn taps(start: f32, length: f32, source: usize, target: usize) -> Vec<Taps> {
             .collect();
         let all: f32 = shares.iter().sum();
         let one = (1 << FRACTION) as f32;
-        let mut weights: Vec<u32> = shares
+        let mut weights: Vec<u16> = shares
             .iter()
-            .map(|share| (share / all * one).round() as u32)
+            .map(|share| (share / all * one).round() as u16)
             .collect();
         // Together, they have to be one. Otherwise, bright areas would change.
-        let sum: u32 = weights.iter().sum();
+        let sum: u16 = weights.iter().sum();
         if let Some(most) = weights.iter_mut().max() {
             *most = *most + (1 << FRACTION) - sum;
         }
         Taps { first, weights }
     };
     (0..target).map(place).collect()
+}
+
+/// The same with as many weights for every pixel, which is quicker to go through.
+struct Columns {
+    firsts: Vec<usize>,
+    weights: Vec<u16>,
+    /// How many weights each of them has.
+    each: usize,
+}
+
+impl Columns {
+    /// Together, `taps` need the pixels of the source from `first` up to `last`.
+    fn new(taps: &[Taps], first: usize, last: usize) -> Self {
+        let each = taps.iter().map(|taps| taps.weights.len()).max();
+        let each = each.unwrap_or(1);
+        let mut columns = Self {
+            firsts: Vec::with_capacity(taps.len()),
+            weights: vec![0; taps.len() * each],
+            each,
+        };
+        for (taps, weights) in taps.iter().zip(columns.weights.chunks_exact_mut(each)) {
+            // At the right end, they begin further left so that all of them fit in.
+            let start = taps.first.min(last - each);
+            let place = taps.first - start;
+            weights[place..][..taps.weights.len()].copy_from_slice(&taps.weights);
+            columns.firsts.push(start - first);
+        }
+        columns
+    }
+
+    /// Makes a row as wide as the lens. The result has 8 bits behind the point.
+    fn squeeze(&self, source: &[[u8; 4]], out: &mut [[u16; 4]]) {
+        match self.each {
+            1 => self.squeeze_by::<1>(source, out),
+            2 => self.squeeze_by::<2>(source, out),
+            3 => self.squeeze_by::<3>(source, out),
+            4 => self.squeeze_by::<4>(source, out),
+            5 => self.squeeze_by::<5>(source, out),
+            6 => self.squeeze_by::<6>(source, out),
+            7 => self.squeeze_by::<7>(source, out),
+            8 => self.squeeze_by::<8>(source, out),
+            each => {
+                let weights = self.weights.chunks_exact(each);
+                for ((out, &first), weights) in out.iter_mut().zip(&self.firsts).zip(weights) {
+                    *out = mix(&source[first..][..each], weights);
+                }
+            }
+        }
+    }
+
+    /// The same for a number of weights that is known beforehand.
+    fn squeeze_by<const EACH: usize>(&self, source: &[[u8; 4]], out: &mut [[u16; 4]]) {
+        let (weights, _) = self.weights.as_chunks::<EACH>();
+        for ((out, &first), weights) in out.iter_mut().zip(&self.firsts).zip(weights) {
+            if let Some(pixels) = source[first..].first_chunk::<EACH>() {
+                *out = mix(pixels, weights);
+            }
+        }
+    }
+}
+
+/// Some pixels in one, with 8 bits behind the point.
+#[inline(always)]
+fn mix(pixels: &[[u8; 4]], weights: &[u16]) -> [u16; 4] {
+    let mut sum = [0_u32; 4];
+    for (pixel, weight) in pixels.iter().zip(weights) {
+        for (sum, value) in sum.iter_mut().zip(pixel) {
+            *sum += u32::from(*value) * u32::from(*weight);
+        }
+    }
+    sum.map(|sum| (sum >> (FRACTION - 8)) as u16)
 }
 
 /// The part of a picture that fills the lens: left, top, width and height.
@@ -310,6 +381,7 @@ pub(crate) fn develop(raw: &Raw, lens: &Lens) -> Option<Pixmap> {
     if lens.flipped {
         columns.reverse();
     }
+    let columns = Columns::new(&columns, first, last);
     let mut source = vec![[0; 4]; last - first];
     // The rows that were made narrower already, which the next ones need too.
     let deepest = rows.iter().map(|taps| taps.weights.len()).max()?;
@@ -323,12 +395,12 @@ pub(crate) fn develop(raw: &Raw, lens: &Lens) -> Option<Pixmap> {
             let slot = y % deepest;
             if held[slot] != y {
                 raw.row(y, first, &mut source);
-                squeeze(&source, first, &columns, &mut narrow[slot]);
+                columns.squeeze(&source, &mut narrow[slot]);
                 held[slot] = y;
             }
             for (sum, pixel) in sums.iter_mut().zip(&narrow[slot]) {
                 for (sum, value) in sum.iter_mut().zip(pixel) {
-                    *sum += u32::from(*value) * weight;
+                    *sum += u32::from(*value) * u32::from(*weight);
                 }
             }
         }
@@ -338,19 +410,6 @@ pub(crate) fn develop(raw: &Raw, lens: &Lens) -> Option<Pixmap> {
         }));
     }
     Some(Pixmap::from_pixels(width, height, pixels))
-}
-
-/// Makes a row as wide as the lens. The result has 8 bits behind the point.
-fn squeeze(source: &[[u8; 4]], first: usize, columns: &[Taps], out: &mut [[u16; 4]]) {
-    for (out, taps) in out.iter_mut().zip(columns) {
-        let mut sum = [0_u32; 4];
-        for (pixel, weight) in source[taps.first - first..].iter().zip(&taps.weights) {
-            for (sum, value) in sum.iter_mut().zip(pixel) {
-                *sum += u32::from(*value) * weight;
-            }
-        }
-        *out = sum.map(|sum| (sum >> (FRACTION - 8)) as u16);
-    }
 }
 
 #[cfg(test)]
@@ -439,7 +498,8 @@ mod tests {
     #[test]
     fn one_colour_stays_that_colour_in_every_size() {
         let bytes = [200, 100, 50, 0].repeat(37 * 23);
-        for (width, height) in [(1, 1), (10, 7), (37, 23), (90, 41)] {
+        // From many pixels for one to several of one.
+        for (width, height) in [(1, 1), (2, 1), (4, 3), (10, 7), (37, 23), (90, 41)] {
             let map = develop(&raw(37, 23, &bytes), &lens(width, height)).unwrap();
             assert_eq!((map.width(), map.height()), (width, height));
             assert!(map.pixels().iter().all(|pixel| *pixel == 0xFF32_64C8));
