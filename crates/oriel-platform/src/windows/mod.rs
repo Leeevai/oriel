@@ -8,6 +8,7 @@ mod drop;
 mod events;
 mod files;
 mod frames;
+mod keys;
 mod login;
 mod media;
 mod pictures;
@@ -105,6 +106,7 @@ pub(crate) struct WinHost {
     share: share::Share,
     media: Option<media::Media>,
     tray: Option<tray::Tray>,
+    shortcuts: keys::Shortcuts,
     /// Whether clicks elsewhere are reported, as long as the panel is open.
     watching: bool,
     /// When the icon in the taskbar was used last, or a click next to the panel
@@ -142,6 +144,7 @@ impl WinHost {
             share: share::Share::new(handle),
             media: None,
             tray: None,
+            shortcuts: keys::Shortcuts::new(handle),
             watching: false,
             toggled: f64::MIN,
             proxy,
@@ -302,6 +305,13 @@ impl Runtime {
         if now - self.host.toggled > CLICK {
             self.host.toggled = now;
             self.message(Message::Asked(Request::Toggle));
+        }
+    }
+
+    /// A shortcut was pressed, in whatever application.
+    fn asked(&mut self, number: usize) {
+        if let Some(request) = self.host.shortcuts.request(number) {
+            self.message(Message::Asked(request));
         }
     }
 
@@ -538,7 +548,9 @@ impl Host for WinHost {
         }
     }
 
-    fn shortcuts(&mut self, _wanted: &[(Request, String)]) {}
+    fn shortcuts(&mut self, wanted: &[(Request, String)]) {
+        self.shortcuts.set(wanted);
+    }
 
     fn open_at_login(&mut self, on: bool) -> Result<(), String> {
         login::set(login::NAME, on)
