@@ -68,8 +68,9 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         ui.exactly(|ui| ui.canvas.rounded(light, 9.0, color));
         for (index, hit) in hits.iter().enumerate() {
             let row = Rect::new(full.x, full.y + index as f32 * ROW, full.w, ROW);
-            if ui.sees(row) {
-                draw_hit(ui, row, hit, index == chosen, state, panel);
+            if ui.sees(row) && draw_hit(ui, row, hit, index == chosen, state, panel) {
+                // The other keys are for the one that Tab went to.
+                panel.local.launcher_at = Some(index);
             }
         }
     });
@@ -179,6 +180,7 @@ fn press_keys(ui: &mut Ui, area: Rect, hits: &[Hit], state: &State, panel: &mut 
     };
     ui.event = None;
     panel.local.launcher_at = Some(next);
+    ui.go_along(hit_id(&words(&hits[next], state)));
     let top = next as f32 * ROW;
     ui.scroll_to("hits", area, top, top + ROW);
     ui.redraw(area);
@@ -220,6 +222,10 @@ fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
     panel.local.launcher_text.clear();
     panel.local.launcher_at = None;
     ui.redraw_everything();
+}
+
+fn hit_id((_, title, note, verb): &(Icon, String, String, &str)) -> Id {
+    Id::new(("hit", verb, title, note))
 }
 
 /// How something that was found is shown: its icon, what it is called, what it
@@ -272,10 +278,19 @@ fn words(hit: &Hit, state: &State) -> (Icon, String, String, &'static str) {
     }
 }
 
-fn draw_hit(ui: &mut Ui, row: Rect, hit: &Hit, chosen: bool, state: &State, panel: &mut Panel) {
+/// Draws something that was found. Returns whether the keyboard acts on it.
+fn draw_hit(
+    ui: &mut Ui,
+    row: Rect,
+    hit: &Hit,
+    chosen: bool,
+    state: &State,
+    panel: &mut Panel,
+) -> bool {
     let look = ui.look;
-    let (icon, title, note, verb) = words(hit, state);
-    let id = Id::new(("hit", verb, &title, &note));
+    let shown = words(hit, state);
+    let id = hit_id(&shown);
+    let (icon, title, note, verb) = shown;
     let response = ui.tile(id, row, 9.0);
     if response.clicked {
         open(ui, hit, state, panel);
@@ -320,6 +335,7 @@ fn draw_hit(ui: &mut Ui, row: Rect, hit: &Hit, chosen: bool, state: &State, pane
     ui.text(inside.cut_left(width + 1.0), &title, &style);
     inside.cut_left(8.0);
     ui.text(inside, &note, &look.dim(11.5));
+    response.focused
 }
 
 /// Draws the icon of an application, and asks for it if it is not known yet.
@@ -432,6 +448,11 @@ impl Grid {
             .map_or(0.0, |last| self.place(last).bottom())
     }
 
+    fn id(&self, index: usize, state: &State) -> Id {
+        let app = &state.apps[self.cells[index]];
+        Id::new(("app", index < self.often, &app.path))
+    }
+
     /// The icon that an arrow key leads to. Nothing means back to the field.
     fn next(&self, from: Option<usize>, key: Key) -> Option<usize> {
         let count = self.cells.len();
@@ -476,6 +497,10 @@ impl Grid {
             (Key::Left | Key::Right | Key::Up | Key::Down, at) => {
                 let next = self.next(at, key);
                 panel.local.launcher_at = next;
+                match next {
+                    Some(next) => ui.go_along(self.id(next, state)),
+                    None => ui.go_back(FIELD, &panel.local.launcher_text),
+                }
                 let place = next.map_or(Rect::default(), |next| self.place(next));
                 // The words above the first row come along.
                 let top = if place.y <= CAPTION { 0.0 } else { place.y };
@@ -503,8 +528,10 @@ impl Grid {
             self.draw_light(ui, full, panel.local.launcher_at);
             for (index, app) in self.cells.iter().enumerate() {
                 let place = self.place(index).shifted(full.x, full.y);
-                if ui.sees(place) {
-                    self.draw_app(ui, place, index, &state.apps[*app], state, panel);
+                let app = &state.apps[*app];
+                if ui.sees(place) && self.draw_app(ui, place, index, app, state, panel) {
+                    // The other keys are for the one that Tab went to.
+                    panel.local.launcher_at = Some(index);
                 }
             }
         });
@@ -526,6 +553,7 @@ impl Grid {
         ui.exactly(|ui| ui.canvas.rounded(light.inset(1.0), 13.0, color));
     }
 
+    /// Draws an icon. Returns whether the keyboard acts on it.
     fn draw_app(
         &self,
         ui: &mut Ui,
@@ -534,9 +562,9 @@ impl Grid {
         app: &App,
         state: &State,
         panel: &mut Panel,
-    ) {
+    ) -> bool {
         let look = ui.look;
-        let id = Id::new(("app", index < self.often, &app.path));
+        let id = self.id(index, state);
         let body = place.inset(1.0);
         let response = ui.tile(id, body, 13.0);
         if response.clicked {
@@ -557,6 +585,7 @@ impl Grid {
         } else {
             ui.tip(&response, place, &app.name);
         }
+        response.focused
     }
 }
 
@@ -603,6 +632,7 @@ mod tests {
         fn send(&mut self, event: Event) {
             let (state, panel) = (&self.state, &mut self.panel);
             self.bench.send(event, |ui| draw(ui, AREA, state, panel));
+            self.bench.settle(|ui| draw(ui, AREA, state, panel));
         }
 
         fn press(&mut self, key: Key) {
@@ -654,6 +684,28 @@ mod tests {
         desk.press(Key::Tab);
         desk.send(Event::Typed("7".into()));
         assert_eq!(desk.panel.local.launcher_text, "app 17");
+        desk.press(Key::Enter);
+        assert_eq!(desk.launched(), ["/17.app"]);
+    }
+
+    #[test]
+    fn enter_opens_what_tab_went_to() {
+        let mut desk = Desk::new(20);
+        desk.send(Event::Typed("app 1".into()));
+        for key in [Key::Tab, Key::Tab, Key::Enter] {
+            desk.press(key);
+        }
+        assert_eq!(desk.launched(), ["/11.app"]);
+        // The first thing is the field, and the icons are behind it.
+        for key in [Key::Tab, Key::Tab, Key::Tab, Key::Right] {
+            desk.press(key);
+        }
+        assert!(desk.bench.memory.tabbed().is_some(), "the ring goes along");
+        desk.press(Key::Enter);
+        assert_eq!(desk.launched(), ["/12.app"]);
+        // From the first row, the way up leads back to the field.
+        desk.press(Key::Up);
+        desk.send(Event::Typed("17".into()));
         desk.press(Key::Enter);
         assert_eq!(desk.launched(), ["/17.app"]);
     }

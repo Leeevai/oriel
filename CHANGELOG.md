@@ -52,6 +52,8 @@ Versioning](https://semver.org/).
   then move, the button that swaps languages, the boxes in a note, events with a link, and
   the settings where you choose several things. It goes through the icons at the top from
   left to right.
+- In the clipboard history and the launcher, <kbd>Enter</kbd> takes what <kbd>Tab</kbd> went
+  to. Before, it could be another entry, the one that the arrow keys were at.
 
 ## [0.2.2] - 2026-12-25
 

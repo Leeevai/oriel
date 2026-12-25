@@ -108,6 +108,11 @@ impl Memory {
         self.dirty.push(EVERYWHERE);
     }
 
+    /// Where the Tab key went, unless somebody writes in a field since then.
+    pub(crate) fn tabbed(&self) -> Option<Id> {
+        self.focus.filter(|_| self.editing.is_none())
+    }
+
     /// The widget that the keyboard acts on. While a field has the cursor, that is it.
     fn keyed(&self) -> Option<Id> {
         let field = self.editing.as_ref().map(|editing| editing.id);
@@ -476,6 +481,21 @@ impl<'a> Ui<'a> {
         };
         self.event = None;
         Some(step)
+    }
+
+    /// Has the keyboard act on what the arrow keys went to in a list. Before, it did on
+    /// whatever the Tab key had gone to, if on anything.
+    pub(crate) fn go_along(&mut self, id: Id) {
+        if self.memory.tabbed().is_some() {
+            self.memory.focus = Some(id);
+        }
+    }
+
+    /// Leaves a list for the field above it, if the keyboard does not write there yet.
+    pub(crate) fn go_back(&mut self, field: impl Hash, text: &str) {
+        if self.memory.tabbed().is_some() {
+            self.edit(field, text);
+        }
     }
 
     /// Runs `content`, and says whether the keyboard acts on something in it. That

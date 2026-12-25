@@ -1,6 +1,6 @@
 //! What was copied, newest first, ready to be used again.
 
-use super::{files, nothing};
+use super::{Local, files, nothing};
 use crate::{
     Action, Event, Id, Key, Modifiers, Pointer, State, Ui, View,
     panel::Panel,
@@ -16,6 +16,7 @@ use oriel_core::{
 use oriel_draw::{Align, Color, Icon, Rect, Shape};
 use std::rc::Rc;
 
+const SEARCH: &str = "clip-search";
 const ROW: f32 = 34.0;
 /// How many characters of a text are shown.
 const PREVIEW: usize = 90;
@@ -54,7 +55,10 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
                 // It glides there from where it was before.
                 let id = Id::new(("clip-place", entry.id));
                 let y = full.y + ui.ease_from(id, top, top, 0.22, full);
-                draw_row(ui, Rect { y, ..row }, entry, state, panel);
+                if draw_row(ui, Rect { y, ..row }, entry, state, panel) {
+                    // The other keys are for the row that Tab went to.
+                    panel.local.clip_row = Some(index);
+                }
             }
         }
     });
@@ -62,7 +66,11 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
 
 /// Chooses a row with the keyboard, and does something with it.
 fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel) {
-    let row = &mut panel.local.clip_row;
+    let Local {
+        clip_row: row,
+        clip_search: search,
+        ..
+    } = &mut panel.local;
     *row = row.filter(|row| *row < entries.len());
     let Some(Event::Key { key, held }) = ui.event else {
         return;
@@ -75,6 +83,7 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
         (Key::Up, None | Some(0)) => {
             // Back to the search field.
             *row = None;
+            ui.go_back(SEARCH, search);
             ui.event = None;
             ui.redraw(area);
             return;
@@ -84,6 +93,11 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
         (Key::PageUp, row) => row.unwrap_or(0).saturating_sub(page),
         (Key::Backspace | Key::Delete, Some(row)) if held.shortcut() => {
             panel.actions.push(Action::ForgetClip(entries[row].id));
+            // The one behind it takes its place.
+            let near = entries.get(row + 1).or(entries[..row].last());
+            if let Some(near) = near {
+                ui.go_along(row_id(near));
+            }
             ui.event = None;
             return;
         }
@@ -94,13 +108,18 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
             return;
         }
         (Key::Enter, Some(row)) => {
-            panel.actions.push(choose(entries[row], held));
-            ui.event = None;
+            // Tab may have gone to a button in it.
+            let tabbed = ui.memory.tabbed();
+            if tabbed.is_none_or(|id| id == row_id(entries[row])) {
+                panel.actions.push(choose(entries[row], held));
+                ui.event = None;
+            }
             return;
         }
         _ => return,
     };
     *row = Some(next);
+    ui.go_along(row_id(entries[next]));
     let top = next as f32 * ROW;
     ui.scroll_to("clips", area, top, top + ROW);
     ui.event = None;
@@ -206,7 +225,7 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         Some(Event::Key { held, .. }) => held,
         _ => Modifiers::default(),
     };
-    let edited = ui.field("clip-search", area, &panel.local.clip_search, field);
+    let edited = ui.field(SEARCH, area, &panel.local.clip_search, field);
     ui.event = kept.or(ui.event.take());
     if let Some(text) = edited.text {
         panel.local.clip_search = text;
@@ -296,11 +315,10 @@ fn group_icon(group: Group) -> Icon {
 /// Puts the cursor into the search field when the panel has the keyboard or somebody
 /// types, and lets Escape end the search.
 fn start_search(ui: &mut Ui, panel: &mut Panel) {
-    let id = "clip-search";
     let local = &mut panel.local;
     let starts = std::mem::take(&mut local.starts_search) && panel.listens;
     if starts || ui.searches() {
-        ui.edit(id, &local.clip_search);
+        ui.edit(SEARCH, &local.clip_search);
     }
     let escape = matches!(
         ui.event,
@@ -309,7 +327,7 @@ fn start_search(ui: &mut Ui, panel: &mut Panel) {
             ..
         })
     );
-    if escape && ui.is_editing(id) {
+    if escape && ui.is_editing(SEARCH) {
         if !local.clip_search.is_empty() {
             local.clip_search.clear();
             ui.event = None;
@@ -321,8 +339,13 @@ fn start_search(ui: &mut Ui, panel: &mut Panel) {
     }
 }
 
-fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mut Panel) {
-    let id = Id::new(("clip", entry.id));
+fn row_id(entry: &ClipEntry) -> Id {
+    Id::new(("clip", entry.id))
+}
+
+/// Draws an entry. Returns whether the keyboard acts on it.
+fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mut Panel) -> bool {
+    let id = row_id(entry);
     let response = ui.tile(id, row, 8.0);
     ui.point_with(&response, Pointer::Hand);
     if response.clicked {
@@ -356,6 +379,7 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
         meta(ui, &mut inside, entry, state);
     }
     content(ui, inside, entry);
+    response.focused
 }
 
 /// What the second button offers for an entry.
@@ -752,6 +776,41 @@ mod tests {
         send(&mut panel, Event::Typed("t".into()));
         assert_eq!(panel.local.clip_search, "t", "typing goes to the field");
         assert_eq!(panel.local.clip_row, None);
+    }
+
+    #[test]
+    fn tab_and_the_arrow_keys_share_a_row() {
+        let (state, mut panel) = with_clips(&["three", "two", "one"]);
+        let entries = state.clips.entries(true);
+        let mut bench = Bench::new(500, 230);
+        let mut send = |panel: &mut Panel, event| {
+            bench.send(event, |ui| draw(ui, AREA, &state, panel));
+            bench.settle(|ui| draw(ui, AREA, &state, panel));
+            bench.memory.tabbed()
+        };
+        (panel.listens, panel.local.starts_search) = (true, true);
+        for (key, row, has_ring) in [
+            (Key::Down, 0, false),
+            (Key::Down, 1, false),
+            // From the field, it goes to the first one.
+            (Key::Tab, 0, true),
+            (Key::Tab, 1, true),
+            (Key::Down, 2, true),
+            (Key::Up, 1, true),
+        ] {
+            let ring = send(&mut panel, press(key));
+            assert_eq!(panel.local.clip_row, Some(row));
+            assert_eq!(ring, has_ring.then(|| row_id(entries[row])));
+        }
+        send(&mut panel, press(Key::Enter));
+        assert_eq!(panel.actions, [Action::UseClip(entries[1].id)]);
+        // Above the first one is the field again.
+        for key in [Key::Up, Key::Up] {
+            send(&mut panel, press(key));
+        }
+        assert_eq!(panel.local.clip_row, None);
+        assert_eq!(send(&mut panel, Event::Typed(" t".into())), None);
+        assert_eq!(panel.local.clip_search, " t");
     }
 
     #[test]

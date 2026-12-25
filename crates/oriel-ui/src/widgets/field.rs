@@ -125,7 +125,7 @@ impl Ui<'_> {
     /// Whether something is typed that can go into a text. The space bar does not, while
     /// it presses the button that the Tab key went to.
     pub(crate) fn writes(&self) -> bool {
-        let presses = self.memory.editing.is_none() && self.memory.focus.is_some();
+        let presses = self.memory.tabbed().is_some();
         match &self.event {
             Some(Event::Typed(text)) => !(presses && text == " "),
             Some(Event::Pasted(_)) => true,

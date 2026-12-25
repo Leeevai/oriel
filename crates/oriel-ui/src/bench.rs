@@ -45,6 +45,14 @@ impl Bench {
         self.pass(Pass::Update(Some(event)), page)
     }
 
+    /// Does what the window does after an event: there is another pass as long as one
+    /// changes something that others have looked at already.
+    pub fn settle(&mut self, mut page: impl FnMut(&mut Ui)) {
+        while std::mem::take(&mut self.memory.again) {
+            self.pass(Pass::Update(None), &mut page);
+        }
+    }
+
     /// Moves the pointer somewhere and clicks. Returns what the last pass returned.
     pub fn click<R>(&mut self, x: f32, y: f32, mut page: impl FnMut(&mut Ui) -> R) -> R {
         let (button, held) = (Button::Primary, Modifiers::default());
