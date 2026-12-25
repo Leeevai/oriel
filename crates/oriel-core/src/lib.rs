@@ -6,6 +6,7 @@
 
 pub mod clipboard;
 pub mod format;
+pub mod kind;
 pub mod media;
 pub mod paths;
 pub mod settings;
