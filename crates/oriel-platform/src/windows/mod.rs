@@ -3,6 +3,7 @@
 mod clipboard;
 mod com;
 mod events;
+mod files;
 mod frames;
 mod programs;
 mod screens;
@@ -386,14 +387,20 @@ impl Host for WinHost {
         clipboard::text(self.window.handle())
     }
 
-    fn open(&mut self, _path: &str) {}
+    fn open(&mut self, path: &str) {
+        files::open(path);
+    }
 
-    fn open_link(&mut self, _link: &str) {}
+    fn open_link(&mut self, link: &str) {
+        files::open_link(link);
+    }
 
-    fn reveal(&mut self, _path: &str) {}
+    fn reveal(&mut self, path: &str) {
+        files::reveal(path);
+    }
 
-    fn trash(&mut self, _path: &str) -> Result<(), String> {
-        Err("there is no recycle bin yet".into())
+    fn trash(&mut self, path: &str) -> Result<(), String> {
+        files::trash(path)
     }
 
     fn picture_of(&mut self, _path: &str, _side: usize) {}
