@@ -34,11 +34,55 @@ struct Window {
     handle: ZwlrForeignToplevelHandleV1,
     /// The id of the program.
     app: String,
-    /// The screens it is on.
-    screens: Vec<WlOutput>,
+    state: Known<WlOutput>,
+}
+
+/// What the compositor said about a window.
+struct Known<S> {
+    /// The screens it is on, and the one that it left last.
+    screens: Vec<S>,
+    left: Option<S>,
     /// Whether it is in front, and whether it has the whole screen.
     active: bool,
     full: bool,
+}
+
+impl<S: PartialEq> Known<S> {
+    fn new() -> Self {
+        Self {
+            screens: Vec::new(),
+            left: None,
+            active: false,
+            full: false,
+        }
+    }
+
+    fn leave(&mut self, screen: S) {
+        self.screens.retain(|other| *other != screen);
+        self.left = Some(screen);
+    }
+
+    /// Whether it is on a screen, as far as anybody can tell. In full screen, Sway
+    /// takes windows off all of them, so the last one counts. A window that starts
+    /// like that was never on any, and can be anywhere.
+    fn is_on(&self, screen: &S, exists: impl Fn(&S) -> bool) -> bool {
+        let mut on = self.screens.iter().filter(|on| exists(on)).peekable();
+        if on.peek().is_some() {
+            return on.any(|on| on == screen);
+        }
+        let left = self.left.as_ref().filter(|left| exists(left));
+        left.is_none_or(|left| left == screen)
+    }
+}
+
+/// Whether the window in front has the whole of a screen.
+fn is_taken<'a, S: PartialEq + 'a>(
+    mut windows: impl Iterator<Item = &'a Known<S>>,
+    screen: Option<&S>,
+    exists: impl Fn(&S) -> bool,
+) -> bool {
+    let here = |window: &Known<S>| screen.is_none_or(|screen| window.is_on(screen, &exists));
+    windows.any(|window| window.active && window.full && here(window))
 }
 
 impl Fronts {
@@ -64,7 +108,8 @@ impl State {
     /// Finds out which window is in front, and whether it has the whole screen of
     /// the panel.
     fn look_front(&mut self) {
-        let front = self.fronts.windows.iter().find(|window| window.active);
+        let windows = self.fronts.windows.iter();
+        let front = windows.clone().find(|window| window.state.active);
         let app = front.map_or("", |window| &window.app);
         let mut last = self
             .fronts
@@ -76,11 +121,9 @@ impl State {
         }
         drop(last);
         let screen = self.panel.home(&self.screens).map(|on| &on.output);
+        let known = windows.map(|window| &window.state);
+        let full = is_taken(known, screen, |other| self.screens.has(other));
         self.fronts.screen = screen.cloned();
-        let full = self.fronts.windows.iter().any(|window| {
-            let here = screen.is_none_or(|screen| window.screens.contains(screen));
-            window.active && window.full && here
-        });
         if std::mem::replace(&mut self.fronts.full, full) != full {
             let event = SystemEvent::FullScreen(full);
             self.news.push(News::Message(Message::System(event)));
@@ -109,9 +152,7 @@ impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
             state.fronts.windows.push(Window {
                 handle: toplevel,
                 app: String::new(),
-                screens: Vec::new(),
-                active: false,
-                full: false,
+                state: Known::new(),
             });
         }
     }
@@ -136,12 +177,12 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
         };
         match event {
             Event::AppId { app_id } => window.app = app_id,
-            Event::OutputEnter { output } => window.screens.push(output),
-            Event::OutputLeave { output } => window.screens.retain(|other| *other != output),
+            Event::OutputEnter { output } => window.state.screens.push(output),
+            Event::OutputLeave { output } => window.state.leave(output),
             Event::State { state: bytes } => {
                 let (numbers, _) = bytes.as_chunks();
                 let has = |wanted: u32| numbers.iter().any(|n| u32::from_ne_bytes(*n) == wanted);
-                (window.active, window.full) = (has(ACTIVE), has(FULL));
+                (window.state.active, window.state.full) = (has(ACTIVE), has(FULL));
             }
             Event::Done => state.look_front(),
             Event::Closed => {
@@ -153,6 +194,55 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
                 state.look_front();
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEFT: char = 'L';
+    const RIGHT: char = 'R';
+
+    /// A window in front on each of these screens.
+    fn windows<const N: usize>(screens: [char; N]) -> [Known<char>; N] {
+        screens.map(|screen| {
+            let mut window = Known::new();
+            window.screens.push(screen);
+            window.active = true;
+            window
+        })
+    }
+
+    fn taken(windows: &[Known<char>], screen: char) -> bool {
+        is_taken(windows.iter(), Some(&screen), |other| {
+            [LEFT, RIGHT].contains(other)
+        })
+    }
+
+    #[test]
+    fn a_window_in_full_screen_has_the_screen_that_it_is_on() {
+        let mut all = windows([RIGHT]);
+        assert!(!taken(&all, RIGHT));
+        all[0].full = true;
+        assert!(taken(&all, RIGHT));
+        assert!(!taken(&all, LEFT));
+    }
+
+    #[test]
+    fn it_is_where_it_was_last_if_nobody_says_more() {
+        let [mut film] = windows([RIGHT]);
+        film.full = true;
+        // Sway says this right after the window got the whole screen.
+        film.leave(RIGHT);
+        assert!(taken(std::slice::from_ref(&film), RIGHT));
+        assert!(!taken(std::slice::from_ref(&film), LEFT));
+        // The screen was unplugged, or the window started in full screen.
+        for left in [Some('?'), None] {
+            film.left = left;
+            assert!(taken(std::slice::from_ref(&film), RIGHT), "{left:?}");
+            assert!(taken(std::slice::from_ref(&film), LEFT), "{left:?}");
         }
     }
 }

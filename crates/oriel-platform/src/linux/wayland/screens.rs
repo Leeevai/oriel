@@ -133,6 +133,11 @@ impl Screens {
             .nth(display)
     }
 
+    /// Whether this is still one of the screens.
+    pub fn has(&self, output: &WlOutput) -> bool {
+        self.outputs.iter().any(|known| known.output == *output)
+    }
+
     fn find(&mut self, number: u32) -> Option<&mut Output> {
         self.outputs
             .iter_mut()
