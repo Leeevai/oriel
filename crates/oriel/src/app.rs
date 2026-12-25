@@ -13,7 +13,7 @@ use oriel_core::{
     clipboard::{ClipContent, ClipboardHistory, Push},
     media::{MediaCommand, NowPlaying},
     notes::Notes,
-    settings::{Keep, Metric, Page, Settings},
+    settings::{Glance, Keep, Metric, Page, Settings},
     stats::{BatteryInfo, BatteryState},
     timers::Plan,
 };
@@ -260,24 +260,33 @@ impl App {
     fn sync_watching(&mut self, host: &mut dyn Host) {
         let settings = &self.state.settings;
         let view = self.shell.view();
-        let shown = self.shell.is_open() && settings.stats.enabled && !self.resting;
-        let metrics = match view {
-            View::Page(Page::Stats) => Some(&settings.stats.page),
-            View::Page(Page::Home) => Some(&settings.stats.home),
-            _ => None,
+        let open = self.shell.is_open();
+        let (left, right) = (&settings.panel.closed_left, &settings.panel.closed_right);
+        let glances = || left.iter().chain(right).copied();
+        let (metrics, interval): (Vec<Metric>, f32) = match view {
+            _ if !open => {
+                let metrics = glances().filter_map(Glance::metric);
+                (metrics.collect(), settings.stats.closed_interval)
+            }
+            View::Page(Page::Stats) => (settings.stats.page.clone(), settings.stats.interval),
+            View::Page(Page::Home) => (settings.stats.home.clone(), settings.stats.interval),
+            _ => (Vec::new(), 0.0),
         };
-        let stats = metrics
-            .filter(|metrics| shown && !metrics.is_empty())
-            .map(|metrics| Wanted {
-                interval: f64::from(settings.stats.interval),
-                processes: view == View::Page(Page::Stats) && settings.stats.processes,
-                temperature: metrics.contains(&Metric::Temperature),
-                gpu: metrics.contains(&Metric::Gpu),
-            });
+        let processes = open && view == View::Page(Page::Stats) && settings.stats.processes;
+        let shown = settings.stats.enabled && !self.resting && (open || !self.shell.is_hidden());
+        let stats = (shown && (!metrics.is_empty() || processes)).then(|| Wanted {
+            interval: f64::from(interval),
+            processes,
+            temperature: metrics.contains(&Metric::Temperature),
+            gpu: metrics.contains(&Metric::Gpu),
+        });
         let awake = !self.resting;
+        let battery = settings.panel.show_battery
+            || settings.stats.enabled
+            || glances().any(|glance| glance == Glance::Battery);
         let wanted = Watching {
             stats,
-            battery: awake && (settings.panel.show_battery || settings.stats.enabled),
+            battery: awake && battery,
             clipboard: awake && settings.clipboard.enabled,
             clicks: self.shell.is_open(),
             apps: self.shell.is_open() && view == View::Page(Page::Launcher),
@@ -1750,6 +1759,14 @@ mod tests {
         app.shell.close(&app.state, now);
         app.wake(&mut host);
         assert!(asks(&host, "stats off"), "{:?}", host.asked);
+        // On the closed shape, it takes its time.
+        host.asked.clear();
+        let glances = Action::Set("panel.closed_right", serde_json::json!(["time", "cpu"]));
+        app.perform(&mut host, glances);
+        app.wake(&mut host);
+        assert!(asks(&host, "stats every 5s"), "{:?}", host.asked);
+        app.message(&mut host, Message::Asked(Request::Hide));
+        assert!(asks(&host, "stats off"), "nobody sees it");
         fs::remove_dir_all(&folder).ok();
     }
 

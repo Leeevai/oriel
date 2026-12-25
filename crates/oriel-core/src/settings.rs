@@ -846,10 +846,12 @@ settings! {
 
     /// What the computer is doing.
     stats: Stats, "Stats", "chart-line" {
-        /// Measure while the panel shows it. Nothing is measured while it is closed.
+        /// Measure what can be seen. Nothing is measured while the panel is closed, unless you put it on the closed shape.
         enabled: bool = true, "Stats", Kind::Toggle;
         /// Time between two measurements.
         interval: f32 = 2.0, "Interval", number(0.5, 30.0, 0.5, "s");
+        /// Time between two measurements for the closed shape. More saves energy.
+        closed_interval: f32 = 5.0, "Interval when closed", number(1.0, 60.0, 1.0, "s");
         /// Number of measurements in a graph.
         history: u32 = 60, "Graph length", number(20.0, 300.0, 10.0, "");
         /// What to show beside the player on the home page.

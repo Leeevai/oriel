@@ -122,8 +122,9 @@ What the computer is doing.
 
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
-| **Stats**<br>Measure while the panel shows it. Nothing is measured while it is closed. | `stats.enabled` | On | `on`, `off` |
+| **Stats**<br>Measure what can be seen. Nothing is measured while the panel is closed, unless you put it on the closed shape. | `stats.enabled` | On | `on`, `off` |
 | **Interval**<br>Time between two measurements. | `stats.interval` | 2 s | 0.5 to 30 s |
+| **Interval when closed**<br>Time between two measurements for the closed shape. More saves energy. | `stats.closed_interval` | 5 s | 1 to 60 s |
 | **Graph length**<br>Number of measurements in a graph. | `stats.history` | 60 | 20 to 300 |
 | **On the home page**<br>What to show beside the player on the home page. | `stats.home` | CPU, Memory, Disk | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `swap` (Swap) |
 | **Home page style**<br>How it is drawn there. | `stats.home_style` | Bars | `bars` (Bars), `rings` (Rings), `graphs` (Graphs), `numbers` (Numbers) |
