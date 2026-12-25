@@ -2,7 +2,7 @@
 
 use super::files;
 use crate::{
-    Action, Id, Pointer, State, Ui,
+    Action, Event, Id, Key, Pointer, State, Ui,
     panel::Panel,
     widgets::{Field, Tone},
 };
@@ -33,8 +33,11 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         empty(ui, area, state, &query);
         return;
     }
+    press_keys(ui, area, &entries, panel);
+    let chosen = panel.local.clip_row;
     let height = entries.len() as f32 * ROW;
     ui.scroll("clips", area, height, |ui, full| {
+        cursor(ui, full, chosen);
         for (index, entry) in entries.iter().enumerate() {
             let row = Rect::new(full.x, full.y + index as f32 * ROW, full.w, ROW);
             if ui.sees(row) {
@@ -42,6 +45,65 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
             }
         }
     });
+}
+
+/// Chooses a row with the keyboard, and does something with it.
+fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel) {
+    let row = &mut panel.local.clip_row;
+    *row = row.filter(|row| *row < entries.len());
+    let Some(Event::Key { key, held }) = ui.event else {
+        return;
+    };
+    let last = entries.len() - 1;
+    let page = (area.h / ROW) as usize;
+    let next = match (key, *row) {
+        (Key::Down, None) => 0,
+        (Key::Down, Some(row)) => (row + 1).min(last),
+        (Key::Up, None | Some(0)) => {
+            // Back to the search field.
+            ui.event = row.take().and(None);
+            ui.redraw(area);
+            return;
+        }
+        (Key::Up, Some(row)) => row - 1,
+        (Key::PageDown, row) => (row.unwrap_or(0) + page).min(last),
+        (Key::PageUp, row) => row.unwrap_or(0).saturating_sub(page),
+        (Key::Backspace | Key::Delete, Some(row)) if held.shortcut() => {
+            panel.actions.push(Action::ForgetClip(entries[row].id));
+            ui.event = None;
+            return;
+        }
+        (Key::Character('p'), Some(row)) if held.shortcut() => {
+            let entry = entries[row];
+            panel.actions.push(Action::PinClip(entry.id, !entry.pinned));
+            ui.event = None;
+            return;
+        }
+        (Key::Enter, Some(row)) => {
+            panel.actions.push(Action::UseClip(entries[row].id));
+            ui.event = None;
+            return;
+        }
+        _ => return,
+    };
+    *row = Some(next);
+    let top = next as f32 * ROW;
+    ui.scroll_to("clips", area, top, top + ROW);
+    ui.event = None;
+}
+
+/// Draws the light behind the row that the keyboard chose, which slides there.
+fn cursor(ui: &mut Ui, full: Rect, row: Option<usize>) {
+    let id = Id::new("clip-cursor");
+    let lit = ui.ease_bool(id, row.is_some(), full);
+    let Some(row) = row else {
+        return;
+    };
+    let at = row as f32;
+    let at = ui.ease_from(id.part("place"), at, at, 0.14, full);
+    let place = Rect::new(full.x, full.y + at * ROW, full.w, ROW);
+    let color = ui.look.accent.faded(0.26 * lit);
+    ui.exactly(|ui| ui.canvas.rounded(place, 8.0, color));
 }
 
 /// What was found the last time, and for what.
@@ -85,16 +147,59 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         icon: Some(Icon::MagnifyingGlass),
         ..Field::default()
     };
+    start_search(ui, panel);
+    // Enter belongs to the row that the arrow keys went to, if there is one.
+    let is_enter = |event: &Event| {
+        matches!(
+            event,
+            Event::Key {
+                key: Key::Enter,
+                ..
+            }
+        )
+    };
+    let enter = ui
+        .event
+        .take_if(|event| panel.local.clip_row.is_some() && is_enter(event));
     let edited = ui.field("clip-search", area, &panel.local.clip_search, field);
+    ui.event = enter.or(ui.event.take());
     if let Some(text) = edited.text {
         panel.local.clip_search = text;
-        ui.redraw(area);
+        panel.local.clip_row = None;
+        ui.redraw_everything();
     }
     if edited.entered {
         let query = panel.local.clip_search.trim().to_string();
         let first = find(state, panel, &query).first().copied();
         if let Some(first) = first.and_then(|index| state.clips.at(index)) {
             panel.actions.push(Action::UseClip(first.id));
+        }
+    }
+}
+
+/// Puts the cursor into the search field when the panel has the keyboard, and
+/// lets Escape end the search.
+fn start_search(ui: &mut Ui, panel: &mut Panel) {
+    let id = "clip-search";
+    let local = &mut panel.local;
+    if std::mem::take(&mut local.starts_search) && panel.listens {
+        ui.edit(id, &local.clip_search);
+    }
+    let escape = matches!(
+        ui.event,
+        Some(Event::Key {
+            key: Key::Escape,
+            ..
+        })
+    );
+    if escape && ui.is_editing(id) {
+        if !local.clip_search.is_empty() {
+            local.clip_search.clear();
+            ui.event = None;
+            ui.redraw_everything();
+        } else if panel.listens {
+            // Nothing is left to leave but the panel.
+            ui.memory.editing = None;
         }
     }
 }
@@ -378,6 +483,53 @@ mod tests {
             |ui| draw(ui, AREA, &state, &mut panel),
         );
         assert_eq!(panel.actions, [Action::UseClip(found.id)]);
+    }
+
+    fn press(key: Key) -> Event {
+        let held = crate::Modifiers::default();
+        Event::Key { key, held }
+    }
+
+    #[test]
+    fn the_arrow_keys_choose_a_row_and_enter_uses_it() {
+        let (state, mut panel) = with_clips(&["three", "two", "one"]);
+        let mut bench = Bench::new(500, 230);
+        let mut send = |panel: &mut Panel, event| {
+            bench.send(event, |ui| draw(ui, AREA, &state, panel));
+        };
+        panel.listens = true;
+        panel.local.starts_search = true;
+        for key in [Key::Down, Key::Down, Key::Down, Key::Down, Key::Up] {
+            send(&mut panel, press(key));
+        }
+        assert_eq!(panel.local.clip_row, Some(1), "it stops at the last one");
+        send(&mut panel, press(Key::Enter));
+        let second = state.clips.entries(true)[1].id;
+        assert_eq!(panel.actions, [Action::UseClip(second)]);
+        send(&mut panel, Event::Typed("t".into()));
+        assert_eq!(panel.local.clip_search, "t", "typing goes to the field");
+        assert_eq!(panel.local.clip_row, None);
+    }
+
+    #[test]
+    fn escape_ends_the_search_and_then_leaves() {
+        let (state, mut panel) = with_clips(&["one"]);
+        let mut bench = Bench::new(500, 230);
+        panel.listens = true;
+        panel.local.starts_search = true;
+        bench.send(Event::Typed("o".into()), |ui| {
+            draw(ui, AREA, &state, &mut panel)
+        });
+        assert_eq!(panel.local.clip_search, "o");
+        bench.send(press(Key::Escape), |ui| {
+            draw(ui, AREA, &state, &mut panel);
+            assert!(ui.event.is_none());
+        });
+        assert_eq!(panel.local.clip_search, "");
+        bench.send(press(Key::Escape), |ui| {
+            draw(ui, AREA, &state, &mut panel);
+            assert!(ui.event.is_some(), "the panel closes with it");
+        });
     }
 
     #[test]

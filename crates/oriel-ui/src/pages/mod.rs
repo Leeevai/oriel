@@ -21,6 +21,10 @@ pub(crate) struct Local {
     pub clip_search: String,
     /// What was found in the clipboard.
     pub found: clipboard::Found,
+    /// The row of the clipboard that the arrow keys went to.
+    pub clip_row: Option<usize>,
+    /// Whether the next clipboard page puts the cursor into its search field.
+    pub starts_search: bool,
     /// Whether files are held over the panel.
     pub dropping: bool,
     /// Where the button went down on a shelf item.

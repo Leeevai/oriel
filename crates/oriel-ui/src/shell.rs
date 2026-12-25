@@ -147,6 +147,7 @@ impl Shell {
     pub fn listen(&mut self, state: &State, now: f64) {
         if self.is_open() {
             self.panel.listens = true;
+            self.panel.local.starts_search = true;
             self.handle(state, None, now);
         }
     }
@@ -155,6 +156,7 @@ impl Shell {
     pub fn close(&mut self, state: &State, now: f64) {
         self.memory.close_all();
         self.panel.listens = false;
+        self.panel.local.clip_row = None;
         self.panel.presence.close();
         self.handle(state, None, now);
     }
