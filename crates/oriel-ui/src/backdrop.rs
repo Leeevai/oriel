@@ -12,6 +12,8 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
     let appearance = &state.settings.appearance;
     let look = ui.look;
     if open > 0.0 {
+        let glow = look.accent.faded(open * appearance.glow / 100.0);
+        ui.canvas.shadow(shape, 26.0, glow);
         let shadow = Color::BLACK.faded(open * appearance.shadow / 100.0);
         ui.canvas.shadow(shape, 18.0, shadow);
     }
