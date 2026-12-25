@@ -156,17 +156,7 @@ fn sections(ui: &mut Ui, area: Rect, panel: &mut Panel) {
 }
 
 fn icon(section: &Section) -> Icon {
-    match section.icon {
-        "gear-six" => Icon::GearSix,
-        "paint-brush" => Icon::PaintBrush,
-        "app-window" => Icon::AppWindow,
-        "music-notes" => Icon::MusicNotes,
-        "clipboard-text" => Icon::ClipboardText,
-        "chart-line" => Icon::ChartLine,
-        "tray" => Icon::Tray,
-        "keyboard" => Icon::Keyboard,
-        _ => Icon::SlidersHorizontal,
-    }
+    Icon::from_name(section.icon).unwrap_or(Icon::SlidersHorizontal)
 }
 
 /// Cards with settings. Returns the one that the pointer is at.
