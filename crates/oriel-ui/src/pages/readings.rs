@@ -10,7 +10,7 @@ use oriel_draw::{Align, Color, Icon, Rect, TextStyle};
 use std::{f32::consts::PI, hash::Hash};
 
 /// A measurement, ready to be drawn.
-pub(crate) struct Reading {
+pub(crate) struct Reading<'a> {
     pub name: String,
     pub icon: Icon,
     pub value: String,
@@ -22,15 +22,15 @@ pub(crate) struct Reading {
     pub share: Option<f32>,
     pub color: Color,
     /// Earlier values.
-    pub history: Vec<f32>,
+    pub history: &'a [f32],
     /// What goes the other way, such as what is sent.
-    pub opposite: Vec<f32>,
+    pub opposite: &'a [f32],
     /// The highest value that a graph of them shows.
     pub top: f32,
 }
 
 /// Reads several measurements. Every disk is one of its own.
-pub(crate) fn all(metrics: &[Metric], state: &State, look: &Look) -> Vec<Reading> {
+pub(crate) fn all<'a>(metrics: &[Metric], state: &'a State, look: &Look) -> Vec<Reading<'a>> {
     let disks = state.stats.as_ref().map_or(&[][..], |stats| &stats.disks);
     let mut found = Vec::new();
     for metric in metrics {
@@ -53,8 +53,8 @@ pub(crate) fn all(metrics: &[Metric], state: &State, look: &Look) -> Vec<Reading
             parts: Vec::new(),
             share: Some(disk.percent() / 100.0),
             color: reading.color,
-            history: Vec::new(),
-            opposite: Vec::new(),
+            history: &[],
+            opposite: &[],
             top: 1.0,
         }));
     }
@@ -62,7 +62,7 @@ pub(crate) fn all(metrics: &[Metric], state: &State, look: &Look) -> Vec<Reading
 }
 
 /// Reads one measurement. There is none if the computer does not have what it is about.
-pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading> {
+pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<Reading<'a>> {
     let settings = &state.settings.stats;
     let color = |hex: &str| Color::from_hex(hex).unwrap_or(look.accent);
     let stats = state.stats.as_ref();
@@ -119,19 +119,9 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
         (_, Some(share)) => share * 100.0 > settings.warn_above,
         _ => false,
     };
-    let view = state.history.view();
-    let history = match metric {
-        Metric::Cpu => view.cpu,
-        Metric::Memory => view.memory,
-        Metric::Gpu => view.gpu,
-        Metric::Network => view.net_rx,
-        _ => Vec::new(),
-    };
-    let opposite = match metric {
-        Metric::Network => view.net_tx,
-        _ => Vec::new(),
-    };
-    let highest = history.iter().chain(&opposite).copied().fold(0.0, f32::max);
+    let track = state.history.of(metric);
+    let (history, opposite) = (&track.values, &track.opposite);
+    let highest = history.iter().chain(opposite).copied().fold(0.0, f32::max);
     let top = if metric == Metric::Network {
         // There is no whole, so the highest value takes its place.
         highest.max(10_000.0)
@@ -251,7 +241,7 @@ pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
     let id = Id::new(("top", &reading.name));
     let top = ui.ease_from(id, reading.top, reading.top, 0.4, area);
     let series = Series {
-        values: &reading.history,
+        values: reading.history,
         count: settings.history as usize,
         top,
         since: state.measured,
@@ -260,7 +250,7 @@ pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
     };
     if matches!(settings.graph, Graph::Area | Graph::Line) {
         let opposite = Series {
-            values: &reading.opposite,
+            values: reading.opposite,
             style: Graph::Line,
             color: reading.color.faded(0.45),
             ..series
@@ -409,12 +399,11 @@ mod tests {
 
     #[test]
     fn a_dash_is_shown_until_something_is_measured() {
-        let reading = read(Metric::Cpu, &state(), &look()).unwrap();
+        let (state, look) = (state(), look());
+        let reading = read(Metric::Cpu, &state, &look).unwrap();
         assert_eq!((reading.value.as_str(), reading.share), ("–", Some(0.0)));
-        assert!(
-            read(Metric::Battery, &state(), &look()).is_none(),
-            "there is no battery"
-        );
+        let battery = read(Metric::Battery, &state, &look);
+        assert!(battery.is_none(), "there is none");
     }
 
     #[test]

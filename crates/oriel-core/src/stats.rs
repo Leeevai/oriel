@@ -1,66 +1,6 @@
 //! What is measured about the computer, and a short history of it.
 
-use std::collections::VecDeque;
-
-/// A fixed-capacity buffer that keeps the newest values, oldest first.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RingBuffer<T> {
-    items: VecDeque<T>,
-    capacity: usize,
-}
-
-impl<T> RingBuffer<T> {
-    /// Creates a buffer holding at most `capacity` values (at least one).
-    pub fn new(capacity: usize) -> Self {
-        let capacity = capacity.max(1);
-        Self {
-            items: VecDeque::with_capacity(capacity),
-            capacity,
-        }
-    }
-
-    pub fn push(&mut self, value: T) {
-        if self.items.len() == self.capacity {
-            self.items.pop_front();
-        }
-        self.items.push_back(value);
-    }
-
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-
-    pub fn capacity(&self) -> usize {
-        self.capacity
-    }
-
-    /// Changes the capacity, dropping the oldest values if needed.
-    pub fn set_capacity(&mut self, capacity: usize) {
-        self.capacity = capacity.max(1);
-        while self.items.len() > self.capacity {
-            self.items.pop_front();
-        }
-    }
-
-    /// Values from oldest to newest.
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.items.iter()
-    }
-
-    pub fn clear(&mut self) {
-        self.items.clear();
-    }
-}
-
-impl<T: Clone> RingBuffer<T> {
-    pub fn to_vec(&self) -> Vec<T> {
-        self.items.iter().cloned().collect()
-    }
-}
+use crate::settings::Metric;
 
 /// Percentage of `part` in `whole`, `0.0` when `whole` is zero.
 pub fn percent_of(part: u64, whole: u64) -> f32 {
@@ -184,84 +124,73 @@ pub struct StatsSnapshot {
     pub top_processes: Vec<ProcessInfo>,
 }
 
-/// Recent values of the headline numbers, for sparklines.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StatsHistory {
-    cpu: RingBuffer<f32>,
-    memory: RingBuffer<f32>,
-    net_rx: RingBuffer<f32>,
-    net_tx: RingBuffer<f32>,
-    gpu: RingBuffer<f32>,
+impl StatsSnapshot {
+    /// What a graph of something shows: a value, and maybe one that goes the other way.
+    /// Shares are in percent.
+    fn point(&self, metric: Metric) -> Option<(f32, Option<f32>)> {
+        let flow = |flow: Flow| (flow.incoming as f32, Some(flow.outgoing as f32));
+        match metric {
+            Metric::Cpu => Some((self.cpu.total, None)),
+            Metric::Memory => Some((self.memory.percent(), None)),
+            Metric::Gpu => Some((self.gpus.first()?.utilization, None)),
+            Metric::Network => Some(flow(self.network)),
+            Metric::Disk | Metric::Battery | Metric::Temperature | Metric::Swap => None,
+        }
+    }
 }
 
-/// The history as plain vectors, oldest first.
+/// The recent past of one measurement, the oldest first.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct HistoryView {
-    pub cpu: Vec<f32>,
-    pub memory: Vec<f32>,
-    pub net_rx: Vec<f32>,
-    pub net_tx: Vec<f32>,
-    pub gpu: Vec<f32>,
+pub struct Track {
+    pub values: Vec<f32>,
+    /// What goes the other way, such as what is sent.
+    pub opposite: Vec<f32>,
+}
+
+/// The recent past of everything that is measured.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatsHistory {
+    points: usize,
+    /// One for every metric, in their order.
+    tracks: Vec<Track>,
 }
 
 impl StatsHistory {
+    /// Keeps so many values of each.
     pub fn new(points: usize) -> Self {
         Self {
-            cpu: RingBuffer::new(points),
-            memory: RingBuffer::new(points),
-            net_rx: RingBuffer::new(points),
-            net_tx: RingBuffer::new(points),
-            gpu: RingBuffer::new(points),
+            points: points.max(1),
+            tracks: vec![Track::default(); Metric::ALL.len()],
         }
     }
 
+    pub fn of(&self, metric: Metric) -> &Track {
+        &self.tracks[metric as usize]
+    }
+
+    /// Adds what was measured. The past of everything else stays as it was.
     pub fn push(&mut self, snapshot: &StatsSnapshot) {
-        self.cpu.push(snapshot.cpu.total);
-        self.memory.push(snapshot.memory.percent());
-        self.net_rx.push(snapshot.network.incoming as f32);
-        self.net_tx.push(snapshot.network.outgoing as f32);
-        let gpu = snapshot.gpus.first();
-        self.gpu.push(gpu.map_or(0.0, |gpu| gpu.utilization));
+        for (metric, track) in Metric::ALL.iter().zip(&mut self.tracks) {
+            if let Some((value, opposite)) = snapshot.point(*metric) {
+                track.values.push(value);
+                track.opposite.extend(opposite);
+            }
+        }
+        self.forget();
     }
 
     pub fn set_points(&mut self, points: usize) {
-        for buffer in [
-            &mut self.cpu,
-            &mut self.memory,
-            &mut self.net_rx,
-            &mut self.net_tx,
-            &mut self.gpu,
-        ] {
-            buffer.set_capacity(points);
+        self.points = points.max(1);
+        self.forget();
+    }
+
+    /// Drops the oldest values where there are too many.
+    fn forget(&mut self) {
+        for track in &mut self.tracks {
+            for values in [&mut track.values, &mut track.opposite] {
+                values.drain(..values.len().saturating_sub(self.points));
+            }
         }
-    }
-
-    pub fn points(&self) -> usize {
-        self.cpu.capacity()
-    }
-
-    pub fn len(&self) -> usize {
-        self.cpu.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.cpu.is_empty()
-    }
-
-    pub fn view(&self) -> HistoryView {
-        HistoryView {
-            cpu: self.cpu.to_vec(),
-            memory: self.memory.to_vec(),
-            net_rx: self.net_rx.to_vec(),
-            net_tx: self.net_tx.to_vec(),
-            gpu: self.gpu.to_vec(),
-        }
-    }
-}
-
-impl Default for StatsHistory {
-    fn default() -> Self {
-        Self::new(60)
     }
 }
 
@@ -270,103 +199,72 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ring_buffer_keeps_newest_values() {
-        let mut buffer = RingBuffer::new(3);
-        assert!(buffer.is_empty());
-        for value in 1..=5 {
-            buffer.push(value);
-        }
-        assert_eq!(buffer.to_vec(), vec![3, 4, 5]);
-        assert_eq!(buffer.len(), 3);
-        assert_eq!(buffer.capacity(), 3);
-    }
-
-    #[test]
-    fn ring_buffer_resizes() {
-        let mut buffer = RingBuffer::new(5);
-        for value in 1..=5 {
-            buffer.push(value);
-        }
-        buffer.set_capacity(2);
-        assert_eq!(buffer.to_vec(), vec![4, 5]);
-        buffer.set_capacity(0);
-        assert_eq!(buffer.capacity(), 1);
-        assert_eq!(buffer.to_vec(), vec![5]);
-        buffer.clear();
-        assert!(buffer.is_empty());
-    }
-
-    #[test]
     fn percentages() {
         assert_eq!(percent_of(50, 200), 25.0);
         assert_eq!(percent_of(5, 0), 0.0);
         let memory = MemorySample {
             used: 3,
             total: 4,
-            swap_used: 0,
-            swap_total: 0,
-            available: 1,
+            ..MemorySample::default()
         };
         assert_eq!(memory.percent(), 75.0);
         assert_eq!(memory.swap_percent(), 0.0);
-        let disk = DiskInfo {
-            total: 100,
-            available: 43,
-            ..Default::default()
+        let disk = |total, available| DiskInfo {
+            total,
+            available,
+            ..DiskInfo::default()
         };
-        assert_eq!(disk.used(), 57);
-        assert_eq!(disk.percent(), 57.0);
-        let odd = DiskInfo {
-            total: 10,
-            available: 20,
-            ..Default::default()
-        };
-        assert_eq!(odd.used(), 0);
+        assert_eq!(disk(100, 43).used(), 57);
+        assert_eq!(disk(100, 43).percent(), 57.0);
+        assert_eq!(disk(10, 20).used(), 0);
     }
 
     #[test]
-    fn history_tracks_headline_numbers() {
+    fn every_metric_has_a_past_of_its_own() {
         let mut history = StatsHistory::new(2);
         let mut snapshot = StatsSnapshot {
-            cpu: CpuSample {
-                total: 10.0,
-                ..Default::default()
-            },
             memory: MemorySample {
                 used: 1,
                 total: 2,
-                ..Default::default()
+                ..MemorySample::default()
             },
             network: Flow {
                 incoming: 100.0,
                 outgoing: 50.0,
             },
-            gpus: vec![GpuSample {
-                utilization: 30.0,
-                ..Default::default()
-            }],
-            ..Default::default()
+            ..StatsSnapshot::default()
         };
+        for total in [10.0, 20.0, 30.0] {
+            snapshot.cpu.total = total;
+            history.push(&snapshot);
+        }
+        assert_eq!(history.of(Metric::Cpu).values, [20.0, 30.0]);
+        assert!(history.of(Metric::Cpu).opposite.is_empty());
+        assert_eq!(history.of(Metric::Memory).values, [50.0, 50.0]);
+        assert_eq!(history.of(Metric::Network).values, [100.0, 100.0]);
+        assert_eq!(history.of(Metric::Network).opposite, [50.0, 50.0]);
+        assert_eq!(*history.of(Metric::Gpu), Track::default(), "there is none");
+
+        // What is not measured for a while goes on where it was.
+        snapshot.gpus.push(GpuSample {
+            utilization: 30.0,
+            ..GpuSample::default()
+        });
         history.push(&snapshot);
-        snapshot.cpu.total = 20.0;
+        snapshot.gpus.clear();
         history.push(&snapshot);
-        snapshot.cpu.total = 30.0;
-        history.push(&snapshot);
-        let view = history.view();
-        assert_eq!(view.cpu, vec![20.0, 30.0]);
-        assert_eq!(view.memory, vec![50.0, 50.0]);
-        assert_eq!(view.net_rx, vec![100.0, 100.0]);
-        assert_eq!(view.net_tx, vec![50.0, 50.0]);
-        assert_eq!(view.gpu, vec![30.0, 30.0]);
-        assert_eq!(history.len(), 2);
+        assert_eq!(history.of(Metric::Gpu).values, [30.0]);
+
         history.set_points(1);
-        assert_eq!(history.points(), 1);
-        assert_eq!(history.view().cpu, vec![30.0]);
-        assert!(!history.is_empty());
+        assert_eq!(history.of(Metric::Cpu).values, [30.0]);
+        history.set_points(0);
+        assert_eq!(history.of(Metric::Cpu).values, [30.0], "one is kept");
     }
 
     #[test]
-    fn default_history_has_a_minute_of_points() {
-        assert_eq!(StatsHistory::default().points(), 60);
+    fn the_places_of_tracks_are_those_of_the_metrics() {
+        for (place, metric) in Metric::ALL.iter().enumerate() {
+            assert_eq!(*metric as usize, place);
+        }
     }
 }
