@@ -178,6 +178,18 @@ define_class!(
         fn scroll_wheel(&self, event: &NSEvent) {
             self.send(events::scrolled(event));
         }
+
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            if let Some(event) = events::key(event) {
+                self.send(event);
+            }
+        }
     }
 );
 
