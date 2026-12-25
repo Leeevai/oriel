@@ -26,6 +26,8 @@ Versioning](https://semver.org/).
 - Laptops with two batteries show both as one. Before, only the first one counted.
 - On macOS, a window that is only as large as the screen does not hide the panel any more.
   With the menu bar and the Dock out of sight, it did.
+- On macOS, the panel moves along when displays are arranged in another way. Before, it
+  stayed where its display had been, which could be nowhere.
 
 ## [0.2.2] - 2026-12-25
 

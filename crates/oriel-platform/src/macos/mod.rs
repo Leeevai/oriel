@@ -41,7 +41,8 @@ use objc2_app_kit::{
     NSHapticFeedbackPerformer, NSPasteboard, NSRunningApplication, NSSound, NSWorkspace,
 };
 use objc2_foundation::{
-    NSCalendar, NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimer, ns_string,
+    NSCalendar, NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSRect, NSTimer,
+    ns_string,
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
 use oriel_core::media::MediaCommand;
@@ -108,8 +109,20 @@ define_class!(
         #[unsafe(method(applicationDidChangeScreenParameters:))]
         fn screens_changed(&self, _notification: &objc2_foundation::NSNotification) {
             with(|runtime| {
-                runtime.host.displays = screens::displays(runtime.host.mtm);
-                runtime.handler.displays_changed(&mut runtime.host);
+                let host = &mut runtime.host;
+                let (displays, places) = screens::find(host.mtm);
+                // It also says this when the Dock moves, or a display can be brighter.
+                let same = displays == host.displays && places == host.places;
+                (host.displays, host.places) = (displays, places);
+                // It may have moved the window, or the display that this is on.
+                if let Some((display, area)) = host.placed
+                    && let Some(place) = host.places.get(display)
+                {
+                    host.window.place(*place, area);
+                }
+                if !same {
+                    runtime.handler.displays_changed(host);
+                }
             });
         }
     }
@@ -129,6 +142,8 @@ pub(crate) struct MacHost {
     mtm: MainThreadMarker,
     clock: Clock,
     displays: Vec<Display>,
+    /// Where each display is, in the system's own coordinates.
+    places: Vec<NSRect>,
     window: window::Window,
     /// Where the window is: the display, and the area on it.
     placed: Option<(usize, Rect)>,
@@ -167,10 +182,12 @@ impl MacHost {
                 DispatchQueue::main().exec_async(|| with(Runtime::deliver));
             }
         });
+        let (displays, places) = screens::find(mtm);
         Self {
             mtm,
             clock: Clock::new(),
-            displays: screens::displays(mtm),
+            displays,
+            places,
             window: window::Window::new(mtm),
             placed: None,
             timer: None,
@@ -259,8 +276,8 @@ impl Host for MacHost {
         CATransaction::begin();
         // Everything moves by itself. The system would add slow fades to that.
         CATransaction::setDisableActions(true);
-        if moved && let Some(screen) = screens::frame(self.mtm, display) {
-            self.window.place(screen, area);
+        if moved && let Some(place) = self.places.get(display) {
+            self.window.place(*place, area);
             self.placed = Some((display, area));
         }
         if !frame.changed.is_empty() {

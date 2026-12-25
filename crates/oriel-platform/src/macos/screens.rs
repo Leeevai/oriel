@@ -17,8 +17,9 @@ use objc2_foundation::NSRect;
 use oriel_draw::{Rect, Size};
 use oriel_ui::Screen;
 
-/// Every screen, the one with the menu bar first.
-pub(crate) fn displays(mtm: MainThreadMarker) -> Vec<Display> {
+/// Every screen, the one with the menu bar first, and where each is in the system's own
+/// coordinates.
+pub(crate) fn find(mtm: MainThreadMarker) -> (Vec<Display>, Vec<NSRect>) {
     let screens = NSScreen::screens(mtm);
     screens
         .iter()
@@ -33,7 +34,7 @@ pub(crate) fn displays(mtm: MainThreadMarker) -> Vec<Display> {
                 let end = right.origin.x - frame.origin.x;
                 Rect::new(start as f32, 0.0, (end - start) as f32, insets.top as f32)
             });
-            Display {
+            let display = Display {
                 name: screen.localizedName().to_string(),
                 screen: Screen {
                     size: Size {
@@ -44,15 +45,10 @@ pub(crate) fn displays(mtm: MainThreadMarker) -> Vec<Display> {
                     notch,
                 },
                 main: index == 0,
-            }
+            };
+            (display, frame)
         })
-        .collect()
-}
-
-/// The frame of a screen, in the system's own coordinates.
-pub(crate) fn frame(mtm: MainThreadMarker, index: usize) -> Option<NSRect> {
-    let screens = NSScreen::screens(mtm);
-    (index < screens.len()).then(|| screens.objectAtIndex(index).frame())
+        .unzip()
 }
 
 /// Who puts something black behind applications in full screen. Until macOS 26, it was the
