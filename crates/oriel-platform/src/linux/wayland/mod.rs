@@ -4,12 +4,14 @@ mod buffers;
 mod cursor;
 mod outside;
 mod panel;
+mod pointer;
 mod screens;
 mod typing;
 
 use super::desktop::News;
 use outside::Outside;
 use panel::Panel;
+use pointer::Pointing;
 use screens::Screens;
 use std::io::ErrorKind;
 use typing::Typing;
@@ -53,6 +55,7 @@ struct State {
     screens: Screens,
     panel: Panel,
     outside: Outside,
+    pointing: Pointing,
     typing: Typing,
 }
 
@@ -173,6 +176,8 @@ impl Dispatch<WlSeat, ()> for State {
             capabilities: WEnum::Value(can),
         } = event
         {
+            let points = can.contains(Capability::Pointer);
+            state.pointing.meet(&state.globals, queue, seat, points);
             let types = can.contains(Capability::Keyboard);
             state.typing.meet(queue, seat, types);
         }
