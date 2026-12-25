@@ -57,6 +57,7 @@ impl Shell {
         let event = if pressed && self.panel.presence.press() {
             self.memory.close_all();
             self.memory.dirty_all();
+            self.panel.actions.push(Action::Tap);
             None
         } else {
             event
@@ -415,6 +416,20 @@ mod tests {
             None,
             "nothing happens while it is closed"
         );
+    }
+
+    #[test]
+    fn a_click_that_opens_or_closes_the_panel_taps_back() {
+        let mut desk = Desk::new(Settings::default());
+        desk.click(500.0, 10.0);
+        assert_eq!(desk.shell.take_actions(), [Action::Tap]);
+        desk.click(500.0, 100.0);
+        assert!(
+            desk.shell.take_actions().is_empty(),
+            "a click inside is not one"
+        );
+        desk.click(20.0, 100.0);
+        assert_eq!(desk.shell.take_actions(), [Action::Tap]);
     }
 
     #[test]

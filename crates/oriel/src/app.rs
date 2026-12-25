@@ -240,7 +240,11 @@ impl App {
             }
             Action::Share(paths) => host.share(&paths),
             Action::Drag(paths) => host.drag(&paths),
-            _ => {}
+            Action::Tap => {
+                if self.state.settings.general.haptics {
+                    host.tap();
+                }
+            }
         }
     }
 
@@ -674,6 +678,10 @@ mod tests {
 
         fn drag(&mut self, paths: &[String]) {
             self.asked.push(format!("drag {}", paths.join(" ")));
+        }
+
+        fn tap(&mut self) {
+            self.asked.push("tap".into());
         }
     }
 

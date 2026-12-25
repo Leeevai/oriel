@@ -219,6 +219,8 @@ pub trait Host {
     fn share(&mut self, paths: &[String]);
     /// Starts dragging files out of the window, while a button is held.
     fn drag(&mut self, paths: &[String]);
+    /// Gives a light tap, where the hardware can.
+    fn tap(&mut self);
 }
 
 /// Runs a program until it quits.

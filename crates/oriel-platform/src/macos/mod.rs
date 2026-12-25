@@ -16,8 +16,9 @@ use objc2::{
     runtime::ProtocolObject,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSPasteboard,
-    NSRunningApplication, NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSHapticFeedbackManager,
+    NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer,
+    NSPasteboard, NSRunningApplication, NSWorkspace,
 };
 use objc2_foundation::{
     NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
@@ -392,6 +393,13 @@ impl Host for MacHost {
 
     fn drag(&mut self, paths: &[String]) {
         self.window.drag(paths);
+    }
+
+    fn tap(&mut self) {
+        NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(
+            NSHapticFeedbackPattern::Generic,
+            NSHapticFeedbackPerformanceTime::Now,
+        );
     }
 }
 
