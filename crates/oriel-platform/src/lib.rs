@@ -18,6 +18,8 @@ mod line;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(unix)]
+mod memory;
 mod menu;
 mod paths;
 mod processes;
@@ -32,6 +34,8 @@ mod zone;
 
 pub use camera::{Film, Lens, Sight};
 pub use line::{Answer, Line, Said, ask};
+#[cfg(unix)]
+pub use memory::Allocator;
 pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
 pub use zone::offset_at;

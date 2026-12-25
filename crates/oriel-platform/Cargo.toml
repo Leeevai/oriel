@@ -16,6 +16,9 @@ serde_json = { workspace = true }
 starship-battery = { workspace = true }
 sysinfo = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util = { workspace = true }
 image = { workspace = true }
@@ -38,7 +41,6 @@ zruntime = { workspace = true }
 block2 = { workspace = true }
 dispatch2 = { workspace = true }
 global-hotkey = { workspace = true }
-libc = { workspace = true }
 mach2 = { workspace = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }

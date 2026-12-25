@@ -71,7 +71,9 @@ nothing at all.
 
 **Memory is given back.** The closed shape needs a small picture. The large one, laid out
 text and pictures in their sizes go when the panel closes. A long clipboard history keeps
-its pictures on the disk, not in memory.
+its pictures on the disk, not in memory. An allocator likes to keep large blocks for whoever
+needs one next, which can be 200 MB after somebody copied a picture. So those come straight
+from the system, and go back to it at once.
 
 ## Your part
 

@@ -20,6 +20,10 @@ use std::{
     process::ExitCode,
 };
 
+#[cfg(unix)]
+#[global_allocator]
+static ALLOCATOR: oriel_platform::Allocator = oriel_platform::Allocator;
+
 fn main() -> ExitCode {
     let words = env::args_os().skip(1);
     let words: Vec<String> = words

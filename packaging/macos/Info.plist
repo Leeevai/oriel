@@ -24,6 +24,13 @@
     <string>VERSION</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
+    <!-- Large blocks of memory go back to the system, also those of its frameworks.
+         Otherwise it keeps them for Oriel, and they count as used. -->
+    <key>LSEnvironment</key>
+    <dict>
+        <key>MallocLargeCache</key>
+        <string>0</string>
+    </dict>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

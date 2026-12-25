@@ -31,6 +31,11 @@ cargo xtask NAME
   pacing         play every movement in a window, to see how evenly frames come
 ";
 
+// The one of the program, so that everything takes as long as there.
+#[cfg(unix)]
+#[global_allocator]
+static ALLOCATOR: oriel_platform::Allocator = oriel_platform::Allocator;
+
 fn main() -> ExitCode {
     let result = match env::args().nth(1).as_deref() {
         Some("docs") => docs(),
