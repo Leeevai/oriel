@@ -861,8 +861,8 @@ mod tests {
                 bench.paint(|ui| draw(ui, area, &state, &mut panel));
                 bench.now += 1.0;
                 bench.paint(|ui| draw(ui, area, &state, &mut panel));
-                // Nothing may be drawn beside the page.
-                let beside = width as usize..900;
+                // Nothing may be drawn beside the page. Only its scrollbar is on the edge.
+                let beside = (width as usize + 3).min(900)..900;
                 let clean = |y| bench.target.row(y)[beside.clone()].iter().all(|p| *p == 0);
                 assert!((0..290).all(clean), "section {section} at {width}");
             }

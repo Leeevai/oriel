@@ -4,7 +4,7 @@ use super::{
     nothing,
     readings::{self, Reading},
 };
-use crate::{Id, State, Ui};
+use crate::{Id, State, Ui, widgets::each};
 use oriel_core::{
     region::Region,
     stats::{ProcessInfo, StatsSnapshot},
@@ -44,7 +44,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
     let columns = ((area.w / WIDTH) as usize).clamp(1, 3).min(readings.len());
     let rows = readings.len().div_ceil(columns);
     let least = HEIGHT.0 * ui.look.room;
-    let height = ((area.h + GAP) / rows as f32 - GAP).clamp(least, HEIGHT.1.max(least));
+    let height = each(rows, area.h, GAP, (least, HEIGHT.1.max(least)));
     let all = (height + GAP) * rows as f32 - GAP;
     ui.scroll("stats", area, all, |ui, area| {
         for (row, cards) in readings.chunks(columns).enumerate() {

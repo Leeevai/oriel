@@ -17,6 +17,8 @@ what was not right. Whoever adds something can hold it against them.
   measure that for all twelve themes.
 - **Digits that change are equally wide**, so nothing dances.
 - **Icons are never the only explanation.** Each has a tip.
+- **What goes on fades at its edge**, and its scrollbar shows itself for a second when the
+  page opens. Files on the shelf and cards of the stats are cut in the middle there.
 - **An empty page says what it is for**, and what to do first.
 
 ## The words

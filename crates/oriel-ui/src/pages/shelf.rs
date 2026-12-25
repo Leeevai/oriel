@@ -1,12 +1,13 @@
 //! Files put aside for a moment, to be dragged, shared or opened.
 
 use super::{files, nothing};
-use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
+use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::each};
 use oriel_core::{format, shelf::ShelfItem};
 use oriel_draw::{Align, Icon, Picture, Rect, Shape, TextStyle};
 
-/// Width of the place to send files from.
+/// Width of the place to send files from, and the most of the page that it takes.
 const SEND: f32 = 104.0;
+const SHARE: f32 = 0.34;
 /// How wide a file is at least, and at most.
 const TILE: (f32, f32) = (80.0, 112.0);
 const GAP: f32 = 4.0;
@@ -25,7 +26,8 @@ pub(crate) enum Target {
 }
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let send = area.cut_left(SEND);
+    // Large letters need all of it.
+    let send = area.cut_left(SEND.min((SHARE * area.w).max(80.0 * ui.look.type_scale)));
     area.cut_left(10.0);
     if let Some(at) = panel.local.dropping {
         let over_send = send.inset(-5.0).contains(at);
@@ -147,8 +149,7 @@ fn shelf_zone(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
 
 /// How wide each file is, for longer names while there are only a few.
 fn tile_width(files: usize, room: f32) -> f32 {
-    let share = (room + GAP) / files.max(1) as f32 - GAP;
-    share.floor().clamp(TILE.0, TILE.1)
+    each(files, room, GAP, TILE).floor()
 }
 
 fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &mut Panel) {
@@ -391,7 +392,7 @@ mod tests {
 
     #[test]
     fn a_few_files_share_the_room() {
-        for (files, wide) in [(1, 112.0), (3, 112.0), (4, 83.0), (5, 80.0), (90, 80.0)] {
+        for (files, wide) in [(1, 112.0), (3, 112.0), (4, 83.0), (5, 95.0), (90, 95.0)] {
             assert_eq!(tile_width(files, ROOM), wide, "{files}");
         }
     }

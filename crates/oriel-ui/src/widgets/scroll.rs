@@ -6,6 +6,11 @@ use std::hash::Hash;
 
 /// How much is shown next to what the keyboard went to. Any row is less than that.
 const NEXT: f32 = 48.0;
+/// How far content fades at an edge where it goes on. That is about a row, so that also
+/// one that ends right there says so.
+const FADE: f32 = 36.0;
+/// How long the bar can be seen after its content came or moved, in seconds.
+const SHOWS: f64 = 0.9;
 
 /// How far something is scrolled.
 #[derive(Clone, Copy, Debug, Default)]
@@ -88,9 +93,10 @@ impl Ui<'_> {
 
         let scale = self.canvas.scale();
         let offset = (scroll.offset * scale).round() / scale;
+        let fade = fade(room);
         let (before, after) = (
-            scroll.offset.min(12.0),
-            (furthest - scroll.offset).min(12.0),
+            scroll.offset.min(fade),
+            (furthest - scroll.offset).min(fade),
         );
         let (whole, edges) = match way {
             Way::Down => (
@@ -160,46 +166,70 @@ impl Ui<'_> {
                 self.redraw(area);
             }
         }
-        if furthest > 0.0 && way == Way::Down {
-            self.scroll_bar(id, area, length, &mut scroll);
+        if furthest > 0.0 {
+            self.scroll_bar(way, id, area, length, &mut scroll);
         }
         self.memory.scrolls.insert(id, scroll);
         result
     }
 
-    fn scroll_bar(&mut self, id: Id, area: Rect, height: f32, scroll: &mut Scroll) {
+    /// Draws the bar beside the content, or below what goes from left to right.
+    fn scroll_bar(&mut self, way: Way, id: Id, area: Rect, length: f32, scroll: &mut Scroll) {
         let id = id.part("bar");
-        let track = Rect::new(area.right() - 3.0, area.y + 4.0, 6.0, area.h - 8.0);
-        let length = (track.h * area.h / height).max(24.0).min(track.h);
-        let furthest = height - area.h;
-        let room = (track.h - length).max(1.0);
-        let top = track.y + room * scroll.offset / furthest;
-        let response = self.interact(id, track.inset_xy(-3.0, 0.0));
+        let (track, room) = match way {
+            Way::Down => {
+                let track = Rect::new(area.right() - 3.0, area.y + 4.0, 6.0, area.h - 8.0);
+                (track, area.h)
+            }
+            Way::Across => {
+                let track = Rect::new(area.x + 4.0, area.bottom() - 3.0, area.w - 8.0, 6.0);
+                (track, area.w)
+            }
+        };
+        // From here on, everything is measured along the track.
+        let (all, near) = match way {
+            Way::Down => (track.h, track.inset_xy(-3.0, 0.0)),
+            Way::Across => (track.w, track.inset_xy(0.0, -3.0)),
+        };
+        let along = |at: Point| match way {
+            Way::Down => at.y - track.y,
+            Way::Across => at.x - track.x,
+        };
+        let size = (all * room / length).max(24.0).min(all);
+        let furthest = length - room;
+        let free = (all - size).max(1.0);
+        let start = free * scroll.offset / furthest;
+        let response = self.interact(id, near);
         let grab = response.pressed.and(response.drag).map(|at| {
-            let from_top = at.y - top;
-            if (0.0..length).contains(&from_top) {
-                from_top
+            let from_start = along(at) - start;
+            if (0.0..size).contains(&from_start) {
+                from_start
             } else {
-                length / 2.0
+                size / 2.0
             }
         });
         scroll.grab = grab.or(scroll.grab).filter(|_| response.held);
-        if let (Some(grab), Some(Point { y, .. })) = (scroll.grab, response.drag) {
-            let to = ((y - grab - track.y) / room * furthest).clamp(0.0, furthest);
+        if let (Some(grab), Some(at)) = (scroll.grab, response.drag) {
+            let to = ((along(at) - grab) / free * furthest).clamp(0.0, furthest);
             (scroll.offset, scroll.target) = (to, to);
             self.redraw(area);
         }
-        // It shows itself for a moment after moving.
+        // It shows itself for a moment after moving, and when it was not there before.
         let active = response.hovered || response.held;
-        let recent = self.now() - scroll.moved < 0.9 && scroll.moved > 0.0;
+        let came = self.now() - self.since(id);
+        let ends = came.max(scroll.moved) + SHOWS;
+        let recent = self.now() < ends;
         let seen = self.ease_bool(id, active || recent, track);
         if recent && self.is_painting() {
-            self.redraw_at(scroll.moved + 0.9, track);
+            self.redraw_at(ends, track);
         }
         if seen > 0.0 {
             let wide = self.ease_bool(id.part("wide"), active, track);
             let width = 3.0 + 2.0 * wide;
-            let bar = Rect::new(track.right() - width, top, width, length);
+            let bar = match way {
+                Way::Down => Rect::new(track.right() - width, track.y + start, width, size),
+                Way::Across => Rect::new(track.x + start, track.bottom() - width, size, width),
+            };
             let color = self.look.text.faded(0.38 * seen);
             self.canvas.rounded(bar, width / 2.0, color);
         }
@@ -208,12 +238,14 @@ impl Ui<'_> {
     /// Scrolls so far that everything between two positions can be seen. They
     /// are measured from the top of the content.
     pub fn scroll_to(&mut self, id: impl Hash, area: Rect, from: f32, to: f32) {
-        self.scroll_into(Id::new(id), area, area.h, from, to);
+        let clear = clear(area.h, to - from);
+        self.scroll_into(Id::new(id), area, area.h, from - clear, to + clear);
     }
 
     /// The same for content that goes from left to right.
     pub fn scroll_across_to(&mut self, id: impl Hash, area: Rect, from: f32, to: f32) {
-        self.scroll_into(Id::new(id), area, area.w, from, to);
+        let clear = clear(area.w, to - from);
+        self.scroll_into(Id::new(id), area, area.w, from - clear, to + clear);
     }
 
     /// Begins with some position in the middle of `area`, or as close to it as
@@ -233,6 +265,33 @@ impl Ui<'_> {
         scroll.target = scroll.target.min(from).max(to - room);
         self.redraw(area);
     }
+}
+
+/// How long each of `count` things is that follow each other with a `gap`. They share the
+/// `room` and are between `least` and `most`. If that is too much for it, one of them is cut
+/// in the middle at the edge, which says that they go on. Where hardly one has room, they
+/// are a bit shorter for that.
+pub(crate) fn each(count: usize, room: f32, gap: f32, (least, most): (f32, f32)) -> f32 {
+    let share = (room + gap) / count.max(1) as f32 - gap;
+    if share >= least {
+        return share.min(most);
+    }
+    let whole = ((room + gap) / (least + gap) - 0.5).floor().max(1.0);
+    let length = (room - whole * gap) / (whole + 0.5);
+    if length < 0.8 * least {
+        return least.min(room);
+    }
+    length
+}
+
+/// How far the edges fade in an area that has some `room`.
+fn fade(room: f32) -> f32 {
+    FADE.min(room / 4.0)
+}
+
+/// How far something of some `length` has to be from the edges to be seen as a whole.
+fn clear(room: f32, length: f32) -> f32 {
+    fade(room).min((room - length) / 2.0).max(0.0)
 }
 
 #[cfg(test)]
@@ -353,6 +412,73 @@ mod tests {
     }
 
     #[test]
+    fn the_bar_shows_itself_for_a_moment_and_then_rests() {
+        let row = |ui: &mut Ui| ui.scroll_across("row", AREA, 100.0, |_, whole| whole.x);
+        for (page, x, y) in [
+            (&list as &dyn Fn(&mut Ui) -> f32, 51, 8),
+            (&row as &dyn Fn(&mut Ui) -> f32, 8, 41),
+        ] {
+            let mut bench = Bench::new(60, 50);
+            let seen = |bench: &Bench| bench.target.row(y)[x] != 0;
+            bench.paint(page);
+            assert!(seen(&bench), "when it comes");
+            assert_eq!(bench.memory.wakes.len(), 1);
+            // Something else is painted in between.
+            bench.now += 0.5;
+            bench.paint(page);
+            assert!(seen(&bench));
+            let start = bench.now;
+            let next = |bench: &Bench| {
+                let wakes = bench.memory.wakes.iter().map(|(time, _)| *time);
+                wakes.min_by(f64::total_cmp)
+            };
+            while let Some(next) = next(&bench) {
+                assert!(next > bench.now && next < start + 0.7, "it ends");
+                bench.now = next;
+                bench.target.reset(60, 50);
+                bench.paint(page);
+            }
+            assert!(!seen(&bench));
+        }
+    }
+
+    #[test]
+    fn what_does_not_fit_is_cut_in_the_middle() {
+        let limits = (80.0, 112.0);
+        for (count, length) in [(1, 112.0), (3, 112.0), (4, 84.0)] {
+            assert_eq!(each(count, 348.0, 4.0, limits), length, "{count}");
+        }
+        assert_eq!(each(4, 88.0, 4.0, limits), 80.0, "no room for half of one");
+        assert_eq!(each(4, 60.0, 4.0, limits), 60.0, "hardly room for one");
+        for room in 101..900 {
+            let room = room as f32;
+            let length = each(40, room, 4.0, limits);
+            let shown = room % (length + 4.0) / length;
+            assert!((0.49..0.51).contains(&shown), "{shown} at {room}");
+            assert!((64.0..140.0).contains(&length), "{length} at {room}");
+        }
+    }
+
+    #[test]
+    fn what_ends_at_the_edge_fades_there_if_more_follows() {
+        let mut bench = Bench::new(50, 100);
+        let area = Rect::new(0.0, 0.0, 50.0, 100.0);
+        let mut ink = |rows: usize| {
+            bench.target.reset(50, 100);
+            bench.paint(|ui| {
+                ui.scroll("ink", area, 25.0 * rows as f32, |ui, whole| {
+                    ui.canvas.rect(whole, oriel_draw::Color::WHITE);
+                });
+            });
+            [60, 90, 98].map(|y: usize| bench.target.row(y)[10] >> 24)
+        };
+        assert_eq!(ink(4), [255; 3], "all of it is there");
+        let [above, last, edge] = ink(5);
+        assert_eq!(above, 255);
+        assert!(last < 130 && edge < 30, "{last} {edge}");
+    }
+
+    #[test]
     fn a_wheel_moves_smoothly() {
         let mut bench = Bench::new(50, 40);
         bench.send(Event::Moved(Point::new(20.0, 20.0)), list);
@@ -384,8 +510,8 @@ mod tests {
         bench.send(Event::Moved(Point::new(48.0, 39.0)), list);
         assert_eq!(bench.paint(list), -60.0);
         bench.send(Event::Released(button), list);
-        bench.paint(|ui| ui.scroll_to("list", AREA, 5.0, 15.0));
+        bench.paint(|ui| ui.scroll_to("list", AREA, 25.0, 35.0));
         bench.look.pace = 0.0;
-        assert_eq!(bench.paint(list), -5.0);
+        assert_eq!(bench.paint(list), -15.0, "clear of the edge that fades");
     }
 }

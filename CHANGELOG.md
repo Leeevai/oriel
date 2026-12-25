@@ -109,6 +109,10 @@ Versioning](https://semver.org/).
 - A comma, and a space between two words, can be typed in the settings. Before, both were
   gone right away, and there was no way to add a second name to *Ignored apps* or
   *Bookmarks*.
+- What goes on below or beside its edge shows that. It fades there, the scrollbar can be
+  seen for a second when a page opens, and files on the shelf and rows of the stats are cut
+  in the middle. Before, a page could end between two rows, as the sections of the settings
+  did.
 
 ## [0.2.2] - 2026-12-25
 

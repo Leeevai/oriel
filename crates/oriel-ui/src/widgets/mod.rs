@@ -26,6 +26,6 @@ pub use field::Field;
 pub use graph::Series;
 pub(crate) use marked::Marked;
 pub(crate) use menu::Menu;
-pub(crate) use scroll::Scroll;
+pub(crate) use scroll::{Scroll, each};
 pub(crate) use shortcut::Recording;
 pub(crate) use tip::Tip;
