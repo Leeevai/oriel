@@ -1499,7 +1499,7 @@ mod tests {
         assert!(app.state.translation.is_waiting());
         app.perform(&mut host, Action::Translate(None));
         assert!(app.translate_at.is_none() && !app.state.translation.is_waiting());
-        fs::remove_dir_all(folder).unwrap();
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]
@@ -1524,7 +1524,7 @@ mod tests {
         assert!(!app.state.translation.nobody);
         app.message(&mut host, Message::Asked(page));
         assert!(app.translate_at.is_some(), "now it is");
-        fs::remove_dir_all(folder).unwrap();
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]
