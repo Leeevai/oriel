@@ -317,6 +317,12 @@ impl Panel {
 
     /// Goes to another page.
     pub fn turn_to(&mut self, ui: &mut Ui, state: &State, view: View) {
+        self.turn_at(ui.now(), ui.look.pace, state, view);
+        ui.redraw_everything();
+    }
+
+    /// Goes to another page from outside of a pass.
+    pub fn turn_at(&mut self, now: f64, pace: f32, state: &State, view: View) {
         if view == self.view {
             return;
         }
@@ -327,8 +333,7 @@ impl Panel {
         };
         self.leaving = std::mem::replace(&mut self.view, view);
         self.turn = Tween::resting(side);
-        self.turn.go(0.0, 0.3 * ui.look.pace, ui.now());
-        ui.redraw_everything();
+        self.turn.go(0.0, 0.3 * pace, now);
     }
 
     /// Goes to the next page with two fingers.

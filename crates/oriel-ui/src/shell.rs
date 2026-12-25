@@ -149,7 +149,11 @@ impl Shell {
     /// Opens the panel. If it `stays`, the pointer has to come and go before it closes.
     pub fn open(&mut self, state: &State, view: Option<View>, stays: bool, now: f64) {
         if let Some(view) = view {
-            self.panel.view = view;
+            if self.is_open() {
+                self.panel.turn_at(now, self.look.pace, state, view);
+            } else {
+                self.panel.view = view;
+            }
         } else if !self.is_open() && state.settings.panel.first_page == FirstPage::First {
             self.panel.view = View::first(state);
         }
