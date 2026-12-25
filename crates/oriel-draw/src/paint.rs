@@ -1,6 +1,6 @@
 //! What shapes are filled with.
 
-use crate::{Color, Pixmap, Point, Rect, pixel};
+use crate::{Color, Picture, Pixmap, Point, PxRect, Rect, pixel};
 use std::rc::Rc;
 
 /// Colours along a line from 0 to 1.
@@ -130,6 +130,14 @@ pub enum Paint {
         /// Its colours.
         ramp: Ramp,
     },
+    /// A picture stretched smoothly over an area. Meant for tiny pictures such
+    /// as [`Picture::ambient`], as nothing is filtered when it shrinks.
+    Stretch {
+        /// The picture.
+        picture: Picture,
+        /// The area it is stretched over.
+        area: Rect,
+    },
 }
 
 impl Paint {
@@ -175,6 +183,16 @@ impl Mapping {
             (y as f32 + 0.5) / self.scale - self.shift.y,
         )
     }
+
+    fn pixels(self, area: Rect) -> PxRect {
+        let edge = |at: f32, shift: f32| ((at + shift) * self.scale).round() as i32;
+        let (x0, y0) = (edge(area.x, self.shift.x), edge(area.y, self.shift.y));
+        let (x1, y1) = (
+            edge(area.right(), self.shift.x),
+            edge(area.bottom(), self.shift.y),
+        );
+        PxRect::new(x0, y0, x1.max(x0 + 1), y1.max(y0 + 1))
+    }
 }
 
 /// A paint ready to produce rows of pixels.
@@ -194,6 +212,10 @@ pub(crate) enum Shader {
     },
     /// Pixels copied from a buffer whose top left corner is at the given place.
     Copy(Rc<Pixmap>, i32, i32),
+    Stretch {
+        source: Picture,
+        area: PxRect,
+    },
 }
 
 impl Shader {
@@ -220,6 +242,10 @@ impl Shader {
                 center,
                 radius: radius.max(0.001),
                 mapping,
+            },
+            Paint::Stretch { picture, area } => Self::Stretch {
+                source: picture,
+                area: mapping.pixels(area),
             },
         }
     }
@@ -254,6 +280,7 @@ impl Shader {
                 let row = source.row((y - top) as usize);
                 out.copy_from_slice(&row[(x - left) as usize..][..out.len()]);
             }
+            Self::Stretch { source, area } => stretch(source.pixels(), *area, x, y, out),
         }
     }
 }
@@ -264,6 +291,39 @@ fn shade(table: &[Wide; 256], t: f32, x: i32, y: i32) -> u32 {
     let noise = noise(x, y);
     let index = t.clamp(0.0, 1.0) * 255.0 + f32::from(noise) / 256.0;
     table[(index as usize).min(255)].narrow(noise)
+}
+
+/// Reads a tiny picture between its pixels, so that it looks like soft light.
+fn stretch(source: &Pixmap, area: PxRect, x: i32, y: i32, out: &mut [u32]) {
+    // Position in the source, as the pixel before it and how far past its middle.
+    let place = |at: i32, start: i32, length: usize, count: usize| {
+        let position = ((at - start) as f32 + 0.5) / length as f32 * count as f32 - 0.5;
+        let position = position.clamp(0.0, (count - 1) as f32);
+        let before = position as usize;
+        let past = ((position - before as f32) * 256.0) as u32;
+        (before, (before + 1).min(count - 1), past)
+    };
+    let (above, below, down) = place(y, area.y0, area.height(), source.height());
+    let (above, below) = (source.row(above), source.row(below));
+    // Two channels fit in one number, each with room for the 16 bits it grows to.
+    let mix = |a: u32, b: u32, t: u32| {
+        let [a, b] = [a, b].map(|p| [u64::from(p >> 8 & 0xFF_00FF), u64::from(p & 0xFF_00FF)]);
+        let spread = |pair: u64| (pair | pair << 16) & 0xFFFF_0000_FFFF;
+        let t = u64::from(t);
+        [0, 1].map(|i| spread(a[i]) * (256 - t) + spread(b[i]) * t)
+    };
+    let narrow = |pair: u64| (pair >> 16 & 0xFF) as u32 | ((pair >> 48 & 0xFF) as u32) << 16;
+    for (i, out) in out.iter_mut().enumerate() {
+        let x = x + i as i32;
+        let (left, right, across) = place(x, area.x0, area.width(), source.width());
+        let start = mix(above[left], below[left], down);
+        let end = mix(above[right], below[right], down);
+        let round = u64::from(noise(x, y)) * 0x100_0000_0100;
+        let across = u64::from(across);
+        let [alpha_green, red_blue] =
+            [0, 1].map(|i| narrow(start[i] * (256 - across) + end[i] * across + round));
+        *out = alpha_green << 8 | red_blue;
+    }
 }
 
 #[cfg(test)]
@@ -345,5 +405,17 @@ mod tests {
         assert!(pixels[50] & 0xFF > 250);
         assert_eq!(pixels[20], 0xFF00_0000);
         assert!((pixels[40] & 0xFF).abs_diff(pixels[60] & 0xFF) <= 2);
+    }
+
+    #[test]
+    fn stretching_keeps_colours_and_blends_between_them() {
+        let picture = Picture::new(Pixmap::from_pixels(2, 1, vec![0xFFFF_0000, 0xFF00_00FF]));
+        let area = Rect::new(0.0, 0.0, 40.0, 4.0);
+        let pixels = row(Paint::Stretch { picture, area }, 1, 40);
+        assert_eq!((pixels[0], pixels[39]), (0xFFFF_0000, 0xFF00_00FF));
+        assert!(pixels.iter().all(|p| p >> 24 == 255));
+        let middle = pixels[20];
+        assert!((110..146).contains(&(middle >> 16 & 0xFF)), "{middle:08x}");
+        assert!((110..146).contains(&(middle & 0xFF)), "{middle:08x}");
     }
 }
