@@ -1,7 +1,7 @@
 # Architecture
 
-> Only `oriel-core` exists today. The rest of this page is the design the
-> project is being built to.
+> The crates marked as planned do not exist yet. What this page says about them
+> is the design the project is being built to.
 
 Oriel is one native Rust program. It draws its own interface in software and
 hands finished frames to the window system. There is no webview and no GUI
@@ -25,7 +25,7 @@ Low memory is a hard requirement, so the interface is drawn natively.
 | Crate | Role | State |
 | --- | --- | --- |
 | `oriel-core` | Models and logic, no I/O | written |
-| `oriel-draw` | Canvas, text, icons and effects | planned |
+| `oriel-draw` | Canvas, text, icons and effects | written |
 | `oriel-ui` | Widgets and panels, a pure function of state and input | planned |
 | `oriel-platform` | Window, media, clipboard, stats and sharing per system | planned |
 | `oriel-nowplaying` | macOS library that reads now-playing data | planned |
@@ -33,6 +33,21 @@ Low memory is a hard requirement, so the interface is drawn natively.
 
 Because the interface is a pure function, any panel can be drawn to an image
 without a screen. That is how it will be tested on every system.
+
+## Drawing
+
+`oriel-draw` draws into a plain buffer of pixels. It is quick because it avoids
+work rather than because it uses the GPU, which would keep more memory in use and
+wake up more hardware than a small panel is worth.
+
+- Straight edges sit on whole pixels, so only corners need smoothing. The four
+  corners of a shape are measured once and kept as small tiles.
+- A canvas has an area that needs drawing, and everything outside of it is
+  skipped. Moving a progress bar costs a few rows of pixels.
+- Laid out text, glyphs, icons and pictures scaled to their size are kept while
+  they are in use, and dropped when the panel closes.
+- Inter comes with the program. Installed fonts are only looked up once a
+  character shows up that Inter does not have.
 
 ## Now playing on macOS
 
