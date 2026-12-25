@@ -618,6 +618,11 @@ impl App {
                 self.state.clips.set_max_entries(limit);
                 self.clips_changed(host);
             }
+            "shelf.limit" => {
+                let limit = self.state.settings.shelf.limit as usize;
+                self.state.shelf.set_max_items(limit);
+                self.shelf_changed();
+            }
             "notes.folder" => {
                 // What was typed belongs into the folder it was typed for.
                 self.save_notes(host.now());
@@ -2055,6 +2060,16 @@ mod tests {
         let id = app.state.shelf.items()[0].id;
         app.perform(&mut host, Action::Unshelve(id));
         assert!(app.state.pictures.is_empty());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn the_limit_of_the_shelf_counts_at_once() {
+        let (mut app, mut host, folder) = start("shelf-limit");
+        let paths = ["/a", "/b", "/c"].map(String::from);
+        app.perform(&mut host, Action::Shelve(paths.into()));
+        app.perform(&mut host, Action::Set("shelf.limit", 2.into()));
+        assert_eq!(app.state.shelf.paths(), ["/b", "/c"]);
         fs::remove_dir_all(&folder).ok();
     }
 
