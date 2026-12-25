@@ -215,7 +215,12 @@ mod tests {
         let note = read("info/a.2.txt.trashinfo");
         let from = formats::uri(work.join("a.txt").to_str().unwrap());
         let from = from.trim_start_matches("file://");
-        assert!(note.starts_with(&format!("[Trash Info]\nPath={from}\nDeletionDate=2")));
+        let (begin, day) = note.split_once("DeletionDate=").unwrap();
+        assert_eq!(begin, format!("[Trash Info]\nPath={from}\n"));
+        // By the clock here, and without parts of a second.
+        assert_eq!(day.len(), "2026-12-25T18:30:00\n".len(), "{day}");
+        let day: jiff::civil::DateTime = day.trim_end().parse().unwrap();
+        assert!((0..60).contains(&zone::now().duration_since(day).as_secs()));
         assert!(from.contains("work%20folder"));
         assert!(move_to_trash(&work.join("a.txt"), &home, 1000).is_err());
         assert_eq!(fs::read_dir(home.join("info")).unwrap().count(), 3);
