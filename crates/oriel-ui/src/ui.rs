@@ -9,6 +9,7 @@
 use crate::{
     Button, Event, Look, Pointer,
     motion::{FRAME, Tween},
+    widgets::Scroll,
 };
 use oriel_draw::{Canvas, Point, Rect, TextStyle};
 use std::{
@@ -59,6 +60,7 @@ pub struct Memory {
     tweens: HashMap<Id, (Tween, u32)>,
     /// Counts paint passes.
     frame: u32,
+    pub(crate) scrolls: HashMap<Id, Scroll>,
 }
 
 /// What the pointer does with a widget.
