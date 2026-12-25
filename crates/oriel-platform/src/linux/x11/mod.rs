@@ -9,6 +9,7 @@ mod link;
 mod others;
 mod pixels;
 mod pointer;
+mod scout;
 mod screens;
 mod shortcuts;
 mod typing;

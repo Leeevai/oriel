@@ -1,6 +1,6 @@
 //! What the windows of other programs do.
 
-use super::{link::Link, screens::Place, window::Panel};
+use super::{link::Link, scout::Scout, screens::Place, window::Panel};
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, PropertyNotifyEvent, Window,
 };
@@ -9,7 +9,9 @@ use x11rb::protocol::xproto::{
 #[derive(Default)]
 pub(crate) struct Others {
     front: Window,
-    /// Whether it has the whole screen that the panel is on.
+    /// Who knows about windows that cannot be seen from here, if there are any.
+    scout: Option<Scout>,
+    /// Whether something has the whole screen that the panel is on.
     full: bool,
 }
 
@@ -17,7 +19,10 @@ impl Others {
     /// Finds the window in front, and asks the server to tell when that changes.
     pub fn new(link: &Link) -> Self {
         listen(link, link.root, EventMask::PROPERTY_CHANGE);
-        let mut others = Self::default();
+        let mut others = Self {
+            scout: link.guest.then(|| Scout::new(link)).flatten(),
+            ..Self::default()
+        };
         others.find_front(link);
         others
     }
@@ -25,18 +30,23 @@ impl Others {
     /// Whether something changed that is told here.
     pub fn concerns(&self, link: &Link, event: &PropertyNotifyEvent) -> bool {
         let atoms = &link.atoms;
-        let front = event.window == link.root && event.atom == atoms._NET_ACTIVE_WINDOW;
-        front || (event.window == self.front && event.atom == atoms._NET_WM_STATE)
+        if event.window == link.root {
+            let order = event.atom == atoms._NET_CLIENT_LIST_STACKING;
+            return event.atom == atoms._NET_ACTIVE_WINDOW || (order && self.scout.is_some());
+        }
+        event.window == self.front && event.atom == atoms._NET_WM_STATE
     }
 
-    /// Looks again. The answer is whether the window in front has the whole
-    /// screen now, if that changed.
+    /// Looks again. The answer is whether something has the whole screen now, if
+    /// that changed.
     pub fn look(&mut self, link: &Link, panel: &Panel, screen: Place) -> Option<bool> {
         if self.find_front(link) {
             // Some window managers put the front window above everything.
             panel.raise(link);
         }
-        let full = self.is_full(link, screen).unwrap_or(false);
+        let scouted = self.scout.as_mut();
+        let scouted = scouted.is_some_and(|scout| scout.sees_full(link, screen));
+        let full = scouted || self.is_full(link, screen).unwrap_or(false);
         (full != self.full).then(|| {
             self.full = full;
             full
