@@ -391,6 +391,7 @@ impl App {
                     display: self.display,
                     area: window,
                     body: self.shell.body(now),
+                    beside: self.shell.beside(now),
                     pixels: &self.pixels,
                     changed: &changed,
                 });
@@ -440,17 +441,18 @@ impl App {
         let open = self.shell.is_open();
         let (left, right) = (&settings.panel.closed_left, &settings.panel.closed_right);
         let glances = || left.iter().chain(right).copied();
-        let (mut metrics, interval): (Vec<Metric>, f32) = match view {
-            _ if !open => {
+        let shows = self.shell.shows(&self.state);
+        let (mut metrics, interval): (Vec<Metric>, f32) = match shows {
+            None => {
                 let metrics = self.shell.glances(&self.state).filter_map(Glance::metric);
                 (metrics.collect(), settings.stats.closed_interval)
             }
-            View::Page(Page::Stats) => (settings.stats.page.clone(), settings.stats.interval),
-            View::Page(Page::Home) => (settings.stats.home.clone(), settings.stats.interval),
-            _ => (Vec::new(), 0.0),
+            Some(View::Page(Page::Stats)) => (settings.stats.page.clone(), settings.stats.interval),
+            Some(View::Page(Page::Home)) => (settings.stats.home.clone(), settings.stats.interval),
+            Some(_) => (Vec::new(), 0.0),
         };
         metrics.retain(|metric| !metric.is_of_battery());
-        let processes = open && view == View::Page(Page::Stats) && settings.stats.processes;
+        let processes = shows == Some(View::Page(Page::Stats)) && settings.stats.processes;
         let shown = settings.stats.enabled && !self.resting && (open || !self.shell.is_hidden());
         let stats = (shown && (!metrics.is_empty() || processes)).then(|| Wanted {
             interval: f64::from(interval),

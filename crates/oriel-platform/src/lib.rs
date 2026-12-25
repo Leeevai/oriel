@@ -393,9 +393,11 @@ pub struct Frame<'a> {
     pub display: usize,
     /// Where it is, in logical units from the top left of the display.
     pub area: Rect,
-    /// The part of the display where the panel itself is. The rest of the window
-    /// is a shadow, and clicks there are for whatever is behind it.
+    /// The part of the display where the panel itself is.
     pub body: Rect,
+    /// Where something floats beside the panel for a moment. Empty if nothing does.
+    /// Clicks on the rest of the window are for whatever is behind it.
+    pub beside: Rect,
     /// Everything in the window.
     pub pixels: &'a Pixmap,
     /// Which pixels are different from the last time.

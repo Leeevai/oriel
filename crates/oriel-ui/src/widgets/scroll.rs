@@ -115,8 +115,7 @@ impl Ui<'_> {
         scroll.offset = scroll.offset.clamp(0.0, furthest);
         self.memory.scrolls.insert(id, scroll);
 
-        let scale = self.canvas.scale();
-        let offset = (scroll.offset * scale).round() / scale;
+        let offset = self.scrolled_by(&scroll);
         let fade = fade(room);
         let (mut before, mut after) = (
             scroll.offset.min(fade),
@@ -357,6 +356,35 @@ impl Ui<'_> {
     pub(super) fn move_scrolled(&mut self, id: impl Hash, [offset, target]: [f32; 2]) {
         let scroll = self.memory.scrolls.entry(Id::new(id)).or_default();
         (scroll.offset, scroll.target) = (offset, target);
+    }
+
+    /// How far something is scrolled now, as it can be seen.
+    pub(crate) fn seen_scrolled(&self, id: impl Hash) -> f32 {
+        let scroll = self.memory.scrolls.get(&Id::new(id));
+        scroll.map_or(0.0, |scroll| self.scrolled_by(scroll))
+    }
+
+    /// The same in whole pixels.
+    fn scrolled_by(&self, scroll: &Scroll) -> f32 {
+        let scale = self.canvas.scale();
+        (scroll.offset * scale).round() / scale
+    }
+
+    /// Has a part of content that is `height` high begin at `y`, or as close to that as
+    /// it takes to see all of it. It is measured from the top of the content.
+    pub(crate) fn scroll_back(
+        &mut self,
+        id: impl Hash,
+        area: Rect,
+        height: f32,
+        part: Rect,
+        y: f32,
+    ) {
+        let offset = (part.y - (y - area.y))
+            .max(part.bottom() - area.h)
+            .min(part.y)
+            .clamp(0.0, (height - area.h).max(0.0));
+        self.move_scrolled(id, [offset, offset]);
     }
 
     fn scroll_into(&mut self, id: Id, area: Rect, room: f32, from: f32, to: f32) {

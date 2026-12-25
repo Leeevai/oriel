@@ -6,7 +6,7 @@ use super::{
     screens::{Output, Scale, Screens},
 };
 use crate::{Frame, linux::desktop::News};
-use oriel_draw::PxRect;
+use oriel_draw::{PxRect, Rect};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -70,6 +70,24 @@ impl Room {
         Self::around(large.union(area), scale)
     }
 
+    /// The largest one in an area. Units have no parts here, and a little less than the
+    /// panel is better than more.
+    fn inside(area: Rect) -> Self {
+        let (x, y) = (area.x.ceil() as i32, area.y.ceil() as i32);
+        Self {
+            x,
+            y,
+            w: (area.right().floor() as i32 - x).max(0),
+            h: (area.bottom().floor() as i32 - y).max(0),
+        }
+    }
+
+    /// The same place, counted from where another one begins.
+    fn seen_from(self, other: Self) -> Self {
+        let (x, y) = (self.x - other.x, self.y - other.y);
+        Self { x, y, ..self }
+    }
+
     fn pixels(self, scale: Scale) -> PxRect {
         let (x, y) = (scale.pixels(self.x), scale.pixels(self.y));
         let (w, h) = (scale.pixels(self.w), scale.pixels(self.h));
@@ -101,8 +119,8 @@ struct Window {
     buffers: Buffers,
     /// What has not been shown yet.
     fresh: Vec<PxRect>,
-    /// Where clicks are for the panel.
-    body: Option<Room>,
+    /// Where clicks are for the panel, and for what is beside it.
+    body: Option<[Room; 2]>,
 }
 
 #[derive(Default)]
@@ -189,20 +207,8 @@ impl Panel {
             .buffers
             .draw(globals, queue, frame.pixels, at, frame.changed);
         window.fresh.extend(fresh.unwrap_or_default());
-        // Units have no parts here. A little less than the panel is better than more.
-        let (left, top) = (frame.body.x.ceil() as i32, frame.body.y.ceil() as i32);
-        let right = frame.body.right().floor() as i32;
-        let bottom = frame.body.bottom().floor() as i32;
-        window.set_body(
-            globals,
-            queue,
-            Room {
-                x: left - room.x,
-                y: top - room.y,
-                w: right - left,
-                h: bottom - top,
-            },
-        );
+        let body = [frame.body, frame.beside].map(|part| Room::inside(part).seen_from(room));
+        window.set_body(globals, queue, body);
         self.show(queue);
     }
 
@@ -348,8 +354,8 @@ impl Panel {
         let fresh = window.buffers.draw(globals, queue, &pixels, at, &[]);
         window.fresh.extend(fresh.unwrap_or_default());
         if let Some(body) = window.body {
-            let (x, y) = (body.x + before.x - room.x, body.y + before.y - room.y);
-            window.set_body(globals, queue, Room { x, y, ..body });
+            let moved = room.seen_from(before);
+            window.set_body(globals, queue, body.map(|part| part.seen_from(moved)));
         }
         self.show(queue);
     }
@@ -398,13 +404,15 @@ impl Window {
     }
 
     /// Clicks outside of this are for what is behind.
-    fn set_body(&mut self, globals: &Globals, queue: &QueueHandle<State>, body: Room) {
+    fn set_body(&mut self, globals: &Globals, queue: &QueueHandle<State>, body: [Room; 2]) {
         if self.body == Some(body) {
             return;
         }
         self.body = Some(body);
         let region = globals.compositor.create_region(queue, ());
-        region.add(body.x, body.y, body.w.max(0), body.h.max(0));
+        for part in body {
+            region.add(part.x, part.y, part.w, part.h);
+        }
         self.surface.set_input_region(Some(&region));
         region.destroy();
     }
@@ -526,6 +534,20 @@ mod tests {
                 assert!(spare < 2 * scale.pixels(scale.step()) as usize);
             }
         }
+    }
+
+    #[test]
+    fn clicks_are_for_whole_units_inside_of_an_area() {
+        let window = Room {
+            x: 600,
+            y: 0,
+            w: 700,
+            h: 400,
+        };
+        let part = Room::inside(Rect::new(640.3, 90.0, 320.4, 40.6)).seen_from(window);
+        assert_eq!((part.x, part.y, part.w, part.h), (41, 90, 319, 40));
+        let nothing = Room::inside(Rect::default()).seen_from(window);
+        assert_eq!((nothing.w, nothing.h), (0, 0));
     }
 
     #[test]

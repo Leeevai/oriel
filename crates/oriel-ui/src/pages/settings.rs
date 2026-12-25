@@ -265,6 +265,34 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     ui.faded(shown, |ui| ui.text(inside, about, &style));
 }
 
+/// Where a setting is on a page of some size. If it was at the height `y` before, the
+/// list is scrolled so that it is there again.
+pub(crate) fn place_of(
+    ui: &mut Ui,
+    area: Rect,
+    key: &str,
+    y: Option<f32>,
+    state: &State,
+    panel: &Panel,
+) -> Option<Rect> {
+    let frame = Frame::new(area, ui.look.room, panel, state);
+    let (list, area) = (List::new(&panel.local, &frame), frame.list);
+    let (parts, height) = list.parts(ui, &state.settings.values(), state, area.w);
+    let is_it = |part: &Part| matches!(part, Part::Entry { entry, .. } if entry.key == key);
+    let (place, _) = parts.into_iter().find(|(_, part)| is_it(part))?;
+    if let Some(y) = y {
+        ui.scroll_back(list.id, area, height, place, y);
+    }
+    Some(place.shifted(area.x, area.y - ui.seen_scrolled(list.id)))
+}
+
+/// Draws one setting that is not on its page.
+pub(crate) fn draw_alone(ui: &mut Ui, place: Rect, key: &str, state: &State, panel: &mut Panel) {
+    if let Some(entry) = settings::entry(key) {
+        draw_entry(ui, place, entry, &state.settings.values(), state, panel);
+    }
+}
+
 /// The field to find a setting with.
 fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
     let local = &mut panel.local;
@@ -446,6 +474,17 @@ fn entries(ui: &mut Ui, area: Rect, list: &List, state: &State, panel: &mut Pane
                         let line = Rect::new(place.x + MARGIN, place.y, place.w - MARGIN, 0.5);
                         ui.canvas.rect(line, look.line);
                     }
+                    let mut place = place;
+                    if let Some(alone) = panel.floating(entry.key, ui.now()) {
+                        if ui.is_painting() {
+                            // It is on its own, above all of this.
+                            let mut pointer = ui.memory.pointer.into_iter();
+                            let pointed = pointer.any(|at| alone.contains(at));
+                            seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
+                            continue;
+                        }
+                        place = alone;
+                    }
                     let (pointed, keyed) =
                         ui.with_keys(|ui| draw_entry(ui, place, entry, &values, state, panel));
                     seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
@@ -542,6 +581,11 @@ fn draw_line(
         }
         reset(ui, id, &mut line, entry, value).or(control)
     };
+    let held = matches!(entry.kind, Kind::Number { .. })
+        && ui.memory.held.is_some_and(|(held, _)| held == Id::new(id));
+    if !ui.is_painting() && (held || changed.is_some()) {
+        panel.try_out(ui, state, entry.key, row);
+    }
     if let Some(value) = changed {
         panel.actions.push(Action::Set(entry.key, value));
     }

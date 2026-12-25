@@ -1,7 +1,7 @@
 //! Every movement as a strip of frames, to look at what happens on the way.
 
 use crate::{
-    frames::{Desk, MOVEMENTS, Movement},
+    frames::{Desk, MOVEMENTS, Meanwhile, Movement, RATE},
     sample,
     shots::{notch, on_all_cores, on_wallpaper},
 };
@@ -15,7 +15,7 @@ const GRID: (usize, usize) = (3, 4);
 /// Seconds between two of them.
 const STEP: f64 = 0.035;
 /// The part of the screen that is shown.
-const VIEW: Size = Size { w: 620.0, h: 300.0 };
+const VIEW: Size = Size { w: 620.0, h: 360.0 };
 const GAP: f32 = 6.0;
 /// Frames of one way to do something, and how many of them are beside each other.
 const WAY: (usize, usize) = (8, 4);
@@ -48,86 +48,97 @@ fn narrow(state: &mut State) {
     state.settings.panel.width = 280.0;
 }
 
-/// A number of frames of something that moves.
+/// Frames of something that moves, on one sheet or on more of them.
 struct Strip {
     name: String,
     columns: usize,
-    frames: Box<dyn Fn() -> Vec<Pixmap> + Sync>,
+    sheets: Box<dyn Fn() -> Vec<Vec<Pixmap>> + Sync>,
 }
 
-impl Strip {
-    fn new(
-        name: String,
-        columns: usize,
-        frames: impl Fn() -> Vec<Pixmap> + Sync + 'static,
-    ) -> Self {
-        let frames = Box::new(frames);
-        Self {
-            name,
-            columns,
-            frames,
-        }
-    }
-}
-
-/// Draws a strip for every movement that is over soon, or only for those whose names
-/// start with `name`.
+/// Draws a strip for every movement that is over soon, and some for each where something is
+/// pulled, or only for those whose names start with `name`.
 pub fn all(folder: &Path, name: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     let mut strips = strips();
     strips.retain(|strip| strip.name.starts_with(name));
     let drawn = on_all_cores(&strips, |strip| {
-        let picture = sheet((strip.frames)(), strip.columns);
-        fs::write(folder.join(format!("{}.png", strip.name)), picture.to_png())
+        for (at, frames) in (strip.sheets)().into_iter().enumerate() {
+            let title = match at {
+                0 => strip.name.clone(),
+                _ => format!("{}-{at}", strip.name),
+            };
+            let picture = sheet(frames, strip.columns);
+            fs::write(folder.join(format!("{title}.png")), picture.to_png())?;
+        }
+        Ok(())
     });
     drawn.into_iter().collect()
 }
 
 fn strips() -> Vec<Strip> {
     let mut strips = Vec::new();
-    for (index, movement) in soon_over().enumerate() {
-        let name = movement.name.replace([' ', ','], "-");
-        strips.push(Strip::new(name, GRID.0, move || one(index)));
+    for (index, movement) in MOVEMENTS.iter().enumerate() {
+        strips.push(Strip {
+            name: movement.name.replace([' ', ','], "-"),
+            columns: GRID.0,
+            sheets: Box::new(move || one(index)),
+        });
     }
     let ways = Opening::OPTIONS.iter().zip(Closing::OPTIONS);
     for ((opening, _), (closing, _)) in ways {
         for (place, change) in PLACES {
-            let name = format!("way-{opening}-{place}");
-            strips.push(Strip::new(name, WAY.1, move || {
-                way(opening, closing, change)
-            }));
+            strips.push(Strip {
+                name: format!("way-{opening}-{place}"),
+                columns: WAY.1,
+                sheets: Box::new(move || vec![way(opening, closing, change)]),
+            });
         }
     }
     for (turning, _) in Turning::OPTIONS {
-        let name = format!("page-{turning}");
-        strips.push(Strip::new(name, WAY.1, move || turn(turning)));
+        strips.push(Strip {
+            name: format!("page-{turning}"),
+            columns: WAY.1,
+            sheets: Box::new(move || vec![turn(turning)]),
+        });
     }
-    strips.push(Strip::new("choice".into(), WAY.1, choice));
+    strips.push(Strip {
+        name: "choice".into(),
+        columns: WAY.1,
+        sheets: Box::new(|| vec![choice()]),
+    });
     strips
 }
 
-fn soon_over() -> impl Iterator<Item = &'static Movement> {
-    MOVEMENTS.iter().filter(|movement| movement.seconds < 1.0)
+/// How many sheets are filled by something that has just begun.
+fn sheets(desk: &Desk, movement: &Movement) -> usize {
+    match desk.meanwhile {
+        Meanwhile::Pull(_) => (movement.seconds / STEP) as usize / (GRID.0 * GRID.1),
+        _ if movement.seconds < 1.0 => 1,
+        _ => 0,
+    }
 }
 
 /// One of the movements, after all that come before it.
-fn one(index: usize) -> Vec<Pixmap> {
+fn one(index: usize) -> Vec<Vec<Pixmap>> {
     let mut desk = Desk::new(sample::state(Settings::default(), 1.0));
-    for before in soon_over().take(index) {
+    let sheet = GRID.0 * GRID.1;
+    for before in &MOVEMENTS[..index] {
         (before.start)(&mut desk);
-        // A few frames are enough for what follows from what was painted.
-        for _ in 0..GRID.0 * GRID.1 {
-            desk.now += STEP;
+        // One frame in four is enough for what follows from what was painted.
+        for step in 0..sheets(&desk, before) * sheet {
+            desk.go_on(4 * step);
+            desk.now += 4.0 / RATE;
             desk.paint();
         }
+        desk.meanwhile = Meanwhile::Nothing;
         desk.rest();
     }
+    let movement = &MOVEMENTS[index];
+    (movement.start)(&mut desk);
     let mut frames = Vec::new();
-    if let Some(movement) = soon_over().nth(index) {
-        (movement.start)(&mut desk);
-        film(&mut desk, GRID.0 * GRID.1, STEP, VIEW, &mut frames);
-    }
-    frames
+    let count = sheets(&desk, movement) * sheet;
+    film(&mut desk, count, STEP, VIEW, &mut frames);
+    frames.chunks(sheet).map(<[Pixmap]>::to_vec).collect()
 }
 
 /// Somebody chooses in the settings how the panel opens.
@@ -195,7 +206,11 @@ fn turn(turning: &str) -> Vec<Pixmap> {
 fn film(desk: &mut Desk, count: usize, step: f64, view: Size, frames: &mut Vec<Pixmap>) {
     let (start, mut kept) = (desk.now, 0);
     // Time goes on as it would on a display, also between the frames that are kept.
-    while kept < count {
+    for passed in 0.. {
+        if kept == count {
+            break;
+        }
+        desk.go_on(passed);
         desk.paint();
         if desk.now - start >= kept as f64 * step {
             let window = desk.shell.window(&desk.state, desk.now);

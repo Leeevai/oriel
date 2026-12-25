@@ -131,6 +131,8 @@ pub(crate) struct WinHost {
     placed: Option<(usize, Rect)>,
     /// Where the panel is without its shadow, from the top left of the display.
     body: Rect,
+    /// Where something floats beside it, if anything does.
+    beside: Rect,
     proxy: Proxy,
     pub(crate) inbox: Receiver<Message>,
     pointer: Pointer,
@@ -181,6 +183,7 @@ impl WinHost {
             display: 0,
             placed: None,
             body: Rect::default(),
+            beside: Rect::default(),
             clipboard: clipboard::Clipboard::new(handle, proxy.clone()),
             pictures: pictures::Pictures::new(proxy.clone()),
             share: share::Share::new(handle, proxy.clone()),
@@ -237,6 +240,11 @@ impl WinHost {
         if let Some(tray) = &mut self.tray {
             tray.fit(scale);
         }
+    }
+
+    /// Whether something can be clicked there.
+    fn covers(&self, at: Point) -> bool {
+        self.body.contains(at) || self.beside.contains(at)
     }
 
     /// Input methods show what else they can write just below the panel.
@@ -315,7 +323,7 @@ impl Runtime {
     }
 
     fn pressed(&mut self, button: Button, at: POINT, time: u32, held: Modifiers) {
-        let on_panel = |at: &Point| self.host.body.contains(*at);
+        let on_panel = |at: &Point| self.host.covers(*at);
         // The shadow is not a part of the panel.
         let Some(place) = self.host.locate(at).filter(on_panel) else {
             return;
@@ -358,7 +366,7 @@ impl Runtime {
     /// A button is pressed somewhere on the screens.
     fn pressed_anywhere(&mut self, at: POINT) {
         let at = self.host.locate(at);
-        if !at.is_some_and(|at| self.host.body.contains(at)) {
+        if !at.is_some_and(|at| self.host.covers(at)) {
             let was_open = self.host.watching;
             self.event(Event::PressedOutside);
             if was_open && !self.host.watching {
@@ -453,7 +461,7 @@ impl Host for WinHost {
 
     fn present(&mut self, frame: &Frame) {
         let &Frame { display, area, .. } = frame;
-        self.body = frame.body;
+        (self.body, self.beside) = (frame.body, frame.beside);
         let moved = self.placed != Some((display, area));
         if !moved && frame.changed.is_empty() {
             return;

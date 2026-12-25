@@ -1,5 +1,7 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
+mod trial;
+
 use crate::{
     Action, Event, Id, Key, Place, Presence, Stage, State, Ui, View, backdrop, closed,
     cover::{self, Covers},
@@ -18,6 +20,7 @@ use oriel_core::{
     settings::{Closing, FirstPage, Motion, Opening, Page, Turning},
 };
 use oriel_draw::{Point, Rect, Size};
+use trial::Trial;
 
 /// Seconds until the panel opens again if it only shows how it closes and opens.
 const PAUSE: f32 = 0.5;
@@ -95,6 +98,8 @@ pub(crate) struct Panel {
     /// How everything moves by now, and what is shown of that.
     ways: Option<(Motion, Opening, Closing, Turning)>,
     rehearsal: Option<Rehearsal>,
+    /// What can be seen instead of the settings while somebody changes a size.
+    trial: Option<Trial>,
 }
 
 /// The middle of the upper edge, without a movement.
@@ -134,6 +139,7 @@ impl Panel {
             trail: None,
             ways: None,
             rehearsal: None,
+            trial: None,
         }
     }
 
@@ -148,7 +154,7 @@ impl Panel {
     /// The size of the closed shape, with a notice if there is one, and how far its middle
     /// is beside that of an empty one.
     fn closed_size(&self, state: &State) -> (Size, f32) {
-        match self.presence.stage() {
+        match self.stage() {
             Stage::Peek => news::size(state, &self.place, &self.glances),
             Stage::Closed | Stage::Open => closed::size(state, &self.place, &self.glances),
         }
@@ -162,11 +168,12 @@ impl Panel {
 
     /// The width of a page then.
     pub fn page_width(&self, state: &State) -> f32 {
-        self.open_width(state) - 2.0 * state.settings.appearance.padding
+        let width = || self.open_width(state) - 2.0 * state.settings.appearance.padding;
+        self.page_before().unwrap_or_else(width)
     }
 
     fn open_size(&self, state: &State) -> Size {
-        self.size_with(self.view, state)
+        self.size_with(self.seen(state), state)
     }
 
     /// The size of the open panel with some page.
@@ -225,7 +232,7 @@ impl Panel {
     /// What can be seen once nothing moves any more.
     fn end_pose(&self) -> Pose {
         let [closed, open] = self.last_ends();
-        if self.presence.is_open() {
+        if self.stage() == Stage::Open {
             Pose::open(open)
         } else {
             Pose::closed(closed, open)
@@ -258,9 +265,11 @@ impl Panel {
         if self.passage.opens() { open } else { closed }
     }
 
-    /// Everything the shape covers, where it is and where it is going.
+    /// Around everything that can be used: the shape, where it is and where it is going,
+    /// and what is beside it for a moment.
     pub fn reach(&self, now: f64) -> Rect {
-        self.body(now).union(self.goal())
+        let beside = self.beside(now).unwrap_or_default();
+        self.body(now).union(beside).union(self.goal())
     }
 
     /// Asks for something. When that opens a link, the panel closes too, since it would
@@ -326,11 +335,11 @@ impl Panel {
             // Where a window only has the pointer on what is painted, that has left by now.
             self.presence.stay();
         }
-        if self.is_still(now) && self.rehearsal.is_none() {
+        if self.is_still(now) && self.rehearsal.is_none() && !self.is_trying() {
             self.trail = None;
         }
-        let covered = self.reach(now);
-        let open = self.presence.is_open() && !hides;
+        let covered = self.body(now).union(self.goal());
+        let open = self.stage() == Stage::Open && !hides;
         let opens = self.passage.opens();
         // One of the ends is out of sight then, and needs no time to change.
         let rests = self.passage.is_done(now);
@@ -396,7 +405,7 @@ impl Panel {
             self.rehearsal = None;
             return false;
         };
-        if before != ways && self.view == View::Settings {
+        if before != ways && self.view == View::Settings && !self.is_trying() {
             if (ways.0, ways.1, ways.2) != (before.0, before.1, before.2) {
                 let until = now + f64::from(PAUSE * springs.pace);
                 self.rehearsal = Some(Rehearsal::Closes(until));
@@ -435,11 +444,16 @@ impl Panel {
     /// The part of the screen that is needed. It stays the same while the shape
     /// moves, because moving a window takes longer than drawing.
     pub fn window(&self, now: f64) -> Rect {
+        self.with_trial(self.zone(now))
+    }
+
+    /// As much of it as the shape needs.
+    fn zone(&self, now: f64) -> Rect {
         let still = self.is_still(now) && self.rehearsal.is_none();
         let goal = self.goal();
         let all = self
             .trail
-            .filter(|_| !still)
+            .filter(|_| !still || self.is_trying())
             .map_or(goal, |trail| trail.union(goal));
         let closed = still && self.is_closed(now);
         let margin = if closed { 1.0 } else { MARGIN };
@@ -453,7 +467,16 @@ impl Panel {
     /// Runs everything in one pass.
     pub fn draw(&mut self, ui: &mut Ui, state: &State) {
         let now = ui.now();
-        let window = self.window(now);
+        let (zone, window) = (self.zone(now), self.window(now));
+        let tries = self.is_trying();
+        if tries && !ui.is_painting() {
+            // Only what is changed gets what happens. The rest is there to be looked at.
+            self.say_news(ui, self.goal(), state);
+            self.draw_trial(ui, state);
+            ui.overlays(window);
+            return;
+        }
+        self.look_for_home(ui, state);
         // What is read out is already where it is going.
         let pose = if ui.describes() {
             self.end_pose()
@@ -461,7 +484,7 @@ impl Panel {
             self.pose(now)
         };
         if !self.is_still(now) || self.covers.share() < 1.0 {
-            ui.redraw_at(now + FRAME, window);
+            ui.redraw_at(now + FRAME, zone);
         }
         let covered = ui.covered;
         match self.rehearsal {
@@ -481,6 +504,7 @@ impl Panel {
             }
             ui.covered |= !wished;
         }
+        ui.covered |= tries;
         let carried = self.carried(state, &pose);
         self.carries = carried.is_some();
         if let Some(shape) = pose.behind {
@@ -510,12 +534,15 @@ impl Panel {
         };
         if pose.solid < 1.0 {
             // All of it fades at once, so that nothing shines through anything else.
-            let corner = Point::new(window.x, window.y);
-            ui.apart(window, corner, 1.0, pose.solid, panel);
+            let corner = Point::new(zone.x, zone.y);
+            ui.apart(zone, corner, 1.0, pose.solid, panel);
         } else {
             panel(ui);
         }
         ui.covered = covered;
+        if ui.is_painting() {
+            self.draw_trial(ui, state);
+        }
         ui.overlays(window);
     }
 
@@ -600,11 +627,11 @@ impl Panel {
     /// Where the artwork is on its way between the closed shape and the home page.
     fn carried(&self, state: &State, pose: &Pose) -> Option<Rect> {
         let share = pose.carried?;
-        if self.view != View::Page(Page::Home) || !state.settings.player.enabled {
+        if self.seen(state) != View::Page(Page::Home) || !state.settings.player.enabled {
             return None;
         }
         let from = closed::artwork(pose.body, state, &self.place)?;
-        let (_, page) = self.areas(self.view, state, pose.sheet);
+        let (_, page) = self.areas(self.seen(state), state, pose.sheet);
         let to = pages::home::artwork(page);
         let to = Rect {
             x: pose.corner.x + (to.x - pose.sheet.x) * pose.size,
@@ -637,10 +664,10 @@ impl Panel {
             self.launches = false;
         }
         let open = self.place.body(self.open_size(state));
-        let (row, _) = self.areas(self.view, state, body);
-        let rows = (row, self.areas(self.view, state, open).0);
-        let (notch, view) = (self.place.notch, self.view);
-        if let Some(view) = header::draw(ui, rows, notch, state, view, &mut self.local) {
+        let (seen, notch) = (self.seen(state), self.place.notch);
+        let row = |panel| self.areas(seen, state, panel).0;
+        let rows = (row(body), row(open));
+        if let Some(view) = header::draw(ui, rows, notch, state, seen, &mut self.local) {
             // Whoever clicks on the launcher wants to type.
             self.local.starts_search = view == View::Page(Page::Launcher);
             self.turn_to(ui, state, view);
@@ -649,7 +676,8 @@ impl Panel {
         if self.launches && ui.memory.editing.is_none() {
             self.just_type(ui, state);
         }
-        let (_, area) = self.areas(self.view, state, body);
+        let seen = self.seen(state);
+        let (_, area) = self.areas(seen, state, body);
         let now = ui.now();
         if !self.turn.is_done(now) {
             ui.redraw_at(now + FRAME, open);
@@ -664,7 +692,7 @@ impl Panel {
                 ui.canvas.restore(saved);
             }
         }
-        self.page(ui, area, self.view, state, self.turn.comes(now));
+        self.page(ui, area, seen, state, self.turn.comes(now));
         // Pages come first: they may scroll sideways, or take what is typed.
         self.swipe(ui, state);
         self.just_type(ui, state);
@@ -742,16 +770,24 @@ impl Panel {
 
     /// Goes to another page from outside of a pass.
     pub fn turn_at(&mut self, now: f64, pace: f32, state: &State, view: View) {
-        if view == self.view {
+        let before = self.seen(state);
+        self.end_trial(pace, now);
+        self.view = view;
+        self.change_page(before, view, state, pace, now);
+    }
+
+    /// Has a page come in, and the one before make room for it.
+    fn change_page(&mut self, before: View, next: View, state: &State, pace: f32, now: f64) {
+        if next == before {
             return;
         }
-        let side = if view.place(state) < self.view.place(state) {
+        let side = if next.place(state) < before.place(state) {
             -1.0
         } else {
             1.0
         };
-        let (back, width) = (view == self.leaving, self.large.target().0.w);
-        self.leaving = std::mem::replace(&mut self.view, view);
+        let (back, width) = (next == self.leaving, self.large.target().0.w);
+        self.leaving = before;
         let way = state.settings.appearance.turning;
         self.turn.go(way, side, width, back, pace, now);
     }

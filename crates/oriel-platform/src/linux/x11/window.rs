@@ -24,8 +24,8 @@ pub(crate) struct Panel {
     context: Gcontext,
     /// Where it is, in pixels from the top left of all screens.
     place: Option<Rectangle>,
-    /// The part of it that takes clicks.
-    body: Option<Rectangle>,
+    /// The parts of it that take clicks.
+    body: Option<[Rectangle; 2]>,
     pub shown: bool,
     pixels: Pixels,
     /// What belongs to whoever puts the windows together, so that they can be
@@ -134,22 +134,24 @@ impl Panel {
         self.place.filter(|_| self.shown)
     }
 
-    /// Whether a place on all screens together is on the panel itself.
+    /// Whether a place on all screens together is on the panel itself, or on what is
+    /// beside it.
     pub fn covers(&self, x: i32, y: i32) -> bool {
         let Some((window, body)) = self.place().zip(self.body) else {
             return false;
         };
-        let (x, y) = (
-            x - i32::from(window.x) - i32::from(body.x),
-            y - i32::from(window.y) - i32::from(body.y),
-        );
-        (0..i32::from(body.width)).contains(&x) && (0..i32::from(body.height)).contains(&y)
+        let (x, y) = (x - i32::from(window.x), y - i32::from(window.y));
+        body.iter().any(|part| {
+            let (x, y) = (x - i32::from(part.x), y - i32::from(part.y));
+            (0..i32::from(part.width)).contains(&x) && (0..i32::from(part.height)).contains(&y)
+        })
     }
 
     pub fn present(&mut self, link: &Link, screen: Place, frame: &Frame) {
         let Frame {
             area,
             body,
+            beside,
             pixels,
             changed,
             ..
@@ -162,18 +164,20 @@ impl Panel {
             width: pixels.width().max(1) as u16,
             height: pixels.height().max(1) as u16,
         };
-        let (left, top) = (px(body.x - area.x).max(0.0), px(body.y - area.y).max(0.0));
-        let body = Rectangle {
-            x: left as i16,
-            y: top as i16,
-            width: (px(body.x + body.w - area.x) - left).max(0.0) as u16,
-            height: (px(body.y + body.h - area.y) - top).max(0.0) as u16,
-        };
+        let body = [body, beside].map(|part| {
+            let (left, top) = (px(part.x - area.x).max(0.0), px(part.y - area.y).max(0.0));
+            Rectangle {
+                x: left as i16,
+                y: top as i16,
+                width: (px(part.right() - area.x) - left).max(0.0) as u16,
+                height: (px(part.bottom() - area.y) - top).max(0.0) as u16,
+            }
+        });
         let fresh = self.pixels.fill(link, pixels, changed);
         let solid = (!self.composited && !fresh.is_empty()).then(|| pixels::solid(pixels));
-        let set = |how, body: Option<Rectangle>| {
+        let set = |how, body: Option<[Rectangle; 2]>| {
             if let Some(body) = body {
-                self.shape(link, how, shape::SK::INPUT, &[body]);
+                self.shape(link, how, shape::SK::INPUT, &body);
             }
             if let Some(solid) = &solid {
                 self.shape(link, how, shape::SK::BOUNDING, solid);

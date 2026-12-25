@@ -7,28 +7,20 @@ use crate::sample;
 use oriel_core::{
     clipboard::ClipContent,
     counters::Command,
-    settings::{Closing, Opening, Page, Settings, Turning, Visualizer},
+    settings::{self, Closing, Kind, Opening, Page, Settings, Turning, Visualizer},
     timers::{self, Plan, Timers},
     translate::Question,
 };
 use oriel_draw::{Picture, Pixmap, Point};
 use oriel_ui::{Action, Button, Camera, Event, Key, Modifiers, News, Shell, State, View};
-use std::time::{Duration, Instant};
+use std::{
+    f32::consts::TAU,
+    time::{Duration, Instant},
+};
 
 /// Frames of a fast display in a second.
-const RATE: f64 = 120.0;
+pub(crate) const RATE: f64 = 120.0;
 const SCALE: f32 = 2.0;
-/// A button of the mouse goes down.
-const PRESS: Event = Event::Pressed {
-    button: Button::Primary,
-    clicks: 1,
-    held: Modifiers {
-        shift: false,
-        control: false,
-        alt: false,
-        command: false,
-    },
-};
 /// Pictures of a camera in a second.
 const FILM: f64 = 30.0;
 
@@ -64,13 +56,16 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("turn to the settings", 0.7, |desk| {
         desk.open(View::Settings)
     }),
+    movement("another section", 0.7, Desk::choose_section),
+    movement("change the width", 3.0, |desk| {
+        desk.change_size("panel.width", 158.5);
+    }),
+    movement("change the closed width", 3.0, |desk| {
+        desk.change_size("panel.idle_width", 228.5);
+    }),
     movement("open a colour picker", 0.7, Desk::pick_color),
-    movement("pull a colour", 2.0, |desk| {
-        desk.meanwhile = Meanwhile::Pull(150.0);
-    }),
-    movement("pull its hue", 2.0, |desk| {
-        desk.meanwhile = Meanwhile::Pull(218.0);
-    }),
+    movement("pull a colour", 3.0, |desk| desk.pull(340.0, 150.0)),
+    movement("pull its hue", 3.0, |desk| desk.pull(340.0, 218.0)),
     movement("close the colour picker", 0.7, |desk| {
         let (key, held) = (Key::Escape, Modifiers::default());
         desk.send(Event::Key { key, held });
@@ -179,10 +174,10 @@ pub(crate) enum Meanwhile {
     Scroll,
     /// The pointer wanders over the rows.
     Point,
-    /// Something at this height is pulled from side to side.
-    Pull(f32),
     /// The camera sees something else all the time.
     Look,
+    /// Somebody pulls something to the left and back a little, and lets go of it.
+    Pull(Point),
 }
 
 /// The panel and a state to show, without a window.
@@ -284,6 +279,23 @@ impl Desk {
         self.click(40.0, 58.0);
     }
 
+    /// Goes to the settings of the panel, the third section.
+    fn choose_section(&mut self) {
+        self.click(60.0, 36.0 + 34.0 + 28.0 * 2.5);
+    }
+
+    /// Takes hold of a slider in the settings of the panel, where it is now.
+    fn change_size(&mut self, key: &str, y: f32) {
+        let value = self.state.settings.get(key);
+        let value = value.and_then(|value| value.as_f64());
+        let kind = settings::entry(key).map(|entry| entry.kind);
+        let (Some(value), Some(Kind::Number { min, max, .. })) = (value, kind) else {
+            panic!("{key} has no slider");
+        };
+        let share = ((value - min) / (max - min)) as f32;
+        self.pull(345.0 + 104.0 * share, y);
+    }
+
     /// Opens the picker of the accent colour.
     fn pick_color(&mut self) {
         self.click(90.0, 52.0);
@@ -292,26 +304,38 @@ impl Desk {
         self.click(width - 43.0, 115.0);
     }
 
-    /// Clicks somewhere on the panel.
-    fn click(&mut self, x: f32, y: f32) {
-        let body = self.shell.body(self.now);
-        let at = Point::new(body.x + x, body.y + y);
-        for event in [Event::Moved(at), PRESS, Event::Released(Button::Primary)] {
-            self.send(event);
-        }
+    /// Takes hold of something, to pull it.
+    fn pull(&mut self, x: f32, y: f32) {
+        let at = self.press(x, y);
+        self.meanwhile = Meanwhile::Pull(at);
     }
 
-    /// Does what Oriel does with an event, and with the settings that it changes.
+    fn click(&mut self, x: f32, y: f32) {
+        self.press(x, y);
+        self.send(Event::Released(Button::Primary));
+    }
+
+    /// Has the button go down somewhere on the panel.
+    fn press(&mut self, x: f32, y: f32) -> Point {
+        let body = self.shell.body(self.now);
+        let at = Point::new(body.x + x, body.y + y);
+        self.send(Event::Moved(at));
+        self.send(Event::Pressed {
+            button: Button::Primary,
+            clicks: 1,
+            held: Modifiers::default(),
+        });
+        at
+    }
+
+    /// Something happens to the window. What that changes in the settings counts at once.
     fn send(&mut self, event: Event) {
         self.shell.handle(&self.state, Some(event), self.now);
-        let mut changed = false;
         for action in self.shell.take_actions() {
             if let Action::Set(key, value) = action {
-                changed |= self.state.settings.set(key, &value);
+                self.state.settings.set(key, &value);
+                self.shell.handle(&self.state, None, self.now);
             }
-        }
-        if changed {
-            self.shell.handle(&self.state, None, self.now);
         }
     }
 
@@ -369,9 +393,6 @@ impl Desk {
                 took.push(spent * 1000.0);
             }
         }
-        if matches!(self.meanwhile, Meanwhile::Pull(_)) {
-            self.send(Event::Released(Button::Primary));
-        }
         self.meanwhile = Meanwhile::Nothing;
         self.wait(1.7);
         took.sort_by(f64::total_cmp);
@@ -423,10 +444,14 @@ impl Desk {
                 let along = (step as f32 * 0.05).sin();
                 Event::Moved(Point::new(middle.x, middle.y + along * body.h * 0.25))
             }
-            Meanwhile::Pull(_) if step == 1 => PRESS,
-            Meanwhile::Pull(y) => {
-                let along = (step as f32 * 0.05).sin();
-                Event::Moved(Point::new(body.x + 340.0 + along * 120.0, body.y + y))
+            Meanwhile::Pull(from) if step < RATE as usize => {
+                let along = (step as f32 / RATE as f32 * TAU).sin();
+                return self.send(Event::Moved(Point::new(from.x - 30.0 * along, from.y)));
+            }
+            Meanwhile::Pull(from) => {
+                self.meanwhile = Meanwhile::Nothing;
+                self.send(Event::Moved(from));
+                return self.send(Event::Released(Button::Primary));
             }
             Meanwhile::Look => {
                 let number = (self.now * FILM) as u64;
@@ -438,6 +463,6 @@ impl Desk {
                 return;
             }
         };
-        self.send(event);
+        self.shell.handle(&self.state, Some(event), self.now);
     }
 }

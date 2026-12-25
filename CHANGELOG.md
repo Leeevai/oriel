@@ -75,6 +75,9 @@ Versioning](https://semver.org/).
   *Show Markdown* now.
 - Links in notes open with <kbd>⌘</kbd> or <kbd>Ctrl</kbd> and a click, or from the menu of
   the second button, which can copy them, too.
+- While you change a size of the panel, you see what comes of it: the closed shape or the
+  open panel, in its real size and place. Only the slider stays where it is. A moment after
+  the last change, or with <kbd>Esc</kbd>, the settings are back as they were.
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
   goes.
 - *Opening* and *Closing*, two settings for the way the panel comes and goes. It grows out of

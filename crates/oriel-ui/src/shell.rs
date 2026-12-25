@@ -72,6 +72,7 @@ impl Shell {
         if event.is_none() {
             self.memory.dirty_all();
         }
+        let event = self.look_on(state, event, now);
         if matches!(event, Some(Event::PressedOutside)) {
             // An answer to the system is no reason to close.
             if self.is_open() && !self.asks {
@@ -125,12 +126,57 @@ impl Shell {
         self.panel.aim(state, self.look.pace, now);
         let used = self.update(state, event, now);
         self.settle(state, now);
+        if self.memory.held.is_none() {
+            self.panel.let_go(now);
+        }
         // Escape closes what is on top first, and the panel last.
         if escape && !used && self.is_open() {
             self.close(state, now);
         }
         // A page may have changed how high it is.
         self.panel.aim(state, self.look.pace, now);
+    }
+
+    /// While a size is tried out, takes what is not for the setting that is changed. That
+    /// brings the settings back. Returns what is left to do.
+    fn look_on(&mut self, state: &State, event: Option<Event>, now: f64) -> Option<Event> {
+        if !self.panel.is_trying() {
+            return event;
+        }
+        let pointer = self.memory.pointer;
+        let (over, used) = match &event {
+            Some(Event::PressedOutside) => (true, true),
+            Some(Event::Pressed { .. }) => {
+                let beside = !pointer.is_some_and(|at| self.panel.is_on_trial(at, now));
+                (beside, beside)
+            }
+            Some(Event::Key { key, .. }) => match key {
+                Key::Left | Key::Right | Key::Enter => (false, false),
+                _ => (true, *key == Key::Escape),
+            },
+            Some(Event::Typed(text) | Event::Composing(text)) => (!text.trim().is_empty(), false),
+            Some(Event::Pasted(_)) => (true, false),
+            _ => (false, false),
+        };
+        if over {
+            self.stop_trying(state, now);
+        }
+        event.filter(|_| !used)
+    }
+
+    /// Has the settings come back after a size was tried out.
+    fn stop_trying(&mut self, state: &State, now: f64) {
+        self.memory.held = None;
+        let view = self.panel.view;
+        self.panel.turn_at(now, self.look.pace, state, view);
+        self.panel.aim(state, self.look.pace, now);
+        // The panel may not be where the pointer is any more. That is no reason to close.
+        let pointer = self.memory.pointer;
+        let at = pointer.filter(|at| self.panel.reach(now).contains(*at));
+        let presence = &mut self.panel.presence;
+        presence.point(at, true, &state.settings.panel, now);
+        presence.stay();
+        self.memory.dirty_all();
     }
 
     /// Takes in a change that the open page notices by itself. Then, only what is
@@ -235,7 +281,7 @@ impl Shell {
 
     /// Goes to a view, whatever was going on in the last one.
     fn go_to(&mut self, state: &State, view: View, now: f64) {
-        if view == self.panel.view {
+        if view == self.panel.view && !self.panel.is_trying() {
             return;
         }
         self.memory.close_all();
@@ -301,6 +347,8 @@ impl Shell {
     /// Closes the panel.
     pub fn close(&mut self, state: &State, now: f64) {
         self.memory.close_all();
+        let view = self.panel.view;
+        self.panel.turn_at(now, self.look.pace, state, view);
         self.panel.listens = false;
         self.panel.presence.close();
         self.handle(state, None, now);
@@ -357,6 +405,12 @@ impl Shell {
         closed::glances(state, &self.panel.place, &self.panel.glances)
     }
 
+    /// The page that can be seen, if one can. While a size is tried out, that is not the
+    /// one that people opened.
+    pub fn shows(&self, state: &State) -> Option<View> {
+        (self.panel.stage() == Stage::Open).then(|| self.panel.seen(state))
+    }
+
     /// Keeps the window off the screen, or lets it back.
     pub fn hide(&mut self, hidden: bool) {
         if hidden != self.hidden {
@@ -376,7 +430,7 @@ impl Shell {
             // It is there only once, so it waits for an answer.
             return true;
         }
-        if self.panel.is_rehearsing() {
+        if self.panel.is_rehearsing() || self.panel.is_trying() {
             return true;
         }
         let memory = &self.memory;
@@ -430,6 +484,7 @@ impl Shell {
         let wakes = self.memory.wakes.iter().map(|(time, _)| *time);
         wakes
             .chain(self.panel.presence.due())
+            .chain(self.panel.tries_until())
             .chain(self.fonts_due)
             .min_by(f64::total_cmp)
     }
@@ -458,6 +513,11 @@ impl Shell {
     /// The part of the window that belongs to the panel, without its shadow.
     pub fn body(&self, now: f64) -> Rect {
         self.panel.body(now)
+    }
+
+    /// Where a setting floats beside it while somebody changes a size. Empty if none does.
+    pub fn beside(&self, now: f64) -> Rect {
+        self.panel.beside(now).unwrap_or_default()
     }
 
     /// Paints what changed. `target` gets the size of the window in pixels.
@@ -558,6 +618,9 @@ impl Shell {
             self.memory.dirty_all();
         }
         self.tick(state, now);
+        if self.panel.put_back(now) {
+            self.memory.dirty_all();
+        }
         self.panel.listens &= self.is_open();
         self.panel.launches &= self.is_open();
         if self.is_open() {
@@ -588,6 +651,9 @@ impl Shell {
         if std::mem::replace(&mut self.asks, asks) && !asks && self.is_open() {
             self.panel.presence.stay();
         }
+        if self.panel.tries_until().is_some_and(|until| until <= now) || self.chooses() {
+            self.stop_trying(state, now);
+        }
         let before = self.panel.presence.stage();
         let busy = self.is_busy();
         if self.panel.presence.tick(busy, now) {
@@ -598,6 +664,12 @@ impl Shell {
             self.memory.dirty_all();
             self.panel.aim(state, self.look.pace, now);
         }
+    }
+
+    /// Whether a menu opened while a size is tried out. There is more room for it with
+    /// the settings around it.
+    fn chooses(&self) -> bool {
+        self.panel.is_trying() && self.memory.menu.is_some()
     }
 
     /// If the panel opened on a notice, shows the page it was about.
@@ -691,6 +763,8 @@ mod tests {
     };
     use oriel_draw::{Point, Size};
     use std::sync::Arc;
+
+    mod sizes;
 
     /// A shell on a screen of 1000 by 600 with one pixel for each unit.
     struct Desk {

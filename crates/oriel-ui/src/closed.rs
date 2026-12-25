@@ -43,7 +43,7 @@ pub(crate) struct Content {
 impl Content {
     fn of(state: &State) -> Self {
         let player = &state.settings.player;
-        let shown = player.enabled && lingers(state) > 0;
+        let shown = has_music(state);
         let timers = &state.settings.timers;
         let timer = state.timers.current(state.unix, &Plan::new(timers));
         Self {
@@ -238,6 +238,11 @@ pub(crate) fn glances(
 
 fn artwork_side(height: f32) -> f32 {
     (height - 9.0).clamp(10.0, 40.0)
+}
+
+/// Whether the closed shape shows what plays, if that is wanted.
+pub(crate) fn has_music(state: &State) -> bool {
+    state.settings.player.enabled && lingers(state) > 0
 }
 
 /// The size of the closed shape, and how far its middle is beside that of the empty one.

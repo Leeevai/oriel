@@ -59,6 +59,8 @@ Nothing may touch, overlap or leave the panel. `cargo xtask limits` draws all of
   closes only depends on one number, the part of the way that is over
   (`crates/oriel-ui/src/transition.rs`). So each of them can turn back at any time. Nothing
   is cut off where there is no room for it yet: it fades out at the edge.
+- **A size is chosen by looking at it.** While somebody changes one, the panel shows what it
+  is about, and the setting stays under the pointer.
 - **It is short.** Small things take 0.16 seconds, a page 0.3.
 - **It keeps pace with the display**, up to 240 frames in a second. A frame takes one to two
   milliseconds to draw on an M4, and less than four at worst.

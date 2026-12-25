@@ -71,6 +71,7 @@ impl Pacing {
             display: 0,
             area: window,
             body: desk.shell.body(desk.now),
+            beside: desk.shell.beside(desk.now),
             pixels: &desk.target,
             changed: &changed,
         });
