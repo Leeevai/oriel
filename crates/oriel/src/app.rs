@@ -1167,6 +1167,11 @@ impl Handler for App {
         if let Some(line) = &mut self.line {
             line.listen(host.proxy());
         }
+        if self.first {
+            let hello = Some(View::Welcome);
+            self.shell.open(&self.state, hello, true, host.now());
+            self.shell.listen(&self.state, host.now());
+        }
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
     }
@@ -1504,13 +1509,15 @@ mod tests {
     }
 
     #[test]
-    fn the_first_start_has_settings_that_suit_the_system() {
+    fn the_first_start_says_hello_and_no_other() {
         let folder = std::env::temp_dir().join(format!("oriel-first-{}", std::process::id()));
         fs::remove_dir_all(&folder).ok();
-        for _ in 0..2 {
+        for hello in [true, false] {
             let mut app = App::new(Folders::under(&folder));
             let mut host = Recorder::default();
             app.start(&mut host);
+            assert_eq!(app.shell.is_open(), hello);
+            assert_eq!(app.shell.view() == View::Welcome, hello);
             assert!(app.state.settings.panel.hide_idle, "as the system suggests");
             app.stop(&mut host);
         }
