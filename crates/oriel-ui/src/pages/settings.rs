@@ -1,5 +1,6 @@
 //! Everything that can be changed, section by section.
 
+use super::Local;
 use crate::{Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, widgets::Field};
 use oriel_core::settings::{self, Entry, Kind, SECTIONS, Section, Settings, Values};
 use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
@@ -105,6 +106,14 @@ fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
     if let Some(text) = edited.text {
         local.settings_search = text;
         ui.redraw_everything();
+    }
+}
+
+/// Has the section with this name shown.
+pub(crate) fn show(local: &mut Local, id: &str) {
+    if let Some(index) = SECTIONS.iter().position(|section| section.id == id) {
+        local.section = index;
+        local.settings_search.clear();
     }
 }
 

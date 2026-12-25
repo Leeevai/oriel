@@ -49,6 +49,8 @@ pub enum Action {
     Launch(String),
     /// Find out what the icon of an application looks like.
     Icon(String),
+    /// Ask the person whether the calendar of the system can be read.
+    AskCalendar,
     /// Store the text of a note, by the name of its file.
     WriteNote { file: String, text: String },
     /// Move a note to the trash.

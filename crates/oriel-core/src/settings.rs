@@ -500,6 +500,7 @@ choices! {
         Shelf = "shelf" "Shelf",
         Clipboard = "clipboard" "Clipboard",
         Launcher = "launcher" "Launcher",
+        Calendar = "calendar" "Calendar",
         Notes = "notes" "Notes",
         Stats = "stats" "Stats",
         Timers = "timers" "Timers",
@@ -569,6 +570,15 @@ choices! {
         #[default]
         Remaining = "remaining" "Time left",
         Total = "total" "Length",
+    }
+
+    /// The day on which weeks begin.
+    WeekStart {
+        #[default]
+        Auto = "auto" "As the system has it",
+        Monday = "monday" "Monday",
+        Saturday = "saturday" "Saturday",
+        Sunday = "sunday" "Sunday",
     }
 
     /// How long copied things are kept.
@@ -856,6 +866,26 @@ settings! {
         icons: f32 = 40.0, "Size of the icons", number(28.0, 64.0, 2.0, "pt");
         /// Write the names of applications below their icons.
         names: bool = true, "Show names", Kind::Toggle;
+    }
+
+    /// A month at a glance, and what happens on its days.
+    calendar: Calendar, "Calendar", "calendar-blank" {
+        /// Show a calendar on a page.
+        enabled: bool = true, "Calendar", Kind::Toggle;
+        /// Show the events of the calendar app that comes with macOS. The system asks you first.
+        system: bool = false, "Calendar of this Mac", Kind::Toggle;
+        /// Links to calendars, which most online calendars have in their settings, or files
+        /// that end in .ics.
+        links: Vec<String> = Vec::new(), "Calendar links", Kind::List;
+        /// How often links are read again.
+        refresh: u32 = 30, "Read links every", number(5.0, 720.0, 5.0, "min");
+        /// Say it before something begins. At 0, nothing is said.
+        remind: u32 = 5, "Remind me before", number(0.0, 60.0, 1.0, "min");
+        /// The day on which weeks begin.
+        week_start: WeekStart = WeekStart::default(),
+            "Weeks begin on", Kind::Choice(WeekStart::OPTIONS);
+        /// Show the numbers of the weeks in the year.
+        week_numbers: bool = false, "Numbers of weeks", Kind::Toggle;
     }
 
     /// Notes, which are text files in a folder.

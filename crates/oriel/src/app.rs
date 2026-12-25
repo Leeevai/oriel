@@ -261,6 +261,7 @@ impl App {
         let preferences = host.preferences();
         self.state.set_time(unix, preferences.offset);
         self.state.twelve_hours = preferences.twelve_hours;
+        self.state.first_day = preferences.first_day;
         self.state.reduce_motion = preferences.reduce_motion;
     }
 
@@ -348,6 +349,7 @@ impl App {
                     host.picture_of(&path, side.ceil() as usize);
                 }
             }
+            Action::AskCalendar => host.ask_calendar(),
             Action::WriteNote { file, text } => {
                 self.state.notes.write(&file, text, self.state.unix);
                 self.notes_save_at.get_or_insert(host.now() + SAVE_DELAY);

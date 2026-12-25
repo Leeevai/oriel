@@ -1,14 +1,15 @@
 //! What the interface shows.
 
 use crate::Screen;
-use chrono::{DateTime, NaiveDateTime, TimeDelta, Timelike};
+use chrono::{DateTime, NaiveDateTime, TimeDelta, Timelike, Weekday};
 use oriel_core::{
+    calendar::{Access, Agenda},
     clipboard::ClipboardHistory,
     format,
     launcher::{App, Uses},
     media::MediaState,
     notes::Notes,
-    settings::{Clock, Settings},
+    settings::{Clock, Settings, WeekStart},
     shelf::Shelf,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
     timers::Timers,
@@ -52,6 +53,14 @@ pub struct State {
     /// asked for.
     pub icons: HashMap<String, Option<Picture>>,
     pub notes: Notes,
+    /// What the calendars say.
+    pub agenda: Agenda,
+    /// Whether the system lets its calendar be read.
+    pub access: Access,
+    /// Links to calendars that could not be read, and why.
+    pub lost_calendars: Vec<(String, String)>,
+    /// The day on which weeks begin in the settings of the system.
+    pub first_day: Weekday,
 }
 
 impl State {
@@ -78,6 +87,20 @@ impl State {
             uses: Uses::default(),
             icons: HashMap::new(),
             notes: Notes::default(),
+            agenda: Agenda::default(),
+            access: Access::default(),
+            lost_calendars: Vec::new(),
+            first_day: Weekday::Mon,
+        }
+    }
+
+    /// The day on which weeks begin.
+    pub fn week_start(&self) -> Weekday {
+        match self.settings.calendar.week_start {
+            WeekStart::Auto => self.first_day,
+            WeekStart::Monday => Weekday::Mon,
+            WeekStart::Saturday => Weekday::Sat,
+            WeekStart::Sunday => Weekday::Sun,
         }
     }
 
@@ -99,7 +122,11 @@ impl State {
 
     /// What clocks will show in some milliseconds.
     pub fn clock_in(&self, milliseconds: u64) -> String {
-        let time = self.time + TimeDelta::milliseconds(milliseconds as i64);
+        self.clock_at(self.time + TimeDelta::milliseconds(milliseconds as i64))
+    }
+
+    /// What clocks show at some time here.
+    pub fn clock_at(&self, time: NaiveDateTime) -> String {
         let twelve = match self.settings.general.clock {
             Clock::Auto => self.twelve_hours,
             Clock::Twelve => true,
