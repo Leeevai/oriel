@@ -100,19 +100,32 @@ pub(crate) struct Corner {
 }
 
 impl Corner {
-    /// A quarter circle of `radius` pixels.
-    pub fn new(radius: f32) -> Self {
-        let size = radius.ceil() as usize;
+    /// A corner of `radius` pixels.
+    ///
+    /// With `smooth` at 0 it is a quarter circle. Towards 1 the curve starts
+    /// earlier and bends more gradually, like the corners of current phones and
+    /// windows, while the corner looks equally round.
+    pub fn new(radius: f32, smooth: f32) -> Self {
+        // A superellipse. The factor keeps the middle of the curve in place.
+        let power = 2.0 + 1.2 * smooth;
+        let reach = radius * (1.0 - 0.5_f32.sqrt()) / (1.0 - 0.5_f32.powf(1.0 / power));
+        let size = (reach - 0.001).ceil().max(0.0) as usize;
         let mut cover = vec![255; size * size];
         for (i, value) in cover.iter_mut().enumerate() {
-            let across = radius - (i % size) as f32 - 0.5;
-            let down = radius - (i / size) as f32 - 0.5;
+            let across = reach - (i % size) as f32 - 0.5;
+            let down = reach - (i / size) as f32 - 0.5;
             if across > 0.0 && down > 0.0 {
-                let outside = across.hypot(down) - radius;
+                let outside = distance(across, down, power, reach);
                 *value = ((0.5 - outside).clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
         Self { size, cover }
+    }
+
+    /// The most smoothing a corner of `radius` can have when it may not reach
+    /// further than `limit`.
+    pub fn smooth_within(radius: f32, smooth: f32, limit: f32) -> f32 {
+        smooth.min((limit / radius - 1.0) / 0.504).clamp(0.0, 1.0)
     }
 
     /// Coverage of row `y`, counted from the outside.
@@ -123,6 +136,16 @@ impl Corner {
             &[]
         }
     }
+}
+
+/// Roughly how many pixels a point lies outside the superellipse.
+fn distance(across: f32, down: f32, power: f32, reach: f32) -> f32 {
+    if power == 2.0 {
+        return across.hypot(down) - reach;
+    }
+    let level = (across.powf(power) + down.powf(power)).powf(1.0 / power);
+    let slope = across.powf(power - 1.0).hypot(down.powf(power - 1.0));
+    (level - reach) / (slope * level.powf(1.0 - power))
 }
 
 /// A shape in device pixels.
@@ -172,7 +195,7 @@ mod tests {
     use super::*;
 
     fn corner(radius: f32) -> Rc<Corner> {
-        Rc::new(Corner::new(radius))
+        Rc::new(Corner::new(radius, 0.0))
     }
 
     fn rounded(width: i32, height: i32, radius: f32) -> Silhouette {
@@ -231,5 +254,31 @@ mod tests {
         shape.row(3, &mut middle);
         assert!(middle.iter().all(|&c| c > 240), "{middle:?}");
         assert!((area(&shape) - 38.5).abs() < 0.8);
+    }
+
+    #[test]
+    fn smooth_corners_look_equally_round() {
+        // Where the diagonal meets the curve, as a distance from the corner.
+        let diagonal = |smooth: f32| {
+            let corner = Corner::new(40.0, smooth);
+            (0..corner.size)
+                .position(|i| corner.row(i)[i] > 127)
+                .unwrap() as i32
+        };
+        assert!((diagonal(0.0) - diagonal(1.0)).abs() <= 1);
+    }
+
+    #[test]
+    fn smooth_corners_start_earlier() {
+        assert_eq!(Corner::new(40.0, 0.0).size, 40);
+        assert_eq!(Corner::new(40.0, 1.0).size, 61);
+    }
+
+    #[test]
+    fn smoothing_gives_way_when_space_is_short() {
+        assert_eq!(Corner::smooth_within(10.0, 1.0, 10.0), 0.0);
+        assert_eq!(Corner::smooth_within(10.0, 0.6, 100.0), 0.6);
+        let squeezed = Corner::smooth_within(10.0, 1.0, 12.0);
+        assert!(Corner::new(10.0, squeezed).size <= 13);
     }
 }

@@ -1,9 +1,12 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Paint, Pixmap, PxRect, Radii, Rect, Shape, paint::Shader, pixel, shape::Silhouette,
+    Cache, Paint, Pixmap, PxRect, Radii, Rect, Shape,
+    paint::Shader,
+    pixel,
+    shape::{Corner, Silhouette},
 };
-use std::{mem::take, ops::Range};
+use std::{mem::take, ops::Range, rc::Rc};
 
 /// How much of a run of pixels is covered.
 #[derive(Clone, Copy)]
@@ -35,6 +38,7 @@ pub struct Canvas<'a> {
     target: &'a mut Pixmap,
     cache: &'a mut Cache,
     scale: f32,
+    smooth: f32,
     clip: PxRect,
 }
 
@@ -49,6 +53,7 @@ impl<'a> Canvas<'a> {
             target,
             cache,
             scale,
+            smooth: 0.0,
             clip,
         }
     }
@@ -56,6 +61,11 @@ impl<'a> Canvas<'a> {
     /// Device pixels in a logical unit.
     pub fn scale(&self) -> f32 {
         self.scale
+    }
+
+    /// Sets how gradually corners bend, from 0 for circles to 1.
+    pub fn set_corner_smoothing(&mut self, smooth: f32) {
+        self.smooth = smooth.clamp(0.0, 1.0);
     }
 
     /// The device pixels of a rectangle. Its size stays the same wherever it is,
@@ -97,13 +107,20 @@ impl<'a> Canvas<'a> {
         Shader::new(paint.into())
     }
 
+    /// A corner of `radius` pixels that reaches no further than `limit`.
+    fn corner(&mut self, radius: f32, limit: f32) -> Rc<Corner> {
+        let radius = radius.min(limit).max(0.0);
+        self.cache
+            .corner(radius, Corner::smooth_within(radius, self.smooth, limit))
+    }
+
     fn silhouette(&mut self, shape: Shape) -> Silhouette {
         let Shape::Rounded(area, radii) = shape;
         let body = self.pixels(area);
         let limit = body.width().min(body.height()) as f32 / 2.0;
         let corners = radii
             .list()
-            .map(|radius| self.cache.corner((radius * self.scale).clamp(0.0, limit)));
+            .map(|radius| self.corner(radius * self.scale, limit));
         Silhouette { body, corners }
     }
 
