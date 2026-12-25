@@ -15,6 +15,7 @@ mod stats;
 mod themes;
 pub(crate) mod timers;
 mod translate;
+mod welcome;
 
 use crate::{State, Ui, View, look, panel::Panel};
 use oriel_core::settings::Page;
@@ -107,6 +108,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Counters) => counters::HEIGHT,
         View::Page(Page::Translate) => translate::HEIGHT,
         View::Settings => 290.0,
+        View::Welcome => welcome::HEIGHT,
     };
     let room = look::room(&state.settings.appearance);
     (height * room * state.settings.panel.height / 100.0).round()
@@ -125,5 +127,6 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
         View::Page(Page::Counters) => counters::draw(ui, area, state, panel),
         View::Page(Page::Translate) => translate::draw(ui, area, state, panel),
         View::Settings => settings::draw(ui, area, state, panel),
+        View::Welcome => welcome::draw(ui, area, state, panel),
     }
 }

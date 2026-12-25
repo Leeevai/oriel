@@ -59,6 +59,7 @@ const TIMERS: Option<View> = Some(View::Page(Page::Timers));
 const COUNTERS: Option<View> = Some(View::Page(Page::Counters));
 const TRANSLATE: Option<View> = Some(View::Page(Page::Translate));
 const SETTINGS: Option<View> = Some(View::Settings);
+const WELCOME: Option<View> = Some(View::Welcome);
 
 /// The pictures of the documentation.
 const SHOTS: &[Shot] = &[

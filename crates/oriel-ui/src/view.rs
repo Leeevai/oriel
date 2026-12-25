@@ -9,6 +9,8 @@ use oriel_draw::Icon;
 pub enum View {
     Page(Page),
     Settings,
+    /// Says hello after the first start. No icon leads there.
+    Welcome,
 }
 
 impl Default for View {
@@ -50,6 +52,7 @@ impl View {
             Self::Page(Page::Counters) => Icon::Target,
             Self::Page(Page::Translate) => Icon::Translate,
             Self::Settings => Icon::GearSix,
+            Self::Welcome => Icon::Sparkle,
         }
     }
 
@@ -64,6 +67,7 @@ impl View {
         match self {
             Self::Page(page) => page.label(),
             Self::Settings => "Settings",
+            Self::Welcome => "Welcome",
         }
     }
 

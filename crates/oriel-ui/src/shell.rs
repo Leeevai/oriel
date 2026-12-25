@@ -222,6 +222,10 @@ impl Shell {
 
     /// Whether something goes on that should not be interrupted.
     fn is_busy(&self) -> bool {
+        if self.panel.view == View::Welcome {
+            // It is there only once, so it waits for an answer.
+            return true;
+        }
         let memory = &self.memory;
         let editing = memory.editing.as_ref();
         let typing = editing.is_some_and(|editing| !editing.quiet) || memory.recording.is_some();
@@ -530,6 +534,29 @@ mod tests {
             None,
             "nothing happens while it is closed"
         );
+    }
+
+    #[test]
+    fn the_welcome_waits_until_someone_has_seen_it() {
+        let mut desk = Desk::new(Settings::default());
+        desk.shell
+            .open(&desk.state, Some(View::Welcome), true, desk.now);
+        desk.point(500.0, 100.0);
+        desk.point(20.0, 500.0);
+        desk.wait(5.0);
+        assert!(desk.shell.is_open(), "the pointer only passed by");
+        desk.click(20.0, 500.0);
+        desk.wait(2.0);
+        assert!(!desk.shell.is_open());
+        desk.point(500.0, 10.0);
+        desk.wait(2.0);
+        assert_eq!(desk.shell.view(), View::Welcome, "nobody has answered yet");
+        // The button for the first page is in the corner.
+        desk.click(735.0, 204.0);
+        assert_eq!(desk.shell.view(), View::Page(Page::Home));
+        desk.point(20.0, 500.0);
+        desk.wait(2.0);
+        assert!(!desk.shell.is_open());
     }
 
     #[test]

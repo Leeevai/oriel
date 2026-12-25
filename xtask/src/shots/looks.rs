@@ -2,7 +2,7 @@
 
 use super::{
     CALENDAR, CLIPBOARD, COUNTERS, HOME, LAUNCHER, NOTES, SETTINGS, SHELF, STATS, Shot, TIMERS,
-    TRANSLATE,
+    TRANSLATE, WELCOME,
 };
 use oriel_core::{
     calendar::{Access, Agenda},
@@ -11,8 +11,8 @@ use oriel_core::{
     media::MediaState,
     notes::{Note, Notes},
     settings::{
-        Background, Gauge, Glance, Graph, Icons, Idle, Metric, SECTIONS, Settings, Shape, Tint,
-        Visualizer,
+        Background, Gauge, Glance, Graph, Icons, Idle, Metric, OpenOn, SECTIONS, Settings, Shape,
+        Tint, Visualizer,
     },
     stats::DiskInfo,
     themes::THEMES,
@@ -545,6 +545,21 @@ pub(super) const LOOKS: &[Shot] = &[
             translated(state, "ja", "en", "The lanterns are already lit.");
         })
         .then(|shell, state, now| write(shell, state, "提灯はもう灯っています。", now)),
+    Shot::new("welcome", 260.0, WELCOME).with(nothing_plays),
+    Shot::new("welcome-light", 260.0, WELCOME).with(|state| {
+        light(state);
+        nothing_plays(state);
+        state.settings.panel.open_on = OpenOn::Click;
+        state.settings.shortcuts.toggle.clear();
+    }),
+    Shot::new("welcome-notch", 260.0, WELCOME).with(|state| {
+        nothing_plays(state);
+        notch(state);
+    }),
+    Shot::new("welcome-narrow", 260.0, WELCOME).with(|state| {
+        nothing_plays(state);
+        state.settings.panel.width = 400.0;
+    }),
     Shot::new("translate-menu", 280.0, TRANSLATE)
         .with(|state| {
             state.languages = vec!["en", "fr"];
