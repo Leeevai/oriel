@@ -1,6 +1,6 @@
 //! What is kept between frames.
 
-use crate::{Fonts, Icon, IconStyle, Picture, Pixmap, path::Stencil, shape::Corner};
+use crate::{Fonts, Icon, IconStyle, Picture, path::Stencil, shape::Corner};
 use std::{collections::HashMap, rc::Rc};
 
 /// Pictures scaled for the screen are dropped after this many unused frames.
@@ -31,7 +31,7 @@ pub struct Cache {
 }
 
 struct Scaled {
-    pixels: Rc<Pixmap>,
+    picture: Picture,
     used: u32,
 }
 
@@ -56,9 +56,9 @@ impl Cache {
     }
 
     /// `picture` cropped and scaled to fill `width` by `height` pixels.
-    pub(crate) fn scaled(&mut self, picture: &Picture, width: usize, height: usize) -> Rc<Pixmap> {
+    pub(crate) fn scaled(&mut self, picture: &Picture, width: usize, height: usize) -> Picture {
         let make = || Scaled {
-            pixels: Rc::new(picture.filling(width, height)),
+            picture: Picture::new(picture.filling(width, height)),
             used: 0,
         };
         let scaled = self
@@ -66,7 +66,7 @@ impl Cache {
             .entry((picture.id(), width, height))
             .or_insert_with(make);
         scaled.used = self.frame;
-        scaled.pixels.clone()
+        scaled.picture.clone()
     }
 
     /// The coverage of an icon that is `size` pixels wide and high.

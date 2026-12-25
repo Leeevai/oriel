@@ -1,6 +1,6 @@
 //! Fonts, and turning text into lines of glyphs.
 
-use crate::{Color, Pixmap, Point, Rect, pixel};
+use crate::{Color, Picture, Pixmap, Point, Rect, pixel};
 use cosmic_text::{
     Align as Edge, Attrs, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize, EllipsizeHeightLimit,
     Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping,
@@ -201,7 +201,7 @@ pub(crate) enum Ink {
     /// Coverage, to be drawn in the colour of the text.
     Mask(Vec<u8>),
     /// A picture, such as an emoji.
-    Color(Rc<Pixmap>),
+    Color(Picture),
 }
 
 impl Glyph {
@@ -217,7 +217,7 @@ impl Glyph {
                 let (pixels, _) = image.data.as_chunks::<4>();
                 let pack = |&[r, g, b, a]: &[u8; 4]| pixel::pack(Color::rgba(r, g, b, a));
                 let pixels = pixels.iter().map(pack).collect();
-                Ink::Color(Rc::new(Pixmap::from_pixels(width, height, pixels)))
+                Ink::Color(Picture::new(Pixmap::from_pixels(width, height, pixels)))
             }
             // Only made on request, and Oriel does not ask for it.
             SwashContent::SubpixelMask => return None,

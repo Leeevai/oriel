@@ -1,7 +1,7 @@
 //! What shapes are filled with.
 
-use crate::{Color, Picture, Pixmap, Point, PxRect, Rect, pixel};
-use std::{cell::RefCell, rc::Rc};
+use crate::{Color, Picture, Point, PxRect, Rect, pixel};
+use std::cell::RefCell;
 
 /// Colours along a line from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -220,7 +220,7 @@ pub(crate) enum Shader {
         mapping: Mapping,
     },
     /// Pixels copied from a buffer whose top left corner is at the given place.
-    Copy(Rc<Pixmap>, i32, i32),
+    Copy(Picture, i32, i32),
     Stretch(Stretch),
 }
 
@@ -305,7 +305,7 @@ impl Shader {
                 }
             }
             Self::Copy(source, left, top) => {
-                let row = source.row((y - top) as usize);
+                let row = source.pixels().row((y - top) as usize);
                 out.copy_from_slice(&row[(x - left) as usize..][..out.len()]);
             }
             Self::Stretch(stretch) => stretch.row(x, y, out),
@@ -450,6 +450,7 @@ fn mix_rows(above: &[[u16; 4]], below: &[[u16; 4]], down: u32, x: i32, y: i32, o
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Pixmap;
 
     const FLAT: Mapping = Mapping {
         scale: 1.0,

@@ -171,7 +171,12 @@ impl<'a> Canvas<'a> {
 
     /// A rectangle whose edges are at the nearest pixels.
     pub fn snapped(&self, area: Rect) -> Rect {
-        let (at, shift) = (self.pixels(area), self.state.shift);
+        self.units(self.pixels(area))
+    }
+
+    /// The rectangle that covers some pixels.
+    fn units(&self, at: PxRect) -> Rect {
+        let shift = self.state.shift;
         let unit = |pixels: i32| pixels as f32 / self.scale;
         Rect::new(
             unit(at.x0) - shift.x,
@@ -367,6 +372,24 @@ impl<'a> Canvas<'a> {
         self.fill_silhouette(&silhouette, &Shader::Copy(scaled, body.x0, body.y0));
     }
 
+    /// Draws a picture that changes its size with every frame. That is quicker
+    /// than [`picture`](Self::picture), and a little less sharp.
+    pub fn growing_picture(&mut self, area: Rect, radii: impl Into<Radii>, picture: &Picture) {
+        if !self.shows(area) || picture.is_empty() {
+            return;
+        }
+        let silhouette = self.silhouette(Shape::Rounded(area, radii.into()), 0);
+        let body = silhouette.bounds();
+        // Something at most twice as large is kept for many sizes.
+        let (width, height) = (body.width(), body.height());
+        let larger = width.max(height).next_power_of_two().max(16);
+        let side = |length: usize| (length * larger).div_ceil(width.max(height)).max(1);
+        let picture = self.cache.scaled(picture, side(width), side(height));
+        let area = self.units(body);
+        let shader = self.shader(Paint::Stretch { picture, area });
+        self.fill_silhouette(&silhouette, &shader);
+    }
+
     /// Draws an icon as large as fits in the middle of `area`.
     pub fn icon(&mut self, area: Rect, icon: Icon, style: IconStyle, color: Color) {
         let side = area.w.min(area.h);
@@ -436,7 +459,7 @@ impl<'a> Canvas<'a> {
                 }
                 Ink::Color(pixels) => {
                     let shader = Shader::Copy(pixels.clone(), x, y);
-                    for y in y..y + pixels.height() as i32 {
+                    for y in y..y + pixels.pixels().height() as i32 {
                         self.blend(x, y, Cover::Full(glyph.width), &shader);
                     }
                 }
@@ -702,6 +725,20 @@ mod tests {
     }
 
     #[test]
+    fn a_growing_picture_looks_like_one_that_stays() {
+        let colors = [0xFFFF_0000, 0xFF00_FF00, 0xFF00_00FF, 0xFFFF_FFFF];
+        let pixels = (0..64 * 64).map(|i| colors[i / 32 % 2 + 2 * (i / 64 / 32)]);
+        let picture = Picture::new(Pixmap::from_pixels(64, 64, pixels.collect()));
+        let area = Rect::new(2.0, 2.0, 12.0, 12.0);
+        let still = draw(1.0, |canvas| canvas.picture(area, 3.0, &picture));
+        let grows = draw(1.0, |canvas| canvas.growing_picture(area, 3.0, &picture));
+        assert_eq!(drawn(&still), drawn(&grows));
+        for (x, y) in [(4, 4), (11, 4), (4, 11), (11, 11)] {
+            assert_eq!(still.row(y)[x], grows.row(y)[x], "at {x}, {y}");
+        }
+    }
+
+    #[test]
     fn nothing_is_drawn_outside() {
         let map = draw(1.0, |canvas| {
             canvas.rect(Rect::new(-50.0, -50.0, 500.0, 500.0), RED)
@@ -872,11 +909,11 @@ mod tests {
         let picture = Picture::new(Pixmap::from_pixels(1, 1, vec![0xFFFF_FFFF]));
         let mut cache = Cache::new();
         let first = cache.scaled(&picture, 5, 5);
-        assert!(Rc::ptr_eq(&first, &cache.scaled(&picture, 5, 5)));
+        assert!(first.id() == cache.scaled(&picture, 5, 5).id());
         for _ in 0..100 {
             cache.end_frame();
         }
-        assert!(!Rc::ptr_eq(&first, &cache.scaled(&picture, 5, 5)));
+        assert!(!first.id() == cache.scaled(&picture, 5, 5).id());
     }
 
     #[test]

@@ -56,6 +56,17 @@ impl Rect {
         Self { x, y, w, h }
     }
 
+    /// The rectangle some share of the way to `other`.
+    pub fn mix(self, other: Self, share: f32) -> Self {
+        let mix = |from: f32, to: f32| from + (to - from) * share;
+        Self::new(
+            mix(self.x, other.x),
+            mix(self.y, other.y),
+            mix(self.w, other.w),
+            mix(self.h, other.h),
+        )
+    }
+
     /// The right edge.
     pub const fn right(self) -> f32 {
         self.x + self.w
