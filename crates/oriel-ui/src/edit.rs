@@ -9,6 +9,11 @@ pub enum Motion {
     /// To the previous character, as people see it.
     Left,
     Right,
+    /// To the start of the word, or of the previous one.
+    WordLeft,
+    WordRight,
+    LineStart,
+    LineEnd,
     /// To the start of the text.
     Start,
     End,
@@ -97,6 +102,22 @@ impl Editor {
         text.replace_range(range.clone(), new);
         self.place(range.start + new.len(), false);
     }
+
+    /// Selects the word at a position, or the space between two words.
+    pub fn select_word(&mut self, text: &str, at: usize) {
+        let mut words = text
+            .split_word_bound_indices()
+            .map(|(from, word)| from..from + word.len());
+        let last = text.len();
+        if let Some(word) = words.find(|word| word.contains(&at) || word.end == last) {
+            self.select(word);
+        }
+    }
+
+    /// Selects the line at a position.
+    pub fn select_line(&mut self, text: &str, at: usize) {
+        self.select(target(text, at, Motion::LineStart)..target(text, at, Motion::LineEnd));
+    }
 }
 
 /// Where a motion leads from a position.
@@ -105,6 +126,19 @@ fn target(text: &str, from: usize, motion: Motion) -> usize {
     match motion {
         Motion::Left => from - before.graphemes(true).next_back().map_or(0, str::len),
         Motion::Right => from + after.graphemes(true).next().map_or(0, str::len),
+        Motion::WordLeft => {
+            let mut words = before.split_word_bound_indices().rev();
+            words
+                .find(|(_, word)| !word.trim().is_empty())
+                .map_or(0, |(at, _)| at)
+        }
+        Motion::WordRight => {
+            let mut words = after.split_word_bound_indices();
+            let word = words.find(|(_, word)| !word.trim().is_empty());
+            word.map_or(text.len(), |(at, word)| from + at + word.len())
+        }
+        Motion::LineStart => before.rfind('\n').map_or(0, |at| at + 1),
+        Motion::LineEnd => after.find('\n').map_or(text.len(), |at| from + at),
         Motion::Start => 0,
         Motion::End => text.len(),
     }
@@ -179,5 +213,41 @@ mod tests {
         let mut editor = Editor::selecting(2, 9);
         editor.fit("aé");
         assert_eq!((editor.cursor, editor.anchor), (3, 1));
+    }
+
+    #[test]
+    fn moves_by_words_and_lines() {
+        let go = |motion| {
+            move |editor: &mut Editor, text: &mut String| {
+                editor.go(text, motion, false);
+            }
+        };
+        assert_eq!(
+            after("one two  |three", go(Motion::WordLeft)),
+            "one |two  three"
+        );
+        assert_eq!(
+            after("one|  two three", go(Motion::WordRight)),
+            "one  two| three"
+        );
+        assert_eq!(
+            after("one\ntw|o\nthree", go(Motion::LineStart)),
+            "one\n|two\nthree"
+        );
+        assert_eq!(
+            after("one\ntw|o\nthree", go(Motion::LineEnd)),
+            "one\ntwo|\nthree"
+        );
+        assert_eq!(after("  |", go(Motion::WordLeft)), "|  ");
+    }
+
+    #[test]
+    fn a_double_click_selects_a_word() {
+        let word = |at| move |editor: &mut Editor, text: &mut String| editor.select_word(text, at);
+        assert_eq!(after("|say hello there", word(6)), "say [hello| there");
+        assert_eq!(after("|say hello", word(9)), "say [hello|");
+        assert_eq!(after("|", word(0)), "|");
+        let line = |at| move |editor: &mut Editor, text: &mut String| editor.select_line(text, at);
+        assert_eq!(after("|one\ntwo\nthree", line(5)), "one\n[two|\nthree");
     }
 }
