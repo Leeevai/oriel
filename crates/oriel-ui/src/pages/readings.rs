@@ -7,7 +7,7 @@ use oriel_core::{
     stats::{BatteryState, DiskInfo},
 };
 use oriel_draw::{Align, Color, Icon, Rect, TextStyle};
-use std::hash::Hash;
+use std::{f32::consts::PI, hash::Hash};
 
 /// A measurement, ready to be drawn.
 pub(crate) struct Reading {
@@ -240,9 +240,9 @@ pub(crate) fn degrees(celsius: f32, unit: Temperature) -> String {
     }
 }
 
-/// Moves to a new measurement without a hurry.
-pub(crate) fn settle(ui: &mut Ui, id: impl Hash, share: f32, area: Rect) -> f32 {
-    ui.ease_from(Id::new(id), share, share, 0.6, area)
+/// Moves to a new measurement without a hurry. What shows it is `length` long.
+pub(crate) fn settle(ui: &mut Ui, id: impl Hash, share: f32, area: Rect, length: f32) -> f32 {
+    ui.ease_along(Id::new(id), share, share, 0.6, area, length)
 }
 
 /// Draws the recent past of a measurement, or how much of the whole it is.
@@ -250,7 +250,7 @@ pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
     let settings = &state.settings.stats;
     if reading.history.is_empty() {
         let share = reading.share.unwrap_or(0.0);
-        let share = settle(ui, ("past", &reading.name), share, area);
+        let share = settle(ui, ("past", &reading.name), share, area, area.w);
         ui.meter(area.centered(area.w, 5.0), share, reading.color);
         return;
     }
@@ -313,7 +313,7 @@ fn bars(ui: &mut Ui, area: Rect, readings: &[Reading]) {
         caption(ui, row.cut_top(16.0), reading);
         row.cut_top(3.0);
         if let Some(share) = reading.share {
-            let share = settle(ui, ("bar", &reading.name), share, row);
+            let share = settle(ui, ("bar", &reading.name), share, row, row.w);
             ui.meter(row.cut_top(5.0), share, reading.color);
         }
     }
@@ -335,7 +335,7 @@ fn ring(ui: &mut Ui, area: Rect, reading: &Reading) {
     let side = area.w.min(area.h - 4.0);
     let place = area.centered(side, side);
     let share = reading.share.unwrap_or(0.0);
-    let share = settle(ui, ("ring", &reading.name), share, place);
+    let share = settle(ui, ("ring", &reading.name), share, place, PI * side);
     ui.ring(place, 4.5, share, reading.color);
     let middle = place.center();
     let line = |y: f32, h: f32| Rect::new(place.x + 4.0, middle.y + y, side - 8.0, h);

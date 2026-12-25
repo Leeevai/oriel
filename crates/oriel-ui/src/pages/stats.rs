@@ -105,7 +105,7 @@ fn note(ui: &mut Ui, area: Rect, words: &str) {
 fn cores(ui: &mut Ui, area: Rect, parts: &[f32], color: Color) {
     let left = area.right() - CORE * parts.len() as f32 + 1.0;
     for (index, share) in parts.iter().enumerate() {
-        let share = readings::settle(ui, ("core", index), *share, area);
+        let share = readings::settle(ui, ("core", index), *share, area, area.h);
         let width = CORE - 1.0;
         let place = Rect::new(left + CORE * index as f32, area.y, width, area.h);
         let height = (area.h * share).clamp(width, area.h);
@@ -143,7 +143,8 @@ fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot) {
 
 fn busy(ui: &mut Ui, row: Rect, process: &ProcessInfo, most: f32) {
     let look = ui.look;
-    let share = readings::settle(ui, ("share", process.pid), process.cpu / most, row);
+    let share = process.cpu / most;
+    let share = readings::settle(ui, ("share", process.pid), share, row, row.w);
     // Next to nothing is a line in front of the name, not a spot behind it.
     let filled = Rect {
         w: (row.w * share.clamp(0.0, 1.0)).max(2.5),

@@ -8,7 +8,7 @@
 
 use crate::{
     Button, Event, Key, Look, Pointer, backdrop,
-    motion::{FRAME, Tween},
+    motion::{FRAME, Tween, next_frame},
     widgets::{Changing, Editing, Marked, Menu, Recording, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Point, Rect, Shape, TextStyle};
@@ -350,6 +350,20 @@ impl<'a> Ui<'a> {
 
     /// The same with a value to start from when it is first seen, and a time.
     pub fn ease_from(&mut self, id: Id, start: f32, target: f32, seconds: f32, area: Rect) -> f32 {
+        self.ease_along(id, start, target, seconds, area, f32::INFINITY)
+    }
+
+    /// The same for something that moves by `length` between 0 and 1. It is painted only
+    /// as often as somebody can see that.
+    pub fn ease_along(
+        &mut self,
+        id: Id,
+        start: f32,
+        target: f32,
+        seconds: f32,
+        area: Rect,
+        length: f32,
+    ) -> f32 {
         let (now, frame) = (self.now, self.memory.frame);
         let known = self.memory.tweens.get(&id).map(|(tween, _)| *tween);
         let mut tween = known.unwrap_or(Tween::resting(start));
@@ -364,7 +378,12 @@ impl<'a> Ui<'a> {
             tween.go(target, seconds * self.look.pace, now);
         }
         if !tween.is_done(now) {
-            self.redraw_at(now + FRAME, area);
+            let next = if length.is_finite() {
+                next_frame(now, tween.end(), |time| tween.at(time) * length)
+            } else {
+                now + FRAME
+            };
+            self.redraw_at(next, area);
         }
         self.memory.tweens.insert(id, (tween, frame));
         tween.at(now)

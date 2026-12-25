@@ -4,6 +4,27 @@
 /// there really are is up to the display.
 pub const FRAME: f64 = 1.0 / 240.0;
 
+/// How far something slow may move at once, in logical units. Nobody can see that it
+/// does not move all the time.
+pub const STEP: f32 = 0.25;
+
+/// When to paint something again that is `at` some place at every time, and rests from
+/// `end` on. That is the next frame, or a later one if nobody could see the difference.
+pub fn next_frame(now: f64, end: f64, at: impl Fn(f64) -> f32) -> f64 {
+    let (here, mut time) = (at(now), now + FRAME);
+    while time < end && (at(time) - here).abs() < STEP {
+        time += FRAME;
+    }
+    if time < now + 1.5 * SHARED {
+        return time;
+    }
+    // Things that move at the same time share their frames.
+    (time / SHARED).ceil() * SHARED
+}
+
+/// The time between frames that slow things share, in seconds.
+const SHARED: f64 = 1.0 / 60.0;
+
 /// A value on its way to another one: quick at first, then slower.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tween {
@@ -45,6 +66,11 @@ impl Tween {
 
     pub fn is_done(&self, now: f64) -> bool {
         self.from == self.to || self.share(now) >= 1.0
+    }
+
+    /// When it is there.
+    pub fn end(&self) -> f64 {
+        self.start + f64::from(self.seconds)
     }
 
     fn share(&self, now: f64) -> f32 {
@@ -157,6 +183,27 @@ mod tests {
         );
         assert!(tween.at(11.0) > 2.0, "most of the way is done early");
         assert!(!tween.is_done(11.0) && tween.is_done(12.0));
+    }
+
+    #[test]
+    fn what_is_slow_is_painted_less_often() {
+        let frames = |length: f32| {
+            let mut tween = Tween::resting(0.0);
+            tween.go(1.0, 0.6, 7.0);
+            let at = |now: f64| tween.at(now) * length;
+            let (mut now, mut frames) = (7.0, 0);
+            while !tween.is_done(now) {
+                let next = next_frame(now, tween.end(), at);
+                assert!(next > now && next < tween.end() + 0.03);
+                let moved = at(next) - at(now);
+                assert!(moved < length / 40.0 || moved < 3.0 * STEP, "{moved}");
+                (now, frames) = (next, frames + 1);
+            }
+            frames
+        };
+        assert!(frames(4000.0) > 100, "all frames of something quick");
+        assert!((4..=10).contains(&frames(2.0)), "{}", frames(2.0));
+        assert_eq!(frames(0.1), 1, "only the last one");
     }
 
     #[test]

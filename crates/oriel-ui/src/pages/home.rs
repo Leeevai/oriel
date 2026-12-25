@@ -1,7 +1,7 @@
 //! What is playing, with a few numbers beside it.
 
 use super::{idle, readings};
-use crate::{Action, Id, Pointer, State, Ui, cover, panel::Panel};
+use crate::{Action, Id, Pointer, State, Ui, cover, motion::STEP, panel::Panel};
 use oriel_core::{
     format,
     media::MediaCommand,
@@ -256,13 +256,10 @@ fn position(ui: &mut Ui, area: Rect, size: f32, state: &State, panel: &mut Panel
         // moved so far that it can be seen to jump.
         let rate = if media.rate > 0.0 { media.rate } else { 1.0 };
         let second = (1.0 - elapsed.fract()) / rate + 0.005;
-        let step = duration / f64::from(bar.w * ui.canvas.scale()) * STEP / rate;
+        let step = duration / f64::from(bar.w) * f64::from(STEP) / rate;
         ui.redraw_at(ui.now() + second.min(step.max(1.0 / 30.0)), area);
     }
 }
-
-/// The part of a pixel that the bar may move at once.
-const STEP: f64 = 0.25;
 
 /// Draws how much of the track has been played.
 fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {

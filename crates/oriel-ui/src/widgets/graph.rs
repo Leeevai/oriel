@@ -1,6 +1,6 @@
 //! Measurements over time.
 
-use crate::{Ui, motion::FRAME};
+use crate::{Ui, motion::next_frame};
 use oriel_core::settings::Graph;
 use oriel_draw::{Color, Edges, Paint, Path, Point, Rect};
 
@@ -35,6 +35,18 @@ impl Series<'_> {
             0.0
         }
     }
+
+    /// How far something moves when there is a new value.
+    fn way(&self, area: Rect) -> f32 {
+        if matches!(self.style, Graph::Bars | Graph::Dots) {
+            return PITCH;
+        }
+        let [.., before, last] = self.values else {
+            return PITCH;
+        };
+        let up = (self.share(*last) - self.share(*before)).abs() * area.h;
+        up.max(area.w / (self.count - 2) as f32)
+    }
 }
 
 impl Ui<'_> {
@@ -46,16 +58,21 @@ impl Ui<'_> {
         }
         // How much of its way the newest value still has to go.
         let seconds = f64::from(STEP * self.look.pace);
-        let gone = (self.now() - series.since) / seconds.max(1e-6);
-        let left = 1.0 - gone.clamp(0.0, 1.0) as f32;
-        let late = left * left * (3.0 - 2.0 * left);
-        if late > 0.0 {
+        let late = |now: f64| {
+            let gone = (now - series.since) / seconds.max(1e-6);
+            let left = 1.0 - gone.clamp(0.0, 1.0) as f32;
+            left * left * (3.0 - 2.0 * left)
+        };
+        if late(self.now()) > 0.0 {
             if self.is_painting() {
-                self.redraw_at(self.now() + FRAME, area);
+                let way = series.way(area);
+                let next = next_frame(self.now(), series.since + seconds, |now| late(now) * way);
+                self.redraw_at(next, area);
             } else {
                 self.redraw(area);
             }
         }
+        let late = late(self.now());
         match series.style {
             Graph::Area | Graph::Line => self.curve(area, series, late),
             Graph::Bars | Graph::Dots => {
