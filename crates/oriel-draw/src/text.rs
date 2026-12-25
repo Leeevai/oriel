@@ -25,6 +25,10 @@ const INTER_NAME: &str = "Inter Variable";
 /// Layouts are dropped after this many frames in which they were not used.
 const LAYOUT_FRAMES: u32 = 60;
 
+/// The words of a list only stay beside their signs if there is this much room for
+/// them, as a multiple of their size.
+const LEAST_ROOM: f32 = 6.0;
+
 /// Where text goes when its area is wider.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Align {
@@ -395,9 +399,6 @@ impl Fonts {
         }
     }
 
-    /// Splits text into positioned glyphs. Text that does not fit in `width` is
-    /// wrapped, or cut off with an ellipsis after its last line. `scale` is the
-    /// number of device pixels in a logical unit.
     /// The size of `text` when it may be at most `width` wide. `scale` is the number
     /// of pixels for each unit.
     pub fn measure(&mut self, text: &str, style: &TextStyle, width: f32, scale: f32) -> Size {
@@ -405,6 +406,9 @@ impl Fonts {
         Size::new(layout.width / scale, layout.height / scale)
     }
 
+    /// Splits text into positioned glyphs. Text that does not fit in `width` is
+    /// wrapped, or cut off with an ellipsis after its last line. `scale` is the
+    /// number of device pixels in a logical unit.
     pub(crate) fn layout(
         &mut self,
         text: &str,
@@ -595,10 +599,21 @@ fn tidy(text: &str, lines: usize) -> Cow<'_, str> {
 /// Positions in the text are byte offsets, positions on the screen are in
 /// logical units from its top left corner.
 pub struct Paragraph {
+    blocks: Vec<Block>,
+    /// Height of a row in pixels.
+    row: f32,
+    scale: f32,
+}
+
+/// Lines that are laid out together. An item of a list has two of them beside each
+/// other: the sign it begins with, and its words.
+struct Block {
     buffer: Buffer,
     /// Where each line of the buffer starts in the text.
     starts: Vec<usize>,
-    scale: f32,
+    /// Where it is, in pixels.
+    left: f32,
+    top: f32,
 }
 
 /// A row of a [`Paragraph`].
@@ -607,14 +622,20 @@ pub(crate) struct Row<'a> {
     pub area: Rect,
     /// Where the line that it belongs to starts in the text.
     start: usize,
+    /// Where the block that it belongs to is, in pixels.
+    at: (f32, f32),
     run: LayoutRun<'a>,
 }
 
 impl Row<'_> {
     /// Every glyph, with the offset of the character that it is for.
     pub fn spots(&self) -> impl Iterator<Item = (usize, Spot)> {
-        let glyphs = self.run.glyphs.iter();
-        glyphs.map(|glyph| (self.start + glyph.start, Spot::new(glyph, self.run.line_y)))
+        let (left, top) = self.at;
+        self.run.glyphs.iter().map(move |glyph| {
+            let mut spot = Spot::new(glyph, top + self.run.line_y);
+            spot.x += left;
+            (self.start + glyph.start, spot)
+        })
     }
 }
 
@@ -629,32 +650,121 @@ fn starts(buffer: &Buffer) -> Vec<usize> {
     lines.collect()
 }
 
+impl Block {
+    /// The place in the buffer of a character of the text, or the closest one.
+    fn cursor(&self, offset: usize) -> Cursor {
+        let line = self.starts.partition_point(|&start| start <= offset);
+        let line = line.saturating_sub(1);
+        let length = self.buffer.lines.get(line).map(|line| line.text().len());
+        let start = self.starts.get(line).copied().unwrap_or_default();
+        let index = offset.saturating_sub(start).min(length.unwrap_or_default());
+        Cursor::new(line, index)
+    }
+
+    /// Every row, with the block itself.
+    fn runs(&self) -> impl Iterator<Item = (&Self, LayoutRun<'_>)> {
+        self.buffer.layout_runs().map(move |run| (self, run))
+    }
+
+    /// Where its text begins and ends.
+    fn range(&self) -> Range<usize> {
+        let last = self.starts.last().zip(self.buffer.lines.last());
+        let end = last.map_or(0, |(start, line)| start + line.text().len());
+        self.starts.first().copied().unwrap_or_default()..end
+    }
+}
+
 impl Paragraph {
     /// Lays out `text`, wrapped at `width` if there is one. The parts in `bold`
-    /// are, and must not go on over the end of a line.
+    /// are, and must not go on over the end of a line. `signs` are what the items of
+    /// lists begin with, from the start of their line. The words of an item stay
+    /// beside its sign when they are wrapped.
     pub fn new(
         fonts: &mut Fonts,
         text: &str,
         bold: &[Range<usize>],
+        signs: &[Range<usize>],
         style: &TextStyle,
         width: Option<f32>,
         scale: f32,
     ) -> Self {
         let limit = width.map(|width| width * scale);
-        let buffer = fonts.shape(text, bold, &style.lines(0), limit, scale);
+        let style = style.lines(0);
+        let mut shape = |part: Range<usize>, limit: Option<f32>| {
+            let inside = |bold: &&Range<usize>| part.start <= bold.start && bold.end <= part.end;
+            let bold = bold.iter().filter(inside);
+            let bold: Vec<_> = bold
+                .map(|bold| bold.start - part.start..bold.end - part.start)
+                .collect();
+            let buffer = fonts.shape(&text[part.clone()], &bold, &style, limit, scale);
+            let starts = starts(&buffer).iter().map(|at| part.start + at).collect();
+            (buffer, starts)
+        };
+        let (mut blocks, mut top) = (Vec::new(), 0.0);
+        let mut add = |(buffer, starts): (Buffer, Vec<usize>), left: f32, goes_on: bool| {
+            let height = buffer.layout_runs().last();
+            let height = height.map_or(0.0, |run| run.line_top + run.line_height);
+            blocks.push(Block {
+                buffer,
+                starts,
+                left,
+                top,
+            });
+            top += if goes_on { height } else { 0.0 };
+        };
+        // Where the line starts that comes next, if there is one.
+        let mut next = Some(0);
+        for sign in signs {
+            let Some(from) = next.filter(|from| *from <= sign.start) else {
+                continue;
+            };
+            let end = text[sign.end..].find('\n').map(|at| sign.end + at);
+            let words = sign.end..end.map_or(text.len(), |end| without_return(text, end));
+            let before = shape(sign.clone(), None);
+            let row = before.0.layout_runs().next();
+            let left = row.and_then(|row| row.cursor_position(&Cursor::new(0, sign.len())));
+            let left = left.unwrap_or_default().ceil();
+            // They need some room, and the other direction has its signs elsewhere.
+            let room = limit.map(|limit| limit - left);
+            if room.is_some_and(|room| room < style.size * scale * LEAST_ROOM) {
+                continue;
+            }
+            let words = shape(words, room);
+            if words.0.layout_runs().any(|row| row.rtl) {
+                continue;
+            }
+            if from < sign.start {
+                add(
+                    shape(from..without_return(text, sign.start - 1), limit),
+                    0.0,
+                    true,
+                );
+            }
+            add(before, 0.0, false);
+            add(words, left, true);
+            next = end.map(|end| end + 1);
+        }
+        if let Some(from) = next {
+            add(shape(from..text.len(), limit), 0.0, true);
+        }
         Self {
-            starts: starts(&buffer),
-            buffer,
+            blocks,
+            row: (style.size * scale * style.leading).round(),
             scale,
         }
     }
 
+    /// Every row, and the block that it is in.
+    fn runs(&self) -> impl Iterator<Item = (&Block, LayoutRun<'_>)> {
+        self.blocks.iter().flat_map(Block::runs)
+    }
+
     /// How wide and high the text is.
     pub fn size(&self) -> crate::Size {
-        let (mut width, mut height) = (0.0_f32, 0.0);
-        for run in self.buffer.layout_runs() {
-            width = width.max(run.line_w);
-            height = run.line_top + run.line_height;
+        let (mut width, mut height) = (0.0_f32, 0.0_f32);
+        for (block, run) in self.runs() {
+            width = width.max(block.left + run.line_w);
+            height = height.max(block.top + run.line_top + run.line_height);
         }
         crate::Size::new(width / self.scale, height / self.scale)
     }
@@ -662,62 +772,72 @@ impl Paragraph {
     /// Where the cursor is drawn when it is before the character at `offset`.
     /// The rectangle has no width.
     pub fn cursor(&self, offset: usize) -> Rect {
-        let cursor = self.to_cursor(offset);
-        let mut place = Rect::new(0.0, 0.0, 0.0, self.buffer.metrics().line_height);
-        for run in self.buffer.layout_runs() {
+        let starts = |block: &Block| block.range().start <= offset;
+        let after = self.blocks.partition_point(starts);
+        let Some(block) = self.blocks.get(after.saturating_sub(1)) else {
+            return self.to_units(Rect::new(0.0, 0.0, 0.0, self.row));
+        };
+        let cursor = block.cursor(offset);
+        let mut place = Rect::new(0.0, 0.0, 0.0, self.row);
+        for run in block.buffer.layout_runs() {
             if let Some(x) = run.cursor_position(&cursor) {
                 place = Rect::new(x, run.line_top, 0.0, run.line_height);
             }
         }
-        self.to_units(place)
+        self.to_units(place.shifted(block.left, block.top))
     }
 
     /// The offset of the character boundary closest to `point`.
     pub fn offset_at(&self, point: Point) -> usize {
-        let (x, y) = (point.x * self.scale, point.y * self.scale);
-        let cursor = self.buffer.hit(x, y.max(0.0)).unwrap_or_default();
-        self.starts
-            .get(cursor.line)
-            .map_or(0, |start| start + cursor.index)
+        let (x, y) = (point.x * self.scale, (point.y * self.scale).max(0.0));
+        let below = self.blocks.partition_point(|block| block.top <= y);
+        let mut at = below.saturating_sub(1);
+        // Beside the first row of the words is their sign.
+        let words = self.blocks.get(at).filter(|block| x < block.left);
+        if words.is_some_and(|words| y < words.top + self.row) {
+            at -= 1;
+        }
+        let Some(block) = self.blocks.get(at) else {
+            return 0;
+        };
+        let cursor = block.buffer.hit(x - block.left, y - block.top);
+        let cursor = cursor.unwrap_or_default();
+        let start = block.starts.get(cursor.line);
+        start.map_or(0, |start| start + cursor.index)
     }
 
     /// The areas behind the characters in `range`.
     pub fn marks(&self, range: Range<usize>) -> Vec<Rect> {
-        let (from, to) = (self.to_cursor(range.start), self.to_cursor(range.end));
-        let row = |run: LayoutRun<'_>| {
-            let inside = (from.line..=to.line).contains(&run.line_i) && !range.is_empty();
+        let row = |(block, run): (&Block, LayoutRun<'_>)| {
+            let own = block.range();
+            let part = range.start.max(own.start)..range.end.min(own.end);
+            let (from, to) = (block.cursor(part.start), block.cursor(part.end));
+            let inside = (from.line..=to.line).contains(&run.line_i) && !part.is_empty();
             let parts: Vec<_> = if inside {
                 run.highlight(from, to).collect()
             } else {
                 Vec::new()
             };
-            let place = |(x, w)| self.to_units(Rect::new(x, run.line_top, w, run.line_height));
+            let place = |(x, w)| {
+                let place = Rect::new(x, run.line_top, w, run.line_height);
+                self.to_units(place.shifted(block.left, block.top))
+            };
             parts.into_iter().map(place).collect::<Vec<_>>()
         };
-        self.buffer.layout_runs().flat_map(row).collect()
+        self.runs().flat_map(row).collect()
     }
 
     /// Every row of the text.
     pub(crate) fn rows(&self) -> impl Iterator<Item = Row<'_>> {
-        self.buffer.layout_runs().map(|run| Row {
-            area: self.to_units(Rect::new(0.0, run.line_top, run.line_w, run.line_height)),
-            start: self.starts[run.line_i],
-            run,
+        self.runs().map(|(block, run)| {
+            let area = Rect::new(0.0, run.line_top, run.line_w, run.line_height);
+            Row {
+                area: self.to_units(area.shifted(block.left, block.top)),
+                start: block.starts[run.line_i],
+                at: (block.left, block.top),
+                run,
+            }
         })
-    }
-
-    fn to_cursor(&self, offset: usize) -> Cursor {
-        let line = self
-            .starts
-            .partition_point(|&start| start <= offset)
-            .saturating_sub(1);
-        let start = self.starts.get(line).map_or(0, |&start| start);
-        let length = self
-            .buffer
-            .lines
-            .get(line)
-            .map_or(0, |line| line.text().len());
-        Cursor::new(line, (offset - start).min(length))
     }
 
     fn to_units(&self, place: Rect) -> Rect {
@@ -729,6 +849,12 @@ impl Paragraph {
             units(place.h),
         )
     }
+}
+
+/// Where a line ends whose last character is before `end`, if some files have two
+/// characters there.
+fn without_return(text: &str, end: usize) -> usize {
+    end - usize::from(text[..end].ends_with('\r'))
 }
 
 #[cfg(test)]
@@ -807,7 +933,7 @@ mod tests {
         }
         assert!(matches!(fonts.installed, Installed::Ready));
         let mut fonts = Fonts::default();
-        let paragraph = Paragraph::new(&mut fonts, "夜に駆ける", &[], &STYLE, None, 1.0);
+        let paragraph = Paragraph::new(&mut fonts, "夜に駆ける", &[], &[], &STYLE, None, 1.0);
         assert!(fonts.is_loading(), "fields need them as well");
         let spot = paragraph.rows().next().and_then(|row| row.spots().next());
         let (key, ..) = spot.unwrap().1.place(0.0, 0.0);
@@ -846,7 +972,64 @@ mod tests {
     }
 
     fn paragraph(text: &str, width: Option<f32>) -> Paragraph {
-        Paragraph::new(&mut Fonts::default(), text, &[], &STYLE, width, 2.0)
+        Paragraph::new(&mut Fonts::default(), text, &[], &[], &STYLE, width, 2.0)
+    }
+
+    /// The offsets at which rows begin, with how far to the right that is.
+    fn rows_of(paragraph: &Paragraph) -> Vec<(usize, f32)> {
+        let rows = paragraph.rows();
+        rows.map(|row| {
+            (
+                row.spots().next().map_or(row.start, |(at, _)| at),
+                row.area.x,
+            )
+        })
+        .collect()
+    }
+
+    #[test]
+    fn the_words_of_a_list_stay_beside_their_sign() {
+        let text = "Before\n\n- [ ] words that need two rows here\r\n1. one\nafter\n- last\n";
+        let signs = [8..14, 42..45, 55..57];
+        assert_eq!(
+            signs.clone().map(|sign| &text[sign]),
+            ["- [ ] ", "1. ", "- "]
+        );
+        let mut fonts = Fonts::default();
+        let paragraph = Paragraph::new(&mut fonts, text, &[], &signs, &STYLE, Some(110.0), 2.0);
+        let rows = rows_of(&paragraph);
+        let left = paragraph.cursor(14).x;
+        assert!(left > 15.0);
+        let words: Vec<_> = rows.iter().filter(|(_, x)| *x == left).collect();
+        assert_eq!(words.len(), 2, "{rows:?}");
+        let second = words[1].0;
+        assert_eq!(&text[second - 1..second], " ");
+        // Everything is found again, also at the left of the second row.
+        let ends = text.char_indices().filter(|(at, letter)| {
+            let hidden = matches!(letter, '\r' | '\n') && text[..*at].ends_with('\r');
+            !hidden && !signs.iter().any(|sign| sign.end == *at)
+        });
+        for (offset, _) in ends.chain([(text.len(), ' ')]) {
+            if offset + 1 == second {
+                // The space at the end of a row belongs to both.
+                continue;
+            }
+            let cursor = paragraph.cursor(offset);
+            let point = Point::new(cursor.x + 0.1, cursor.center().y);
+            assert_eq!(paragraph.offset_at(point), offset, "{cursor:?}");
+        }
+        let beside = Point::new(1.0, paragraph.cursor(second + 1).center().y);
+        assert_eq!(paragraph.offset_at(beside), second);
+        assert_eq!(paragraph.cursor(text.len()).x, 0.0, "a line of its own");
+        assert_eq!(paragraph.size().h, 8.0 * paragraph.cursor(0).h);
+        // A selection covers the sign and all rows of the words.
+        assert_eq!(paragraph.marks(8..40).len(), 3);
+        // Without the room for it, or in the other direction, nothing is special.
+        for (text, width) in [("- a few words", 40.0), ("- מילים בעברית כאן", 60.0)] {
+            let sign = std::slice::from_ref(&(0..2));
+            let paragraph = Paragraph::new(&mut fonts, text, &[], sign, &STYLE, Some(width), 2.0);
+            assert!(rows_of(&paragraph).iter().all(|(_, x)| *x == 0.0));
+        }
     }
 
     #[test]
@@ -854,7 +1037,7 @@ mod tests {
         let text = "normal\nthe heading\nnormal";
         let mut fonts = Fonts::default();
         let mut width = |bold: &[Range<usize>]| {
-            let paragraph = Paragraph::new(&mut fonts, text, bold, &STYLE, None, 2.0);
+            let paragraph = Paragraph::new(&mut fonts, text, bold, &[], &STYLE, None, 2.0);
             let ends = [6, 18, 25].map(|end| paragraph.cursor(end).x);
             assert_eq!(paragraph.offset_at(Point::new(500.0, 14.0)), 18);
             ends

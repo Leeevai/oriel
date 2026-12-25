@@ -766,7 +766,7 @@ mod tests {
         let style = TextStyle::new(10.0, Color::WHITE);
         let show = |color: fn(usize) -> Option<Color>| {
             draw(1.0, |canvas| {
-                let paragraph = Paragraph::new(canvas.fonts(), "II", &[], &style, None, 1.0);
+                let paragraph = Paragraph::new(canvas.fonts(), "II", &[], &[], &style, None, 1.0);
                 canvas.paragraph(Point::new(2.0, 2.0), &paragraph, color);
             })
         };

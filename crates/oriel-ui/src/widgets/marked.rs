@@ -57,7 +57,13 @@ impl Marked {
         }
         let headings = parts.iter().filter(|part| part.kind == Kind::Heading);
         let bold: Vec<_> = headings.map(|part| part.range.clone()).collect();
-        let paragraph = Paragraph::new(ui.canvas.fonts(), &text, &bold, style, width, scale);
+        let signs = if marks {
+            marks::signs(&text)
+        } else {
+            Vec::new()
+        };
+        let fonts = ui.canvas.fonts();
+        let paragraph = Paragraph::new(fonts, &text, &bold, &signs, style, width, scale);
         let place = |part: &Part| match part.kind {
             Kind::Sign | Kind::Heading => Vec::new(),
             _ => paragraph.marks(part.range.clone()),
