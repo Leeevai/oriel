@@ -1,7 +1,8 @@
 //! What is playing, with a few numbers beside it.
 
 use crate::{Action, Id, Pointer, State, Ui, cover, panel::Panel};
-use oriel_draw::{Align, Rect};
+use oriel_core::media::MediaCommand;
+use oriel_draw::{Align, Icon, IconStyle, Rect};
 
 pub(crate) const HEIGHT: f32 = 112.0;
 
@@ -35,7 +36,7 @@ fn player_name(state: &State) -> &str {
 }
 
 /// The title, and everything to control the player with.
-fn player(ui: &mut Ui, mut area: Rect, state: &State, _panel: &mut Panel) {
+fn player(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let media = &state.media;
     let (title, artist) = if media.has_content() {
@@ -48,4 +49,90 @@ fn player(ui: &mut Ui, mut area: Rect, state: &State, _panel: &mut Panel) {
     let row = area.cut_top(24.0);
     ui.text(row, title, &title_style);
     ui.text(area.cut_top(18.0), artist, &artist_style);
+    buttons(ui, area.cut_bottom(32.0), state, panel);
+}
+
+/// Previous, play or pause, and next.
+fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let playing = state.media.playing;
+    let play = if playing {
+        (Icon::Pause, "Pause")
+    } else {
+        (Icon::Play, "Play")
+    };
+    let buttons = [
+        (Icon::SkipBack, 19.0, "Previous", MediaCommand::Previous),
+        (play.0, 25.0, play.1, MediaCommand::Toggle),
+        (Icon::SkipForward, 19.0, "Next", MediaCommand::Next),
+    ];
+    let gap = (area.w / buttons.len() as f32).min(54.0);
+    let row = area.centered(gap * buttons.len() as f32, area.h);
+    let places = row.columns(buttons.len(), 0.0);
+    for ((icon, size, name, command), place) in buttons.into_iter().zip(places) {
+        let id = Id::new(("player", name));
+        let response = ui.tile(id, place.centered(area.h, area.h), area.h / 2.0);
+        ui.point_with(&response, Pointer::Hand);
+        ui.tip(&response, place, name);
+        let size = if response.held { size * 0.9 } else { size };
+        let color = ui.look.text;
+        ui.canvas
+            .icon(place.centered(size, size), icon, IconStyle::Filled, color);
+        if response.clicked {
+            panel.actions.push(Action::Media(command));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Screen, bench::Bench};
+    use oriel_core::{media::MediaState, settings::Settings};
+    use oriel_draw::Size;
+
+    const AREA: Rect = Rect::new(0.0, 0.0, 500.0, HEIGHT);
+
+    fn playing() -> (State, Panel) {
+        let screen = Screen {
+            size: Size { w: 500.0, h: 300.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        state.unix = 1_000_000;
+        state.media = MediaState {
+            available: true,
+            playing: true,
+            title: "Song".into(),
+            duration: Some(200.0),
+            elapsed: Some(50.0),
+            timestamp: Some(1_000_000),
+            rate: 1.0,
+            ..MediaState::default()
+        };
+        let panel = Panel::new(&state);
+        (state, panel)
+    }
+
+    /// The middle of what is between the artwork and the numbers.
+    fn middle(state: &State) -> f32 {
+        let _ = state;
+        (HEIGHT + 18.0 + 500.0) / 2.0
+    }
+
+    #[test]
+    fn buttons_talk_to_the_player() {
+        let (state, mut panel) = playing();
+        let (middle, mut bench) = (middle(&state), Bench::new(500, 112));
+        for (x, command) in [
+            (middle - 54.0, MediaCommand::Previous),
+            (middle, MediaCommand::Toggle),
+            (middle + 54.0, MediaCommand::Next),
+        ] {
+            bench.click(x, HEIGHT - 16.0, |ui| draw(ui, AREA, &state, &mut panel));
+            assert_eq!(std::mem::take(&mut panel.actions), [Action::Media(command)]);
+        }
+        bench.click(50.0, 50.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::ShowPlayer]);
+    }
 }
