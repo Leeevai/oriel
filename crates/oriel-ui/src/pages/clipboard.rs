@@ -9,7 +9,7 @@ use crate::{
 use oriel_core::{
     clipboard::{ClipContent, ClipEntry},
     format,
-    kind::{Kind, link_parts},
+    kind::{Group, Kind, link_parts},
 };
 use oriel_draw::{Align, Color, Icon, Rect, Shape};
 use std::rc::Rc;
@@ -18,11 +18,16 @@ const ROW: f32 = 34.0;
 /// How many characters of a text are shown.
 const PREVIEW: usize = 90;
 const THUMB: f32 = 26.0;
+/// Width of an icon that filters.
+const FILTER: f32 = 28.0;
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+    let query = panel.local.clip_search.trim().to_string();
+    find(state, panel, &query);
     let top = area.cut_top(28.0);
     area.cut_top(8.0);
     search(ui, top, state, panel);
+    // The search may be another one now.
     let query = panel.local.clip_search.trim().to_string();
     let found = find(state, panel, &query);
     let entries: Vec<&ClipEntry> = found
@@ -61,7 +66,8 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
         (Key::Down, Some(row)) => (row + 1).min(last),
         (Key::Up, None | Some(0)) => {
             // Back to the search field.
-            ui.event = row.take().and(None);
+            *row = None;
+            ui.event = None;
             ui.redraw(area);
             return;
         }
@@ -110,18 +116,32 @@ fn cursor(ui: &mut Ui, full: Rect, row: Option<usize>) {
 #[derive(Default)]
 pub(crate) struct Found {
     /// The number of the history, and how it was looked through.
-    key: Option<(u64, String, bool)>,
+    key: Option<(u64, String, Option<Group>, bool)>,
     rows: Rc<[usize]>,
+    /// The kinds of things there are.
+    groups: Vec<Group>,
 }
 
 /// Looks through the history, unless nothing has changed since the last time.
 fn find(state: &State, panel: &mut Panel, query: &str) -> Rc<[usize]> {
     let pinned_first = state.settings.clipboard.pinned_first;
-    let key = (state.clips.revision(), query.to_string(), pinned_first);
+    let group = panel.local.clip_group;
+    let key = (
+        state.clips.revision(),
+        query.to_string(),
+        group,
+        pinned_first,
+    );
     let found = &mut panel.local.found;
     if found.key.as_ref() != Some(&key) {
-        found.rows = state.clips.find(query, None, pinned_first).into();
+        found.rows = state.clips.find(query, group, pinned_first).into();
         found.key = Some(key);
+        found.groups = state.clips.groups();
+        // The last thing of a kind may be gone.
+        if group.is_some_and(|group| !found.groups.contains(&group)) {
+            panel.local.clip_group = None;
+            return find(state, panel, query);
+        }
         // Pictures of entries that are gone are not needed any more.
         let shown = state.clips.iter().filter_map(|entry| match &entry.content {
             ClipContent::Image { thumbnail, .. } => Some(thumbnail.clone()),
@@ -142,6 +162,7 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
             panel.actions.push(Action::ClearClips);
         }
     }
+    filters(ui, &mut area, panel);
     let field = Field {
         hint: "Search",
         icon: Some(Icon::MagnifyingGlass),
@@ -174,6 +195,49 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         if let Some(first) = first.and_then(|index| state.clips.at(index)) {
             panel.actions.push(Action::UseClip(first.id));
         }
+    }
+}
+
+/// Icons to see just one kind of thing. They take their room from the right of `area`.
+fn filters(ui: &mut Ui, area: &mut Rect, panel: &mut Panel) {
+    let groups = panel.local.found.groups.clone();
+    if groups.len() < 2 {
+        return;
+    }
+    let row = area.cut_right(groups.len() as f32 * FILTER);
+    area.cut_right(6.0);
+    let chosen = panel.local.clip_group;
+    let at = groups.iter().position(|group| Some(*group) == chosen);
+    let id = Id::new("clip-filter");
+    let lit = ui.ease_bool(id, at.is_some(), row);
+    if let Some(at) = at {
+        let at = ui.ease_from(id.part("place"), at as f32, at as f32, 0.2, row);
+        let light = Rect::new(row.x + at * FILTER, row.y, FILTER, row.h);
+        let color = ui.look.accent.faded(0.3 * lit);
+        ui.exactly(|ui| ui.canvas.rounded(light.centered(26.0, 26.0), 9.0, color));
+    }
+    let mut rest = row;
+    for group in groups {
+        let place = rest.cut_left(FILTER);
+        let on = Some(group) == chosen;
+        let response = ui.icon_button(id.part(group), place, group_icon(group), 14.0, on);
+        ui.tip(&response, place, group.label());
+        if response.clicked {
+            panel.local.clip_group = if on { None } else { Some(group) };
+            panel.local.clip_row = None;
+            ui.redraw_everything();
+        }
+    }
+}
+
+fn group_icon(group: Group) -> Icon {
+    match group {
+        Group::Text => Icon::TextAlignLeft,
+        Group::Links => Icon::LinkSimple,
+        Group::Code => Icon::Code,
+        Group::Colors => Icon::Palette,
+        Group::Pictures => Icon::Image,
+        Group::Files => Icon::Files,
     }
 }
 
@@ -356,7 +420,10 @@ fn icon(entry: &ClipEntry) -> Icon {
 fn empty(ui: &mut Ui, area: Rect, state: &State, query: &str) {
     let look = ui.look;
     let (title, hint) = if !query.is_empty() {
-        ("Nothing like that", "Try other words.")
+        (
+            "Nothing like that",
+            "Try other words, or look at everything.",
+        )
     } else if state.settings.clipboard.enabled {
         (
             "Nothing copied yet",
@@ -483,6 +550,31 @@ mod tests {
             |ui| draw(ui, AREA, &state, &mut panel),
         );
         assert_eq!(panel.actions, [Action::UseClip(found.id)]);
+    }
+
+    #[test]
+    fn an_icon_shows_only_one_kind_of_thing() {
+        let (state, mut panel) = with_clips(&["words", "https://example.org", "more words"]);
+        let mut bench = Bench::new(500, 230);
+        // The clear button is at the right, and the two icons are beside it.
+        let clear = bench.paint(|ui| ui.button_width("Clear")) + 4.0 + 8.0;
+        let links = 500.0 - clear - FILTER / 2.0;
+        bench.click(links, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.local.clip_group, Some(Group::Links));
+        assert_eq!(*find(&state, &mut panel, ""), [1]);
+        bench.click(links, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.local.clip_group, None, "the same icon ends it");
+        assert_eq!(find(&state, &mut panel, "").len(), 3);
+    }
+
+    #[test]
+    fn a_filter_ends_with_the_last_thing_it_shows() {
+        let (mut state, mut panel) = with_clips(&["words", "https://example.org"]);
+        panel.local.clip_group = Some(Group::Links);
+        let link = state.clips.at(find(&state, &mut panel, "")[0]).unwrap().id;
+        state.clips.remove(link);
+        assert_eq!(find(&state, &mut panel, "").len(), 1);
+        assert_eq!(panel.local.clip_group, None);
     }
 
     fn press(key: Key) -> Event {
