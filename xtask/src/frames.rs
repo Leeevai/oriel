@@ -6,6 +6,7 @@
 use crate::sample;
 use oriel_core::{
     clipboard::ClipContent,
+    counters::Command,
     settings::{Page, Settings},
 };
 use oriel_draw::{Pixmap, Point};
@@ -42,6 +43,18 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("turn to the settings", 0.7, |desk| {
         desk.open(View::Settings)
     }),
+    movement("turn to the launcher", 0.7, |desk| {
+        desk.show(Page::Launcher);
+    }),
+    movement("turn to the calendar", 0.7, |desk| {
+        desk.show(Page::Calendar);
+    }),
+    movement("turn to the notes", 0.7, |desk| desk.show(Page::Notes)),
+    movement("turn to the timers", 0.7, |desk| desk.show(Page::Timers)),
+    movement("turn to the counters", 0.7, |desk| {
+        desk.show(Page::Counters);
+    }),
+    movement("count something", 0.9, Desk::count),
     movement("turn to the clipboard", 0.7, |desk| {
         desk.show(Page::Clipboard);
     }),
@@ -103,6 +116,15 @@ impl Desk {
 
     fn close(&mut self) {
         self.shell.close(&self.state, self.now);
+    }
+
+    /// Counts the first thing that is counted one step further.
+    fn count(&mut self) {
+        let today = self.state.time.date();
+        let id = self.state.counters.list[0].id;
+        let step = Command::Step { id, back: false };
+        self.state.counters.obey(step, today);
+        self.shell.handle(&self.state, None, self.now);
     }
 
     /// Starts a movement and paints for as long as it takes.
