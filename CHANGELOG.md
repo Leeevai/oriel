@@ -6,6 +6,31 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+### Added
+
+- **Mirror.** See how you look before a call. The camera turns on when you click, and off
+  when you turn to another page or the panel closes. The picture can be wide, a photo or
+  round, come closer, and be swapped or not. `oriel show mirror` and a shortcut open it.
+
+### Changed
+
+- The panel closes when it opens the settings of the system, since it was in front of them.
+
+### Fixed
+
+- Copying a large picture no longer stops everything that moves for a moment. On macOS,
+  starting an app no longer does either.
+- Memory that a large picture needed goes back to the system. On macOS, up to 200 MB stayed
+  in use after one was copied.
+- Artwork always belongs to what plays. A large picture could arrive late and replace that
+  of the next track, and on Linux nothing else was heard while one was loading.
+- On Windows, covers from Spotify come without its border and logo. On Linux, those of older
+  versions of Spotify are found.
+- Players on the list of ignored ones no longer give the panel their colours.
+- The app for macOS can be built with tools older than Xcode 26, without translations.
+
 ## [0.1.0] - 2026-12-25
 
 The first release, for macOS 14 and newer, Windows 10 and 11, and Linux desktops with
@@ -35,5 +60,6 @@ Wayland or X11.
 - **Commands**, such as `oriel toggle` and `oriel timer tea 4 min`, for scripts and for the
   shortcuts of a desktop.
 
-[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Leeevai/oriel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Leeevai/oriel/releases/tag/v0.1.0
