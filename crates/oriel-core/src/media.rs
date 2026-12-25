@@ -1,14 +1,13 @@
-//! The now-playing model shared with the frontend.
+//! What is playing.
 
 use serde::{Deserialize, Serialize};
 
-/// Everything the UI needs to draw the player.
+/// A track and where it is at.
 ///
-/// `elapsed` is the position at `timestamp` (unix milliseconds). The UI and
-/// [`MediaState::elapsed_at`] interpolate from there, so the backend never
-/// has to poll the player for the position.
+/// `elapsed` is the position at `timestamp`. [`MediaState::elapsed_at`] goes on
+/// from there, so nothing has to ask the player for the position all the time.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default)]
 pub struct MediaState {
     /// Whether any player is known to the system right now.
     pub available: bool,
@@ -29,34 +28,11 @@ pub struct MediaState {
     pub timestamp: Option<u64>,
     /// Playback rate; `1.0` is normal speed.
     pub rate: f64,
-    /// Identifier of the current artwork, if any. The bytes travel separately
-    /// as an [`Artwork`] so that state updates stay small.
-    pub artwork_id: Option<String>,
-    /// Identifier of the current track, used to detect track changes.
-    pub track_id: String,
 }
 
-/// Artwork bytes for the track identified by `id`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Artwork {
-    pub id: String,
-    /// MIME type, e.g. `image/jpeg`.
-    pub mime: String,
-    /// Base64-encoded image bytes.
-    pub data: String,
-}
-
-impl Artwork {
-    /// The artwork as a `data:` URL the frontend can hand straight to an `<img>`.
-    pub fn data_url(&self) -> String {
-        format!("data:{};base64,{}", self.mime, self.data)
-    }
-}
-
-/// A transport command sent from the UI to the current player.
+/// Something to tell the player.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "command", rename_all = "camelCase")]
+#[serde(tag = "command", rename_all = "snake_case")]
 pub enum MediaCommand {
     Play,
     Pause,
@@ -101,12 +77,13 @@ impl MediaState {
         Some((elapsed / duration).clamp(0.0, 1.0))
     }
 
-    /// Whether `other` describes the same track as `self`.
+    /// Whether both are about the same track. Players may fill in the artist and
+    /// the album a moment after the title.
     pub fn same_track(&self, other: &MediaState) -> bool {
-        if !self.track_id.is_empty() || !other.track_id.is_empty() {
-            return self.track_id == other.track_id;
-        }
-        self.title == other.title && self.artist == other.artist && self.album == other.album
+        let agree = |one: &str, other: &str| one == other || one.is_empty() || other.is_empty();
+        self.title == other.title
+            && agree(&self.artist, &other.artist)
+            && agree(&self.album, &other.album)
     }
 
     /// Whether there is anything worth showing: a player with a title.
@@ -130,7 +107,6 @@ mod tests {
             elapsed: Some(50.0),
             timestamp: Some(1_000_000),
             rate: 1.0,
-            track_id: "t1".into(),
             ..Default::default()
         }
     }
@@ -203,19 +179,26 @@ mod tests {
     }
 
     #[test]
-    fn same_track_prefers_identifiers() {
-        let a = playing();
-        let mut b = playing();
-        b.title = "Other".into();
-        assert!(a.same_track(&b));
-        b.track_id = "t2".into();
-        assert!(!a.same_track(&b));
-        let mut c = playing();
-        c.track_id.clear();
-        let mut d = c.clone();
-        assert!(c.same_track(&d));
-        d.artist = "Someone".into();
-        assert!(!c.same_track(&d));
+    fn a_track_may_be_filled_in_later() {
+        let song = playing();
+        let early = MediaState {
+            artist: String::new(),
+            album: String::new(),
+            ..playing()
+        };
+        assert!(early.same_track(&song) && song.same_track(&early));
+        for other in [
+            MediaState {
+                title: "Other".into(),
+                ..playing()
+            },
+            MediaState {
+                artist: "Someone".into(),
+                ..playing()
+            },
+        ] {
+            assert!(!song.same_track(&other));
+        }
     }
 
     #[test]
@@ -232,12 +215,14 @@ mod tests {
     }
 
     #[test]
-    fn serializes_in_camel_case() {
+    fn can_be_sent_as_json() {
         let json = serde_json::to_string(&playing()).unwrap();
-        assert!(json.contains("\"appId\""));
-        assert!(json.contains("\"artworkId\":null"));
-        let back: MediaState = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, playing());
+        assert_eq!(
+            serde_json::from_str::<MediaState>(&json).unwrap(),
+            playing()
+        );
+        let little: MediaState = serde_json::from_str(r#"{"title":"Song"}"#).unwrap();
+        assert_eq!(little.title, "Song");
     }
 
     #[test]
@@ -246,15 +231,5 @@ mod tests {
         assert_eq!(json, r#"{"command":"seek","position":12.5}"#);
         let toggle: MediaCommand = serde_json::from_str(r#"{"command":"toggle"}"#).unwrap();
         assert_eq!(toggle, MediaCommand::Toggle);
-    }
-
-    #[test]
-    fn artwork_builds_a_data_url() {
-        let art = Artwork {
-            id: "x".into(),
-            mime: "image/png".into(),
-            data: "AAAA".into(),
-        };
-        assert_eq!(art.data_url(), "data:image/png;base64,AAAA");
     }
 }

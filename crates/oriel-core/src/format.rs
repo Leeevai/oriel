@@ -1,7 +1,4 @@
-//! Human-readable formatting shared by the backend and the tests.
-//!
-//! The frontend has its own copy of these rules in TypeScript; the two are
-//! kept in step by the examples in the tests below.
+//! Numbers as people write them.
 
 /// Formats a duration in seconds as `m:ss`, or `h:mm:ss` from one hour up.
 ///
