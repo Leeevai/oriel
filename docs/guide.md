@@ -1,0 +1,227 @@
+# Using Oriel
+
+Oriel is a small shape at the top of your screen. On a Mac with a notch it sits in the
+notch, and everywhere else it draws one. It shows what is going on, and opens when you point
+at it.
+
+- [Open, close and move around](#open-close-and-move-around)
+- [The closed shape](#the-closed-shape)
+- [The pages](#the-pages)
+- [Settings and themes](#settings-and-themes)
+- [Keys](#keys)
+- [Where your things are](#where-your-things-are)
+
+## Open, close and move around
+
+- **Open** it by pointing at the shape, or with <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> on
+  a Mac and <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd> elsewhere.
+- **Close** it by moving away, by clicking somewhere else, or with <kbd>Esc</kbd>. It stays
+  open while you type or drag something. After a shortcut, it also stays until the pointer
+  has been on it.
+- **Go to another page** with its icon at the top, or by swiping sideways.
+- **Right-click** files, copies, notes, applications and counters for everything that can be
+  done with them.
+
+If you would rather click than point, change *Open with* in the settings of the panel. The
+shape can also be [an island](settings.md#panel) with some distance to the edge.
+
+## The closed shape
+
+![What the closed shape can show](images/closed-shapes.webp)
+
+By itself it shows the artwork of what plays, the next countdown, and how many files are on
+the shelf. Below it, notices appear for a moment: a new track, an event that begins soon, a
+countdown that is over.
+
+*Left when closed* and *Right when closed* in the settings add more to it: the time, the
+date, the next event, the battery, or what the processor, memory, network and disks are
+doing.
+
+If the shape is in your way, switch on *Hide when idle*. Then it is only there when it has
+something to show. `oriel hide` and a shortcut of your choice take it off the screen
+altogether.
+
+## The pages
+
+You decide which pages there are, and in which order: *Pages* in the settings of the panel.
+
+### Home
+
+![The home page](images/home.webp)
+
+What plays, in whichever app: Spotify, Music, a browser, a podcast player. The artwork
+changes with the track, and the panel takes its colours from it. Click on the artwork to go
+to the app. Drag the bar to go somewhere else in the track.
+
+Next to it are the measurements you choose, as bars, rings, graphs or numbers. While nothing
+plays, the page shows the time and your next event.
+
+### Shelf
+
+![The shelf](images/shelf.webp)
+
+A place for files on their way somewhere.
+
+- Drag files to the shape, and it opens for them. Let go, and they stay there.
+- Drag them out again into any folder or app. *Clear after use* takes them off the shelf at
+  the same time.
+- Drop them on *AirDrop*, or click there, to send them to someone nearby. On Windows this
+  opens the window for sharing. On Linux it hands the files to LocalSend, KDE Connect or
+  Bluetooth, whichever is installed.
+
+The files stay where they are. The shelf only remembers them.
+
+### Clipboard
+
+![The clipboard history](images/clipboard.webp)
+
+Everything you copied since the computer started, without a limit. Links, colours, code,
+email addresses, pictures and files are recognized. <kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd>
+opens this page from anywhere, on other systems <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd>.
+
+- Type to search, or choose one kind with the icons.
+- A click or <kbd>Enter</kbd> copies something again, with its formatting. With <kbd>⇧</kbd>
+  it goes without.
+- Pin what you need often. Pinned things stay when you clear the history.
+- *Keep* in the settings says for how long: until Oriel quits, until the computer restarts,
+  or until you delete it.
+
+What password managers mark as secret is not kept.
+
+### Launcher
+
+![The launcher](images/launcher.webp)
+
+Press the shortcut and type. You do not have to open this page first.
+
+| Type | To get |
+| --- | --- |
+| `saf` | Applications whose names have these letters |
+| `80 + 10%`, `sqrt(16) * 3` | The result, ready to be copied |
+| `10 km in miles`, `72 °F`, `5'11" to cm` | Other units |
+| `tea 4 min` | A countdown |
+| `translate good morning` | The page for translations, with the text |
+| `github.com` | The website |
+| Anything else | A search on the web |
+
+Bookmarks are names with a link, such as `Mail mail.example.org`. If a link has `%s` in it,
+its name starts a search: with `Wiki en.wikipedia.org/w/index.php?search=%s`, type `wiki
+lighthouse`.
+
+### Calendar
+
+![The calendar](images/calendar.webp)
+
+A month, and what happens on its days. Events come from
+
+- the calendar of your Mac, once you allow it, or
+- links, which most online calendars have in their settings, and files that end in `.ics`.
+
+Some minutes before something begins, Oriel says so. If it is a call, there is a button to
+join it.
+
+### Notes
+
+![Notes](images/notes.webp)
+
+Text files in a folder, which other programs can open too. The first line is the title of a
+note. `#` makes a heading, `-` a list and `- [ ]` a box to tick. *Folder* in the settings
+puts them somewhere else, such as a folder that is synchronized.
+
+### Stats
+
+![The stats page](images/stats.webp)
+
+Processor, memory, disks, network, graphics, battery, power, temperature and the busiest
+apps. Choose which ones you see, their colours, and how graphs are drawn. Nothing is
+measured while nothing shows it.
+
+### Timers
+
+![Timers](images/timers.webp)
+
+Countdowns with a name, a stopwatch with laps, and work in rounds with breaks. What is left
+can be seen beside the closed shape.
+
+### Counters
+
+![Counters](images/counters.webp)
+
+Type what you want to count:
+
+| Type | To get |
+| --- | --- |
+| `Water 8 glasses` | A goal for every day |
+| `Water 2000 ml by 250` | The same, in steps |
+| `Books 12 in total` | A goal that does not begin again every day |
+| `Push-ups` | A number without a goal |
+| `Trip 14 Feb 2027` | The days until then |
+| `Birthday 14 Feb` | The same, every year |
+
+### Translate
+
+![Translations](images/translate.webp)
+
+Type or paste a text, or translate what you copied last with a shortcut. On macOS 26 the
+system translates, and nothing leaves your Mac. Languages have to be loaded once in the
+system settings. On other systems, a server with
+[LibreTranslate](https://libretranslate.com) does it. Enter its address in the settings.
+
+## Settings and themes
+
+![The settings](images/settings.webp)
+
+The gear at the top right leads to more than 150 [settings](settings.md). The search finds
+them by what they do. Every change can be seen right away, and one click sets it back.
+
+The twelve themes set colours, borders and glow together. Everything can be changed
+afterwards.
+
+![The twelve themes](images/themes.webp)
+
+Oriel follows the wishes you have told your system: with less motion, things do not fly
+around, and with more contrast, text and borders stand out more.
+
+## Keys
+
+These work in every app. Change them in the settings, or add more: for every page, the
+player, and to translate what you copied.
+
+| Mac | Windows and Linux | |
+| --- | --- | --- |
+| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> | <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd> | Open the panel, then type to find something |
+| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd> | <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> | Open the clipboard history |
+
+These work while the panel has the keyboard:
+
+| Mac | Windows and Linux | |
+| --- | --- | --- |
+| <kbd>⌃</kbd><kbd>Tab</kbd> | <kbd>Ctrl</kbd><kbd>Tab</kbd> | The next page, or with <kbd>⇧</kbd> the one before |
+| <kbd>⌘</kbd><kbd>1</kbd> to <kbd>9</kbd> | <kbd>Ctrl</kbd><kbd>1</kbd> to <kbd>9</kbd> | The page with this number |
+| <kbd>Tab</kbd> | <kbd>Tab</kbd> | The next button, then <kbd>Space</kbd> to press it |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | Choose something in a list, and use it |
+| <kbd>⇧</kbd><kbd>Enter</kbd> | <kbd>Shift</kbd><kbd>Enter</kbd> | Copy from the history without formatting |
+| <kbd>⌘</kbd><kbd>P</kbd> | <kbd>Ctrl</kbd><kbd>P</kbd> | Pin what is chosen in the history |
+| <kbd>⌘</kbd><kbd>⌫</kbd> | <kbd>Ctrl</kbd><kbd>⌫</kbd> | Delete it from the history |
+| <kbd>⌘</kbd><kbd>N</kbd> | <kbd>Ctrl</kbd><kbd>N</kbd> | A new note |
+| <kbd>⌘</kbd><kbd>F</kbd> | <kbd>Ctrl</kbd><kbd>F</kbd> | Search the settings |
+| <kbd>Esc</kbd> | <kbd>Esc</kbd> | Clear a search, then close the panel |
+
+The [command line](command-line.md) does the same things from scripts and from other
+programs.
+
+## Where your things are
+
+`oriel path settings`, `oriel path data`, `oriel path notes` and `oriel path cache` print
+these places.
+
+| | Settings | Everything else |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/Oriel/settings.json` | the same folder |
+| Linux | `~/.config/oriel/settings.json` | `~/.local/share/oriel` |
+| Windows | `%APPDATA%\Oriel\settings.json` | `%LOCALAPPDATA%\Oriel` |
+
+- To move to another computer, copy these folders while Oriel is not running.
+- If the settings file has a mistake in it, Oriel starts with the defaults and leaves a copy
+  next to it, `settings.json.broken`.
+- To begin anew, quit Oriel and delete the folders.
