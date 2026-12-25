@@ -52,6 +52,7 @@ const HOME: Option<View> = Some(View::Page(Page::Home));
 const SHELF: Option<View> = Some(View::Page(Page::Shelf));
 const CLIPBOARD: Option<View> = Some(View::Page(Page::Clipboard));
 const STATS: Option<View> = Some(View::Page(Page::Stats));
+const TIMERS: Option<View> = Some(View::Page(Page::Timers));
 const SETTINGS: Option<View> = Some(View::Settings);
 
 /// The pictures of the documentation.
@@ -61,20 +62,23 @@ const SHOTS: &[Shot] = &[
     Shot::new("clipboard", 300.0, CLIPBOARD),
     Shot::new("shelf", 200.0, SHELF),
     Shot::new("stats", 280.0, STATS),
+    Shot::new("timers", 240.0, TIMERS),
     Shot::new("settings", 360.0, SETTINGS),
 ];
 
 /// Draws the pictures of the documentation into a folder.
 pub fn all(folder: &Path) -> io::Result<()> {
-    draw(SHOTS, folder)
+    draw(SHOTS.iter(), folder)
 }
 
-/// Draws the panel in many other situations, to look for mistakes.
-pub fn looks(folder: &Path) -> io::Result<()> {
-    draw(looks::LOOKS, folder)
+/// Draws the panel in many other situations, to look for mistakes. With a `name`,
+/// only those that start with it.
+pub fn looks(folder: &Path, name: &str) -> io::Result<()> {
+    let shots = looks::LOOKS.iter();
+    draw(shots.filter(|shot| shot.name.starts_with(name)), folder)
 }
 
-fn draw(shots: &[Shot], folder: &Path) -> io::Result<()> {
+fn draw(shots: impl Iterator<Item = &'static Shot>, folder: &Path) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     for shot in shots {
         let path = folder.join(format!("{}.png", shot.name));

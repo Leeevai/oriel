@@ -17,7 +17,9 @@ cargo xtask NAME
 
   docs           write docs/settings.md
   shots [DIR]    draw the pictures of the documentation, or put them somewhere else
-  looks [DIR]    draw the panel in many situations, to look for mistakes
+  looks [DIR] [NAME]
+                 draw the panel in many situations, to look for mistakes,
+                 or only in those with a name that starts like this
   film [DIR]     draw every movement as a strip of frames
   frames         time every frame of every movement; run it with --release
   pacing         play every movement in a window, to see how evenly frames come
@@ -32,7 +34,11 @@ fn main() -> ExitCode {
         }
         Some("looks") => {
             let folder = env::args().nth(2).map(PathBuf::from);
-            shots::looks(&folder.unwrap_or_else(|| root().join("target/looks")))
+            let name = env::args().nth(3).unwrap_or_default();
+            shots::looks(
+                &folder.unwrap_or_else(|| root().join("target/looks")),
+                &name,
+            )
         }
         Some("film") => {
             let folder = env::args().nth(2).map(PathBuf::from);

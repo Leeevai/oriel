@@ -1,10 +1,11 @@
 //! The panel in situations that are easy to forget.
 
-use super::{CLIPBOARD, HOME, SETTINGS, SHELF, STATS, Shot};
+use super::{CLIPBOARD, HOME, SETTINGS, SHELF, STATS, Shot, TIMERS};
 use oriel_core::{
     media::MediaState,
     settings::{Background, Gauge, Graph, Icons, Metric, Shape},
     stats::DiskInfo,
+    timers::{Command, Plan},
 };
 use oriel_draw::Point;
 use oriel_ui::{Button, Event, Modifiers, News, Shell, State};
@@ -91,6 +92,71 @@ pub(super) const LOOKS: &[Shot] = &[
         }
     }),
     Shot::new("stats-light", 280.0, STATS).with(light),
+    Shot::new("timers-quick", 240.0, TIMERS),
+    Shot::new("timers-typed", 240.0, TIMERS).then(|shell, state, now| {
+        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        shell.handle(state, Some(Event::Typed("Pasta 9 min".into())), now);
+    }),
+    Shot::new("timers-one", 240.0, TIMERS).with(|state| {
+        count(state, &[("Tea", 240, 61)]);
+    }),
+    Shot::new("timers-two", 240.0, TIMERS).with(|state| {
+        count(state, &[("", 300, 300), ("Laundry", 5400, 1200)]);
+    }),
+    Shot::new("timers-many", 240.0, TIMERS)
+        .with(|state| {
+            let countdowns = [
+                ("Bread in the oven", 2700, 400),
+                ("Nap", 1200, 700),
+                ("", 60, 13),
+                ("Call back", 7200, 60),
+            ];
+            count(state, &countdowns);
+            order(state, Command::Toggle(2));
+        })
+        .then(|shell, state, now| move_to(shell, state, (170.0, 130.0), now)),
+    Shot::new("timers-stopwatch", 240.0, TIMERS)
+        .with(|state| {
+            for (ago, command) in [
+                (754_300, Command::ToggleStopwatch),
+                (690_100, Command::Lap),
+                (611_900, Command::Lap),
+                (560_000, Command::Lap),
+            ] {
+                before(state, ago, command);
+            }
+        })
+        .then(|shell, state, now| {
+            click(shell, state, (160.0, 49.0), Button::Primary, now);
+        }),
+    Shot::new("timers-stopwatch-new", 240.0, TIMERS).then(|shell, state, now| {
+        click(shell, state, (160.0, 49.0), Button::Primary, now);
+    }),
+    Shot::new("timers-rounds", 240.0, TIMERS)
+        .with(|state| {
+            order(state, Command::Skip);
+            order(state, Command::Skip);
+            before(state, 560_000, Command::ToggleRounds);
+        })
+        .then(|shell, state, now| {
+            click(shell, state, (240.0, 49.0), Button::Primary, now);
+        }),
+    Shot::new("timers-break", 240.0, TIMERS)
+        .with(|state| {
+            order(state, Command::Skip);
+            before(state, 60_000, Command::ToggleRounds);
+        })
+        .then(|shell, state, now| {
+            click(shell, state, (240.0, 49.0), Button::Primary, now);
+        }),
+    Shot::new("timers-light", 240.0, TIMERS).with(|state| {
+        light(state);
+        count(state, &[("Tea", 240, 61), ("", 600, 100)]);
+    }),
+    Shot::new("timers-narrow", 240.0, TIMERS).with(|state| {
+        narrow(state);
+        count(state, &[("Tea", 240, 61), ("", 600, 100)]);
+    }),
     Shot::new("settings-1", 360.0, SETTINGS).then(section::<1>),
     Shot::new("settings-2", 360.0, SETTINGS).then(section::<2>),
     Shot::new("settings-3", 360.0, SETTINGS).then(section::<3>),
@@ -98,6 +164,7 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("settings-5", 360.0, SETTINGS).then(section::<5>),
     Shot::new("settings-6", 360.0, SETTINGS).then(section::<6>),
     Shot::new("settings-7", 360.0, SETTINGS).then(section::<7>),
+    Shot::new("settings-8", 360.0, SETTINGS).then(section::<8>),
     Shot::new("settings-found", 360.0, SETTINGS)
         .with(|state| state.settings.stats.interval = 5.0)
         .then(|shell, state, now| {
@@ -115,7 +182,7 @@ pub(super) const LOOKS: &[Shot] = &[
             state.settings.shortcuts.next = "F9".into();
         })
         .then(|shell, state, now| {
-            section::<7>(shell, state, now);
+            section::<8>(shell, state, now);
             click(shell, state, (430.0, 193.0), Button::Primary, now);
         }),
     Shot::new("settings-narrow", 360.0, SETTINGS)
@@ -136,6 +203,26 @@ fn light(state: &mut State) {
 
 fn narrow(state: &mut State) {
     state.settings.panel.width = 400.0;
+}
+
+/// Does something with the timers as if it was `ago` milliseconds earlier.
+fn before(state: &mut State, ago: u64, command: Command) {
+    let plan = Plan::new(&state.settings.timers);
+    state.timers.obey(command, state.unix - ago, &plan);
+}
+
+fn order(state: &mut State, command: Command) {
+    before(state, 0, command);
+}
+
+/// Starts countdowns: a name, a length, and what has passed, in seconds.
+fn count(state: &mut State, countdowns: &[(&str, u64, u64)]) {
+    for (name, length, passed) in countdowns {
+        let (name, length) = ((*name).to_string(), length * 1000);
+        before(state, passed * 1000, Command::Add { name, length });
+    }
+    let plan = Plan::new(&state.settings.timers);
+    state.timers.tick(state.unix, &plan);
 }
 
 /// Moves the pointer to a place in the panel.
