@@ -409,6 +409,26 @@ impl<'a> Canvas<'a> {
         self.fill_silhouette(&silhouette, &shader);
     }
 
+    /// Draws the middle of a picture as it is, pixel by pixel. That is for a film,
+    /// whose pictures come in the right size. One that is too small is scaled.
+    pub fn film(&mut self, area: Rect, radii: impl Into<Radii>, picture: &Picture) {
+        if !self.shows(area) {
+            return;
+        }
+        let radii = radii.into();
+        let silhouette = self.silhouette(Shape::Rounded(area, radii), 0);
+        let body = silhouette.bounds();
+        let pixels = picture.pixels();
+        let over = |has: usize, needs: usize| Some(has.checked_sub(needs)? as i32 / 2);
+        let across = over(pixels.width(), body.width());
+        let down = over(pixels.height(), body.height());
+        let (Some(across), Some(down)) = (across, down) else {
+            return self.picture(area, radii, picture);
+        };
+        let shader = Shader::Copy(picture.clone(), body.x0 - across, body.y0 - down);
+        self.fill_silhouette(&silhouette, &shader);
+    }
+
     /// Draws an icon as large as fits in the middle of `area`.
     pub fn icon(&mut self, area: Rect, icon: Icon, style: IconStyle, color: Color) {
         let side = area.w.min(area.h);
@@ -992,6 +1012,19 @@ mod tests {
         assert_eq!(map.row(0)[0], 0);
         assert_eq!(map.row(10)[10], 0xFF00_FF00, "the middle of the picture");
         assert_eq!(drawn(&map), PxRect::new(0, 0, 20, 20));
+    }
+
+    #[test]
+    fn a_film_is_not_scaled() {
+        let pixels = (0..30 * 30).map(|at| 0xFF00_0000 + at).collect();
+        let picture = Picture::new(Pixmap::from_pixels(30, 30, pixels));
+        let area = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let map = draw(1.0, |canvas| canvas.film(area, 0.0, &picture));
+        assert_eq!(map.row(0)[0], 0xFF00_0000 + 5 * 30 + 5, "its middle");
+        assert_eq!(map.row(19)[19], 0xFF00_0000 + 24 * 30 + 24);
+        let small = Picture::new(Pixmap::from_pixels(4, 4, vec![0xFFFF_0000; 16]));
+        let map = draw(1.0, |canvas| canvas.film(area, 0.0, &small));
+        assert_eq!(map.row(19)[19], 0xFFFF_0000, "it still fills the area");
     }
 
     #[test]
