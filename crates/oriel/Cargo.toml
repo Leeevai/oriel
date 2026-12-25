@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+chrono = { workspace = true }
 oriel-core = { workspace = true }
 oriel-draw = { workspace = true }
 oriel-platform = { workspace = true }

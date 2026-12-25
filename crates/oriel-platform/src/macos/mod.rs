@@ -1,6 +1,7 @@
 //! macOS: an application without a Dock icon, and its one window.
 
 mod apps;
+mod calendar;
 mod clipboard;
 mod events;
 mod keys;
@@ -20,7 +21,7 @@ use crate::{
     sampler::Sampler,
 };
 use block2::RcBlock;
-use chrono::Weekday;
+use chrono::{NaiveDate, Weekday};
 use dispatch2::DispatchQueue;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
@@ -42,6 +43,7 @@ use oriel_draw::{Pixmap, PxRect, Rect};
 use oriel_ui::{Keyboard, Pointer};
 use std::{
     cell::{Cell, RefCell},
+    ops::Range,
     ptr::NonNull,
     sync::mpsc::{Receiver, channel},
 };
@@ -190,6 +192,7 @@ struct MacHost {
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
     clipboard: Option<clipboard::Watcher>,
+    calendar: Option<calendar::Watcher>,
     tray: Option<tray::Tray>,
     shortcuts: Option<keys::Shortcuts>,
     /// What the system is asked to tell about itself.
@@ -224,6 +227,7 @@ impl MacHost {
             media: None,
             sampler: None,
             clipboard: None,
+            calendar: None,
             tray: None,
             shortcuts: None,
             _power: power::Observers::start(),
@@ -420,6 +424,26 @@ impl Host for MacHost {
         } else if !on {
             self.clipboard = None;
         }
+    }
+
+    fn check_calendar(&mut self) {
+        calendar::check(self.proxy());
+    }
+
+    fn ask_calendar(&mut self) {
+        calendar::ask(self.proxy());
+    }
+
+    fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>) {
+        let Some(days) = days else {
+            self.calendar = None;
+            return;
+        };
+        let proxy = self.proxy();
+        let watcher = self
+            .calendar
+            .get_or_insert_with(|| calendar::Watcher::start(proxy));
+        watcher.read(days);
     }
 
     fn boot_id(&self) -> String {

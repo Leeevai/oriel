@@ -814,6 +814,7 @@ impl Handler for App {
             }
             Message::Apps(apps) => self.state.set_apps(apps),
             Message::Notes(found) => self.state.notes.take_in(found),
+            Message::CalendarAccess(_) | Message::Calendar(_) => {}
             Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
@@ -876,9 +877,11 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
     use oriel_draw::{Picture, Point, PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
     use oriel_ui::{Button, Key, Modifiers};
+    use std::ops::Range;
 
     /// A window system that remembers what it was asked.
     #[derive(Default)]
@@ -963,6 +966,12 @@ mod tests {
         fn watch_clipboard(&mut self, on: bool) {
             self.asked.push(format!("clipboard {on}"));
         }
+
+        fn check_calendar(&mut self) {}
+
+        fn ask_calendar(&mut self) {}
+
+        fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
 
         fn boot_id(&self) -> String {
             "test".into()

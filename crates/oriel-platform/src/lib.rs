@@ -16,19 +16,22 @@ mod macos;
 mod paths;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod sampler;
+mod zone;
 
 pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
 pub use paths::Folders;
+pub use zone::offset_at;
 
-use chrono::Weekday;
+use chrono::{NaiveDate, Weekday};
 use oriel_core::{
+    calendar::{self, Access},
     launcher::App,
     media::{MediaCommand, MediaState},
     stats::{BatteryInfo, StatsSnapshot},
 };
 use oriel_draw::{Picture, Pixmap, PxRect, Rect};
 use oriel_ui::Cover;
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 /// A screen, as the system describes it.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +146,11 @@ pub enum Message {
     },
     /// The applications that are installed, in any order.
     Apps(Vec<App>),
+    /// Whether the calendar of the system can be read.
+    CalendarAccess(Access),
+    /// Everything that is in the calendar of the system, for the days that were
+    /// asked for.
+    Calendar(Vec<calendar::Event>),
     /// The notes that were found in their folder.
     Notes(Vec<oriel_core::notes::Note>),
     /// Something the program sends itself.
@@ -247,6 +255,15 @@ pub trait Host {
     fn watch_battery(&mut self, on: bool);
     /// Reports what is copied as [`Message::Clipboard`], or stops doing so.
     fn watch_clipboard(&mut self, on: bool);
+    /// Finds out whether the calendar of the system can be read. The answer is a
+    /// [`Message::CalendarAccess`], if the system has a calendar.
+    fn check_calendar(&mut self);
+    /// Asks the person whether the calendar of the system can be read. The answer
+    /// is a [`Message::CalendarAccess`] too.
+    fn ask_calendar(&mut self);
+    /// Reports what the calendar of the system has on these days as
+    /// [`Message::Calendar`], now and after every change, or stops doing so.
+    fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>);
     /// A name for this start of the computer, the same until it restarts.
     fn boot_id(&self) -> String;
     /// Puts something on the clipboard.
