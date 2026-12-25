@@ -17,6 +17,7 @@ cargo xtask NAME
 
   docs           write docs/settings.md
   shots [DIR]    draw the pictures of the documentation, or put them somewhere else
+  looks [DIR]    draw the panel in many situations, to look for mistakes
   film [DIR]     draw every movement as a strip of frames
   frames         time every frame of every movement; run it with --release
   pacing         play every movement in a window, to see how evenly frames come
@@ -28,6 +29,10 @@ fn main() -> ExitCode {
         Some("shots") => {
             let folder = env::args().nth(2).map(PathBuf::from);
             shots::all(&folder.unwrap_or_else(|| root().join("docs/images")))
+        }
+        Some("looks") => {
+            let folder = env::args().nth(2).map(PathBuf::from);
+            shots::looks(&folder.unwrap_or_else(|| root().join("target/looks")))
         }
         Some("film") => {
             let folder = env::args().nth(2).map(PathBuf::from);

@@ -1,66 +1,113 @@
 //! Pictures of the panel for the documentation, drawn without a window.
 
+mod looks;
+
 use crate::sample;
 use oriel_core::settings::{Page, Settings};
 use oriel_draw::{Cache, Canvas, Color, Paint, Picture, Pixmap, Point, Ramp, Rect, Size};
-use oriel_ui::{Shell, View};
+use oriel_ui::{Shell, State, View};
 use std::{fs, io, path::Path};
 
 const SCALE: f32 = 2.0;
 
-/// One picture: its name, its height, what is open, and what is special about it.
-type Shot = (&'static str, f32, Option<View>, fn(&mut Settings));
+/// One picture of the panel.
+struct Shot {
+    name: &'static str,
+    /// Height of the part of the screen that is shown.
+    height: f32,
+    view: Option<View>,
+    /// What is special about it.
+    change: fn(&mut State),
+    /// What people do once it is open.
+    act: fn(&mut Shell, &State, f64),
+    scale: f32,
+}
 
+impl Shot {
+    const fn new(name: &'static str, height: f32, view: Option<View>) -> Self {
+        Self {
+            name,
+            height,
+            view,
+            change: |_| {},
+            act: |_, _, _| {},
+            scale: SCALE,
+        }
+    }
+
+    const fn with(self, change: fn(&mut State)) -> Self {
+        Self { change, ..self }
+    }
+
+    const fn then(self, act: fn(&mut Shell, &State, f64)) -> Self {
+        Self { act, ..self }
+    }
+
+    const fn scaled(self, scale: f32) -> Self {
+        Self { scale, ..self }
+    }
+}
+
+const HOME: Option<View> = Some(View::Page(Page::Home));
+const SHELF: Option<View> = Some(View::Page(Page::Shelf));
+const CLIPBOARD: Option<View> = Some(View::Page(Page::Clipboard));
+const STATS: Option<View> = Some(View::Page(Page::Stats));
+const SETTINGS: Option<View> = Some(View::Settings);
+
+/// The pictures of the documentation.
 const SHOTS: &[Shot] = &[
-    ("closed", 60.0, None, |_| {}),
-    ("home", 200.0, Some(View::Page(Page::Home)), |_| {}),
-    (
-        "clipboard",
-        300.0,
-        Some(View::Page(Page::Clipboard)),
-        |_| {},
-    ),
-    ("shelf", 200.0, Some(View::Page(Page::Shelf)), |_| {}),
-    ("stats", 280.0, Some(View::Page(Page::Stats)), |_| {}),
-    ("settings", 360.0, Some(View::Settings), |_| {}),
+    Shot::new("closed", 60.0, None),
+    Shot::new("home", 200.0, HOME),
+    Shot::new("clipboard", 300.0, CLIPBOARD),
+    Shot::new("shelf", 200.0, SHELF),
+    Shot::new("stats", 280.0, STATS),
+    Shot::new("settings", 360.0, SETTINGS),
 ];
 
-/// Draws all pictures into a folder.
+/// Draws the pictures of the documentation into a folder.
 pub fn all(folder: &Path) -> io::Result<()> {
+    draw(SHOTS, folder)
+}
+
+/// Draws the panel in many other situations, to look for mistakes.
+pub fn looks(folder: &Path) -> io::Result<()> {
+    draw(looks::LOOKS, folder)
+}
+
+fn draw(shots: &[Shot], folder: &Path) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    for (name, height, view, change) in SHOTS {
-        let picture = shot(*height, *view, *change);
-        fs::write(folder.join(format!("{name}.png")), picture.to_png())?;
+    for shot in shots {
+        let path = folder.join(format!("{}.png", shot.name));
+        fs::write(path, picture(shot).to_png())?;
     }
     Ok(())
 }
 
-fn shot(height: f32, view: Option<View>, change: fn(&mut Settings)) -> Pixmap {
-    let mut settings = Settings::default();
-    change(&mut settings);
-    let state = sample::state(settings, SCALE);
+fn picture(shot: &Shot) -> Pixmap {
+    let mut state = sample::state(Settings::default(), shot.scale);
+    (shot.change)(&mut state);
     let screen = state.screen.size;
     let mut shell = Shell::new(&state);
-    if let Some(view) = view {
-        shell.open(&state, Some(view), true, 0.0);
+    if shot.view.is_some() {
+        shell.open(&state, shot.view, true, 0.0);
     }
-    // Give everything time to come to rest.
     let (mut panel, mut now) = (Pixmap::new(0, 0), 10.0);
-    for _ in 0..100 {
-        shell.paint(&state, &mut panel, now);
-        now += 1.0 / 60.0;
-    }
+    // Give everything time to come to rest, before and after.
+    let mut rest = |shell: &mut Shell, now: &mut f64| {
+        for _ in 0..100 {
+            shell.paint(&state, &mut panel, *now);
+            *now += 1.0 / 60.0;
+        }
+    };
+    rest(&mut shell, &mut now);
+    (shot.act)(&mut shell, &state, now);
+    rest(&mut shell, &mut now);
     let window = shell.window(&state, now);
-    on_wallpaper(
-        panel,
-        window,
-        Size {
-            w: 660.0,
-            h: height,
-        },
-        screen,
-        SCALE,
-    )
+    let size = Size {
+        w: 660.0,
+        h: shot.height,
+    };
+    on_wallpaper(panel, window, size, screen, shot.scale)
 }
 
 /// Puts a window on the upper part of a screen, and cuts out its middle.

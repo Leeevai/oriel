@@ -1,0 +1,122 @@
+//! The panel in situations that are easy to forget.
+
+use super::{CLIPBOARD, HOME, SETTINGS, SHELF, STATS, Shot};
+use oriel_core::{
+    media::MediaState,
+    settings::{Background, Gauge, Graph, Icons, Metric, Shape},
+    stats::DiskInfo,
+};
+use oriel_draw::Point;
+use oriel_ui::{Button, Event, Modifiers, News, Shell, State};
+
+pub(super) const LOOKS: &[Shot] = &[
+    Shot::new("closed-idle", 60.0, None).with(nothing_plays),
+    Shot::new("closed-1x", 60.0, None).scaled(1.0),
+    Shot::new("closed-track", 100.0, None).then(|shell, state, now| {
+        shell.tell(state, News::Track, 60.0, now);
+    }),
+    Shot::new("closed-power", 100.0, None).then(|shell, state, now| {
+        shell.tell(state, News::Power, 60.0, now);
+    }),
+    Shot::new("home-1x", 200.0, HOME).scaled(1.0),
+    Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
+    Shot::new("home-rings", 200.0, HOME).with(|state| {
+        state.settings.stats.home_style = Gauge::Rings;
+        state.settings.stats.home = Metric::ALL[..4].to_vec();
+    }),
+    Shot::new("home-graphs", 200.0, HOME).with(|state| {
+        state.settings.stats.home_style = Gauge::Graphs;
+    }),
+    Shot::new("home-numbers", 200.0, HOME).with(|state| {
+        state.settings.stats.home_style = Gauge::Numbers;
+    }),
+    Shot::new("home-artwork", 200.0, HOME).with(|state| {
+        state.settings.appearance.background = Background::Artwork;
+    }),
+    Shot::new("home-light", 200.0, HOME).with(light),
+    Shot::new("home-narrow", 200.0, HOME).with(narrow),
+    Shot::new("home-island", 220.0, HOME).with(|state| {
+        state.settings.panel.shape = Shape::Island;
+    }),
+    Shot::new("home-long", 200.0, HOME).with(|state| {
+        state.media.title = "A Title That Goes On and On and Does Not Seem to End".into();
+        state.media.artist = "Somebody with an Equally Long Name, and All of Their Friends".into();
+        state.media.album.clear();
+    }),
+    Shot::new("shelf-menu", 240.0, SHELF).then(|shell, state, now| {
+        second_button(shell, state, (230.0, 70.0), now);
+    }),
+    Shot::new("shelf-empty", 200.0, SHELF).with(|state| {
+        state.shelf.clear();
+    }),
+    Shot::new("shelf-light", 200.0, SHELF).with(light),
+    Shot::new("clipboard-menu", 300.0, CLIPBOARD).then(|shell, state, now| {
+        second_button(shell, state, (240.0, 130.0), now);
+    }),
+    Shot::new("clipboard-empty", 300.0, CLIPBOARD).with(|state| {
+        for id in state
+            .clips
+            .entries(false)
+            .iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>()
+        {
+            state.clips.remove(id);
+        }
+    }),
+    Shot::new("clipboard-light", 300.0, CLIPBOARD).with(light),
+    Shot::new("stats-bars", 280.0, STATS).with(|state| {
+        state.settings.stats.graph = Graph::Bars;
+        state.settings.stats.processes = false;
+    }),
+    Shot::new("stats-dots", 280.0, STATS).with(|state| {
+        state.settings.stats.graph = Graph::Dots;
+        state.settings.appearance.icons = Icons::Outlined;
+    }),
+    Shot::new("stats-few", 280.0, STATS).with(|state| {
+        state.settings.stats.page = vec![Metric::Cpu, Metric::Network, Metric::Memory];
+    }),
+    Shot::new("stats-disks", 280.0, STATS).with(|state| {
+        let disk = |name: &str, total: u64| DiskInfo {
+            name: name.into(),
+            total,
+            available: total / 3,
+            ..DiskInfo::default()
+        };
+        if let Some(stats) = &mut state.stats {
+            stats
+                .disks
+                .push(disk("Backup of everything", 4_000_000_000_000));
+            stats.disks.push(disk("Camera", 64_000_000_000));
+        }
+    }),
+    Shot::new("stats-light", 280.0, STATS).with(light),
+    Shot::new("settings-light", 360.0, SETTINGS).with(light),
+];
+
+fn nothing_plays(state: &mut State) {
+    state.media = MediaState::default();
+    state.cover = None;
+}
+
+fn light(state: &mut State) {
+    state.settings.appearance.background = Background::Solid;
+    state.settings.appearance.background_color = "#f4f4f6".into();
+}
+
+fn narrow(state: &mut State) {
+    state.settings.panel.width = 400.0;
+}
+
+/// Presses the second button somewhere in the panel.
+fn second_button(shell: &mut Shell, state: &State, (x, y): (f32, f32), now: f64) {
+    let body = shell.body(now);
+    let at = Point::new(body.x + x, body.y + y);
+    shell.handle(state, Some(Event::Moved(at)), now);
+    let press = Event::Pressed {
+        button: Button::Secondary,
+        clicks: 1,
+        held: Modifiers::default(),
+    };
+    shell.handle(state, Some(press), now);
+}
