@@ -14,6 +14,7 @@ const END: f32 = 9.0;
 struct Content {
     artwork: bool,
     visualizer: bool,
+    title: bool,
 }
 
 impl Content {
@@ -23,6 +24,7 @@ impl Content {
         Self {
             artwork: shown && player.closed_artwork,
             visualizer: shown && player.visualizer != Visualizer::Off,
+            title: shown && player.closed_title,
         }
     }
 
@@ -47,6 +49,8 @@ impl Content {
 }
 
 const VISUALIZER: f32 = 21.0;
+/// The most a title may take beside a real notch.
+const TITLE: f32 = 96.0;
 
 /// How much longer the player is shown, in milliseconds.
 fn lingers(state: &State) -> u64 {
@@ -71,8 +75,14 @@ pub(crate) fn size(state: &State, place: &Place) -> Size {
     let (left, right) = content.sides(place.idle.h);
     let w = match place.notch {
         // Both sides are equally wide, so that the notch stays in the middle.
-        Some(_) => place.idle.w + 2.0 * left.max(right),
-        None => place.idle.w.max(left + right + 40.0),
+        Some(_) => {
+            let title = if content.title { TITLE + 6.0 } else { 0.0 };
+            place.idle.w + 2.0 * (left + title).max(right)
+        }
+        None => place
+            .idle
+            .w
+            .max(left + right + if content.title { TITLE } else { 40.0 }),
     };
     Size { w, h: place.idle.h }
 }
@@ -101,6 +111,14 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         let (style, rate) = (player.visualizer, player.visualizer_rate);
         ui.visualizer("closed", place, style, &colors, state.media.playing, rate);
         row.cut_right(8.0);
+    }
+    if content.title {
+        if let Some(notch) = panel.place.notch {
+            row.w = (notch.x - 6.0 - row.x).max(0.0);
+        }
+        let style = ui.look.bold(11.5);
+        let moves = state.settings.player.scroll_titles;
+        ui.running_text("closed title", row, &state.media.title, &style, moves);
     }
     let left = lingers(state);
     if left > 0 && left < u64::MAX {
@@ -157,5 +175,13 @@ mod tests {
         assert!(width(&state) > 200.0);
         state.unix += LINGER;
         assert_eq!(width(&state), 200.0);
+    }
+
+    #[test]
+    fn a_title_needs_more_room() {
+        let mut state = state(Some(NOTCH), true);
+        let before = width(&state);
+        state.settings.player.closed_title = true;
+        assert!(width(&state) > before + 100.0);
     }
 }
