@@ -631,6 +631,7 @@ choices! {
         Temperature = "temperature" "Temperature",
         Load = "load" "Load",
         Swap = "swap" "Swap",
+        Traffic = "traffic" "Total traffic",
     }
 
     /// How measurements are drawn on the home page.

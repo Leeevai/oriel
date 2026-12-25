@@ -80,6 +80,13 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             Some(stats) => (format!("↓ {}", format::rate(stats.network.incoming)), None),
             None => (waiting().0, None),
         },
+        Metric::Traffic => match stats {
+            Some(stats) => {
+                let incoming = format::bytes(stats.traffic.incoming as u64);
+                (format!("↓ {incoming}"), None)
+            }
+            None => (waiting().0, None),
+        },
         Metric::DiskSpeed => match stats {
             Some(stats) => (format!("R {}", format::rate(stats.drives?.incoming)), None),
             None => (waiting().0, None),
@@ -113,7 +120,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
         Metric::Cpu | Metric::Load => color(&settings.cpu_color),
         Metric::Memory | Metric::Swap => color(&settings.memory_color),
         Metric::Disk | Metric::DiskSpeed => color(&settings.disk_color),
-        Metric::Network => color(&settings.network_color),
+        Metric::Network | Metric::Traffic => color(&settings.network_color),
         Metric::Gpu => color(&settings.gpu_color),
         Metric::Temperature => look.warning,
         Metric::Battery => look.good,
@@ -171,6 +178,7 @@ fn icon(metric: Metric) -> Icon {
         Metric::Temperature => Icon::ThermometerSimple,
         Metric::Load => Icon::Gauge,
         Metric::Swap => Icon::Swap,
+        Metric::Traffic => Icon::Globe,
     }
 }
 
@@ -208,6 +216,7 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::Disk => free(main_disk(&stats.disks)?),
         Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing)),
         Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing)),
+        Metric::Traffic => format!("↑ {}", format::bytes(stats.traffic.outgoing as u64)),
         Metric::Gpu => {
             let gpu = stats.gpus.first()?;
             match gpu.memory_used {
@@ -256,7 +265,9 @@ pub(crate) fn settle(ui: &mut Ui, id: impl Hash, share: f32, area: Rect, length:
 pub(crate) fn past(ui: &mut Ui, area: Rect, reading: &Reading, state: &State) {
     let settings = &state.settings.stats;
     if reading.history.is_empty() {
-        let share = reading.share.unwrap_or(0.0);
+        let Some(share) = reading.share else {
+            return;
+        };
         let share = settle(ui, ("past", &reading.name), share, area, area.w);
         ui.meter(area.centered(area.w, 5.0), share, reading.color);
         return;
@@ -465,6 +476,23 @@ mod tests {
         ] {
             assert_eq!(read(metric, &state, &look).unwrap().detail, detail);
         }
+    }
+
+    #[test]
+    fn traffic_is_counted_since_the_start() {
+        let (mut state, look) = (state(), look());
+        state.stats = Some(StatsSnapshot {
+            traffic: Flow {
+                incoming: 21.5 * f64::from(1 << 30),
+                outgoing: 12.0 * f64::from(1 << 20),
+            },
+            ..StatsSnapshot::default()
+        });
+        let traffic = read(Metric::Traffic, &state, &look).unwrap();
+        assert_eq!(
+            (&*traffic.value, &*traffic.detail),
+            ("↓ 21.5 GB", "↑ 12 MB")
+        );
     }
 
     #[test]

@@ -236,7 +236,7 @@ impl Meter {
             swap_used: self.system.used_swap(),
             swap_total: self.system.total_swap(),
         };
-        let network = self.network();
+        let (network, traffic) = self.network();
         if self.ticks % DISKS_EVERY == 1 {
             self.disks.refresh(true);
         }
@@ -264,6 +264,7 @@ impl Meter {
             cpu,
             memory,
             network,
+            traffic,
             disks,
             drives: wanted.drives.then(|| self.drives.read()).flatten(),
             gpus: if wanted.gpu { gpu::read() } else { Vec::new() },
@@ -275,19 +276,21 @@ impl Meter {
         }
     }
 
-    /// Bytes per second since the last measurement.
-    fn network(&mut self) -> Flow {
+    /// Bytes per second since the last measurement, and bytes since the start.
+    fn network(&mut self) -> (Flow, Flow) {
         self.networks.refresh(true);
         let elapsed = self.network_read.elapsed().as_secs_f64().max(0.001);
         self.network_read = Instant::now();
-        let mut flow = Flow::default();
+        let (mut flow, mut all) = (Flow::default(), Flow::default());
         for (name, data) in &self.networks {
             if counts(&name.to_string_lossy()) {
                 flow.incoming += data.received() as f64 / elapsed;
                 flow.outgoing += data.transmitted() as f64 / elapsed;
+                all.incoming += data.total_received() as f64;
+                all.outgoing += data.total_transmitted() as f64;
             }
         }
-        flow
+        (flow, all)
     }
 }
 

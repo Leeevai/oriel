@@ -112,6 +112,8 @@ pub struct StatsSnapshot {
     pub memory: MemorySample,
     /// Per second, through all networks.
     pub network: Flow,
+    /// The same since the computer was started.
+    pub traffic: Flow,
     pub disks: Vec<DiskInfo>,
     /// What is read from all drives and written to them, per second.
     pub drives: Option<Flow>,
@@ -145,7 +147,7 @@ impl StatsSnapshot {
             Metric::DiskSpeed => self.drives.map(flow),
             Metric::Temperature => Some((self.temperature?, None)),
             Metric::Load => Some((self.busy()? * 100.0, None)),
-            Metric::Disk | Metric::Battery | Metric::Swap => None,
+            Metric::Disk | Metric::Battery | Metric::Swap | Metric::Traffic => None,
         }
     }
 }
