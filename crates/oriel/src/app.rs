@@ -269,6 +269,13 @@ impl App {
             }
             "general.tray_icon" => host.show_tray(self.state.settings.general.tray_icon),
             key if key.starts_with("shortcuts.") => self.register_shortcuts(host),
+            "general.launch_at_login" => {
+                let wanted = self.state.settings.general.launch_at_login;
+                if let Err(error) = host.open_at_login(wanted) {
+                    eprintln!("oriel: could not change opening at login: {error}");
+                    self.state.settings.general.launch_at_login = !wanted;
+                }
+            }
             _ => {}
         }
     }
@@ -529,6 +536,12 @@ impl Handler for App {
         self.store.tidy(&self.state.clips);
         host.show_tray(self.state.settings.general.tray_icon);
         self.register_shortcuts(host);
+        // The list of login items is the system's, and may have been changed there.
+        let opens = host.opens_at_login();
+        if self.state.settings.general.launch_at_login != opens {
+            self.state.settings.general.launch_at_login = opens;
+            self.save_at = Some(host.now() + SAVE_DELAY);
+        }
         host.watch_media(self.state.settings.player.enabled, self.trace);
         self.shell.handle(&self.state, None, host.now());
         self.flush(host);
@@ -738,6 +751,15 @@ mod tests {
             let set = wanted.iter().filter(|(_, keys)| !keys.is_empty()).count();
             self.asked.push(format!("{set} shortcuts"));
         }
+
+        fn open_at_login(&mut self, on: bool) -> Result<(), String> {
+            self.asked.push(format!("login {on}"));
+            Ok(())
+        }
+
+        fn opens_at_login(&self) -> bool {
+            false
+        }
     }
 
     /// Something was copied in an application.
@@ -862,6 +884,25 @@ mod tests {
         let keys = serde_json::json!("Cmd+Shift+H");
         app.perform(&mut host, Action::Set("shortcuts.hide", keys));
         assert_eq!(host.asked.last().map(String::as_str), Some("3 shortcuts"));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn opening_at_login_follows_the_setting() {
+        let (mut app, mut host, folder) = start("login");
+        app.state.settings.general.launch_at_login = true;
+        let mut again = App::new(Folders::under(&folder));
+        again.state.settings.general.launch_at_login = true;
+        again.start(&mut host);
+        assert!(
+            !again.state.settings.general.launch_at_login,
+            "the system says it does not"
+        );
+        app.perform(
+            &mut host,
+            Action::Set("general.launch_at_login", serde_json::json!(true)),
+        );
+        assert!(host.asked.contains(&"login true".to_string()));
         fs::remove_dir_all(&folder).ok();
     }
 

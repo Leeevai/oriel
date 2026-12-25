@@ -3,6 +3,7 @@
 mod clipboard;
 mod events;
 mod keys;
+mod login;
 mod media;
 mod present;
 mod screens;
@@ -433,6 +434,14 @@ impl Host for MacHost {
                 eprintln!("oriel: cannot register the shortcut {failure}");
             }
         }
+    }
+
+    fn open_at_login(&mut self, on: bool) -> Result<(), String> {
+        login::set(on)
+    }
+
+    fn opens_at_login(&self) -> bool {
+        login::is_on()
     }
 }
 
