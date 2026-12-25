@@ -44,14 +44,14 @@ pub(super) const LOOKS: &[Shot] = &[
         state.media.album.clear();
     }),
     Shot::new("shelf-menu", 240.0, SHELF).then(|shell, state, now| {
-        second_button(shell, state, (230.0, 70.0), now);
+        click(shell, state, (230.0, 70.0), Button::Secondary, now);
     }),
     Shot::new("shelf-empty", 200.0, SHELF).with(|state| {
         state.shelf.clear();
     }),
     Shot::new("shelf-light", 200.0, SHELF).with(light),
     Shot::new("clipboard-menu", 300.0, CLIPBOARD).then(|shell, state, now| {
-        second_button(shell, state, (240.0, 130.0), now);
+        click(shell, state, (240.0, 130.0), Button::Secondary, now);
     }),
     Shot::new("clipboard-empty", 300.0, CLIPBOARD).with(|state| {
         for id in state
@@ -91,6 +91,36 @@ pub(super) const LOOKS: &[Shot] = &[
         }
     }),
     Shot::new("stats-light", 280.0, STATS).with(light),
+    Shot::new("settings-1", 360.0, SETTINGS).then(section::<1>),
+    Shot::new("settings-2", 360.0, SETTINGS).then(section::<2>),
+    Shot::new("settings-3", 360.0, SETTINGS).then(section::<3>),
+    Shot::new("settings-4", 360.0, SETTINGS).then(section::<4>),
+    Shot::new("settings-5", 360.0, SETTINGS).then(section::<5>),
+    Shot::new("settings-6", 360.0, SETTINGS).then(section::<6>),
+    Shot::new("settings-7", 360.0, SETTINGS).then(section::<7>),
+    Shot::new("settings-found", 360.0, SETTINGS)
+        .with(|state| state.settings.stats.interval = 5.0)
+        .then(|shell, state, now| {
+            click(shell, state, (90.0, 49.0), Button::Primary, now);
+            shell.handle(state, Some(Event::Typed("meas".into())), now);
+            move_to(shell, state, (300.0, 140.0), now);
+        }),
+    Shot::new("settings-nothing", 360.0, SETTINGS).then(|shell, state, now| {
+        click(shell, state, (90.0, 49.0), Button::Primary, now);
+        shell.handle(state, Some(Event::Typed("zebra".into())), now);
+    }),
+    Shot::new("settings-keys", 360.0, SETTINGS)
+        .with(|state| {
+            state.settings.shortcuts.hide = "Ctrl+Alt+Up".into();
+            state.settings.shortcuts.next = "F9".into();
+        })
+        .then(|shell, state, now| {
+            section::<7>(shell, state, now);
+            click(shell, state, (430.0, 193.0), Button::Primary, now);
+        }),
+    Shot::new("settings-narrow", 360.0, SETTINGS)
+        .with(narrow)
+        .then(section::<5>),
     Shot::new("settings-light", 360.0, SETTINGS).with(light),
 ];
 
@@ -108,15 +138,26 @@ fn narrow(state: &mut State) {
     state.settings.panel.width = 400.0;
 }
 
-/// Presses the second button somewhere in the panel.
-fn second_button(shell: &mut Shell, state: &State, (x, y): (f32, f32), now: f64) {
+/// Moves the pointer to a place in the panel.
+fn move_to(shell: &mut Shell, state: &State, (x, y): (f32, f32), now: f64) {
     let body = shell.body(now);
     let at = Point::new(body.x + x, body.y + y);
     shell.handle(state, Some(Event::Moved(at)), now);
+}
+
+fn click(shell: &mut Shell, state: &State, at: (f32, f32), button: Button, now: f64) {
+    move_to(shell, state, at, now);
     let press = Event::Pressed {
-        button: Button::Secondary,
+        button,
         clicks: 1,
         held: Modifiers::default(),
     };
     shell.handle(state, Some(press), now);
+    shell.handle(state, Some(Event::Released(button)), now);
+}
+
+/// Shows one section of the settings.
+fn section<const INDEX: usize>(shell: &mut Shell, state: &State, now: f64) {
+    let y = 84.0 + 28.0 * INDEX as f32;
+    click(shell, state, (80.0, y), Button::Primary, now);
 }
