@@ -115,7 +115,7 @@ fn cursor(ui: &mut Ui, full: Rect, row: Option<usize>) {
     let at = row as f32;
     let at = ui.ease_from(id.part("place"), at, at, 0.14, full);
     let place = Rect::new(full.x, full.y + at * ROW, full.w, ROW);
-    let color = ui.look.accent.faded(0.26 * lit);
+    let color = ui.look.fill_strong.faded(lit);
     ui.exactly(|ui| ui.canvas.rounded(place, 8.0, color));
 }
 
