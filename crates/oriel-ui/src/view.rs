@@ -34,6 +34,7 @@ impl View {
             Page::Timers => settings.timers.enabled,
             Page::Counters => settings.counters.enabled,
             Page::Translate => settings.translate.enabled,
+            Page::Mirror => settings.mirror.enabled,
         });
         let pages = shown.map(|page| Self::Page(*page));
         pages.chain([Self::Settings]).collect()
@@ -51,6 +52,7 @@ impl View {
             Self::Page(Page::Timers) => Icon::Timer,
             Self::Page(Page::Counters) => Icon::Target,
             Self::Page(Page::Translate) => Icon::Translate,
+            Self::Page(Page::Mirror) => Icon::Webcam,
             Self::Settings => Icon::GearSix,
             Self::Welcome => Icon::Sparkle,
         }

@@ -20,10 +20,10 @@ use oriel_core::{
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
-    Clip, Display, Event, Folders, Frame, Handler, Host, Line, Message, Request, Said, SystemEvent,
-    Text, Wanted,
+    Clip, Display, Event, Folders, Frame, Handler, Host, Lens, Line, Message, Request, Said, Sight,
+    SystemEvent, Text, Wanted,
 };
-use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View, Wishes};
+use oriel_ui::{Action, Camera, Cover, Keyboard, News, Screen, Shell, State, View, Wishes};
 use std::{
     fs,
     ops::Range,
@@ -75,6 +75,10 @@ struct Watching {
     translate: bool,
     /// The days for which the calendar of the system is read.
     calendar: Option<Range<NaiveDate>>,
+    /// Whether somebody looks into the mirror.
+    mirror: bool,
+    /// What is needed from the camera while it is on.
+    lens: Option<Lens>,
 }
 
 pub struct App {
@@ -270,6 +274,8 @@ impl App {
             for action in self.shell.take_actions() {
                 self.perform(host, action);
             }
+            // The mirror may be larger than it was.
+            self.sync_camera(host);
         }
         host.show_pointer(self.shell.pointer());
         let keyboard = self.shell.keyboard();
@@ -323,6 +329,8 @@ impl App {
             translate: self.shell.is_open() && view == View::Page(Page::Translate),
             calendar: (settings.calendar.enabled && settings.calendar.system)
                 .then(|| calendar::known_range(self.state.time.date())),
+            mirror: self.watching.mirror,
+            lens: self.watching.lens.take(),
         };
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
@@ -357,6 +365,7 @@ impl App {
             host.watch_calendar(wanted.calendar.clone());
         }
         self.watching = wanted;
+        self.sync_camera(host);
         self.sync_feeds(host);
     }
 
@@ -578,6 +587,9 @@ impl App {
                 self.asks_calendar = true;
                 host.ask_calendar();
             }
+            Action::Camera(on) => {
+                self.state.camera = if on { Camera::Starting } else { Camera::Off };
+            }
             Action::WriteNote { file, text } => {
                 self.state.notes.write(&file, text, self.state.unix);
                 self.notes_save_at.get_or_insert(host.now() + SAVE_DELAY);
@@ -699,6 +711,7 @@ impl App {
             (show(Page::Counters), keys.counters.clone()),
             (show(Page::Shelf), keys.shelf.clone()),
             (show(Page::Stats), keys.stats.clone()),
+            (show(Page::Mirror), keys.mirror.clone()),
             (Request::Hide, keys.hide.clone()),
             (
                 Request::Media(MediaCommand::Toggle),
@@ -1069,6 +1082,75 @@ impl App {
         wakes.into_iter().flatten().min_by(f64::total_cmp)
     }
 
+    /// Has the camera on while somebody looks into the mirror, and never else.
+    fn sync_camera(&mut self, host: &mut dyn Host) {
+        let settings = &self.state.settings.mirror;
+        let mirror = self.shell.is_open()
+            && self.shell.view() == View::Page(Page::Mirror)
+            && settings.enabled
+            && !self.resting;
+        let came = mirror && !self.watching.mirror;
+        self.watching.mirror = mirror;
+        let changes = if mirror {
+            came && settings.starts && self.state.camera == Camera::Off
+        } else {
+            self.state.camera != Camera::Off
+        };
+        if changes {
+            self.state.camera = if mirror {
+                Camera::Starting
+            } else {
+                Camera::Off
+            };
+            self.shell.handle(&self.state, None, host.now());
+        }
+        let on = matches!(
+            self.state.camera,
+            Camera::Starting | Camera::Asking | Camera::On(_)
+        );
+        let settings = &self.state.settings.mirror;
+        let lens = (on && self.shell.glass() != (0, 0)).then(|| Lens {
+            camera: settings.camera.clone(),
+            size: self.shell.glass(),
+            flipped: settings.flipped,
+            zoom: settings.zoom,
+        });
+        if lens != self.watching.lens {
+            host.watch_camera(lens.as_ref());
+            self.watching.lens = lens;
+        }
+    }
+
+    /// Takes in what became of the camera.
+    fn see(&mut self, sight: Sight) {
+        if self.watching.lens.is_none() {
+            // It was turned off since.
+            return;
+        }
+        let shows = matches!(self.state.camera, Camera::On(_));
+        if self.trace && !(shows && matches!(sight, Sight::Picture(_))) {
+            eprintln!("oriel: the camera says {sight:?}");
+        }
+        match sight {
+            Sight::Asked => self.state.camera = Camera::Asking,
+            Sight::On { names, used } => {
+                self.state.cameras = names;
+                self.state.used = used;
+                if !shows {
+                    self.state.camera = Camera::Starting;
+                }
+            }
+            Sight::Picture(film) => {
+                if let Some(picture) = film.take() {
+                    self.state.camera = Camera::On(picture);
+                }
+            }
+            Sight::Denied => self.state.camera = Camera::Denied,
+            Sight::Missing => self.state.camera = Camera::Missing,
+            Sight::Broken => self.state.camera = Camera::Broken,
+        }
+    }
+
     fn save_notes(&mut self, now: f64) {
         let saved = notes::save(&self.notes_folder, &mut self.state.notes);
         self.notes_save_at = (!saved).then_some(now + RETRY_DELAY);
@@ -1280,7 +1362,8 @@ impl Handler for App {
                     self.look_ahead();
                 }
             }
-            Message::Camera(_) | Message::Note(_) => {}
+            Message::Camera(sight) => self.see(sight),
+            Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
                 self.state.stats = Some(*snapshot);
@@ -1459,6 +1542,12 @@ mod tests {
 
         fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>) {
             self.asked.push(format!("calendar {}", days.is_some()));
+        }
+
+        fn watch_camera(&mut self, lens: Option<&Lens>) {
+            let off = "camera off".to_string();
+            let on = lens.map(|lens| format!("camera {} on", lens.camera));
+            self.asked.push(on.unwrap_or(off));
         }
 
         fn boot_id(&self) -> String {
@@ -1872,6 +1961,86 @@ mod tests {
         assert!(!app.state.agenda.is_known());
         app.message(&mut host, Message::Calendar(Vec::new()));
         assert!(!app.state.agenda.is_known(), "it comes too late");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    /// The app with the mirror open.
+    fn before_the_mirror(name: &str, starts: bool) -> (App, Recorder, PathBuf) {
+        let (mut app, mut host, folder) = start(name);
+        app.perform(&mut host, Action::Set("mirror.starts", starts.into()));
+        app.perform(&mut host, Action::Set("mirror.camera", "Front".into()));
+        let mirror = Request::Show(View::Page(Page::Mirror));
+        app.message(&mut host, Message::Asked(mirror));
+        rest(&mut app, &mut host);
+        (app, host, folder)
+    }
+
+    /// Lets everything that moves come to an end.
+    fn rest(app: &mut App, host: &mut Recorder) {
+        for _ in 0..100 {
+            host.time += 0.02;
+            app.wake(host);
+        }
+    }
+
+    /// What the camera was asked last.
+    fn last_of_camera(host: &Recorder) -> &str {
+        let mut asked = host.asked.iter().rev();
+        let last = asked.find(|asked| asked.starts_with("camera"));
+        last.map_or("nothing", String::as_str)
+    }
+
+    fn a_sight() -> Message {
+        let picture = Picture::new(Pixmap::new(8, 8));
+        Message::Camera(Sight::Picture(picture.into()))
+    }
+
+    #[test]
+    fn the_camera_is_only_on_while_somebody_looks() {
+        let (mut app, mut host, folder) = before_the_mirror("mirror", false);
+        assert_eq!(last_of_camera(&host), "nothing");
+        app.message(&mut host, a_sight());
+        assert_eq!(app.state.camera, Camera::Off, "nobody asked for it");
+
+        app.perform(&mut host, Action::Camera(true));
+        app.wake(&mut host);
+        assert_eq!(last_of_camera(&host), "camera Front on");
+        let sight = Sight::On {
+            names: vec!["Front".into(), "Back".into()],
+            used: "Front".into(),
+        };
+        app.message(&mut host, Message::Camera(sight));
+        assert_eq!(app.state.camera, Camera::Starting);
+        assert_eq!((app.state.cameras.len(), &*app.state.used), (2, "Front"));
+        app.message(&mut host, a_sight());
+        assert!(matches!(app.state.camera, Camera::On(_)));
+        app.perform(&mut host, Action::Set("mirror.camera", "Back".into()));
+        app.wake(&mut host);
+        assert_eq!(last_of_camera(&host), "camera Back on");
+
+        app.shell.close(&app.state, host.time);
+        app.wake(&mut host);
+        assert_eq!(last_of_camera(&host), "camera off");
+        assert_eq!(app.state.camera, Camera::Off);
+        app.message(&mut host, a_sight());
+        assert_eq!(app.state.camera, Camera::Off, "it comes too late");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_mirror_can_turn_the_camera_on_by_itself() {
+        let (mut app, mut host, folder) = before_the_mirror("mirror-starts", true);
+        assert_eq!(last_of_camera(&host), "camera Front on");
+        app.perform(&mut host, Action::Camera(false));
+        app.wake(&mut host);
+        assert_eq!(last_of_camera(&host), "camera off");
+        app.wake(&mut host);
+        assert_eq!(app.state.camera, Camera::Off, "until it is opened again");
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        app.message(&mut host, Message::System(SystemEvent::Active));
+        assert_eq!(last_of_camera(&host), "camera Front on");
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert_eq!(last_of_camera(&host), "camera off");
         fs::remove_dir_all(folder).ok();
     }
 

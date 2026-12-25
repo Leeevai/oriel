@@ -102,6 +102,11 @@ impl Shell {
         self.panel.aim(state, self.look.pace, now);
     }
 
+    /// How large the pictures of the camera have to be, in pixels.
+    pub fn glass(&self) -> (usize, usize) {
+        self.panel.local.glass.size
+    }
+
     /// Files that are dropped go on the shelf. Nothing else is done with the event.
     fn files(&mut self, state: &State, event: Option<Event>, now: f64) -> Option<Event> {
         match event {

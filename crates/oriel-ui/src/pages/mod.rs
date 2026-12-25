@@ -8,6 +8,7 @@ mod files;
 pub(crate) mod home;
 pub(crate) mod idle;
 pub(crate) mod launcher;
+mod mirror;
 mod notes;
 pub(crate) mod readings;
 mod settings;
@@ -73,6 +74,8 @@ pub(crate) struct Local {
     pub note: notes::Draft,
     /// The text that is translated.
     pub translate: translate::Draft,
+    /// What the mirror needs and shows.
+    pub glass: mirror::Glass,
 }
 
 impl Local {
@@ -110,6 +113,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Timers) => timers::HEIGHT,
         View::Page(Page::Counters) => counters::HEIGHT,
         View::Page(Page::Translate) => translate::HEIGHT,
+        View::Page(Page::Mirror) => mirror::HEIGHT,
         View::Settings => 290.0,
         View::Welcome => welcome::height(state),
     };
@@ -129,6 +133,7 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
         View::Page(Page::Timers) => timers::draw(ui, area, state, panel),
         View::Page(Page::Counters) => counters::draw(ui, area, state, panel),
         View::Page(Page::Translate) => translate::draw(ui, area, state, panel),
+        View::Page(Page::Mirror) => mirror::draw(ui, area, state, panel),
         View::Settings => settings::draw(ui, area, state, panel),
         View::Welcome => welcome::draw(ui, area, state, panel),
     }

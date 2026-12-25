@@ -71,6 +71,30 @@ pub struct State {
     /// The languages of the person, the most important one first.
     pub languages: Vec<&'static str>,
     pub translation: Translation,
+    pub camera: Camera,
+    /// The names of all cameras, once one was turned on.
+    pub cameras: Vec<String>,
+    /// The name of the one that was turned on.
+    pub used: String,
+}
+
+/// What the camera does. It is only needed for the mirror.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Camera {
+    #[default]
+    Off,
+    /// It was turned on, and saw nothing yet.
+    Starting,
+    /// The system asks the person whether Oriel may use it.
+    Asking,
+    /// It is on, and this is what it sees.
+    On(Picture),
+    /// The person or the system does not let Oriel use it.
+    Denied,
+    /// There is none.
+    Missing,
+    /// It does not work, or another program has it.
+    Broken,
 }
 
 impl State {
@@ -106,6 +130,9 @@ impl State {
             first_day: Weekday::Mon,
             languages: vec!["en"],
             translation: Translation::default(),
+            camera: Camera::default(),
+            cameras: Vec::new(),
+            used: String::new(),
         }
     }
 

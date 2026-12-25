@@ -70,7 +70,7 @@ Where the panel is, how large it is and when it opens.
 | **Closing delay**<br>How long the panel stays open after the pointer left it. | `panel.close_delay` | 350 ms | 0 to 3000 ms |
 | **Hide when idle**<br>Hide the closed shape while there is nothing but the time to show in it. | `panel.hide_idle` | Off | `on`, `off` |
 | **Hide in full screen**<br>Stay out of the way of apps that fill the screen. | `panel.hide_fullscreen` | On | `on`, `off` |
-| **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Calendar, Notes, Stats, Timers, Counters, Translate | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters), `translate` (Translate) |
+| **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Calendar, Notes, Stats, Timers, Counters, Translate, Mirror | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters), `translate` (Translate), `mirror` (Mirror) |
 | **Opens with**<br>The page the panel opens with. What a shortcut shows does not stay. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
 | **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
 | **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |
@@ -237,6 +237,19 @@ Text in other languages. On macOS, nothing has to leave the computer for it.
 | **Key for the server**<br>The key for the server, if it wants one. | `translate.key` | None | text |
 | **Size of the text**<br>How large the text is. Long texts are a bit smaller. | `translate.size` | 15 pt | 10 to 24 pt |
 
+## Mirror
+
+Yourself, as the camera sees you.
+
+| Setting | Key | Default | Values |
+| --- | --- | --- | --- |
+| **Mirror**<br>Look at yourself on a page. The camera is only on while you do. | `mirror.enabled` | On | `on`, `off` |
+| **Turn on by itself**<br>Turn the camera on when the page opens. Otherwise, it waits for a click. | `mirror.starts` | Off | `on`, `off` |
+| **Swap left and right**<br>Show you as mirrors do. Otherwise, you look as you do to others. | `mirror.flipped` | On | `on`, `off` |
+| **Shape**<br>The outline of the picture. | `mirror.shape` | All of the page | `wide` (All of the page), `photo` (A photo), `round` (Round) |
+| **Closer**<br>How close you are. | `mirror.zoom` | 1 x | 1 to 3 x |
+| **Camera**<br>The name of the camera, if there are several. Empty for the one that the system suggests. | `mirror.camera` | None | text |
+
 ## Shortcuts
 
 Keys that work in every app.
@@ -253,6 +266,7 @@ Keys that work in every app.
 | **Open the counters**<br>Open the counters. | `shortcuts.counters` | None | keys such as `Ctrl+Shift+V` |
 | **Open the shelf**<br>Open the shelf. | `shortcuts.shelf` | None | keys such as `Ctrl+Shift+V` |
 | **Open the stats**<br>Open the stats. | `shortcuts.stats` | None | keys such as `Ctrl+Shift+V` |
+| **Open the mirror**<br>Open the mirror. | `shortcuts.mirror` | None | keys such as `Ctrl+Shift+V` |
 | **Hide Oriel**<br>Hide Oriel, or show it again. | `shortcuts.hide` | None | keys such as `Ctrl+Shift+V` |
 | **Play or pause**<br>Play or pause. | `shortcuts.play_pause` | None | keys such as `Ctrl+Shift+V` |
 | **Next track**<br>Go to the next track. | `shortcuts.next` | None | keys such as `Ctrl+Shift+V` |

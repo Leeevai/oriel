@@ -371,7 +371,7 @@ pub trait Host {
     fn watch_calendar(&mut self, days: Option<Range<NaiveDate>>);
     /// Turns a camera on and reports what it sees as [`Message::Camera`], changes what
     /// is needed from it, or turns it off.
-    fn watch_camera(&mut self, _lens: Option<&Lens>) {}
+    fn watch_camera(&mut self, lens: Option<&Lens>);
     /// A name for this start of the computer, the same until it restarts.
     fn boot_id(&self) -> String;
     /// Puts something on the clipboard.

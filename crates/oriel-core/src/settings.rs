@@ -545,6 +545,15 @@ choices! {
         Timers = "timers" "Timers",
         Counters = "counters" "Counters",
         Translate = "translate" "Translate",
+        Mirror = "mirror" "Mirror",
+    }
+
+    /// The outline of the mirror.
+    MirrorShape {
+        #[default]
+        Wide = "wide" "All of the page",
+        Photo = "photo" "A photo",
+        Round = "round" "Round",
     }
 
     /// The page the panel opens with.
@@ -1050,6 +1059,23 @@ settings! {
         size: f32 = 15.0, "Size of the text", number(10.0, 24.0, 1.0, "pt");
     }
 
+    /// Yourself, as the camera sees you.
+    mirror: Mirror, "Mirror", "webcam" {
+        /// Look at yourself on a page. The camera is only on while you do.
+        enabled: bool = true, "Mirror", Kind::Toggle;
+        /// Turn the camera on when the page opens. Otherwise, it waits for a click.
+        starts: bool = false, "Turn on by itself", Kind::Toggle;
+        /// Show you as mirrors do. Otherwise, you look as you do to others.
+        flipped: bool = true, "Swap left and right", Kind::Toggle;
+        /// The outline of the picture.
+        shape: MirrorShape = MirrorShape::default(),
+            "Shape", Kind::Choice(MirrorShape::OPTIONS);
+        /// How close you are.
+        zoom: f32 = 1.0, "Closer", number(1.0, 3.0, 0.1, "x");
+        /// The name of the camera, if there are several. Empty for the one that the system suggests.
+        camera: String = String::new(), "Camera", Kind::Text("The usual one");
+    }
+
     /// Keys that work in every app.
     shortcuts: Shortcuts, "Shortcuts", "keyboard" {
         /// Open or close the panel. What you type then finds apps, or calculates.
@@ -1072,6 +1098,8 @@ settings! {
         shelf: String = String::new(), "Open the shelf", Kind::Shortcut;
         /// Open the stats.
         stats: String = String::new(), "Open the stats", Kind::Shortcut;
+        /// Open the mirror.
+        mirror: String = String::new(), "Open the mirror", Kind::Shortcut;
         /// Hide Oriel, or show it again.
         hide: String = String::new(), "Hide Oriel", Kind::Shortcut;
         /// Play or pause.
