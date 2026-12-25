@@ -205,6 +205,8 @@ pub trait Host {
     fn watch_stats(&mut self, wanted: Option<Wanted>);
     /// Reports the battery as [`Message::Battery`] when it changes, or stops doing so.
     fn watch_battery(&mut self, on: bool);
+    /// Reports what is copied as [`Message::Clipboard`], or stops doing so.
+    fn watch_clipboard(&mut self, on: bool);
 }
 
 /// Runs a program until it quits.

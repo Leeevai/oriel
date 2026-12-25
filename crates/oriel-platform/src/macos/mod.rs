@@ -1,5 +1,6 @@
 //! macOS: an application without a Dock icon, and its one window.
 
+mod clipboard;
 mod events;
 mod media;
 mod present;
@@ -170,6 +171,7 @@ struct MacHost {
     media: Option<media::Helper>,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
+    clipboard: Option<clipboard::Watcher>,
 }
 
 impl MacHost {
@@ -195,6 +197,7 @@ impl MacHost {
             preferences: Cell::new((f64::MIN, Preferences::default())),
             media: None,
             sampler: None,
+            clipboard: None,
         }
     }
 
@@ -351,6 +354,14 @@ impl Host for MacHost {
     fn watch_battery(&mut self, on: bool) {
         if on || self.sampler.is_some() {
             self.sampler().battery(on);
+        }
+    }
+
+    fn watch_clipboard(&mut self, on: bool) {
+        if on && self.clipboard.is_none() {
+            self.clipboard = Some(clipboard::Watcher::start());
+        } else if !on {
+            self.clipboard = None;
         }
     }
 }

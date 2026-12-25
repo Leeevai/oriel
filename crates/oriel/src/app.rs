@@ -27,6 +27,7 @@ const POWER_SECONDS: f64 = 2.0;
 struct Watching {
     stats: Option<Wanted>,
     battery: bool,
+    clipboard: bool,
 }
 
 pub struct App {
@@ -131,12 +132,16 @@ impl App {
         let wanted = Watching {
             stats,
             battery: settings.panel.show_battery || settings.stats.enabled,
+            clipboard: settings.clipboard.enabled,
         };
         if wanted.stats != self.watching.stats {
             host.watch_stats(wanted.stats);
         }
         if wanted.battery != self.watching.battery {
             host.watch_battery(wanted.battery);
+        }
+        if wanted.clipboard != self.watching.clipboard {
+            host.watch_clipboard(wanted.clipboard);
         }
         self.watching = wanted;
     }
@@ -464,6 +469,10 @@ mod tests {
 
         fn watch_battery(&mut self, on: bool) {
             self.asked.push(format!("battery {on}"));
+        }
+
+        fn watch_clipboard(&mut self, on: bool) {
+            self.asked.push(format!("clipboard {on}"));
         }
     }
 
