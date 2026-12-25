@@ -4,17 +4,15 @@
 //! shown to `curl`, which fetches it, and never written down or put where other
 //! programs could see it.
 
-use crate::files;
+use crate::{files, web};
 use chrono::NaiveDate;
 use oriel_core::calendar::{self, Event};
 use oriel_platform::{Folders, Message, Proxy, offset_at};
 use std::{
     collections::{HashMap, HashSet},
-    fs, io,
-    io::Write as _,
+    fs,
     ops::Range,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     time::UNIX_EPOCH,
 };
 
@@ -259,68 +257,23 @@ fn read_file(path: &Path, days: &Range<NaiveDate>) -> Result<Vec<Event>, String>
     Ok(calendar::read(&text, days, &offset_at))
 }
 
-/// Has `curl` fetch something into a file. Every system that Oriel runs on has it,
-/// and it knows better than anybody how to talk to servers.
+/// Has something fetched into a file.
 fn fetch(address: &str, to: &Path) -> Result<(), String> {
-    let mut curl = Command::new("curl");
-    // Anyone can see the arguments of a program, so they come in another way.
-    curl.args(["--disable", "--config", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        /// Without a console window.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        curl.creation_flags(CREATE_NO_WINDOW);
-    }
-    let mut child = curl.spawn().map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => "The program curl is needed to read links".into(),
-        _ => error.to_string(),
-    })?;
-    if let Some(mut orders) = child.stdin.take() {
-        let written = orders.write_all(orders_for(address, to).as_bytes());
-        written.map_err(|error| error.to_string())?;
-    }
-    let done = child.wait_with_output();
-    let done = done.map_err(|error| error.to_string())?;
-    if done.status.success() {
-        return Ok(());
-    }
-    Err(reason(&String::from_utf8_lossy(&done.stderr)))
-}
-
-/// What `curl` is told.
-fn orders_for(address: &str, to: &Path) -> String {
-    let quoted = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
-    let (address, to) = (quoted(address), quoted(&to.to_string_lossy()));
+    let mut options = web::option("url", address) + &web::option("output", &to.to_string_lossy());
+    options += "fail\nlocation\nproto-redir = \"=https\"\n";
+    options += &format!("max-filesize = {LARGEST}\n");
     // The one that comes with Windows cannot unpack anything.
-    let compressed = if cfg!(windows) { "" } else { "compressed\n" };
-    format!(
-        "url = \"{address}\"\noutput = \"{to}\"\nsilent\nshow-error\nfail\ngloboff\nlocation\n\
-         connect-timeout = 15\nmax-time = 60\nmax-filesize = {LARGEST}\n\
-         proto = \"=http,https\"\nproto-redir = \"=https\"\n{compressed}"
-    )
-}
-
-/// The reason in what `curl` says: `curl: (6) Could not resolve host: example.org`.
-fn reason(said: &str) -> String {
-    let line = said.lines().find(|line| !line.trim().is_empty());
-    let line = line.unwrap_or("It could not be read").trim();
-    let text = line.strip_prefix("curl: ").unwrap_or(line);
-    let text = match text.split_once(") ") {
-        Some((number, rest)) if number.starts_with('(') => rest,
-        _ => text,
-    };
-    text.to_owned()
+    if !cfg!(windows) {
+        options += "compressed\n";
+    }
+    web::curl(&options).map(drop)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{
-        io::{BufRead as _, BufReader},
+        io::{BufRead as _, BufReader, Write as _},
         net::TcpListener,
         sync::mpsc::{Receiver, channel},
         time::Duration,
@@ -496,21 +449,5 @@ mod tests {
         ] {
             assert!(find(link).is_err(), "{link:?}");
         }
-    }
-
-    #[test]
-    fn nothing_in_a_link_is_an_order() {
-        let link = r#"https://a.org/x"\"#;
-        let orders = orders_for(link, Path::new("/tmp/x"));
-        let first = orders.lines().next().unwrap();
-        assert_eq!(first, r#"url = "https://a.org/x\"\\""#);
-    }
-
-    #[test]
-    fn reasons_are_for_people() {
-        let said = "curl: (6) Could not resolve host: example.org\n";
-        assert_eq!(reason(said), "Could not resolve host: example.org");
-        assert_eq!(reason("\n"), "It could not be read");
-        assert_eq!(reason("something else"), "something else");
     }
 }
