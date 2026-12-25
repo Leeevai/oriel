@@ -392,6 +392,16 @@ const LONGEST: f64 = 100.0 * 3600.0;
 /// Reads what people type for a countdown: a length, and what it is for, in any
 /// order. `tea 4 min`, `1h 20m`, `4:30` and `25` are all fine.
 pub fn read(text: &str) -> Option<(String, u64)> {
+    read_as(text, true)
+}
+
+/// Reads a countdown like [`read`], but only where the length has a unit. There
+/// it cannot be mistaken for something else.
+pub fn read_exact(text: &str) -> Option<(String, u64)> {
+    read_as(text, false)
+}
+
+fn read_as(text: &str, minutes: bool) -> Option<(String, u64)> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let (mut seconds, mut names, mut at) = (0.0, Vec::new(), 0);
     while let Some(word) = words.get(at) {
@@ -406,7 +416,7 @@ pub fn read(text: &str) -> Option<(String, u64)> {
             names.push(*word);
         }
     }
-    if seconds == 0.0 {
+    if seconds == 0.0 && minutes {
         // A number alone counts minutes.
         let at = names.iter().rposition(|word| number(word).is_some())?;
         seconds = number(names.remove(at))? * 60.0;
@@ -630,6 +640,15 @@ mod tests {
         ] {
             assert_eq!(read(text), Some((name.into(), seconds * 1000)), "{text}");
         }
+    }
+
+    #[test]
+    fn some_places_need_a_length_with_a_unit() {
+        for text in ["iphone 17", "25", "tea", "", "2 many cooks"] {
+            assert_eq!(read_exact(text), None, "{text}");
+        }
+        assert_eq!(read_exact("tea 4 min"), Some(("tea".into(), 240_000)));
+        assert_eq!(read_exact("4:30"), Some((String::new(), 270_000)));
     }
 
     #[test]
