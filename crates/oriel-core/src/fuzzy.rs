@@ -5,6 +5,10 @@ const START: i32 = 12;
 const WORD: i32 = 9;
 /// Points for a letter right after the one before.
 const RUN: i32 = 8;
+/// How much is lost where the letters begin in the middle of a word, as those of `word` in
+/// 1Password do, and where they go on there after a gap.
+const INSIDE: i32 = 8;
+const GAP: i32 = 4;
 
 /// How well `name` fits to the letters of `query`, which have to be in it in the same
 /// order. The better name has the higher score. Spaces, capital letters and accents make
@@ -20,6 +24,8 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
         None => START,
         Some(before) if !before.is_alphanumeric() => WORD,
         Some(before) if before.is_lowercase() && letters[at].is_uppercase() => WORD,
+        // In Chinese and Japanese, nobody can see where a word begins.
+        _ if letters[at].is_alphabetic() && !is_cased(letters[at]) => WORD,
         Some(_) => 0,
     };
 
@@ -36,10 +42,14 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
             if plain(letters[at]) != *wanted {
                 continue;
             }
+            let is_inside = bonus(at) == 0;
             let before = if index == 0 {
-                Some(-(at.min(6) as i32))
+                let less = if is_inside { INSIDE } else { 0 };
+                Some(-(at.min(6) as i32) - less)
             } else {
                 let next_to = at.checked_sub(1).and_then(|before| last[before]);
+                let less = if is_inside { GAP } else { 0 };
+                let apart = apart.map(|score| score - less);
                 next_to.map(|score| score + RUN).max(apart)
             };
             best[at] = before.map(|score| score + 1 + bonus(at));
@@ -49,7 +59,13 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
     let best = last.into_iter().flatten().max()?;
     // Among names that fit equally well, the shorter one was meant.
     let rest = (letters.len() - wanted.len()).min(40) as i32;
-    Some(best * 4 - rest)
+    // A few letters from anywhere in a name are only there by chance.
+    Some(best * 4 - rest).filter(|score| *score > 0)
+}
+
+/// Whether there are small and capital letters like this.
+fn is_cased(letter: char) -> bool {
+    letter.is_lowercase() || letter.is_uppercase()
 }
 
 /// A letter without its accent, and small.
@@ -106,7 +122,51 @@ mod tests {
             sorted("photo", &names),
             ["Photos", "Photo Booth", "Shop Photo"]
         );
-        assert_eq!(sorted("te", &["Notes", "Terminal"]), ["Terminal", "Notes"]);
+    }
+
+    #[test]
+    fn letters_inside_of_words_count_for_less() {
+        for (query, name) in [("ip", "Clipboard"), ("te", "Notes"), ("vsc", "Advisor Cat")] {
+            assert_eq!(score(query, name), None, "{query}");
+        }
+        for (query, name) in [
+            ("code", "Xcode"),
+            ("shop", "Adobe Photoshop 2026"),
+            ("wrd", "Microsoft Word"),
+            ("tlgrm", "Telegram"),
+        ] {
+            assert!(score(query, name).is_some(), "{query}");
+        }
+        let names = ["1Password", "Microsoft Word"];
+        assert_eq!(sorted("word", &names)[0], "Microsoft Word");
+        assert!(score("word", names[1]) > score("word", names[0]).map(|less| less * 2));
+    }
+
+    /// Everything that is left keeps its order while somebody goes on typing.
+    #[test]
+    fn another_letter_does_not_shuffle_the_names() {
+        let names = [
+            "Calendar",
+            "Calculator",
+            "Photos",
+            "Photo Booth",
+            "Adobe Photoshop 2026",
+            "Terminal",
+            "Telegram",
+            "TextEdit",
+            "Visual Studio Code",
+            "Android Studio",
+            "Xcode",
+        ];
+        for text in ["photos", "calculator", "terminal", "studio", "code", "vsc"] {
+            let mut before = sorted(&text[..2], &names);
+            for end in 3..=text.len() {
+                let now = sorted(&text[..end], &names);
+                before.retain(|name| now.contains(name));
+                assert_eq!(now, before, "{}", &text[..end]);
+                before = now;
+            }
+        }
     }
 
     #[test]

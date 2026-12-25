@@ -31,6 +31,8 @@ Versioning](https://semver.org/).
 - Long pages, such as the settings and the history of the clipboard, take up to a third less
   time to draw.
 - Everything that moves takes about an eighth less work to draw, and the settings a fifth.
+- In the launcher, letters from the middle of a word count for less. `ip` does not find the
+  clipboard any more, and `word` finds Microsoft Word long before 1Password.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never
