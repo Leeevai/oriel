@@ -748,8 +748,9 @@ fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oriel_draw::{Picture, PxRect, Rect};
+    use oriel_draw::{Picture, Point, PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
+    use oriel_ui::{Button, Key, Modifiers};
     use std::path::PathBuf;
 
     /// A window system that remembers what it was asked.
@@ -761,11 +762,12 @@ mod tests {
         frames: usize,
         /// Whether the display asks for frames.
         in_step: bool,
+        time: f64,
     }
 
     impl Host for Recorder {
         fn now(&self) -> f64 {
-            0.0
+            self.time
         }
 
         fn preferences(&self) -> Preferences {
@@ -1043,6 +1045,42 @@ mod tests {
         assert!(!app.shell.is_open());
         app.message(&mut host, Message::Asked(Request::Quit));
         assert!(asks(&host, "quit"));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn shortcuts_do_nothing_while_new_ones_are_recorded() {
+        let (mut app, mut host, folder) = start("recorded");
+        app.message(&mut host, Message::Asked(Request::Show(View::Settings)));
+        for _ in 0..60 {
+            host.time += 1.0 / 60.0;
+            app.wake(&mut host);
+        }
+        let body = app.shell.body(host.time);
+        // The last section, and then the first shortcut in it.
+        let section = Point::new(body.x + 80.0, body.y + 280.0);
+        let keys = Point::new(body.right() - 60.0, body.y + 54.0);
+        for at in [section, keys] {
+            let (button, held) = (Button::Primary, Modifiers::default());
+            app.event(&mut host, Event::Moved(at));
+            let press = Event::Pressed {
+                button,
+                clicks: 1,
+                held,
+            };
+            app.event(&mut host, press);
+            app.event(&mut host, Event::Released(button));
+        }
+        assert_eq!(app.shell.keyboard(), Keyboard::Recording);
+        assert_eq!(host.asked.last().unwrap(), "0 shortcuts");
+        let held = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        let key = Key::Function(3);
+        app.event(&mut host, Event::Key { key, held });
+        assert!(app.state.settings.shortcuts.toggle.ends_with("+F3"));
+        assert_eq!(host.asked.last().unwrap(), "2 shortcuts");
         fs::remove_dir_all(&folder).ok();
     }
 

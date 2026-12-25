@@ -39,6 +39,10 @@ pub(crate) struct Local {
     pub dragging: bool,
     /// Which section of the settings is shown.
     pub section: usize,
+    /// What is looked for in the settings.
+    pub settings_search: String,
+    /// The setting that the pointer is at.
+    pub pointed: Option<&'static str>,
 }
 
 /// What a page says when there is nothing to show.

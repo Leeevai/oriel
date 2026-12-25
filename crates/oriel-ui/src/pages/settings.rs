@@ -1,24 +1,111 @@
 //! Everything that can be changed, section by section.
 
-use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::Field};
-use oriel_core::settings::{Entry, Kind, SECTIONS, Section};
-use oriel_draw::{Align, Color, Icon, Rect};
+use crate::{Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, widgets::Field};
+use oriel_core::settings::{self, Entry, Kind, SECTIONS, Section, Settings, Values};
+use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
 use serde_json::{Value, json};
 
+const SIDE: f32 = 134.0;
 const SECTION_ROW: f32 = 28.0;
-const SIDE: f32 = 128.0;
-const ENTRY_ROW: f32 = 32.0;
-const TALL_ROW: f32 = 48.0;
+const ROW: f32 = 35.0;
+/// Height of a line of chips.
+const CHIPS: f32 = 29.0;
+/// Height of the name of a section among what was found.
+const TITLE: f32 = 26.0;
+/// Room for two lines about the setting under the pointer.
+const HELP: f32 = 28.0;
+/// Distance from the edge of the card to what is on it.
+const MARGIN: f32 = 12.0;
+/// The most room for something that changes a setting.
+const CONTROL: f32 = 160.0;
+const SEARCH: &str = "settings-search";
+
+/// Settings that are shown together, with a title if they need one.
+struct Group<'a> {
+    title: Option<&'static str>,
+    entries: &'a [&'static Entry],
+}
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let side = area.cut_left(SIDE);
-    area.cut_left(14.0);
+    let mut side = area.cut_left(SIDE);
+    area.cut_left(12.0);
+    search(ui, side.cut_top(27.0), panel);
+    side.cut_top(7.0);
     sections(ui, side, panel);
+    let help = area.cut_bottom(HELP);
+    area.cut_bottom(8.0);
+
     let section = &SECTIONS[panel.local.section.min(SECTIONS.len() - 1)];
-    let look = ui.look;
-    ui.text(area.cut_top(16.0), section.about, &look.dim(11.0));
-    area.cut_top(6.0);
-    entries(ui, area, section, state, panel);
+    let found = if panel.local.settings_search.is_empty() {
+        vec![(section, section.entries.iter().collect::<Vec<_>>())]
+    } else {
+        settings::search(&panel.local.settings_search)
+    };
+    let titled = found.len() > 1 || !panel.local.settings_search.is_empty();
+    let groups: Vec<Group> = found
+        .iter()
+        .map(|(section, entries)| Group {
+            title: titled.then_some(section.title),
+            entries,
+        })
+        .collect();
+    let mut pointed = None;
+    if groups.is_empty() {
+        let hint = "Try another word, such as colour.";
+        super::nothing(ui, area, Icon::MagnifyingGlass, "No such setting", hint);
+    } else {
+        // Another section comes in gently.
+        let id = Id::new(("entries", titled, panel.local.section));
+        let shown = ui.ease_from(id, 0.0, 1.0, 0.18, area);
+        ui.faded(shown, |ui| {
+            pointed = entries(ui, id, area, &groups, state, panel);
+        });
+    }
+    if panel.local.pointed != pointed.map(|entry| entry.key) {
+        panel.local.pointed = pointed.map(|entry| entry.key);
+        // What is under the pointer is only certain while painting, and then this
+        // may be outside of what is painted now.
+        ui.redraw_at(ui.now(), help);
+    }
+    let about = match panel.local.pointed.and_then(settings::entry) {
+        Some(entry) => entry.help,
+        None if titled => "",
+        None => section.about,
+    };
+    let inside = help.inset_xy(MARGIN, 0.0);
+    let shown = ui.ease_from(Id::new(("help", about)), 0.0, 1.0, 0.14, help);
+    let style = ui.look.dim(10.5).lines(2);
+    ui.faded(shown, |ui| ui.text(inside, about, &style));
+}
+
+/// The field to find a setting with.
+fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
+    let local = &mut panel.local;
+    match &ui.event {
+        Some(Event::Key { key, held }) if *key == Key::Character('f') && held.shortcut() => {
+            ui.edit(SEARCH, &local.settings_search);
+            ui.event = None;
+            ui.redraw(area);
+        }
+        Some(Event::Key {
+            key: Key::Escape, ..
+        }) if ui.is_editing(SEARCH) && !local.settings_search.is_empty() => {
+            local.settings_search.clear();
+            ui.event = None;
+            ui.redraw_everything();
+        }
+        _ => {}
+    }
+    let field = Field {
+        hint: "Search",
+        icon: Some(Icon::MagnifyingGlass),
+        ..Field::default()
+    };
+    let edited = ui.field(SEARCH, area, &local.settings_search, field);
+    if let Some(text) = edited.text {
+        local.settings_search = text;
+        ui.redraw_everything();
+    }
 }
 
 /// The list of sections at the left.
@@ -26,6 +113,13 @@ fn sections(ui: &mut Ui, area: Rect, panel: &mut Panel) {
     let look = ui.look;
     let height = SECTIONS.len() as f32 * SECTION_ROW;
     ui.scroll("sections", area, height, |ui, full| {
+        // The light behind the chosen section slides to the next one.
+        let at = panel.local.section as f32;
+        let at = ui.ease_from(Id::new("section-light"), at, at, 0.2, full);
+        let light = Rect::new(full.x, full.y + at * SECTION_ROW, full.w, SECTION_ROW);
+        let on = panel.local.settings_search.is_empty();
+        let on = ui.ease_bool(Id::new("section-on"), on, full);
+        ui.exactly(|ui| ui.canvas.rounded(light, 8.0, look.fill_strong.faded(on)));
         for (index, section) in SECTIONS.iter().enumerate() {
             let row = Rect::new(
                 full.x,
@@ -36,21 +130,19 @@ fn sections(ui: &mut Ui, area: Rect, panel: &mut Panel) {
             if !ui.sees(row) {
                 continue;
             }
-            let chosen = index == panel.local.section;
+            let chosen = index == panel.local.section && panel.local.settings_search.is_empty();
             let id = Id::new(("section", section.id));
-            if chosen {
-                ui.canvas.rounded(row, 8.0, look.fill);
-            }
             let response = ui.tile(id, row, 8.0);
-            ui.point_with(&response, Pointer::Hand);
             if response.clicked && !chosen {
                 panel.local.section = index;
-                ui.redraw(full);
+                panel.local.settings_search.clear();
+                ui.redraw_everything();
             }
             let mut inside = row.inset_xy(8.0, 0.0);
             let mark = inside.cut_left(18.0);
             inside.cut_left(8.0);
-            let color = if chosen { look.accent } else { look.dim };
+            let lit = ui.ease_bool(id.part("icon"), chosen, row);
+            let color = look.dim.mix(look.accent, lit);
             ui.canvas
                 .icon(mark.centered(15.0, 15.0), icon(section), look.icons, color);
             let style = if chosen {
@@ -77,119 +169,236 @@ fn icon(section: &Section) -> Icon {
     }
 }
 
-/// The settings of one section, each with the control that changes it.
-fn entries(ui: &mut Ui, area: Rect, section: &Section, state: &State, panel: &mut Panel) {
-    let height: f32 = section.entries.iter().map(row_height).sum();
-    ui.scroll(("entries", section.id), area, height, |ui, full| {
+/// Cards with settings. Returns the one that the pointer is at.
+fn entries(
+    ui: &mut Ui,
+    id: Id,
+    area: Rect,
+    groups: &[Group],
+    state: &State,
+    panel: &mut Panel,
+) -> Option<&'static Entry> {
+    let look = ui.look;
+    let values = state.settings.values();
+    // The heights depend on how many lines the chips need.
+    let heights: Vec<Vec<f32>> = groups
+        .iter()
+        .map(|group| {
+            let height = |entry: &&Entry| row_height(ui, entry, &values, area.w);
+            group.entries.iter().map(height).collect()
+        })
+        .collect();
+    let title = |group: &Group| if group.title.is_some() { TITLE } else { 0.0 };
+    let all: f32 = groups.iter().map(title).sum::<f32>()
+        + heights.iter().flatten().sum::<f32>()
+        + 10.0 * (groups.len() - 1) as f32;
+    let mut pointed = None;
+    ui.scroll(id, area, all, |ui, full| {
         let mut y = full.y;
-        for entry in section.entries {
-            let row = Rect::new(full.x, y, full.w, row_height(entry));
-            y += row.h;
-            if ui.sees(row) {
-                draw_entry(ui, row, entry, state, panel);
+        for (group, heights) in groups.iter().zip(&heights) {
+            if let Some(title) = group.title {
+                let place = Rect::new(full.x + MARGIN, y, full.w - MARGIN, TITLE - 5.0);
+                ui.text(place, title, &look.bold(11.0));
+                y += TITLE;
             }
+            let height: f32 = heights.iter().sum();
+            ui.canvas
+                .rounded(Rect::new(full.x, y, full.w, height), 12.0, look.fill);
+            for (index, (entry, height)) in group.entries.iter().zip(heights).enumerate() {
+                let row = Rect::new(full.x, y, full.w, *height);
+                y += height;
+                if !ui.sees(row) {
+                    continue;
+                }
+                if index > 0 {
+                    let line = Rect::new(row.x + MARGIN, row.y, row.w - MARGIN, 0.5);
+                    ui.canvas.rect(line, look.line);
+                }
+                if draw_entry(ui, row, entry, &values, state, panel) {
+                    pointed = Some(*entry);
+                }
+            }
+            y += 10.0;
         }
     });
+    pointed
 }
 
-fn row_height(entry: &Entry) -> f32 {
-    match entry.kind {
-        Kind::Number { .. } | Kind::Order(_) => TALL_ROW,
-        _ => ENTRY_ROW,
-    }
+fn row_height(ui: &mut Ui, entry: &Entry, values: &Values, width: f32) -> f32 {
+    let Kind::Order(options) = entry.kind else {
+        return ROW;
+    };
+    let value = values.get(entry.key).unwrap_or(&Value::Null);
+    let chips = chips(ui, options, value, width - 2.0 * MARGIN);
+    let lines = chips.last().map_or(1.0, |chip| chip.place.y / CHIPS + 1.0);
+    ROW - 4.0 + lines * CHIPS + 6.0
 }
 
-fn draw_entry(ui: &mut Ui, row: Rect, entry: &Entry, state: &State, panel: &mut Panel) {
+/// One setting and what changes it. Returns whether the pointer is at it.
+fn draw_entry(
+    ui: &mut Ui,
+    row: Rect,
+    entry: &'static Entry,
+    values: &Values,
+    state: &State,
+    panel: &mut Panel,
+) -> bool {
     let look = ui.look;
     let id = Id::new(("setting", entry.key));
-    let mut inside = row.inset_xy(0.0, 2.0);
-    let value = state.settings.get(entry.key).unwrap_or(Value::Null);
-    let label = match entry.kind {
-        Kind::Number { .. } | Kind::Order(_) => inside.cut_top(18.0),
-        _ => inside.cut_left(inside.w * 0.5),
-    };
-    let named = ui.interact(id.part("label"), label);
-    ui.tip(&named, label, entry.help);
-    ui.text(label, entry.label, &look.text(12.5));
-    let changed = match entry.kind {
-        Kind::Toggle => {
-            let on = value.as_bool().unwrap_or(false);
-            let place = Rect::new(inside.right() - 40.0, inside.y, 40.0, inside.h);
-            ui.switch(id, place, on).map(Value::Bool)
-        }
-        Kind::Number { min, max, step, .. } => {
-            let number = value.as_f64().unwrap_or(min);
-            let shown = entry.show(&value);
-            let style = look.dim(11.0).digits().align(Align::Right);
-            let width = ui.canvas.measure(&shown, &style, 100.0).w + 2.0;
-            ui.text(
-                Rect::new(label.right() - width, label.y, width, label.h),
-                &shown,
-                &style,
-            );
-            let picked = ui.slider(
-                id,
-                inside,
-                number as f32,
-                min as f32..=max as f32,
-                step as f32,
-            );
-            picked.map(|number| {
-                if step >= 1.0 {
-                    json!(f64::from(number).round() as i64)
-                } else {
-                    json!(f64::from(number))
-                }
-            })
-        }
-        Kind::Choice(options) => {
-            let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
-            let chosen = options
-                .iter()
-                .position(|(stored, _)| Some(*stored) == value.as_str())
-                .unwrap_or(0);
-            let place = Rect::new(inside.right() - 150.0, inside.y, 150.0, inside.h);
-            ui.menu(id, place, &labels, chosen)
-                .map(|index| Value::String(options[index].0.to_string()))
-        }
-        Kind::Order(options) => order(ui, id, inside, options, &value),
-        Kind::Color => color(ui, id, inside, &value),
-        Kind::Text | Kind::List | Kind::Font | Kind::Screen | Kind::Shortcut => {
-            let text = match &value {
-                Value::Array(items) => items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                Value::String(text) => text.clone(),
-                _ => String::new(),
-            };
-            let hint = match entry.kind {
-                Kind::List => "Names, with commas between",
-                Kind::Font => "Inter",
-                Kind::Screen => "Main screen",
-                Kind::Shortcut => "None",
-                _ => "",
-            };
-            let field = Field {
-                hint,
-                ..Field::default()
-            };
-            let edited = ui.field(id, inside, &text, field);
-            edited.text.map(|text| match entry.kind {
-                Kind::List => json!(
-                    text.split(',')
-                        .map(str::trim)
-                        .filter(|name| !name.is_empty())
-                        .collect::<Vec<_>>()
-                ),
-                _ => Value::String(text.trim().to_string()),
-            })
-        }
+    let value = values.get(entry.key).unwrap_or(&Value::Null);
+    let response = ui.interact(id.part("row"), row);
+    let lit = ui.ease_bool(id.part("row"), response.hovered, row);
+    let light = look.fill.faded(0.6 * lit);
+    ui.canvas.rounded(row.inset(3.0), 9.0, light);
+    let mut inside = row.inset_xy(MARGIN, 0.0);
+    let mut line = inside.cut_top(ROW);
+    let width = ui.canvas.measure(entry.label, &look.text(12.5), line.w).w;
+    ui.text(line, entry.label, &look.text(12.5));
+    line.cut_left(width + 10.0);
+
+    let changed = if let Kind::Order(options) = entry.kind {
+        let default = reset(ui, id, &mut line, entry, value);
+        default.or_else(|| order(ui, id, inside, options, value, panel))
+    } else {
+        let control = control(ui, id, &mut line, entry, value, state, &response);
+        reset(ui, id, &mut line, entry, value).or(control)
     };
     if let Some(value) = changed {
         panel.actions.push(Action::Set(entry.key, value));
     }
+    response.hovered
+}
+
+/// Offers the default of a setting that has another value.
+fn reset(ui: &mut Ui, id: Id, line: &mut Rect, entry: &Entry, value: &Value) -> Option<Value> {
+    let default = Settings::defaults().get(entry.key)?;
+    if same(default, value) {
+        return None;
+    }
+    let place = line.cut_right(26.0).centered(20.0, 20.0);
+    let id = id.part("reset");
+    let response = ui.icon_button(id, place, Icon::ArrowCounterClockwise, 12.0, false);
+    ui.tip(&response, place, "Set it back");
+    response.clicked.then(|| default.clone())
+}
+
+/// Numbers can be stored a little differently from how they were given.
+fn same(one: &Value, other: &Value) -> bool {
+    match (one.as_f64(), other.as_f64()) {
+        (Some(one), Some(other)) => (one - other).abs() < 1e-4,
+        _ => one == other,
+    }
+}
+
+/// What changes a setting, at the right end of its line.
+fn control(
+    ui: &mut Ui,
+    id: Id,
+    line: &mut Rect,
+    entry: &Entry,
+    value: &Value,
+    state: &State,
+    row: &Response,
+) -> Option<Value> {
+    let look = ui.look;
+    match entry.kind {
+        Kind::Toggle => {
+            let on = value.as_bool().unwrap_or(false);
+            let switched = ui.switch(id, line.cut_right(40.0), on);
+            // A click anywhere in the row counts too.
+            switched.or(row.clicked.then_some(!on)).map(Value::Bool)
+        }
+        Kind::Number { min, max, step, .. } => {
+            let number = value.as_f64().unwrap_or(min);
+            let style = look.dim(11.0).digits().align(Align::Right);
+            ui.text(line.cut_right(48.0), &entry.show(value), &style);
+            line.cut_right(6.0);
+            let place = line.cut_right(118.0);
+            let range = min as f32..=max as f32;
+            let picked = ui.slider(id, place, number as f32, range, step as f32)?;
+            Some(if step >= 1.0 {
+                json!(f64::from(picked).round() as i64)
+            } else {
+                json!(f64::from(picked))
+            })
+        }
+        Kind::Choice(options) => {
+            let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
+            let is_chosen = |(stored, _): &(&str, &str)| Some(*stored) == value.as_str();
+            let chosen = options.iter().position(is_chosen).unwrap_or(0);
+            let picked = choice(ui, id, line, &labels, chosen);
+            picked.map(|index| json!(options[index].0))
+        }
+        Kind::Screen => {
+            let stored = value.as_str().unwrap_or_default();
+            let mut names: Vec<&str> = state.screens.iter().map(String::as_str).collect();
+            // It stays chosen while it is not connected.
+            if !stored.is_empty() && !names.contains(&stored) {
+                names.push(stored);
+            }
+            let at = names.iter().position(|name| *name == stored);
+            names.insert(0, "Automatic");
+            let picked = choice(ui, id, line, &names, at.map_or(0, |at| at + 1))?;
+            Some(json!(if picked == 0 { "" } else { names[picked] }))
+        }
+        Kind::Shortcut => {
+            let place = line.cut_right(CONTROL);
+            let keys = value.as_str().unwrap_or_default();
+            ui.shortcut(id, place.centered(place.w, 25.0), keys)
+                .map(Value::String)
+        }
+        Kind::Color => color(ui, id, line.cut_right(112.0), value),
+        Kind::Order(_) => None,
+        Kind::Text | Kind::List | Kind::Font => {
+            let place = line.cut_right(CONTROL);
+            written(ui, id, place.centered(place.w, 25.0), entry, value)
+        }
+    }
+}
+
+/// One of a few options: side by side where that fits, and as a menu otherwise.
+fn choice(ui: &mut Ui, id: Id, line: &mut Rect, labels: &[&str], chosen: usize) -> Option<usize> {
+    let style = ui.look.text(12.0);
+    let widths = labels
+        .iter()
+        .map(|label| ui.canvas.measure(label, &style, f32::MAX).w.ceil());
+    let widest = widths.fold(0.0, f32::max);
+    let together = (widest + 14.0) * labels.len() as f32;
+    if labels.len() <= 3 && together <= CONTROL.min(line.w) {
+        let place = line.cut_right(together);
+        ui.segments(id, place.centered(place.w, 24.0), labels, chosen)
+    } else {
+        let place = line.cut_right(widest + 40.0);
+        ui.menu(id, place.centered(place.w, 25.0), labels, chosen)
+    }
+}
+
+/// A setting that is typed.
+fn written(ui: &mut Ui, id: Id, area: Rect, entry: &Entry, value: &Value) -> Option<Value> {
+    let text = match value {
+        Value::Array(items) => {
+            let names: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+            names.join(", ")
+        }
+        Value::String(text) => text.clone(),
+        _ => String::new(),
+    };
+    let hint = match entry.kind {
+        Kind::List => "Names, with commas",
+        Kind::Font => "Inter",
+        _ => "",
+    };
+    let field = Field {
+        hint,
+        ..Field::default()
+    };
+    let text = ui.field(id, area, &text, field).text?;
+    Some(if matches!(entry.kind, Kind::List) {
+        let names = text.split(',').map(str::trim);
+        json!(names.filter(|name| !name.is_empty()).collect::<Vec<_>>())
+    } else {
+        Value::String(text.trim().to_string())
+    })
 }
 
 /// A swatch and the hex code, which can be typed.
@@ -205,58 +414,110 @@ fn color(ui: &mut Ui, id: Id, mut area: Rect, value: &Value) -> Option<Value> {
         1.0,
         look.line,
     );
-    let field = area.cut_right(92.0);
+    let field = area.cut_right(80.0).centered(80.0, 25.0);
     let edited = ui.field(id, field, hex, Field::default());
     let text = edited.text?;
     let text = text.trim();
     Color::from_hex(text).map(|_| Value::String(text.to_lowercase()))
 }
 
-/// Options that can be turned on and put in an order: a row of chips.
-/// Clicking one turns it off, or on again at the end.
-fn order(
+/// One of the options that can be turned on and put in an order.
+struct Chip {
+    stored: &'static str,
+    label: &'static str,
+    on: bool,
+    /// Where it is, counted from the first one.
+    place: Rect,
+}
+
+/// The options that are on, in their order, and then the others.
+fn chips(
     ui: &mut Ui,
-    id: Id,
-    area: Rect,
-    options: &[(&str, &str)],
+    options: &'static [(&'static str, &'static str)],
     value: &Value,
-) -> Option<Value> {
-    let look = ui.look;
+    width: f32,
+) -> Vec<Chip> {
     let chosen: Vec<&str> = value
         .as_array()
         .map(|items| items.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let mut x = area.x;
-    let mut result = None;
-    for (stored, label) in options {
-        let on = chosen.contains(stored);
-        let width = ui.canvas.measure(label, &look.text(11.5), 200.0).w + 20.0;
-        let chip = Rect::new(x, area.y, width, area.h.min(24.0));
-        x += width + 6.0;
-        if x > area.right() + 1.0 {
-            break;
+    let of = |name: &str| options.iter().find(|(stored, _)| *stored == name);
+    let on = chosen.iter().filter_map(|name| of(name));
+    let off = options
+        .iter()
+        .filter(|(stored, _)| !chosen.contains(stored));
+    let mut at = Point::default();
+    let mut chips = Vec::new();
+    for (index, (stored, label)) in on.chain(off).enumerate() {
+        let style = ui.look.text(11.5);
+        let length = ui.canvas.measure(label, &style, 200.0).w.ceil() + 20.0;
+        if at.x > 0.0 && at.x + length > width {
+            at = Point::new(0.0, at.y + CHIPS);
         }
-        let response = ui.tile(id.part(stored), chip, 12.0);
+        chips.push(Chip {
+            stored,
+            label,
+            on: index < chosen.len(),
+            place: Rect::new(at.x, at.y, length, CHIPS - 5.0),
+        });
+        at.x += length + 5.0;
+    }
+    chips
+}
+
+/// Options that can be turned on and put in an order: a click turns one on or
+/// off, and those that are on can be pulled to another place.
+fn order(
+    ui: &mut Ui,
+    id: Id,
+    area: Rect,
+    options: &'static [(&'static str, &'static str)],
+    value: &Value,
+    panel: &mut Panel,
+) -> Option<Value> {
+    let look = ui.look;
+    let all = chips(ui, options, value, area.w);
+    let chosen: Vec<&str> = all
+        .iter()
+        .filter(|chip| chip.on)
+        .map(|chip| chip.stored)
+        .collect();
+    let mut result = None;
+    for (index, chip) in all.iter().enumerate() {
+        let id = id.part(chip.stored);
+        // The others make room without jumping.
+        let x = ui.ease_from(id.part("x"), chip.place.x, chip.place.x, 0.18, area);
+        let y = ui.ease_from(id.part("y"), chip.place.y, chip.place.y, 0.18, area);
+        let place = Rect::new(area.x + x, area.y + y, chip.place.w, chip.place.h);
+        let response = ui.interact(id, place);
         ui.point_with(&response, Pointer::Hand);
-        let (fill, text) = if on {
-            (look.accent.faded(0.25), look.text)
-        } else {
-            (look.fill, look.dim)
-        };
-        ui.canvas.rounded(chip, 12.0, fill);
-        let style = oriel_draw::TextStyle {
-            color: text,
+        let on = ui.ease_bool(id.part("on"), chip.on, place);
+        let lit = ui.ease_bool(id.part("lit"), response.hovered, place);
+        let off = look.fill.mix(look.fill_strong, lit);
+        let color = off.mix(look.accent.faded(0.3 + 0.14 * lit), on);
+        let text = TextStyle {
+            color: look.dim.mix(look.text, on.max(lit)),
             ..look.text(11.5).align(Align::Center)
         };
-        ui.text(chip, label, &style);
-        if response.clicked {
-            let mut next: Vec<&str> = chosen
-                .iter()
-                .copied()
-                .filter(|name| name != stored)
-                .collect();
-            if !on {
-                next.push(stored);
+        ui.exactly(|ui| ui.canvas.rounded(place, place.h / 2.0, color));
+        ui.text(place, chip.label, &text);
+
+        if let Some(at) = response.drag.filter(|_| chip.on) {
+            let at = Point::new(at.x - area.x, at.y - area.y);
+            if let Some(to) = nearest(&all, chosen.len(), index, at) {
+                let mut next = chosen.clone();
+                let name = next.remove(index);
+                next.insert(to, name);
+                panel.local.dragging = true;
+                result = Some(json!(next));
+            }
+        }
+        if response.clicked && !std::mem::take(&mut panel.local.dragging) {
+            let mut next = chosen.clone();
+            if chip.on {
+                next.remove(index);
+            } else {
+                next.push(chip.stored);
             }
             result = Some(json!(next));
         }
@@ -264,14 +525,30 @@ fn order(
     result
 }
 
+/// Where a chip that is pulled to `at` belongs, if not where it is.
+fn nearest(chips: &[Chip], on: usize, index: usize, at: Point) -> Option<usize> {
+    let distance = |chip: &Chip| {
+        let middle = chip.place.center();
+        // Another line is further away than another place in the same one.
+        (at.x - middle.x).abs() + 4.0 * (at.y - middle.y).abs()
+    };
+    let to = (0..on).min_by(|a, b| distance(&chips[*a]).total_cmp(&distance(&chips[*b])))?;
+    // It has to be over the other one, or two wide ones would change places forever.
+    let over = chips[to].place;
+    let inside = at.x > over.x + over.w * 0.25 && at.x < over.right() - over.w * 0.25;
+    (to != index && inside).then_some(to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, bench::Bench};
+    use crate::{Button, Modifiers, Screen, bench::Bench};
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
-    const AREA: Rect = Rect::new(0.0, 0.0, 500.0, 260.0);
+    const AREA: Rect = Rect::new(0.0, 0.0, 500.0, 290.0);
+    /// The middle of the first row, at its right end.
+    const FIRST: (f32, f32) = (500.0 - MARGIN - 18.0, ROW / 2.0);
 
     fn fresh() -> (State, Panel) {
         let screen = Screen {
@@ -296,39 +573,150 @@ mod tests {
     #[test]
     fn clicking_a_section_shows_it() {
         let (state, mut panel) = fresh();
-        let mut bench = Bench::new(500, 260);
-        bench.click(60.0, SECTION_ROW * 2.5, |ui| {
+        let mut bench = Bench::new(500, 290);
+        panel.local.settings_search = "colour".into();
+        bench.click(60.0, 34.0 + SECTION_ROW * 2.5, |ui| {
             draw(ui, AREA, &state, &mut panel)
         });
         assert_eq!(panel.local.section, 2);
+        assert_eq!(panel.local.settings_search, "", "the section is shown");
     }
 
     #[test]
-    fn a_switch_sets_the_setting() {
+    fn a_switch_sets_the_setting_wherever_its_row_is_clicked() {
         let (state, mut panel) = fresh();
-        let mut bench = Bench::new(500, 260);
-        // The first section's first entry is a toggle, at the right of its row.
-        assert!(matches!(SECTIONS[0].entries[0].kind, Kind::Toggle));
-        let x = 500.0 - 20.0;
-        let y = 16.0 + 6.0 + ENTRY_ROW / 2.0;
-        bench.click(x, y, |ui| draw(ui, AREA, &state, &mut panel));
-        let key = SECTIONS[0].entries[0].key;
-        let was = state.settings.get(key).unwrap().as_bool().unwrap();
-        assert_eq!(panel.actions, [Action::Set(key, Value::Bool(!was))]);
+        let mut bench = Bench::new(500, 290);
+        let entry = &SECTIONS[0].entries[0];
+        assert!(matches!(entry.kind, Kind::Toggle));
+        let was = state.settings.get(entry.key).unwrap().as_bool().unwrap();
+        for x in [FIRST.0, SIDE + 60.0] {
+            bench.click(x, FIRST.1, |ui| draw(ui, AREA, &state, &mut panel));
+            let actions = std::mem::take(&mut panel.actions);
+            assert_eq!(actions, [Action::Set(entry.key, Value::Bool(!was))]);
+        }
+        assert_eq!(panel.local.pointed, Some(entry.key));
     }
+
+    #[test]
+    fn what_was_changed_can_be_set_back() {
+        let (mut state, mut panel) = fresh();
+        let entry = &SECTIONS[0].entries[0];
+        let default = entry.default();
+        let mut bench = Bench::new(500, 290);
+        // It is left of the switch, and only there when there is something to undo.
+        let x = 500.0 - MARGIN - 40.0 - 13.0;
+        bench.click(x, FIRST.1, |ui| draw(ui, AREA, &state, &mut panel));
+        let changed = !default.as_bool().unwrap();
+        let actions = std::mem::take(&mut panel.actions);
+        assert_eq!(actions, [Action::Set(entry.key, json!(changed))]);
+        assert!(state.settings.set(entry.key, &json!(changed)));
+        bench.click(x, FIRST.1, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::Set(entry.key, default)]);
+    }
+
+    #[test]
+    fn typing_finds_settings_in_all_sections() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 290);
+        let mut send = |event, panel: &mut Panel| {
+            bench.send(event, |ui| draw(ui, AREA, &state, panel));
+        };
+        let held = Modifiers {
+            command: cfg!(target_os = "macos"),
+            control: !cfg!(target_os = "macos"),
+            ..Modifiers::default()
+        };
+        let key = Key::Character('f');
+        send(Event::Key { key, held }, &mut panel);
+        send(Event::Typed("cpu colour".into()), &mut panel);
+        assert_eq!(panel.local.settings_search, "cpu colour");
+        // The one that is left is below the name of its section.
+        let place = Point::new(SIDE + 60.0, TITLE + ROW / 2.0);
+        send(Event::Moved(place), &mut panel);
+        assert_eq!(panel.local.pointed, Some("stats.cpu_color"));
+        let (key, held) = (Key::Escape, Modifiers::default());
+        send(Event::Key { key, held }, &mut panel);
+        assert_eq!(panel.local.settings_search, "");
+    }
+
+    #[test]
+    fn every_section_fits_in_a_narrow_panel() {
+        let (state, mut panel) = fresh();
+        for width in [360.0, 500.0, 900.0] {
+            let area = Rect { w: width, ..AREA };
+            let mut bench = Bench::new(900, 290);
+            for section in 0..SECTIONS.len() {
+                panel.local.section = section;
+                bench.paint(|ui| draw(ui, area, &state, &mut panel));
+                bench.now += 1.0;
+                bench.paint(|ui| draw(ui, area, &state, &mut panel));
+                // Nothing may be drawn beside the page.
+                let beside = width as usize..900;
+                let clean = |y| bench.target.row(y)[beside.clone()].iter().all(|p| *p == 0);
+                assert!((0..290).all(clean), "section {section} at {width}");
+            }
+        }
+    }
+
+    const OPTIONS: &[(&str, &str)] = &[("a", "Ape"), ("b", "Bee"), ("c", "Cat")];
 
     #[test]
     fn chips_take_an_option_out_and_put_it_back_at_the_end() {
-        let options = [("a", "A"), ("b", "B"), ("c", "C")];
-        let value = json!(["a", "b", "c"]);
+        let (_, mut panel) = fresh();
         let mut bench = Bench::new(500, 40);
         let area = Rect::new(0.0, 0.0, 500.0, 24.0);
         let id = Id::new("order");
-        let first = bench.click(14.0, 12.0, |ui| order(ui, id, area, &options, &value));
-        assert_eq!(first, Some(json!(["b", "c"])));
-        let back = bench.click(14.0, 12.0, |ui| {
-            order(ui, id, area, &options, &json!(["b", "c"]))
-        });
+        let mut click = |x: f32, value: Value| {
+            bench.click(x, 12.0, |ui| {
+                order(ui, id, area, OPTIONS, &value, &mut panel)
+            })
+        };
+        assert_eq!(click(14.0, json!(["a", "b", "c"])), Some(json!(["b", "c"])));
+        // Now it is behind the others.
+        let back = click(110.0, json!(["b", "c"]));
         assert_eq!(back, Some(json!(["b", "c", "a"])));
+    }
+
+    #[test]
+    fn a_chip_can_be_pulled_to_another_place() {
+        let (_, mut panel) = fresh();
+        let mut bench = Bench::new(500, 40);
+        let area = Rect::new(0.0, 0.0, 500.0, 24.0);
+        let id = Id::new("order");
+        let value = json!(["a", "b", "c"]);
+        let mut send =
+            |event| bench.send(event, |ui| order(ui, id, area, OPTIONS, &value, &mut panel));
+        send(Event::Moved(Point::new(14.0, 12.0)));
+        send(Event::Pressed {
+            button: Button::Primary,
+            clicks: 1,
+            held: Modifiers::default(),
+        });
+        let moved = send(Event::Moved(Point::new(66.0, 12.0)));
+        assert_eq!(moved, Some(json!(["b", "a", "c"])));
+        // Letting go keeps it, although the pointer is still on the chip.
+        assert_eq!(send(Event::Released(Button::Primary)), None);
+    }
+
+    #[test]
+    fn many_options_need_more_than_one_line() {
+        let (state, _) = fresh();
+        let mut bench = Bench::new(500, 40);
+        let entry = SECTIONS
+            .iter()
+            .flat_map(|section| section.entries)
+            .find(|entry| entry.key == "stats.metrics")
+            .unwrap();
+        let values = state.settings.values();
+        let mut heights = Vec::new();
+        bench.paint(|ui| {
+            heights = [2000.0, 340.0, 200.0]
+                .map(|width| row_height(ui, entry, &values, width))
+                .to_vec();
+        });
+        assert!(
+            heights[0] < heights[1] && heights[1] < heights[2],
+            "{heights:?}"
+        );
     }
 }
