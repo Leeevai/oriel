@@ -34,6 +34,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- The speed of the network and the disks, and the total traffic, count as Finder and other
+  file managers do. Before, a file of 1 GB was only 0.93 GB of traffic.
 - Opening Oriel once more on a Mac opens the panel, as it does elsewhere. Before, nothing
   happened.
 - The panel opens when the pointer rests on it, and no longer when it only passes. Before,

@@ -76,8 +76,8 @@ pub fn bytes(count: u64) -> String {
     size(count, 1024.0)
 }
 
-/// Formats the size of a file or a disk the way the file manager of this system
-/// does. On Windows 1 GB is 1024 MB, and 1000 MB elsewhere.
+/// Formats the size of files, disks and whatever is sent the way the file manager of
+/// this system does. On Windows 1 GB is 1024 MB, and 1000 MB elsewhere.
 pub fn file_size(count: u64) -> String {
     size(count, if cfg!(windows) { 1024.0 } else { 1000.0 })
 }
@@ -106,7 +106,7 @@ pub fn rate(bytes_per_second: f64) -> String {
     } else {
         0
     };
-    format!("{}/s", bytes(count))
+    format!("{}/s", file_size(count))
 }
 
 /// Formats a percentage without decimals, clamped to 0..=100.
@@ -247,7 +247,8 @@ mod tests {
     #[test]
     fn rate_appends_per_second() {
         assert_eq!(rate(0.0), "0 B/s");
-        assert_eq!(rate(2.5 * 1024.0 * 1024.0), "2.5 MB/s");
+        let mega = if cfg!(windows) { 1_048_576.0 } else { 1e6 };
+        assert_eq!(rate(2.5 * mega), "2.5 MB/s", "like the files that are sent");
         assert_eq!(rate(-1.0), "0 B/s");
         assert_eq!(rate(f64::NAN), "0 B/s");
     }

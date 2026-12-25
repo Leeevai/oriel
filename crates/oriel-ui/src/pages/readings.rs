@@ -84,7 +84,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
         },
         Metric::Traffic => match stats {
             Some(stats) => {
-                let incoming = format::bytes(stats.traffic.incoming as u64);
+                let incoming = format::file_size(stats.traffic.incoming as u64);
                 (format!("↓ {incoming}"), None)
             }
             None => (waiting().0, None),
@@ -255,7 +255,7 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::Disk => free(main_disk(&stats.disks)?),
         Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing)),
         Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing)),
-        Metric::Traffic => format!("↑ {}", format::bytes(stats.traffic.outgoing as u64)),
+        Metric::Traffic => format!("↑ {}", format::file_size(stats.traffic.outgoing as u64)),
         Metric::Uptime => {
             let uptime = SignedDuration::from_secs(stats.uptime as i64);
             let start = state.time.saturating_sub(uptime);
@@ -459,6 +459,9 @@ mod tests {
     };
     use oriel_draw::Size;
 
+    /// How much more a MB is than a KB, in the file manager and here.
+    const STEP: f64 = if cfg!(windows) { 1024.0 } else { 1000.0 };
+
     fn state() -> State {
         let screen = Screen {
             size: Size { w: 500.0, h: 300.0 },
@@ -559,8 +562,8 @@ mod tests {
         let (mut state, look) = (state(), look());
         state.stats = Some(StatsSnapshot {
             traffic: Flow {
-                incoming: 21.5 * f64::from(1 << 30),
-                outgoing: 12.0 * f64::from(1 << 20),
+                incoming: 21.5 * STEP.powi(3),
+                outgoing: 12.0 * STEP.powi(2),
             },
             ..StatsSnapshot::default()
         });
@@ -598,7 +601,7 @@ mod tests {
         assert!(drives.is_none(), "nobody knows");
         state.stats = Some(StatsSnapshot {
             drives: Some(Flow {
-                incoming: 2_621_440.0,
+                incoming: 2.5 * STEP.powi(2),
                 outgoing: 300.0,
             }),
             ..StatsSnapshot::default()
@@ -704,7 +707,7 @@ mod tests {
     fn long_units_go_below_the_number_in_a_ring() {
         let (mut state, look) = (state(), look());
         let mut stats = StatsSnapshot::default();
-        stats.network.incoming = 5.7 * 1024.0;
+        stats.network.incoming = 5.7 * STEP;
         state.stats = Some(stats);
         let network = read(Metric::Network, &state, &look).unwrap();
         assert_eq!(in_ring(&network), ("↓5.7".into(), "KB/s".into()));
