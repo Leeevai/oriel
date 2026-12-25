@@ -109,7 +109,14 @@ fn entry(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         }),
         ..field
     };
-    let edited = ui.field(FIELD, area, &draft.text, field);
+    let name = if changes {
+        "Change the counter"
+    } else {
+        "New counter"
+    };
+    let edited = ui.named(name, "Such as Water 8 glasses, or Trip 14 Feb", |ui| {
+        ui.field(FIELD, area, &draft.text, field)
+    });
     if let Some(text) = edited.text {
         draft.text = text;
         ui.redraw(area);
@@ -218,7 +225,11 @@ fn cards(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             let shown = ui.ease_from(id.part("shown"), 0.0, 1.0, APPEAR, place);
             if ui.sees(place) {
                 ui.exactly(|ui| {
-                    ui.faded(shown, |ui| card(ui, id, place, counter, state, panel));
+                    ui.faded(shown, |ui| {
+                        ui.named(&counter.name, "", |ui| {
+                            card(ui, id, place, counter, state, panel);
+                        });
+                    });
                 });
             }
         }
@@ -281,6 +292,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
     if seen > 0.0 {
         ui.faded(seen, |ui| {
             let dots = ui.icon_button(id.part("more"), more, Icon::DotsThree, 15.0, false);
+            ui.label(&dots, "What can be done");
             // The same list as for the second button.
             response.secondary |= dots.clicked;
         });
@@ -463,9 +475,11 @@ fn controls(
     let place = row.cut_right(24.0);
     ui.canvas.rounded(place, 8.6, color.faded(0.28));
     let more = ui.icon_button(id.part("plus"), place, Icon::Plus, 13.0, true);
+    ui.label(&more, "One more");
     row.cut_right(4.0);
     let place = row.cut_right(24.0);
     let less = ui.icon_button(id.part("minus"), place, Icon::Minus, 13.0, false);
+    ui.label(&less, "One less");
     if more.clicked || less.clicked && tally.count > 0 {
         step(panel, counter, less.clicked);
     }

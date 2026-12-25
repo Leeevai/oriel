@@ -162,6 +162,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
         format::file_size(item.size, state.region())
     };
     ui.tip(&response, tile, &format!("{}  ·  {details}", item.path));
+    ui.label(&response, &item.name);
     // One click only takes hold of it, but Enter opens it.
     let entered = response.clicked && response.focused;
     if entered || response.pressed == Some(2) {
@@ -211,6 +212,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
         ui.text(inside, &details, &look.dim(10.0).align(Align::Center));
     } else {
         ui.text(inside, &rest, &style);
+        ui.about(id, |part| part.more.clone_from(&details));
     }
     if response.hovered {
         let corner = Rect::new(tile.right() - 22.0, tile.y + 2.0, 20.0, 20.0);

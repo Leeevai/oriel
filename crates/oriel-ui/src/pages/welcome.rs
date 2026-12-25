@@ -50,7 +50,8 @@ pub(super) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
             &[],
             "Then type to find an app or to calculate.",
         );
-        ui.caps(inside, &chord);
+        let words = || format!("Or press {}", chord.words());
+        ui.says(inside, words, |ui| ui.caps(inside, &chord));
     } else {
         let more = "Choose keys that open it in the settings.";
         card(
@@ -110,13 +111,14 @@ fn finish(ui: &mut Ui, mut row: Rect, state: &State, panel: &mut Panel) {
     let words = ui.interact(Id::new("words of login"), place);
     ui.point_with(&words, Pointer::Hand);
     let on = state.settings.general.launch_at_login;
-    let switched = ui.switch("opens at login", place.cut_left(SWITCH), on);
+    let switch = place.cut_left(SWITCH);
+    let switched = ui.named(label, "", |ui| ui.switch("opens at login", switch, on));
     if let Some(on) = switched.or(words.clicked.then_some(!on)) {
         let set = Action::Set("general.launch_at_login", on.into());
         panel.actions.push(set);
     }
     place.cut_left(10.0);
-    ui.text(place, label, &style);
+    ui.silent(|ui| ui.text(place, label, &style));
 
     // Enter goes on, unless Tab went to something else.
     let enters = |event: &mut Event| {

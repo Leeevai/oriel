@@ -5,6 +5,7 @@ use crate::{
     Action, Event, Id, Key, State, Ui, View,
     motion::FRAME,
     panel::Panel,
+    spoken,
     widgets::{Field, Tone},
 };
 use oriel_core::{
@@ -279,6 +280,10 @@ fn language(
     }
     let place = row.cut_left(width + noted + around);
     let response = ui.tile(id, place, 8.0);
+    ui.about(id, |part| {
+        part.kind = spoken::Kind::Opener;
+        part.name = if first.is_some() { "From" } else { "To" }.into();
+    });
     ui.point_with(&response, crate::Pointer::Hand);
     let mut inside = place.inset_xy(6.0, 0.0);
     let arrow = inside.cut_right(9.0).centered(9.0, 9.0);
@@ -463,6 +468,7 @@ fn result(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     match found {
         Some(Ok(answer)) => {
             let field = Field {
+                hint: "Translation",
                 lines: true,
                 bare: true,
                 fixed: true,

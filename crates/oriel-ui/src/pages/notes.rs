@@ -270,6 +270,7 @@ fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, pan
     let look = ui.look;
     let id = row_id(&note.file);
     let response = ui.tile(id, row.inset_xy(0.0, 1.0), 9.0);
+    ui.row(&response, note.file == panel.local.note.file);
     if response.clicked {
         let local = &mut panel.local;
         if note.file != local.note.file {
@@ -295,7 +296,8 @@ fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, pan
     let style = look.dim(10.5);
     if !when.is_empty() {
         let width = ui.canvas.measure(&when, &style, lines.w).w;
-        ui.text(lines.cut_left(width + 1.0), &when, &style);
+        let place = lines.cut_left(width + 1.0);
+        ui.later(|ui| ui.text(place, &when, &style));
         lines.cut_left(6.0);
     }
     let faint = TextStyle {

@@ -297,6 +297,7 @@ fn filters(ui: &mut Ui, area: &mut Rect, panel: &mut Panel) {
         let on = Some(group) == chosen;
         let response = ui.icon_button(id.part(group), place, group_icon(group), 14.0, on);
         ui.tip(&response, place, group.label());
+        ui.on_or_off(&response, on);
         if response.clicked {
             panel.local.clip_group = if on { None } else { Some(group) };
             panel.local.clip_row = None;
@@ -359,6 +360,10 @@ fn draw_row(
     let id = row_id(entry);
     let mut response = ui.tile(id, row, 8.0);
     response.focused |= chosen && ui.memory.tabbed().is_none();
+    ui.row(&response, chosen);
+    if chosen {
+        ui.leads(&response);
+    }
     ui.point_with(&response, Pointer::Hand);
     if response.clicked {
         panel.actions.push(Action::UseClip(entry.id));
@@ -388,7 +393,7 @@ fn draw_row(
             panel.actions.push(Action::ForgetClip(entry.id));
         }
     } else {
-        meta(ui, &mut inside, entry, state);
+        ui.later(|ui| meta(ui, &mut inside, entry, state));
     }
     content(ui, inside, entry);
     response.focused
@@ -497,11 +502,14 @@ fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry) {
     // The host says most about a link.
     let (host, rest) = link_parts(text);
     let width = ui.canvas.measure(host, &style, area.w).w;
-    ui.text(area, host, &style);
     let mut after = area;
     after.cut_left(width);
     let rest: String = rest.chars().take(PREVIEW).collect();
-    ui.text(after, &rest, &look.dim(12.5));
+    let words = || format!("{host}{rest}");
+    ui.says(area, words, |ui| {
+        ui.text(area, host, &style);
+        ui.text(after, &rest, &look.dim(12.5));
+    });
 }
 
 /// The app it came from and how long ago, at the right.

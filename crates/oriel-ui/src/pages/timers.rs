@@ -82,7 +82,10 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     let mode = panel.local.timers;
     let names = MODES.map(|(_, name)| name);
     let place = top.cut_left((top.w * 0.54).clamp(238.0, 280.0 * ui.look.room));
-    if let Some(chosen) = ui.segments("timers", place, &names, mode as usize) {
+    let chosen = ui.named("What to do", "", |ui| {
+        ui.segments("timers", place, &names, mode as usize)
+    });
+    if let Some(chosen) = chosen {
         panel.local.timers = MODES[chosen].0;
         ui.redraw_everything();
     }
@@ -107,7 +110,10 @@ fn entry(ui: &mut Ui, area: Rect, panel: &mut Panel) {
         icon: Some(Icon::Plus),
         ..Field::default()
     };
-    let edited = ui.field(FIELD, area, &panel.local.timer_text, field);
+    let text = &panel.local.timer_text;
+    let edited = ui.named("New countdown", "Such as Tea 4 min", |ui| {
+        ui.field(FIELD, area, text, field)
+    });
     if let Some(text) = edited.text {
         panel.local.timer_text = text;
         ui.redraw(area);
@@ -192,7 +198,9 @@ fn countdowns(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
                     ui.canvas.fill(shape, look.background.faded(solid));
                     ui.canvas.outline(shape, 1.0, look.line.faded(solid));
                 }
-                card(ui, id, place, countdown, state, panel);
+                ui.thing(&called(countdown), place, |ui| {
+                    card(ui, id, place, countdown, state, panel);
+                });
             };
             let ((), has_keys) = ui.with_keys(|ui| ui.exactly(|ui| ui.faded(shown, content)));
             keyed = keyed.or(has_keys.then_some(countdown.id));
@@ -214,6 +222,15 @@ fn in_order<'a>(ui: &mut Ui, area: Rect, state: &'a State, shown: &Shown) -> Vec
         ui.redraw_at(shown.held, area);
     }
     list
+}
+
+/// The name of a countdown, or what is there in place of one.
+fn called(countdown: &Countdown) -> String {
+    match (countdown.name.as_str(), countdown.over) {
+        ("", true) => "Time is up".into(),
+        ("", false) => format::length(countdown.length),
+        (name, _) => name.into(),
+    }
 }
 
 /// One countdown: a ring with what is left, its name, and what can be done.
@@ -253,14 +270,10 @@ fn card(ui: &mut Ui, id: Id, area: Rect, countdown: &Countdown, state: &State, p
     };
     rows.w = inside.w;
     let length = format::length(countdown.length);
-    let name = match (countdown.name.as_str(), countdown.over) {
-        ("", true) => "Time is up",
-        ("", false) => &length,
-        (name, _) => name,
-    };
+    let name = called(countdown);
     let line = rows.cut_top(19.0);
     let style = look.bold(if wide { 15.0 } else { 13.5 });
-    ui.running_text(id.part("name"), line, name, &style, true);
+    ui.running_text(id.part("name"), line, &name, &style, true);
     let note = if countdown.over {
         format!("after {length}")
     } else if running {
@@ -403,7 +416,11 @@ fn quick_tiles(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
                     ui.text(label, name, &look.dim(11.0).align(Align::Center));
                     inside = inside.shifted(0.0, 8.0);
                 }
-                amount(ui, inside, *length, 22.0 * (1.0 - 0.06 * give));
+                ui.silent(|ui| amount(ui, inside, *length, 22.0 * (1.0 - 0.06 * give)));
+                let said = format::length(*length);
+                ui.about(id, |part| {
+                    part.name = format!("{name} {said}").trim().into()
+                });
                 if response.clicked {
                     let (name, length) = (name.clone(), *length);
                     let command = Command::Add { name, length };
@@ -463,9 +480,15 @@ fn stopwatch(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let width = ui.canvas.measure(&seconds, &large, f32::MAX).w;
     let small_width = ui.canvas.measure(&tenth, &small, f32::MAX).w;
     let mut line = time.centered(width + small_width + 4.0, time.h);
-    ui.text(line.cut_left(width + 1.0), &seconds, &large);
-    line.cut_top(17.0);
-    ui.text(line, &tenth, &small);
+    ui.says(
+        time,
+        || seconds.clone(),
+        |ui| {
+            ui.text(line.cut_left(width + 1.0), &seconds, &large);
+            line.cut_top(17.0);
+            ui.text(line, &tenth, &small);
+        },
+    );
     if running {
         let next = 100 - elapsed % 100;
         ui.redraw_at(ui.now() + next as f64 / 1000.0 + 0.001, time);
@@ -532,10 +555,12 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
                 ..look.text(12.0).digits()
             };
             let text = precise(*time);
-            ui.text(row, &text, &style.align(Align::Right));
-            row.w -= 60.0;
             let number = times.len() + 1 - index;
-            ui.text(row, &format!("Lap {number}"), &style);
+            ui.together(row, |ui| {
+                ui.later(|ui| ui.text(row, &text, &style.align(Align::Right)));
+                row.w -= 60.0;
+                ui.text(row, &format!("Lap {number}"), &style);
+            });
             if index == 0 && stopwatch.watch.is_running() {
                 ui.redraw_at(ui.now() + 0.1, row);
                 let end = Rect {

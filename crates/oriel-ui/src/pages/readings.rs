@@ -380,12 +380,11 @@ fn rows(area: Rect, count: usize, least: f32, most: f32) -> impl Iterator<Item =
 /// The name at the left and the value at the right.
 fn caption(ui: &mut Ui, area: Rect, reading: &Reading) {
     let look = ui.look;
-    ui.text(
-        area,
-        &reading.value,
-        &look.bold(11.5).digits().align(Align::Right),
-    );
-    ui.text(area, &reading.name, &look.dim(11.5));
+    let value = look.bold(11.5).digits().align(Align::Right);
+    ui.together(area, |ui| {
+        ui.later(|ui| ui.text(area, &reading.value, &value));
+        ui.text(area, &reading.name, &look.dim(11.5));
+    });
 }
 
 fn bars(ui: &mut Ui, area: Rect, readings: &[Reading]) {

@@ -44,6 +44,8 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         }
         let id = Id::new(("theme", theme.name));
         let response = ui.tile(id, place.inset_xy(1.0, -4.0), 9.0);
+        ui.label(&response, theme.name);
+        ui.on_or_off(&response, theme.is_on(&state.settings.appearance));
         if ui.is_painting() {
             preview(ui, id, place, theme, state, &panel.covers);
         }

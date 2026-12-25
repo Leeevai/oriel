@@ -55,7 +55,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
             };
             for (place, reading) in line.columns(cards.len(), GAP).zip(cards) {
                 if ui.sees(place) {
-                    card(ui, place, reading, state);
+                    ui.together(place, |ui| card(ui, place, reading, state));
                 }
             }
         }
@@ -141,7 +141,7 @@ fn processes(ui: &mut Ui, area: Rect, stats: &StatsSnapshot, region: Region) {
         let place = ui.ease_from(id, place, place, 0.3, inside);
         let row = Rect::new(inside.x, inside.y + height * place, inside.w, height - 3.0);
         let used = region.plain(&format!("{:.1}%", process.cpu));
-        ui.exactly(|ui| busy(ui, row, process, &used, most));
+        ui.exactly(|ui| ui.together(row, |ui| busy(ui, row, process, &used, most)));
     }
 }
 
@@ -158,7 +158,8 @@ fn busy(ui: &mut Ui, row: Rect, process: &ProcessInfo, used: &str, most: f32) {
     let mut inside = row.inset_xy(7.0, 0.0);
     let style = look.bold(10.5).digits().align(Align::Right);
     let width = ui.canvas.measure(used, &style, 80.0).w + 2.0;
-    ui.text(inside.cut_right(width), used, &style);
+    let place = inside.cut_right(width);
+    ui.later(|ui| ui.text(place, used, &style));
     inside.cut_right(4.0);
     ui.text(inside, &process.name, &look.text(11.0));
 }

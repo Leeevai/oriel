@@ -1,7 +1,9 @@
 //! Everything that can be changed, section by section.
 
 use super::{Local, about, themes};
-use crate::{Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, widgets::Field};
+use crate::{
+    Action, Event, Id, Key, Pointer, Response, State, Ui, panel::Panel, spoken, widgets::Field,
+};
 use oriel_core::settings::{self, Entry, Kind, SECTIONS, Section, Settings, Values};
 use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
 use serde_json::{Value, json};
@@ -170,6 +172,7 @@ fn sections(ui: &mut Ui, area: Rect, named: bool, panel: &mut Panel) {
             let chosen = index == panel.local.section && panel.local.settings_search.is_empty();
             let id = Id::new(("section", section.id));
             let response = ui.tile(id, row, 8.0);
+            ui.row(&response, chosen);
             if response.clicked && !chosen {
                 panel.local.section = index;
                 panel.local.settings_search.clear();
@@ -250,7 +253,7 @@ fn entries(
         for (group, heights) in groups.iter().zip(&heights) {
             if let Some(title) = group.title {
                 let place = Rect::new(full.x + MARGIN, y, full.w - MARGIN, TITLE - 5.0);
-                ui.text(place, title, &look.bold(11.0));
+                ui.heading(place, title, &look.bold(11.0));
                 y += TITLE;
             }
             if group.themes {
@@ -276,8 +279,9 @@ fn entries(
                     let line = Rect::new(row.x + MARGIN, row.y, row.w - MARGIN, 0.5);
                     ui.canvas.rect(line, look.line);
                 }
-                let (pointed, keyed) =
-                    ui.with_keys(|ui| draw_entry(ui, row, entry, &values, state, panel));
+                let (pointed, keyed) = ui.named(entry.name(), entry.help, |ui| {
+                    ui.with_keys(|ui| draw_entry(ui, row, entry, &values, state, panel))
+                });
                 seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
                 seen.keyed = keyed.then_some(entry.key).or(seen.keyed);
             }
@@ -593,6 +597,7 @@ fn order(
         .map(|chip| chip.stored)
         .collect();
     let mut result = None;
+    let entered = ui.enter(id.part("chips"), spoken::Kind::Group, "", area);
     for (index, chip) in all.iter().enumerate() {
         let id = id.part(chip.stored);
         // The others make room without jumping.
@@ -601,6 +606,9 @@ fn order(
         let place = Rect::new(area.x + x, area.y + y, chip.place.w, chip.place.h);
         let mut response = ui.interact(id, place);
         ui.focusable(id, place, &mut response);
+        ui.about(id, |part| {
+            (part.kind, part.on) = (spoken::Kind::Box, Some(chip.on));
+        });
         ui.point_with(&response, Pointer::Hand);
         let on = ui.ease_bool(id.part("on"), chip.on, place);
         let lit = ui.ease_bool(id.part("lit"), response.hovered, place);
@@ -634,6 +642,7 @@ fn order(
             result = Some(json!(next));
         }
     }
+    ui.leave(entered);
     result
 }
 

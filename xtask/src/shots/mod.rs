@@ -1,5 +1,6 @@
 //! Pictures of the panel for the documentation, drawn without a window.
 
+pub mod heard;
 mod looks;
 mod sheets;
 
@@ -125,7 +126,9 @@ fn draw(shots: impl Iterator<Item = &'static Shot>, folder: &Path) -> io::Result
     Ok(())
 }
 
-fn picture(shot: &Shot, more: impl Fn(&mut State)) -> Pixmap {
+/// The panel once everything on it has come to rest, what it knows and looks like, and
+/// the time then. It is drawn whenever so many seconds have passed.
+fn at_rest(shot: &Shot, more: impl Fn(&mut State), step: f64) -> (Shell, State, Pixmap, f64) {
     let mut state = sample::state(Settings::default(), shot.scale);
     (shot.change)(&mut state);
     more(&mut state);
@@ -136,9 +139,10 @@ fn picture(shot: &Shot, more: impl Fn(&mut State)) -> Pixmap {
     let (mut panel, mut now) = (Pixmap::new(0, 0), 10.0);
     // Give everything time to come to rest, before and after.
     let mut rest = |shell: &mut Shell, now: &mut f64| {
-        for _ in 0..100 {
+        let end = *now + 100.0 / 60.0;
+        while *now < end {
             shell.paint(&state, &mut panel, *now);
-            *now += 1.0 / 60.0;
+            *now += step;
         }
         // Some letters are only there once the installed fonts are.
         while shell.is_loading() || shell.next_wake() == Some(0.0) {
@@ -148,6 +152,11 @@ fn picture(shot: &Shot, more: impl Fn(&mut State)) -> Pixmap {
     rest(&mut shell, &mut now);
     (shot.act)(&mut shell, &state, now);
     rest(&mut shell, &mut now);
+    (shell, state, panel, now)
+}
+
+fn picture(shot: &Shot, more: impl Fn(&mut State)) -> Pixmap {
+    let (mut shell, state, panel, now) = at_rest(shot, more, 1.0 / 60.0);
     let window = shell.window(&state, now);
     // Large panels and large text need more of the screen, and so do pages that put
     // things below each other for want of room.

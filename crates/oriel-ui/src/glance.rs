@@ -170,7 +170,13 @@ fn draw(ui: &mut Ui, mut area: Rect, item: &Item, state: &State, align: Align) {
         area.cut_left(BEHIND);
     }
     let style = style(look, item.what).align(align);
-    ui.text(area.shifted(0.0, -0.25), &item.text, &style);
+    let place = area.shifted(0.0, -0.25);
+    let words = || match item.what.metric() {
+        Some(metric) => format!("{} {}", metric.label(), item.text),
+        None if item.what == Glance::Event => format!("Next event: {}", item.text),
+        None => item.text.clone(),
+    };
+    ui.says(place, words, |ui| ui.text(place, &item.text, &style));
 }
 
 #[cfg(test)]

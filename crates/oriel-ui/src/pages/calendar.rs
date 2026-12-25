@@ -2,7 +2,8 @@
 
 use super::settings;
 use crate::{
-    Action, Event as Input, Id, Key, Pointer, State, Ui, View, panel::Panel, widgets::Tone,
+    Action, Event as Input, Id, Key, Pointer, State, Ui, View, panel::Panel, spoken::Kind,
+    widgets::Tone,
 };
 use jiff::{ToSpan, civil::Date};
 use oriel_core::calendar::{self, Access, Event, SHOWN_WEEKS};
@@ -144,7 +145,7 @@ fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: D
     };
     let mut day = state.week_start();
     for place in names.columns(7, 0.0) {
-        ui.text(place, &calendar::day_name(day)[..2], &style);
+        ui.silent(|ui| ui.text(place, &calendar::day_name(day)[..2], &style));
         day = day.next();
     }
 
@@ -164,7 +165,10 @@ fn month(ui: &mut Ui, mut area: Rect, state: &State, shown: &mut Shown, today: D
             let live = step == target;
             ui.exactly(|ui| {
                 ui.faded(1.0 - apart.abs().min(1.0), |ui| {
-                    grid(ui, place, turned(today, step), state, shown, live);
+                    let id = Id::new("days");
+                    ui.group(id, Kind::Choices, &name, place, |ui| {
+                        grid(ui, place, turned(today, step), state, shown, live);
+                    });
                 });
             });
         }
@@ -191,7 +195,8 @@ fn grid(ui: &mut Ui, mut area: Rect, month: Date, state: &State, shown: &mut Sho
         for week in 0..SHOWN_WEEKS {
             let start = first.saturating_add((week as i32).weeks());
             let number = calendar::week_number(start);
-            ui.text(row(column, week), &number.to_string(), &style);
+            let place = row(column, week);
+            ui.silent(|ui| ui.text(place, &number.to_string(), &style));
         }
     }
     let width = area.w / 7.0;
@@ -218,7 +223,7 @@ fn grid(ui: &mut Ui, mut area: Rect, month: Date, state: &State, shown: &mut Sho
     // Two digits take 1.25 times the size, and numbers should not touch each other.
     let size = look.text(12.0).size.min((width - 7.0) / 1.25);
     let last = first.saturating_add((SHOWN_WEEKS as i32).weeks());
-    let busy = if ui.is_painting() {
+    let busy = if ui.is_painting() || ui.describes() {
         state.agenda.days(first..last)
     } else {
         Vec::new()
@@ -235,7 +240,14 @@ fn grid(ui: &mut Ui, mut area: Rect, month: Date, state: &State, shown: &mut Sho
             if lit > 0.0 {
                 ui.canvas.rounded(around(cell), 8.0, look.fill.faded(lit));
             }
-            if response.clicked {
+            if ui.sees(cell) {
+                ui.describe(id, Kind::Choice, cell);
+                ui.about(id, |part| {
+                    part.on = Some(day == chosen);
+                    part.name = called(day, state, &busy);
+                });
+            }
+            if response.clicked || ui.wants_press(id) {
                 shown.choose(day, today);
                 ui.redraw_everything();
             }
@@ -268,6 +280,23 @@ fn grid(ui: &mut Ui, mut area: Rect, month: Date, state: &State, shown: &mut Sho
         };
         dots(ui, cell, events, outside);
     }
+}
+
+/// What a day is called, with how much happens on it.
+fn called(day: Date, state: &State, busy: &[(Date, Vec<&Event>)]) -> String {
+    let (weekday, today) = (calendar::day_name(day.weekday()), state.time.date());
+    let date = calendar::short_date(day, today, state.region());
+    let mut words = format!("{weekday}, {date}");
+    if day == today {
+        words += ", today";
+    }
+    let events = busy.iter().find(|(date, _)| *date == day);
+    match events.map_or(0, |(_, events)| events.len()) {
+        0 => {}
+        1 => words += ", 1 event",
+        count => words += &format!(", {count} events"),
+    }
+    words
 }
 
 /// Points in the colours of what happens on a day, three at most.
@@ -402,9 +431,11 @@ fn draw_line(ui: &mut Ui, place: Rect, line: &Line, state: &State, panel: &mut P
                 name if name == weekday => date,
                 _ => format!("{weekday}, {date}"),
             };
-            let width = ui.text(row, &name, &look.bold(12.5)).w;
-            row.cut_left(width + 8.0);
-            ui.text(row, &more, &look.dim(11.0).align(Align::Right));
+            ui.together_as(Kind::Heading, place, |ui| {
+                let width = ui.text(row, &name, &look.bold(12.5)).w;
+                row.cut_left(width + 8.0);
+                ui.text(row, &more, &look.dim(11.0).align(Align::Right));
+            });
         }
         Line::Earlier(count) => {
             let all = &mut panel.local.calendar.earlier;
@@ -428,7 +459,9 @@ fn draw_line(ui: &mut Ui, place: Rect, line: &Line, state: &State, panel: &mut P
         Line::Nothing => {
             ui.text(place.inset_xy(8.0, 0.0), "Nothing planned", &look.dim(11.5));
         }
-        Line::Event(day, event) => draw_event(ui, place, *day, event, state, panel),
+        Line::Event(day, event) => ui.thing(&event.title, place, |ui| {
+            draw_event(ui, place, *day, event, state, panel);
+        }),
     }
 }
 
@@ -501,7 +534,8 @@ fn draw_event(
                 let text = format!("until {last}");
                 let style = look.dim(10.5);
                 let width = ui.canvas.measure(&text, &style, inside.w * 0.6).w.ceil() + 1.0;
-                ui.text(inside.cut_right(width), &text, &style);
+                let place = inside.cut_right(width);
+                ui.later(|ui| ui.text(place, &text, &style));
                 inside.cut_right(6.0);
             }
             ui.text(inside, title, &look.text(12.0));

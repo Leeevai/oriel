@@ -1,7 +1,7 @@
 //! What is playing, with a few numbers beside it.
 
 use super::{idle, readings};
-use crate::{Action, Id, Pointer, State, Ui, cover, motion::STEP, panel::Panel};
+use crate::{Action, Id, Pointer, State, Ui, cover, motion::STEP, panel::Panel, spoken::Number};
 use oriel_core::{
     format,
     media::{MediaCommand, MediaState},
@@ -268,10 +268,23 @@ fn position(
     let mut response = ui.interact(id, bar);
     ui.reachable(id, bar, &mut response);
     ui.point_with(&response, Pointer::Hand);
-    if let Some(step) = ui.step(&response) {
-        // It is as long as that of the buttons that jump.
-        let step = f64::from(step) * f64::from(state.settings.player.seek_seconds);
-        let position = (elapsed + step).clamp(0.0, duration);
+    // It is as long as that of the buttons that jump.
+    let step = f64::from(state.settings.player.seek_seconds);
+    let number = Number {
+        now: elapsed as f32,
+        least: 0.0,
+        most: duration as f32,
+        step: step as f32,
+    };
+    let wished = ui.slides(id, number).map(f64::from);
+    ui.label(&response, "Position");
+    ui.about(id, |part| {
+        let [now, end] = [elapsed, duration].map(format::duration);
+        part.value = format!("{now} of {end}");
+    });
+    let stepped = || Some(elapsed + f64::from(ui.step(&response)?) * step);
+    if let Some(to) = wished.or_else(stepped) {
+        let position = to.clamp(0.0, duration);
         let seek = MediaCommand::Seek { position };
         panel.actions.push(Action::Media(seek));
         ui.redraw(area);

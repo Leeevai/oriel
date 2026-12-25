@@ -24,6 +24,7 @@ cargo xtask NAME
                  or only in those with a name that starts like this
   limits [DIR] [NAME]
                  draw every page with settings at their limits
+  heard [NAME]   write what a screen reader finds in the same situations
   film [DIR]     draw every movement as a strip of frames
   demo [DIR]     draw every frame of a short film for the README
   frames         time every frame of every movement; run it with --release
@@ -51,6 +52,10 @@ fn main() -> ExitCode {
                 "looks" => shots::looks(&folder, &name),
                 _ => shots::limits(&folder, &name),
             }
+        }
+        Some("heard") => {
+            shots::heard::all(&env::args().nth(2).unwrap_or_default());
+            Ok(())
         }
         Some("film") => {
             let folder = env::args().nth(2).map(PathBuf::from);

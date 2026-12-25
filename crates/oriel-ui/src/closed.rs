@@ -92,6 +92,16 @@ fn time(timer: Current) -> String {
     }
 }
 
+/// The same for somebody who cannot see its mark.
+fn words(timer: Current) -> String {
+    let time = time(timer);
+    match timer {
+        Current::Over => "A countdown is over".into(),
+        Current::Left(_) => format!("{time} left"),
+        Current::Elapsed(_) => format!("Stopwatch {time}"),
+    }
+}
+
 /// The room that takes. All digits are equally wide.
 fn time_width(timer: Current) -> f32 {
     let text = time(timer);
@@ -219,7 +229,9 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         ui.faded(timed, |ui| {
             let style = ui.look.bold(11.5).digits().align(Align::Right);
             // The digits are a little narrower than their room.
-            ui.text(place.shifted(0.0, -0.25), &time(timer), &style);
+            let place = place.shifted(0.0, -0.25);
+            let said = || words(timer);
+            ui.says(place, said, |ui| ui.text(place, &time(timer), &style));
             for (mark, seen) in [(mark, artwork), (end, 1.0 - artwork)] {
                 if seen > 0.0 {
                     ui.faded(seen, |ui| {
@@ -281,7 +293,11 @@ fn badge(ui: &mut Ui, mut place: Rect, files: usize) {
     place.cut_right(4.0);
     let count = files.min(99).to_string();
     let style = look.bold(10.0).digits().align(Align::Center);
-    ui.text(place, &count, &style);
+    let words = || match files {
+        1 => "1 file on the shelf".into(),
+        _ => format!("{files} files on the shelf"),
+    };
+    ui.says(place, words, |ui| ui.text(place, &count, &style));
 }
 
 /// Draws the mark of a timer, and has both drawn again when they change.

@@ -303,6 +303,10 @@ fn draw_hit(
     let (icon, title, note, verb) = shown;
     let mut response = ui.tile(id, row, 9.0);
     response.focused |= chosen && ui.memory.tabbed().is_none();
+    ui.row(&response, chosen);
+    if chosen {
+        ui.leads(&response);
+    }
     if response.clicked {
         open(ui, hit, state, panel);
     }
@@ -332,7 +336,8 @@ fn draw_hit(
     }
     if chosen || response.hovered {
         let style = look.dim(11.0).align(Align::Right);
-        ui.text(inside.cut_right(60.0), verb, &style);
+        let place = inside.cut_right(60.0);
+        ui.later(|ui| ui.text(place, verb, &style));
         inside.cut_right(8.0);
     }
     // Results are what someone looks for, so they are larger.
@@ -364,7 +369,7 @@ fn draw_icon(ui: &mut Ui, id: Id, area: Rect, app: &App, state: &State, panel: &
             ui.canvas.rounded(body, body.w * 0.24, look.fill_strong);
             let letter = app.name.chars().next().unwrap_or(' ').to_uppercase();
             let style = look.bold(area.w * 0.4).align(Align::Center);
-            ui.text(area, &letter.to_string(), &style);
+            ui.silent(|ui| ui.text(area, &letter.to_string(), &style));
         });
     }
     if let Some(picture) = picture {
@@ -529,18 +534,18 @@ impl Grid {
     fn draw(&self, ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         let look = ui.look;
         ui.scroll("apps", area, self.height(), |ui, full| {
-            if self.often > 0 {
-                let style = look.dim(11.0).weight(550);
-                for (top, words) in [
-                    (0.0, "Often used"),
-                    (self.split() - CAPTION, "All applications"),
-                ] {
-                    let line = Rect::new(full.x + 6.0, full.y + top, full.w, CAPTION - 5.0);
-                    ui.text(line, words, &style);
-                }
-            }
+            let style = look.dim(11.0).weight(550);
+            let parts = [
+                (0, 0.0, "Often used"),
+                (self.often, self.split() - CAPTION, "All applications"),
+            ];
             self.draw_light(ui, full, panel.local.launcher_at);
             for (index, app) in self.cells.iter().enumerate() {
+                let part = parts.iter().find(|(first, ..)| *first == index);
+                if let Some((_, top, words)) = part.filter(|_| self.often > 0) {
+                    let line = Rect::new(full.x + 6.0, full.y + top, full.w, CAPTION - 5.0);
+                    ui.heading(line, words, &style);
+                }
                 let place = self.place(index).shifted(full.x, full.y);
                 let app = &state.apps[*app];
                 if ui.sees(place) && self.draw_app(ui, place, index, app, state, panel) {
@@ -586,6 +591,9 @@ impl Grid {
         }
         let chosen = panel.local.launcher_at == Some(index);
         response.focused |= chosen && ui.memory.tabbed().is_none();
+        if chosen {
+            ui.leads(&response);
+        }
         let done = ui.actions(id, body, &response, || things_to_do(app, state));
         panel.actions.extend(done);
         let give = ui.pressed(id, &response, body);
