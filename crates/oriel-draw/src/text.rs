@@ -795,7 +795,7 @@ impl Paragraph {
         // Beside the first row of the words is their sign.
         let words = self.blocks.get(at).filter(|block| x < block.left);
         if words.is_some_and(|words| y < words.top + self.row) {
-            at -= 1;
+            at = at.saturating_sub(1);
         }
         let Some(block) = self.blocks.get(at) else {
             return 0;
@@ -1065,6 +1065,14 @@ mod tests {
         assert_eq!(marks.len(), 3);
         assert_eq!(marks[1].x, 0.0);
         assert!(paragraph.marks(4..4).is_empty());
+    }
+
+    #[test]
+    fn a_point_left_of_a_text_belongs_to_its_beginning() {
+        let paragraph = paragraph("one\ntwo", None);
+        let beside = |row: f32| Point::new(-9.0, paragraph.cursor(0).h * row);
+        assert_eq!(paragraph.offset_at(beside(0.5)), 0);
+        assert_eq!(paragraph.offset_at(beside(1.5)), 4);
     }
 
     #[test]
