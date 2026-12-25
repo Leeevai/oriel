@@ -9,6 +9,7 @@ pub mod format;
 pub mod geometry;
 pub mod media;
 pub mod paths;
+pub mod settings;
 pub mod shelf;
 pub mod stats;
 
