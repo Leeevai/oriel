@@ -52,7 +52,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         settings::search(&panel.local.settings_search)
     };
     let titled = found.len() > 1 || !panel.local.settings_search.is_empty();
-    let groups: Vec<Group> = found
+    let mut groups: Vec<Group> = found
         .iter()
         .map(|(section, entries)| Group {
             title: (titled || !named).then_some(section.title),
@@ -61,6 +61,14 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
             entries,
         })
         .collect();
+    if titled && about::is_meant(&panel.local.settings_search) {
+        groups.push(Group {
+            title: Some("Oriel"),
+            themes: false,
+            about: true,
+            entries: &[],
+        });
+    }
     let mut seen = Seen::default();
     if groups.is_empty() {
         let hint = "Try another word, such as colour.";
@@ -228,9 +236,11 @@ fn entries(
         let about = group.about.then_some(about::HEIGHT + 10.0);
         title + themes.unwrap_or_default() + about.unwrap_or_default()
     };
+    let cards = groups.iter().filter(|group| !group.entries.is_empty());
     let all: f32 = groups.iter().map(title).sum::<f32>()
         + heights.iter().flatten().sum::<f32>()
-        + 10.0 * (groups.len() - 1) as f32;
+        + 10.0 * cards.count() as f32
+        - 10.0;
     let mut seen = Seen {
         height: all,
         ..Seen::default()
@@ -252,8 +262,10 @@ fn entries(
                 y += place.h + 10.0;
             }
             let height: f32 = heights.iter().sum();
-            ui.canvas
-                .rounded(Rect::new(full.x, y, full.w, height), 12.0, look.card);
+            if height > 0.0 {
+                let card = Rect::new(full.x, y, full.w, height);
+                ui.canvas.rounded(card, 12.0, look.card);
+            }
             for (index, (entry, height)) in group.entries.iter().zip(heights).enumerate() {
                 let row = Rect::new(full.x, y, full.w, *height);
                 y += height;
@@ -269,7 +281,9 @@ fn entries(
                 seen.pointed = pointed.then_some(entry.key).or(seen.pointed);
                 seen.keyed = keyed.then_some(entry.key).or(seen.keyed);
             }
-            y += 10.0;
+            if height > 0.0 {
+                y += 10.0;
+            }
             if group.about {
                 about::draw(ui, Rect::new(full.x, y, full.w, about::HEIGHT), panel);
                 y += about::HEIGHT + 10.0;
@@ -687,13 +701,28 @@ mod tests {
         let rows = SECTIONS[0].entries.iter();
         let rows = rows.filter(|entry| entry.works_here()).count() as f32;
         let middle = ROW * rows + 10.0 + about::HEIGHT / 2.0;
-        // The links are at the right end, the one to complain is the last.
+        // The button to end it is at the right end, and the one to complain beside it.
+        for x in [40.0, 100.0] {
+            bench.click(500.0 - x, middle, |ui| {
+                draw(ui, AREA, &state, &mut panel);
+            });
+        }
+        let place = "https://github.com/Leeevai/oriel";
+        let complain = Action::OpenLink(format!("{place}/issues/new/choose"));
+        assert_eq!(panel.actions, [Action::Quit, complain]);
+    }
+
+    #[test]
+    fn whoever_wants_to_quit_finds_out_how() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 290);
+        panel.local.settings_search = "Quit".into();
+        let middle = TITLE + about::HEIGHT / 2.0;
         bench.click(500.0 - 40.0, middle, |ui| {
             draw(ui, AREA, &state, &mut panel);
         });
-        let place = "https://github.com/Leeevai/oriel";
-        let complain = Action::OpenLink(format!("{place}/issues/new/choose"));
-        assert_eq!(panel.actions, [complain]);
+        assert_eq!(panel.actions, [Action::Quit]);
+        assert!(!about::is_meant("") && !about::is_meant("width"));
     }
 
     #[test]

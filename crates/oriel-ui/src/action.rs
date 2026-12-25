@@ -71,4 +71,6 @@ pub enum Action {
     RevealNote(String),
     /// Close the panel.
     Close,
+    /// End the program.
+    Quit,
 }

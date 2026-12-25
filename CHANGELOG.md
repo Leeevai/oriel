@@ -17,6 +17,7 @@ Versioning](https://semver.org/).
   <kbd>Shift</kbd><kbd>F10</kbd> elsewhere. It is for what <kbd>Tab</kbd> or the arrow keys
   went to.
 - The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.
+- *Quit*, below the general settings. Before, only the menu of the icon had that.
 
 ### Fixed
 

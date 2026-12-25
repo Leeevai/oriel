@@ -645,6 +645,7 @@ impl App {
                 host.reveal(&self.notes_folder.join(file).to_string_lossy());
             }
             Action::Close => self.shell.close(&self.state, host.now()),
+            Action::Quit => host.quit(),
             Action::Drag(paths) => host.drag(&paths),
             Action::Tap => {
                 if self.state.settings.general.haptics {
@@ -2693,6 +2694,9 @@ mod tests {
         assert!(!app.shell.is_open());
         app.message(&mut host, Message::Asked(Request::Quit));
         assert!(asks(&host, "quit"));
+        host.asked.clear();
+        app.perform(&mut host, Action::Quit);
+        assert!(asks(&host, "quit"), "the settings can end it, too");
         fs::remove_dir_all(&folder).ok();
     }
 
