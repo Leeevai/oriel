@@ -229,6 +229,11 @@ impl Panel {
         self.passage.is_done(now) && self.end().is_done(now)
     }
 
+    /// Whether nothing of the open panel can be seen any more.
+    pub fn is_closed(&self, now: f64) -> bool {
+        !self.passage.opens() && self.is_still(now)
+    }
+
     /// The part of the screen that is needed. It stays the same while the shape
     /// moves, because moving a window takes longer than drawing.
     pub fn window(&self, now: f64) -> Rect {
@@ -238,7 +243,7 @@ impl Panel {
             .trail
             .filter(|_| !still)
             .map_or(goal, |trail| trail.union(goal));
-        let closed = still && !self.passage.opens();
+        let closed = self.is_closed(now);
         let margin = if closed { 1.0 } else { MARGIN };
         let sides = margin + self.place.flare;
         let top = if self.place.hangs { 0.0 } else { margin };

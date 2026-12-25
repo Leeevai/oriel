@@ -513,7 +513,7 @@ impl Shell {
         self.tick(state, now);
         self.panel.listens &= self.is_open();
         self.panel.launches &= self.is_open();
-        if !self.is_open() && self.panel.is_still(now) {
+        if !self.is_open() && self.panel.is_closed(now) {
             self.panel.rest(state);
         }
         let last = &self.panel.glances;
@@ -1203,6 +1203,22 @@ mod tests {
         desk.wait(1.0);
         desk.shell.handle(&desk.state, None, desk.now);
         assert_eq!(desk.shell.view(), pages[0]);
+    }
+
+    #[test]
+    fn the_page_stays_until_the_panel_is_closed() {
+        let mut desk = Desk::new(Settings::default());
+        desk.show(Page::Clipboard);
+        desk.shell.listen(&desk.state, desk.now);
+        desk.send(Event::Typed("text".into()));
+        desk.wait(2.0);
+        desk.shell.close(&desk.state, desk.now);
+        desk.wait(0.05);
+        assert_eq!(desk.shell.view(), View::Page(Page::Clipboard));
+        assert_eq!(desk.shell.panel.local.clip_search, "text");
+        desk.wait(2.0);
+        assert_eq!(desk.shell.view(), View::first(&desk.state));
+        assert_eq!(desk.shell.panel.local.clip_search, "");
     }
 
     #[test]
