@@ -6,8 +6,12 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod bench;
 mod event;
 mod look;
+mod ui;
 
 pub use event::{Button, Event, Key, Modifiers, Pointer};
 pub use look::Look;
+pub use ui::{Id, Memory, Pass, Response, Ui};

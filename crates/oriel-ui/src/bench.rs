@@ -1,0 +1,67 @@
+//! Trying widgets without a window.
+
+use crate::{Button, Event, Look, Memory, Modifiers, Pass, Ui};
+use oriel_core::settings::Appearance;
+use oriel_draw::{Cache, Canvas, Pixmap, Point, PxRect, Rect};
+
+/// Runs passes the way the window does.
+pub struct Bench {
+    pub memory: Memory,
+    pub look: Look,
+    pub now: f64,
+    /// What was painted, with one pixel for each logical unit.
+    pub target: Pixmap,
+    cache: Cache,
+}
+
+impl Bench {
+    pub fn new(width: usize, height: usize) -> Self {
+        Self {
+            memory: Memory::default(),
+            look: Look::new(&Appearance::default(), None, false),
+            now: 100.0,
+            target: Pixmap::new(width, height),
+            cache: Cache::new(),
+        }
+    }
+
+    pub fn paint<R>(&mut self, page: impl FnOnce(&mut Ui) -> R) -> R {
+        self.memory.dirty.clear();
+        self.memory.wakes.clear();
+        self.pass(Pass::Paint, page)
+    }
+
+    pub fn send<R>(&mut self, event: Event, page: impl FnOnce(&mut Ui) -> R) -> R {
+        self.pass(Pass::Update(Some(event)), page)
+    }
+
+    /// Moves the pointer somewhere and clicks. Returns what the last pass returned.
+    pub fn click<R>(&mut self, x: f32, y: f32, mut page: impl FnMut(&mut Ui) -> R) -> R {
+        let (button, held) = (Button::Primary, Modifiers::default());
+        self.send(Event::Moved(Point::new(x, y)), &mut page);
+        self.send(
+            Event::Pressed {
+                button,
+                clicks: 1,
+                held,
+            },
+            &mut page,
+        );
+        self.send(Event::Released(button), &mut page)
+    }
+
+    fn pass<R>(&mut self, pass: Pass, page: impl FnOnce(&mut Ui) -> R) -> R {
+        let bounds = self.target.bounds();
+        let shown = if matches!(pass, Pass::Paint) {
+            bounds
+        } else {
+            PxRect::default()
+        };
+        let area = Rect::new(0.0, 0.0, bounds.width() as f32, bounds.height() as f32);
+        let canvas = Canvas::new(&mut self.target, &mut self.cache, 1.0, shown);
+        let mut ui = Ui::new(canvas, &self.look, &mut self.memory, area, pass, self.now);
+        let result = page(&mut ui);
+        ui.finish();
+        result
+    }
+}

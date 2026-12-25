@@ -1,0 +1,315 @@
+//! One pass over the interface.
+//!
+//! The interface is a function that is called for every event and for every
+//! frame. There are two kinds of passes. An update pass handles one event and
+//! draws nothing; it finds out what has to be painted. A paint pass draws
+//! exactly that. Widgets run the same code in both, and what they have to
+//! remember in between is kept in [`Memory`].
+
+use crate::{Button, Event, Look, Pointer};
+use oriel_draw::{Canvas, Point, Rect, TextStyle};
+use std::hash::{DefaultHasher, Hash, Hasher as _};
+
+/// Tells widgets apart from one pass to the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Id(u64);
+
+impl Id {
+    /// The same source always gives the same id.
+    pub fn new(source: impl Hash) -> Self {
+        let mut hasher = DefaultHasher::new();
+        source.hash(&mut hasher);
+        Self(hasher.finish())
+    }
+
+    /// The id of a part of this widget.
+    pub fn part(self, source: impl Hash) -> Self {
+        Self::new((self.0, source))
+    }
+}
+
+/// What a pass is for.
+pub enum Pass {
+    /// Drawing what has to be painted.
+    Paint,
+    /// Finding out what an event changes. Without an event, what other changes did.
+    Update(Option<Event>),
+}
+
+/// What widgets remember between passes, and what they ask for.
+#[derive(Default)]
+pub struct Memory {
+    /// Areas that have to be painted again.
+    pub(crate) dirty: Vec<Rect>,
+    /// Areas that have to be painted again at some time.
+    pub(crate) wakes: Vec<(f64, Rect)>,
+    pub(crate) pointer: Option<Point>,
+    /// The shape the pointer should have.
+    pub(crate) shape: Pointer,
+    /// The widget under the pointer, and where it can be seen.
+    pub(crate) hot: Option<(Id, Rect)>,
+    /// The widget on which the button went down.
+    pub(crate) held: Option<Id>,
+}
+
+/// What the pointer does with a widget.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Response {
+    /// The pointer is on it.
+    pub hovered: bool,
+    /// The button went down on it and is still down.
+    pub held: bool,
+    /// The button just went down: once, twice, ...
+    pub pressed: Option<u8>,
+    /// The button went down and up again on it.
+    pub clicked: bool,
+    /// The second button went down on it.
+    pub secondary: bool,
+    /// Where the pointer is while the button is held.
+    pub drag: Option<Point>,
+}
+
+/// One pass over the interface.
+pub struct Ui<'a> {
+    pub canvas: Canvas<'a>,
+    pub look: &'a Look,
+    pub(crate) memory: &'a mut Memory,
+    /// What this pass handles. Taken by the widget that uses it.
+    pub(crate) event: Option<Event>,
+    painting: bool,
+    now: f64,
+    /// The area in which widgets can be seen.
+    clip: Rect,
+    /// The widget that turned out to be under the pointer in this pass.
+    under: Option<(Id, Rect)>,
+}
+
+impl<'a> Ui<'a> {
+    /// Starts a pass over what is inside `area`. `now` is in seconds.
+    pub fn new(
+        canvas: Canvas<'a>,
+        look: &'a Look,
+        memory: &'a mut Memory,
+        area: Rect,
+        pass: Pass,
+        now: f64,
+    ) -> Self {
+        let (painting, event) = match pass {
+            Pass::Paint => (true, None),
+            Pass::Update(event) => (false, event),
+        };
+        match event {
+            Some(Event::Moved(at)) => memory.pointer = Some(at),
+            Some(Event::Left) => memory.pointer = None,
+            _ => {}
+        }
+        memory.shape = Pointer::Arrow;
+        Self {
+            canvas,
+            look,
+            memory,
+            event,
+            painting,
+            now,
+            clip: area,
+            under: None,
+        }
+    }
+
+    /// The time in seconds, counted from any moment.
+    pub fn now(&self) -> f64 {
+        self.now
+    }
+
+    /// Whether this pass draws. Things that change with time should only change then.
+    pub fn is_painting(&self) -> bool {
+        self.painting
+    }
+
+    /// Asks for an area to be painted again.
+    pub fn redraw(&mut self, area: Rect) {
+        self.memory.dirty.push(area.inset(-3.0));
+    }
+
+    /// Asks for an area to be painted again at some time.
+    pub fn redraw_at(&mut self, time: f64, area: Rect) {
+        self.memory.wakes.push((time, area.inset(-3.0)));
+    }
+
+    /// Runs `content` so that nothing of it shows outside `area`.
+    pub fn clipped<R>(&mut self, area: Rect, content: impl FnOnce(&mut Self) -> R) -> R {
+        let (saved, clip) = (self.canvas.save(), self.clip);
+        self.canvas.clip(area);
+        self.clip = clip.intersect(area);
+        let result = content(self);
+        self.canvas.restore(saved);
+        self.clip = clip;
+        result
+    }
+
+    /// Runs `content` more transparent.
+    pub fn faded<R>(&mut self, opacity: f32, content: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = self.canvas.save();
+        self.canvas.fade(opacity);
+        let result = content(self);
+        self.canvas.restore(saved);
+        result
+    }
+
+    /// Whether any of `area` can be seen, so that lists can skip the rest.
+    pub fn sees(&self, area: Rect) -> bool {
+        !self.clip.intersect(area).is_empty()
+    }
+
+    /// Writes text and returns the area it covers.
+    pub fn text(&mut self, area: Rect, text: &str, style: &TextStyle) -> Rect {
+        self.canvas.text(area, text, style)
+    }
+
+    /// Makes `area` something that can be clicked. When areas overlap, the last
+    /// one is on top.
+    pub fn interact(&mut self, id: Id, area: Rect) -> Response {
+        let seen = self.clip.intersect(area);
+        let pointer = self.memory.pointer;
+        let covered = false;
+        if !covered && pointer.is_some_and(|pointer| seen.contains(pointer)) {
+            self.under = Some((id, seen));
+        }
+        let hot = self.memory.hot.is_some_and(|(hot, _)| hot == id);
+        let held = self.memory.held == Some(id);
+        let mut response = Response {
+            hovered: hot && (held || self.memory.held.is_none()),
+            held,
+            drag: pointer.filter(|_| held),
+            ..Response::default()
+        };
+        match &self.event {
+            Some(Event::Pressed {
+                button: Button::Primary,
+                clicks,
+                ..
+            }) if hot => {
+                response.pressed = Some(*clicks);
+                response.drag = pointer;
+                response.held = true;
+                self.memory.held = Some(id);
+                self.redraw(area);
+            }
+            Some(Event::Pressed {
+                button: Button::Secondary,
+                ..
+            }) if hot => {
+                response.secondary = true;
+            }
+            Some(Event::Released(Button::Primary)) if held => {
+                response.clicked = hot;
+                self.redraw(area);
+            }
+            Some(Event::Moved(_)) if held => self.redraw(area),
+            _ => {}
+        }
+        response
+    }
+
+    /// Changes the shape of the pointer while it is on a widget.
+    pub fn point_with(&mut self, response: &Response, shape: Pointer) {
+        if response.hovered {
+            self.memory.shape = shape;
+        }
+    }
+
+    /// Ends the pass.
+    pub fn finish(mut self) {
+        let id = |hot: Option<(Id, Rect)>| hot.map(|(id, _)| id);
+        if id(self.under) != id(self.memory.hot) {
+            for (_, area) in [self.under, self.memory.hot].into_iter().flatten() {
+                self.redraw(area);
+            }
+        }
+        self.memory.hot = self.under;
+        if matches!(self.event, Some(Event::Released(Button::Primary))) {
+            self.memory.held = None;
+            if let Some((_, area)) = self.under {
+                self.redraw(area);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bench::Bench;
+
+    const LEFT: Rect = Rect::new(0.0, 0.0, 40.0, 40.0);
+    const RIGHT: Rect = Rect::new(30.0, 0.0, 40.0, 40.0);
+
+    /// Two widgets that overlap a little.
+    fn pair(ui: &mut Ui) -> [Response; 2] {
+        [
+            ui.interact(Id::new("left"), LEFT),
+            ui.interact(Id::new("right"), RIGHT),
+        ]
+    }
+
+    #[test]
+    fn the_widget_on_top_is_under_the_pointer() {
+        let mut bench = Bench::new(100, 40);
+        for (x, expected) in [
+            (10.0, [true, false]),
+            (35.0, [false, true]),
+            (80.0, [false; 2]),
+        ] {
+            bench.send(Event::Moved(Point::new(x, 20.0)), pair);
+            assert_eq!(
+                bench.paint(pair).map(|response| response.hovered),
+                expected,
+                "{x}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_click_needs_both_ends_on_the_same_widget() {
+        let mut bench = Bench::new(100, 40);
+        assert!(bench.click(10.0, 20.0, pair)[0].clicked);
+        bench.send(Event::Moved(Point::new(10.0, 20.0)), pair);
+        let press = Event::Pressed {
+            button: Button::Primary,
+            clicks: 2,
+            held: Default::default(),
+        };
+        assert_eq!(bench.send(press, pair)[0].pressed, Some(2));
+        let [left, right] = bench.send(Event::Moved(Point::new(60.0, 20.0)), pair);
+        assert!(left.held && !right.hovered);
+        assert_eq!(left.drag, Some(Point::new(60.0, 20.0)));
+        let [left, right] = bench.send(Event::Released(Button::Primary), pair);
+        assert!(!left.clicked && !right.clicked);
+        assert!(bench.paint(pair)[1].hovered);
+    }
+
+    #[test]
+    fn only_what_changes_is_painted_again() {
+        let mut bench = Bench::new(100, 40);
+        bench.send(Event::Moved(Point::new(10.0, 20.0)), pair);
+        assert!(!bench.memory.dirty.is_empty());
+        bench.paint(pair);
+        bench.send(Event::Moved(Point::new(12.0, 20.0)), pair);
+        assert!(bench.memory.dirty.is_empty(), "nothing looks different");
+        bench.send(Event::Left, pair);
+        assert!(bench.memory.dirty.iter().all(|area| area.right() < 50.0));
+        assert!(!bench.memory.dirty.is_empty());
+    }
+
+    #[test]
+    fn what_is_cut_off_cannot_be_clicked() {
+        let mut bench = Bench::new(100, 40);
+        let page = |ui: &mut Ui| {
+            ui.clipped(Rect::new(0.0, 0.0, 20.0, 40.0), |ui| {
+                ui.interact(Id::new(1), LEFT).clicked
+            })
+        };
+        assert!(bench.click(10.0, 5.0, page));
+        assert!(!bench.click(25.0, 5.0, page));
+    }
+}
