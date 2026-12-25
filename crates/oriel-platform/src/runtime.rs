@@ -8,6 +8,8 @@ use std::cell::RefCell;
 
 #[cfg(target_os = "macos")]
 use crate::macos::MacHost as SystemHost;
+#[cfg(windows)]
+use crate::windows::WinHost as SystemHost;
 
 /// Both of them, on the main thread.
 pub(crate) struct Runtime {

@@ -47,3 +47,13 @@ objc2-io-kit = { workspace = true }
 objc2-io-surface = { workspace = true }
 objc2-quartz-core = { workspace = true }
 objc2-quick-look-thumbnailing = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Devices_Display",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }

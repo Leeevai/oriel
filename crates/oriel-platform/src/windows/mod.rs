@@ -1,0 +1,245 @@
+//! Windows: a program that is only in its one window.
+
+mod screens;
+mod surface;
+mod window;
+
+use crate::{
+    Clip, Display, Frame, Handler, Host, Message, Preferences, Proxy, Request, Wanted,
+    clock::Clock,
+    runtime::{self, Runtime},
+    sampler::Sampler,
+};
+use chrono::NaiveDate;
+use oriel_core::media::MediaCommand;
+use oriel_draw::Rect;
+use oriel_ui::{Keyboard, Pointer};
+use std::{
+    ops::Range,
+    sync::mpsc::{Receiver, channel},
+};
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
+    System::Ole::OleInitialize,
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, PostMessageW, TranslateMessage},
+    },
+};
+
+/// Runs the program until its window is closed.
+pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {
+    // Sizes are in the pixels of each screen. The system stretches nothing.
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.ok();
+    unsafe { OleInitialize(None) }.map_err(|error| error.message())?;
+    let host = WinHost::new().map_err(|error| error.message())?;
+    runtime::start(host, handler);
+    let mut message = MSG::default();
+    // Zero is the end, and -1 is an error.
+    while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+        unsafe {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    Ok(())
+}
+
+/// The window system, for the program.
+pub(crate) struct WinHost {
+    clock: Clock,
+    displays: Vec<Display>,
+    /// Which pixels of all screens together each of them has.
+    places: Vec<RECT>,
+    window: window::Window,
+    /// Where the window is: the display, and the area on it.
+    placed: Option<(usize, Rect)>,
+    proxy: Proxy,
+    pub(crate) inbox: Receiver<Message>,
+    /// The thread that measures, once something is to be measured.
+    sampler: Option<Sampler>,
+}
+
+impl WinHost {
+    fn new() -> windows::core::Result<Self> {
+        let window = window::Window::new()?;
+        let (sender, inbox) = channel();
+        let handle = window.handle().0 as isize;
+        let proxy = Proxy::new(move |message| {
+            if sender.send(message).is_ok() {
+                let window = HWND(handle as *mut _);
+                let (one, other) = (WPARAM(0), LPARAM(0));
+                unsafe { PostMessageW(Some(window), window::DELIVER, one, other) }.ok();
+            }
+        });
+        let (displays, places) = screens::find();
+        Ok(Self {
+            clock: Clock::new(),
+            displays,
+            places,
+            window,
+            placed: None,
+            proxy,
+            inbox,
+            sampler: None,
+        })
+    }
+
+    fn sampler(&mut self) -> &Sampler {
+        let proxy = self.proxy.clone();
+        self.sampler.get_or_insert_with(|| Sampler::start(proxy))
+    }
+}
+
+impl Runtime {
+    /// Looks at the screens again, and tells the program if they changed.
+    fn find_screens(&mut self) {
+        let (displays, places) = screens::find();
+        if displays == self.host.displays && places == self.host.places {
+            return;
+        }
+        self.host.displays = displays;
+        self.host.places = places;
+        self.host.placed = None;
+        self.handler.displays_changed(&mut self.host);
+    }
+}
+
+impl Host for WinHost {
+    fn now(&self) -> f64 {
+        self.clock.now()
+    }
+
+    fn preferences(&self) -> Preferences {
+        Preferences::default()
+    }
+
+    fn displays(&self) -> &[Display] {
+        &self.displays
+    }
+
+    fn present(&mut self, frame: &Frame) {
+        let &Frame { display, area, .. } = frame;
+        let moved = self.placed != Some((display, area));
+        if !moved && frame.changed.is_empty() {
+            return;
+        }
+        let (Some(on), Some(place)) = (self.displays.get(display), self.places.get(display)) else {
+            return;
+        };
+        let scale = on.screen.scale;
+        let at = POINT {
+            x: place.left + (area.x * scale).round() as i32,
+            y: place.top + (area.y * scale).round() as i32,
+        };
+        self.window.show(at, frame.pixels, frame.changed);
+        self.placed = Some((display, area));
+    }
+
+    fn hide(&mut self) {
+        self.window.hide();
+    }
+
+    fn in_step(&self) -> bool {
+        self.clock.in_step()
+    }
+
+    fn wake_at(&mut self, time: Option<f64>) {
+        match time {
+            Some(time) => self.window.set_timer(time - self.clock.elapsed()),
+            None => self.window.stop_timer(),
+        }
+    }
+
+    fn show_pointer(&mut self, _pointer: Pointer) {}
+
+    fn take_keys(&mut self, _needed: Keyboard) {}
+
+    fn proxy(&self) -> Proxy {
+        self.proxy.clone()
+    }
+
+    fn watch_media(&mut self, _on: bool, _trace: bool) {}
+
+    fn media(&mut self, _command: MediaCommand) {}
+
+    fn find_apps(&mut self) {}
+
+    fn app_name(&self, id: &str) -> String {
+        id.to_owned()
+    }
+
+    fn show_app(&mut self, _id: &str) {}
+
+    fn quit(&mut self) {
+        self.window.close();
+    }
+
+    fn watch_stats(&mut self, wanted: Option<Wanted>) {
+        if wanted.is_some() || self.sampler.is_some() {
+            self.sampler().stats(wanted);
+        }
+    }
+
+    fn watch_battery(&mut self, on: bool) {
+        if on || self.sampler.is_some() {
+            self.sampler().battery(on);
+        }
+    }
+
+    fn watch_clipboard(&mut self, _on: bool) {}
+
+    // The calendar of Windows is only for programs from its store. Those that a
+    // link leads to work here too.
+
+    fn check_calendar(&mut self) {}
+
+    fn ask_calendar(&mut self) {}
+
+    fn watch_calendar(&mut self, _days: Option<Range<NaiveDate>>) {}
+
+    fn boot_id(&self) -> String {
+        String::new()
+    }
+
+    fn copy(&mut self, _clip: &Clip) {}
+
+    fn paste(&mut self) -> Option<String> {
+        None
+    }
+
+    fn open(&mut self, _path: &str) {}
+
+    fn open_link(&mut self, _link: &str) {}
+
+    fn reveal(&mut self, _path: &str) {}
+
+    fn trash(&mut self, _path: &str) -> Result<(), String> {
+        Err("there is no recycle bin yet".into())
+    }
+
+    fn picture_of(&mut self, _path: &str, _side: usize) {}
+
+    fn share(&mut self, _paths: &[String]) {}
+
+    fn drag(&mut self, _paths: &[String]) {}
+
+    // There is nothing in these computers that could tap.
+    fn tap(&mut self) {}
+
+    fn ring(&mut self) {}
+
+    fn show_tray(&mut self, _on: bool) {}
+
+    fn shortcuts(&mut self, _wanted: &[(Request, String)]) {}
+
+    fn open_at_login(&mut self, _on: bool) -> Result<(), String> {
+        Err("this does not work yet".into())
+    }
+
+    fn opens_at_login(&self) -> bool {
+        false
+    }
+
+    fn watch_clicks(&mut self, _on: bool) {}
+}

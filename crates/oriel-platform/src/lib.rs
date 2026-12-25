@@ -18,10 +18,12 @@ mod macos;
 #[cfg_attr(windows, allow(dead_code))]
 mod menu;
 mod paths;
-#[cfg(target_os = "macos")]
-mod runtime;
+#[cfg(any(target_os = "macos", windows))]
 #[cfg_attr(windows, allow(dead_code))]
+mod runtime;
 mod sampler;
+#[cfg(windows)]
+mod windows;
 mod zone;
 
 pub use oriel_ui::{Event, Keyboard, Pointer, Screen, View};
@@ -356,7 +358,11 @@ pub fn run(handler: impl Handler) -> Result<(), String> {
     {
         linux::run(Box::new(handler))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        windows::run(Box::new(handler))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = handler;
         Err("there is no window for this system yet".into())
