@@ -117,18 +117,9 @@ fn draw_entry(ui: &mut Ui, row: Rect, entry: &Entry, state: &State, panel: &mut 
             let place = Rect::new(inside.right() - 40.0, inside.y, 40.0, inside.h);
             ui.switch(id, place, on).map(Value::Bool)
         }
-        Kind::Number {
-            min,
-            max,
-            step,
-            unit,
-        } => {
+        Kind::Number { min, max, step, .. } => {
             let number = value.as_f64().unwrap_or(min);
-            let shown = if step >= 1.0 {
-                format!("{number:.0}{unit}")
-            } else {
-                format!("{number}{unit}")
-            };
+            let shown = entry.show(&value);
             let style = look.dim(11.0).digits().align(Align::Right);
             let width = ui.canvas.measure(&shown, &style, 100.0).w + 2.0;
             ui.text(

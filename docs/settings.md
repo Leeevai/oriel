@@ -26,23 +26,23 @@ Colours, shapes, type and motion.
 | **Background**<br>What is behind everything on the panel. Aurora is light in the colours of what is playing. | `appearance.background` | Aurora | `aurora` (Aurora), `artwork` (Blurred artwork), `gradient` (Gradient), `solid` (One colour) |
 | **Background colour**<br>The colour of the panel, and the first colour of a gradient. | `appearance.background_color` | #000000 | a colour such as `#7c9cff` |
 | **Second colour**<br>The colour a gradient ends with. | `appearance.gradient_color` | #2b1b54 | a colour such as `#7c9cff` |
-| **Gradient direction**<br>The direction of the gradient. 180° goes from top to bottom. | `appearance.gradient_angle` | 180° | 0 to 360 ° |
-| **Colour strength**<br>How strongly aurora and blurred artwork colour the background. | `appearance.artwork_strength` | 45% | 5 to 100 % |
-| **Opacity**<br>How solid the open panel is. The screen shines through below 100%. | `appearance.opacity` | 100% | 30 to 100 % |
+| **Gradient direction**<br>The direction of the gradient. 180° goes from top to bottom. | `appearance.gradient_angle` | 180° | 0 to 360° |
+| **Colour strength**<br>How strongly aurora and blurred artwork colour the background. | `appearance.artwork_strength` | 45% | 5 to 100% |
+| **Opacity**<br>How solid the open panel is. The screen shines through below 100%. | `appearance.opacity` | 100% | 30 to 100% |
 | **Accent**<br>Where the accent colour comes from. Artwork picks one that suits what is playing. | `appearance.accent_from` | Artwork | `artwork` (Artwork), `custom` (Own colour) |
 | **Accent colour**<br>The accent colour when nothing is playing, or always if you chose your own. | `appearance.accent` | #7c9cff | a colour such as `#7c9cff` |
 | **Corner radius**<br>Radius of the bottom corners of the open panel. | `appearance.corner_radius` | 26 pt | 0 to 48 pt |
-| **Corner smoothing**<br>How gradually corners bend. 0% gives plain quarter circles. | `appearance.corner_smoothing` | 60% | 0 to 100 % |
+| **Corner smoothing**<br>How gradually corners bend. 0% gives plain quarter circles. | `appearance.corner_smoothing` | 60% | 0 to 100% |
 | **Top curves**<br>Size of the curves that join the panel to the edge of the screen. | `appearance.flare` | 12 pt | 0 to 28 pt |
-| **Border**<br>Visibility of the thin line around the open panel. | `appearance.border` | 15% | 0 to 100 % |
-| **Shadow**<br>Darkness of the shadow below the open panel. | `appearance.shadow` | 45% | 0 to 100 % |
-| **Glow**<br>A glow in the accent colour around the open panel. | `appearance.glow` | 0% | 0 to 100 % |
+| **Border**<br>Visibility of the thin line around the open panel. | `appearance.border` | 15% | 0 to 100% |
+| **Shadow**<br>Darkness of the shadow below the open panel. | `appearance.shadow` | 45% | 0 to 100% |
+| **Glow**<br>A glow in the accent colour around the open panel. | `appearance.glow` | 0% | 0 to 100% |
 | **Typeface**<br>The typeface. Inter comes with Oriel, others have to be installed. | `appearance.font` | Inter | an installed font family |
-| **Text size**<br>Size of all text. | `appearance.font_size` | 100% | 80 to 140 % |
+| **Text size**<br>Size of all text. | `appearance.font_size` | 100% | 80 to 140% |
 | **Icons**<br>How icons are drawn. | `appearance.icons` | Filled | `filled` (Filled), `outlined` (Outlined) |
 | **Padding**<br>Space between the edge of the panel and what is on it. | `appearance.padding` | 18 pt | 8 to 32 pt |
 | **Motion**<br>How things move. Off also saves a little energy. | `appearance.motion` | Smooth | `smooth` (Smooth), `snappy` (Snappy), `bouncy` (Bouncy), `off` (Off) |
-| **Motion speed**<br>How fast things move. | `appearance.motion_speed` | 100% | 40 to 250 % |
+| **Motion speed**<br>How fast things move. | `appearance.motion_speed` | 100% | 40 to 250% |
 
 ## Panel
 
@@ -52,9 +52,9 @@ Where the panel is, how large it is and when it opens.
 | --- | --- | --- | --- |
 | **Shape**<br>The shape at the top of the screen. Automatic draws a notch, which hides behind a real one. | `panel.shape` | Automatic | `auto` (Automatic), `notch` (Notch), `island` (Island) |
 | **Screen**<br>The screen to be on. Empty for the main one. | `panel.screen` | Main screen | the name of a screen |
-| **Position**<br>Place along the top of screens without a notch. 50% is the middle. | `panel.position` | 50% | 0 to 100 % |
+| **Position**<br>Place along the top of screens without a notch. 50% is the middle. | `panel.position` | 50% | 0 to 100% |
 | **Width**<br>Width of the open panel. | `panel.width` | 540 pt | 400 to 900 pt |
-| **Height**<br>Height of the pages. Pages with lists show more rows. | `panel.height` | 100% | 80 to 180 % |
+| **Height**<br>Height of the pages. Pages with lists show more rows. | `panel.height` | 100% | 80 to 180% |
 | **Closed width**<br>Width of the closed shape on screens without a notch. | `panel.idle_width` | 190 pt | 80 to 400 pt |
 | **Closed height**<br>Height of the closed shape on screens without a notch. | `panel.idle_height` | 30 pt | 16 to 60 pt |
 | **Island distance**<br>Distance between an island and the top of the screen. | `panel.gap` | 6 pt | 0 to 60 pt |
@@ -86,7 +86,7 @@ What is playing, whichever app it comes from.
 | **Announce tracks**<br>Show the title for a moment when the track changes. | `player.announce` | On | `on`, `off` |
 | **Announcement time**<br>How long a new track is shown. | `player.announce_seconds` | 2.5 s | 1 to 10 s |
 | **Artwork shape**<br>The shape of the artwork. | `player.artwork_shape` | Rounded | `rounded` (Rounded), `square` (Square), `circle` (Circle) |
-| **Artwork glow**<br>Let the artwork light up what is around it. | `player.artwork_glow` | 35% | 0 to 100 % |
+| **Artwork glow**<br>Let the artwork light up what is around it. | `player.artwork_glow` | 35% | 0 to 100% |
 | **Progress**<br>How the position in a track is drawn. | `player.progress` | Bar | `bar` (Bar), `line` (Thin line), `wave` (Wave), `blocks` (Blocks) |
 | **Progress colour**<br>Colour of the progress bar. | `player.progress_tint` | Text colour | `accent` (Accent colour), `text` (Text colour), `rainbow` (Rainbow) |
 | **End time**<br>The time shown at the end of the progress bar. | `player.end_time` | Time left | `remaining` (Time left), `total` (Length) |
@@ -103,7 +103,7 @@ Everything you copy.
 | --- | --- | --- | --- |
 | **Clipboard history**<br>Remember what you copy. | `clipboard.enabled` | On | `on`, `off` |
 | **Keep**<br>How long copied things are kept. | `clipboard.keep` | Until the computer restarts | `session` (Until Oriel quits), `boot` (Until the computer restarts), `forever` (Until deleted) |
-| **Limit**<br>The most things to keep besides pinned ones. 0 keeps all of them. | `clipboard.limit` | 0 | 0 to 10000 |
+| **Limit**<br>The most things to keep besides pinned ones. | `clipboard.limit` | No limit | 0 (no limit) to 10000 |
 | **Pictures**<br>Remember copied pictures. | `clipboard.images` | On | `on`, `off` |
 | **Files**<br>Remember copied files. | `clipboard.files` | On | `on`, `off` |
 | **Skip passwords**<br>Skip what password managers mark as secret. | `clipboard.skip_secrets` | On | `on`, `off` |
@@ -120,7 +120,7 @@ What the computer is doing.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Stats**<br>Measure while the panel shows it. Nothing is measured while it is closed. | `stats.enabled` | On | `on`, `off` |
-| **Interval**<br>Time between two measurements. | `stats.interval` | 2.0 s | 0.5 to 30 s |
+| **Interval**<br>Time between two measurements. | `stats.interval` | 2 s | 0.5 to 30 s |
 | **Graph length**<br>Number of measurements in a graph. | `stats.history` | 60 | 20 to 300 |
 | **On the home page**<br>What to show beside the player on the home page. | `stats.home` | CPU, Memory, Disk | any of `cpu` (CPU), `memory` (Memory), `disk` (Disk), `network` (Network), `gpu` (GPU), `battery` (Battery), `temperature` (Temperature), `swap` (Swap) |
 | **Home page style**<br>How it is drawn there. | `stats.home_style` | Bars | `bars` (Bars), `rings` (Rings), `graphs` (Graphs), `numbers` (Numbers) |
@@ -128,7 +128,7 @@ What the computer is doing.
 | **Graphs**<br>How graphs are drawn. | `stats.graph` | Filled curve | `area` (Filled curve), `line` (Curve), `bars` (Bars), `dots` (Dots) |
 | **Busiest apps**<br>List the apps that use the most. | `stats.processes` | On | `on`, `off` |
 | **Temperature**<br>The unit of temperatures. | `stats.temperature` | Celsius | `celsius` (Celsius), `fahrenheit` (Fahrenheit) |
-| **Warn above**<br>Use a warning colour above this share. | `stats.warn_above` | 85% | 50 to 100 % |
+| **Warn above**<br>Use a warning colour above this share. | `stats.warn_above` | 85% | 50 to 100% |
 | **CPU colour**<br>Colour of the CPU. | `stats.cpu_color` | #ff9f0a | a colour such as `#7c9cff` |
 | **Memory colour**<br>Colour of the memory. | `stats.memory_color` | #3d9bff | a colour such as `#7c9cff` |
 | **Disk colour**<br>Colour of the disk. | `stats.disk_color` | #bf5af2 | a colour such as `#7c9cff` |

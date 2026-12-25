@@ -23,6 +23,8 @@ pub enum Kind {
         step: f64,
         /// What the number counts, such as `pt` or `%`.
         unit: &'static str,
+        /// What is shown instead of 0, where that means something else.
+        zero: &'static str,
     },
     /// One of several options: what is stored, and its name for people.
     Choice(&'static [(&'static str, &'static str)]),
@@ -71,6 +73,29 @@ const fn number(min: f64, max: f64, step: f64, unit: &'static str) -> Kind {
         max,
         step,
         unit,
+        zero: "",
+    }
+}
+
+/// The most of something that is kept, where 0 keeps everything.
+const fn limit(max: f64, step: f64) -> Kind {
+    Kind::Number {
+        min: 0.0,
+        max,
+        step,
+        unit: "",
+        zero: "No limit",
+    }
+}
+
+/// A number as people read it: `540 pt`, `45%` or `2.5 s`.
+fn quantity(number: f64, unit: &str) -> String {
+    // Whole numbers have nothing after the point, others one digit.
+    let number = (number * 10.0).round() / 10.0;
+    match unit {
+        "" => format!("{number}"),
+        "%" | "°" => format!("{number}{unit}"),
+        _ => format!("{number} {unit}"),
     }
 }
 
@@ -181,6 +206,9 @@ impl Entry {
                 "off" | "false" | "no" | "0" => false.into(),
                 _ => return None,
             },
+            Kind::Number { zero, .. } if !text.is_empty() && zero.eq_ignore_ascii_case(text) => {
+                json!(0)
+            }
             Kind::Number { unit, .. } => {
                 let number = text.strip_suffix(unit).unwrap_or(text).trim();
                 number.parse::<f64>().ok()?.into()
@@ -217,16 +245,10 @@ impl Entry {
                 "Off"
             }
             .into(),
-            Kind::Number { step, unit, .. } => {
-                let number = value.as_f64().unwrap_or_default();
-                let digits = if step < 1.0 { 1 } else { 0 };
-                let space = if matches!(unit, "%" | "°" | "") {
-                    ""
-                } else {
-                    " "
-                };
-                format!("{number:.digits$}{space}{unit}")
-            }
+            Kind::Number { unit, zero, .. } => match value.as_f64().unwrap_or_default() {
+                0.0 if !zero.is_empty() => zero.into(),
+                number => quantity(number, unit),
+            },
             Kind::Choice(options) => name(options, value),
             Kind::Order(options) => {
                 let chosen = value.as_array().into_iter().flatten();
@@ -726,8 +748,8 @@ settings! {
         enabled: bool = true, "Clipboard history", Kind::Toggle;
         /// How long copied things are kept.
         keep: Keep = Keep::default(), "Keep", Kind::Choice(Keep::OPTIONS);
-        /// The most things to keep besides pinned ones. 0 keeps all of them.
-        limit: u32 = 0, "Limit", number(0.0, 10000.0, 50.0, "");
+        /// The most things to keep besides pinned ones.
+        limit: u32 = 0, "Limit", limit(10000.0, 50.0);
         /// Remember copied pictures.
         images: bool = true, "Pictures", Kind::Toggle;
         /// Remember copied files.
@@ -834,8 +856,19 @@ pub fn reference() -> String {
             };
             let values = match entry.kind {
                 Kind::Toggle => "`on`, `off`".into(),
-                Kind::Number { min, max, unit, .. } => {
-                    format!("{min} to {max} {unit}").trim_end().to_owned()
+                Kind::Number {
+                    min,
+                    max,
+                    unit,
+                    zero,
+                    ..
+                } => {
+                    let least = if zero.is_empty() {
+                        min.to_string()
+                    } else {
+                        format!("{min} ({})", zero.to_lowercase())
+                    };
+                    format!("{least} to {}", quantity(max, unit))
                 }
                 Kind::Choice(options) => names(options),
                 Kind::Order(options) => format!("any of {}", names(options)),
@@ -1016,6 +1049,8 @@ mod tests {
         assert_eq!(parse("general.tray_icon", "maybe"), None);
         assert_eq!(parse("panel.width", " 600 pt"), Some(json!(600.0)));
         assert_eq!(parse("panel.width", "wide"), None);
+        assert_eq!(parse("panel.width", ""), None);
+        assert_eq!(parse("clipboard.limit", "no limit"), Some(json!(0)));
         assert_eq!(parse("panel.shape", "Island"), Some(json!("island")));
         assert_eq!(parse("stats.home", "GPU, cpu"), Some(json!(["gpu", "cpu"])));
         assert_eq!(parse("stats.home", "gpu, moon"), None);
@@ -1035,7 +1070,10 @@ mod tests {
         assert_eq!(show("general.tray_icon", json!(true)), "On");
         assert_eq!(show("panel.width", json!(540.0)), "540 pt");
         assert_eq!(show("player.announce_seconds", json!(2.5)), "2.5 s");
+        assert_eq!(show("stats.interval", json!(2.0)), "2 s");
         assert_eq!(show("appearance.opacity", json!(80)), "80%");
+        assert_eq!(show("clipboard.limit", json!(0)), "No limit");
+        assert_eq!(show("clipboard.limit", json!(50)), "50");
         assert_eq!(
             show("clipboard.keep", json!("boot")),
             "Until the computer restarts"
