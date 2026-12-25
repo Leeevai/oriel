@@ -1,13 +1,14 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Event, Key, Place, Presence, Stage, State, Ui, View, backdrop, closed,
+    Action, Event, Id, Key, Place, Presence, Stage, State, Ui, View, backdrop, closed,
     cover::{self, Covers},
     glance::Glances,
     header,
     motion::{FRAME, Tween},
     news::{self, News},
     pages,
+    spoken::Kind,
     thumbs::Thumbs,
     transition::{Extent, Passage, springs},
 };
@@ -28,6 +29,9 @@ const MARGIN: f32 = 30.0;
 
 /// How far two fingers have to move to turn a page.
 const SWIPE: f32 = 50.0;
+
+/// What the closed shape is for a screen reader: a button.
+pub(crate) const CLOSED: &str = "closed shape";
 
 pub(crate) struct Panel {
     pub place: Place,
@@ -59,6 +63,8 @@ pub(crate) struct Panel {
     pub thumbs: Thumbs,
     /// What is told below the closed shape.
     pub news: Option<News>,
+    /// What a screen reader says, also while the panel is open, and until when.
+    pub told: Option<(News, f64)>,
     /// The small things that people put on it.
     pub glances: Glances,
     /// The size of the closed shape, or of the notice below it.
@@ -92,6 +98,7 @@ impl Panel {
             carries: false,
             thumbs: Thumbs::default(),
             news: None,
+            told: None,
             glances: Glances::default(),
             small: Extent::resting(place.idle.size()),
             large: Extent::resting(place.idle.size()),
@@ -252,15 +259,27 @@ impl Panel {
         self.carries = carried.is_some();
         ui.clipped(body, |ui| {
             if shown < 1.0 && (paints || !open) {
+                ui.describe(Id::new(CLOSED), Kind::Button, body);
+                ui.about(Id::new(CLOSED), |part| part.name = "Oriel".into());
                 ui.faded(1.0 - shown, |ui| {
                     closed::draw(ui, body, state, self);
-                    news::draw(ui, body, state, self);
+                    if !ui.describes() {
+                        news::draw(ui, body, state, self);
+                    }
                 });
             }
+            self.say_news(ui, body, state);
             let typed = matches!(
                 ui.event,
-                Some(Event::Typed(_) | Event::Composing(_) | Event::Pasted(_) | Event::Key { .. })
+                Some(
+                    Event::Typed(_)
+                        | Event::Composing(_)
+                        | Event::Pasted(_)
+                        | Event::Key { .. }
+                        | Event::Wished(..)
+                )
             );
+            let typed = typed || ui.describes();
             // The rest comes once there is enough room for it.
             let room = smooth((self.passage.share(now) - 0.3) / 0.6);
             let seen = shown * room;
@@ -276,6 +295,18 @@ impl Panel {
             }
         });
         ui.overlays(window);
+    }
+
+    /// Has a screen reader say the news, whether or not they can be seen.
+    fn say_news(&mut self, ui: &mut Ui, body: Rect, state: &State) {
+        let told = self.told.take_if(|_| ui.describes());
+        let Some((news, until)) = told else {
+            return;
+        };
+        let seen = self.news.replace(news);
+        ui.together_as(Kind::News, body, |ui| news::draw(ui, body, state, self));
+        let news = std::mem::replace(&mut self.news, seen);
+        self.told = news.map(|news| (news, until));
     }
 
     /// Where the artwork is on its way between the closed shape and the home page.
@@ -386,7 +417,10 @@ impl Panel {
         let (share, side) = seen;
         let saved = ui.canvas.save();
         ui.canvas.shift((1.0 - share) * side * 30.0, 0.0);
-        ui.faded(share, |ui| pages::draw(ui, area, view, state, self));
+        let id = Id::new(("page", view));
+        ui.group(id, Kind::Group, view.name(), area, |ui| {
+            ui.faded(share, |ui| pages::draw(ui, area, view, state, self));
+        });
         ui.canvas.restore(saved);
     }
 

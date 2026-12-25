@@ -9,6 +9,7 @@
 use crate::{
     Button, Event, Key, Look, Pointer, backdrop,
     motion::{FRAME, Tween, next_frame},
+    spoken::{FAR, Kind, Listing, Spoken, Wish},
     widgets::{Changing, Editing, Marked, Menu, Recording, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Paint, Picture, Point, Rect, Shape, TextStyle};
@@ -18,7 +19,7 @@ use std::{
 };
 
 /// Tells widgets apart from one pass to the next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Id(u64);
 
 impl Id {
@@ -33,6 +34,16 @@ impl Id {
     pub fn part(self, source: impl Hash) -> Self {
         Self::new((self.0, source))
     }
+
+    /// The same as a number, for those who only know numbers.
+    pub fn number(self) -> u64 {
+        self.0
+    }
+
+    /// The id that has this number.
+    pub fn from_number(number: u64) -> Self {
+        Self(number)
+    }
 }
 
 /// What a pass is for.
@@ -41,6 +52,8 @@ pub enum Pass {
     Paint,
     /// Finding out what an event changes. Without an event, what other changes did.
     Update(Option<Event>),
+    /// Writing down what is there, for a screen reader.
+    Describe,
 }
 
 /// What widgets remember between passes, and what they ask for.
@@ -101,6 +114,8 @@ pub struct Memory {
     arrives: bool,
     /// Where that is, so that a list can bring it into sight.
     pub(crate) arrival: Option<Rect>,
+    /// What the last pass wrote down for a screen reader.
+    pub(crate) spoken: Option<Spoken>,
 }
 
 /// Covers any screen.
@@ -137,6 +152,8 @@ impl Memory {
 /// What the pointer does with a widget.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Response {
+    /// The widget.
+    pub(crate) id: Option<Id>,
     /// The pointer is on it, and nothing outside it is on top. A widget inside
     /// it may be, so a row stays hovered while its own buttons are.
     pub hovered: bool,
@@ -164,7 +181,7 @@ pub struct Ui<'a> {
     painting: bool,
     now: f64,
     /// The area in which widgets can be seen.
-    clip: Rect,
+    pub(crate) clip: Rect,
     /// The area that cuts off what is outside of it, whatever of it is painted now.
     bounds: Rect,
     /// How far out of sight things in a list count as seen while nothing is painted.
@@ -177,6 +194,10 @@ pub struct Ui<'a> {
     pub(crate) kept: Option<Event>,
     /// Whether the widget that uses the keyboard was part of this pass.
     pub(crate) tended: bool,
+    /// What was written down so far, if this pass does that.
+    pub(crate) listing: Option<Box<Listing>>,
+    /// Whether this is about a screen reader, which may be ahead of what can be seen.
+    far: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -189,10 +210,12 @@ impl<'a> Ui<'a> {
         pass: Pass,
         now: f64,
     ) -> Self {
-        let (painting, event) = match pass {
-            Pass::Paint => (true, None),
-            Pass::Update(event) => (false, event),
+        let (painting, event, listing) = match pass {
+            Pass::Paint => (true, None, None),
+            Pass::Update(event) => (false, event, None),
+            Pass::Describe => (false, None, Some(Box::default())),
         };
+        let far = listing.is_some() || matches!(event, Some(Event::Wished(..)));
         match event {
             Some(Event::Moved(at)) => memory.pointer = Some(at),
             Some(Event::Left) => memory.pointer = None,
@@ -224,6 +247,8 @@ impl<'a> Ui<'a> {
             covered,
             kept,
             tended: false,
+            listing,
+            far,
         }
     }
 
@@ -297,7 +322,11 @@ impl<'a> Ui<'a> {
     /// Whether any of `area` can be seen, so that lists can skip the rest. What is
     /// next to that counts too while nothing is painted: the keyboard can go there.
     pub fn sees(&self, area: Rect) -> bool {
-        let reach = if self.painting { 0.0 } else { self.reach };
+        let reach = match self.painting {
+            true => 0.0,
+            false if self.far => FAR,
+            false => self.reach,
+        };
         !self.clip.inset(-reach).intersect(area).is_empty()
     }
 
@@ -311,7 +340,17 @@ impl<'a> Ui<'a> {
 
     /// Writes text and returns the area it covers.
     pub fn text(&mut self, area: Rect, text: &str, style: &TextStyle) -> Rect {
-        self.canvas.text(area, text, style)
+        let place = self.canvas.text(area, text, style);
+        self.describe_text(text, place);
+        place
+    }
+
+    /// Writes what the things below it are about. A screen reader can go from one of
+    /// these to the next.
+    pub fn heading(&mut self, area: Rect, text: &str, style: &TextStyle) -> Rect {
+        let place = self.canvas.text(area, text, style);
+        self.describe_alone(text, place, Kind::Heading);
+        place
     }
 
     /// Draws a small picture. A line around it that is hardly to be seen gives a white
@@ -341,6 +380,7 @@ impl<'a> Ui<'a> {
         let hot = self.memory.hot.is_some_and(|(hot, _)| hot == id);
         let held = self.memory.held.is_some_and(|(held, _)| held == id);
         let mut response = Response {
+            id: Some(id),
             hovered: inside && !foreign(self.memory.hot) && !foreign(self.memory.held),
             held,
             drag: pointer.filter(|_| held),
@@ -454,6 +494,9 @@ impl<'a> Ui<'a> {
     pub(crate) fn reachable(&mut self, id: Id, area: Rect, response: &mut Response) {
         if !self.painting {
             self.memory.order.push(id);
+            self.describe(id, Kind::Button, area);
+            self.about(id, |part| part.keys = true);
+            self.lead(id, area);
         }
         response.focused = self.memory.keyed() == Some(id);
         if response.focused && !self.painting && std::mem::take(&mut self.memory.arrives) {
@@ -461,9 +504,34 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Goes to a widget if a screen reader does, or has it brought into sight.
+    fn lead(&mut self, id: Id, area: Rect) {
+        let lead = |wish: &Wish| match wish {
+            Wish::Focus => Some(true),
+            Wish::Show => Some(false),
+            _ => None,
+        };
+        let Some(focus) = self.wished(id, lead) else {
+            return;
+        };
+        self.memory.arrival = Some(area);
+        if focus && self.memory.keyed() != Some(id) {
+            self.memory.editing = None;
+            self.memory.recording = None;
+            self.memory.focus = Some(id);
+            // What comes before it may have been different with the keyboard.
+            self.memory.again = true;
+            self.redraw(self.clip);
+        }
+    }
+
     /// Lets the Tab key reach a widget. Enter and the space bar then click it.
     pub fn focusable(&mut self, id: Id, area: Rect, response: &mut Response) {
         self.reachable(id, area, response);
+        if self.wants_press(id) {
+            response.clicked = true;
+            self.redraw(area);
+        }
         if !response.focused {
             return;
         }
@@ -609,6 +677,9 @@ impl<'a> Ui<'a> {
             if let Some((_, area)) = self.under {
                 self.redraw(area);
             }
+        }
+        if let Some(listing) = self.listing {
+            self.memory.spoken = Some(listing.finish(self.memory.keyed()));
         }
         if self.painting {
             let frame = self.memory.frame;

@@ -117,6 +117,7 @@ impl Ui<'_> {
         let response = self.icon_button(id, area, icon, size, done.is_some());
         if let Some((_, at)) = done {
             self.redraw_at(at + COPIED, area);
+            self.label(&response, "Copied");
         } else {
             self.tip(&response, area, "Copy");
         }

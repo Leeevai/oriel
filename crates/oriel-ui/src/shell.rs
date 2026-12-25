@@ -1,8 +1,12 @@
 //! The interface as a whole, for whatever window it is in.
 
 use crate::{
-    Action, Camera, Event, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage, State,
-    Ui, View, glance::Glances, pages::shelf::Target, panel::Panel,
+    Action, Camera, Event, Id, Key, Keyboard, Look, Memory, News, Pass, Place, Pointer, Stage,
+    State, Ui, View,
+    glance::Glances,
+    pages::shelf::Target,
+    panel::{CLOSED, Panel},
+    spoken::{Spoken, Wish},
 };
 use oriel_core::{calendar::Access, settings::Page};
 use oriel_draw::{Cache, Canvas, Color, Pixmap, PxRect, Rect};
@@ -30,6 +34,8 @@ pub struct Shell {
     asks: bool,
     /// When to see whether the installed fonts have been found.
     fonts_due: Option<f64>,
+    /// Whether anything happened since a screen reader was told what there is.
+    untold: bool,
 }
 
 impl Shell {
@@ -47,6 +53,7 @@ impl Shell {
             hidden: false,
             asks: false,
             fonts_due: None,
+            untold: true,
         }
     }
 
@@ -64,6 +71,7 @@ impl Shell {
             return;
         }
         let event = self.files(state, event, now);
+        let event = self.lead(state, event);
         let (pointer, pressed) = match &event {
             Some(Event::Moved(at)) => (Some(*at), false),
             Some(Event::Left) => (None, false),
@@ -177,6 +185,28 @@ impl Shell {
         }
     }
 
+    /// A screen reader opens the panel by pressing the closed shape. The keyboard comes
+    /// along, there and wherever it goes on the panel.
+    fn lead(&mut self, state: &State, event: Option<Event>) -> Option<Event> {
+        let Some(Event::Wished(id, wish)) = &event else {
+            return event;
+        };
+        if self.is_open() {
+            self.panel.listens |= *wish == Wish::Focus;
+            return event;
+        }
+        if *id == Id::new(CLOSED) && *wish == Wish::Press {
+            let before = self.panel.presence.stage();
+            self.panel.presence.open(true);
+            self.opened_from(before, state);
+            self.memory.close_all();
+            self.memory.dirty_all();
+            self.panel.listens = true;
+            self.panel.local.starts_search = true;
+        }
+        None
+    }
+
     /// Goes to a view, whatever was going on in the last one.
     fn go_to(&mut self, state: &State, view: View, now: f64) {
         if view == self.panel.view {
@@ -253,6 +283,8 @@ impl Shell {
     /// Shows a notice for some seconds, unless the panel is open.
     pub fn tell(&mut self, state: &State, news: News, seconds: f64, now: f64) {
         self.sync(state, now);
+        self.panel.told = Some((news.clone(), now + seconds));
+        self.untold = true;
         if self.panel.presence.peek(seconds, now) {
             self.panel.news = Some(news);
             self.handle(state, None, now);
@@ -372,6 +404,7 @@ impl Shell {
             self.painted = window;
         }
         let areas = self.damage(target.bounds(), window, scale, now);
+        self.untold |= !areas.is_empty();
         for &area in &areas {
             let mut canvas = Canvas::new(target, &mut self.cache, scale, area);
             canvas.set_corner_smoothing(self.look.smoothing);
@@ -503,15 +536,34 @@ impl Shell {
         }
     }
 
+    /// Everything that a screen reader can read or use now, unless nothing happened
+    /// since the last time.
+    pub fn spoken(&mut self, state: &State, now: f64) -> Option<Spoken> {
+        self.sync(state, now);
+        let told = &mut self.panel.told;
+        self.untold |= told.take_if(|(_, until)| now >= *until).is_some();
+        if !std::mem::take(&mut self.untold) {
+            return None;
+        }
+        self.run(state, Pass::Describe, now);
+        self.memory.spoken.take()
+    }
+
     /// Returns whether something used the event.
     fn update(&mut self, state: &State, event: Option<Event>, now: f64) -> bool {
+        self.untold = true;
+        self.run(state, Pass::Update(event), now)
+    }
+
+    /// Goes over everything without drawing it. Returns whether something used the event.
+    fn run(&mut self, state: &State, pass: Pass, now: f64) -> bool {
         let window = self.panel.window(now);
         let scale = state.screen.scale;
         let nothing = PxRect::default();
         let mut canvas = Canvas::new(&mut self.nowhere, &mut self.cache, scale, nothing);
         canvas.set_corner_smoothing(self.look.smoothing);
         let (look, memory) = (&self.look, &mut self.memory);
-        let mut ui = Ui::new(canvas, look, memory, window, Pass::Update(event), now);
+        let mut ui = Ui::new(canvas, look, memory, window, pass, now);
         self.panel.draw(&mut ui, state);
         let used = ui.event.is_none();
         ui.finish();
@@ -531,7 +583,7 @@ fn size(area: PxRect) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Button, Cover, Modifiers, Screen};
+    use crate::{Button, Cover, Modifiers, Screen, spoken::Kind};
     use oriel_core::{
         media::MediaState,
         settings::{FirstPage, Settings},
@@ -1394,5 +1446,72 @@ mod tests {
         desk.wait(3.0);
         assert_eq!(desk.alpha(500.0, 50.0), 0);
         assert_eq!(desk.shell.next_wake(), None);
+    }
+
+    impl Desk {
+        fn hear(&mut self) -> Option<Spoken> {
+            self.shell.spoken(&self.state, self.now)
+        }
+
+        fn wish(&mut self, id: Id, wish: Wish) {
+            self.send(Event::Wished(id, wish));
+        }
+    }
+
+    #[test]
+    fn a_screen_reader_opens_the_closed_shape() {
+        let mut desk = Desk::new(Settings::default());
+        let spoken = desk.hear().expect("nobody has listened yet");
+        assert_eq!(spoken.parts.len(), 1);
+        let (id, name) = (spoken.parts[0].id, &spoken.parts[0].name);
+        assert_eq!(name, "Oriel");
+        assert_eq!(desk.hear(), None, "nothing has happened since");
+        desk.wish(id, Wish::Focus);
+        assert!(!desk.shell.is_open());
+        desk.wish(id, Wish::Press);
+        assert!(desk.shell.is_open());
+        assert_eq!(desk.shell.keyboard(), Keyboard::Typing);
+        // Everything is there at once, however long the shape takes to grow.
+        let spoken = desk.hear().expect("it has opened");
+        assert!(spoken.parts.iter().any(|part| part.name == "Settings"));
+        assert!(spoken.parts.iter().all(|part| part.id != id));
+        // Nothing moves on for somebody who leaves it alone.
+        desk.wait(5.0);
+        assert!(desk.shell.is_open());
+    }
+
+    #[test]
+    fn a_screen_reader_turns_the_pages() {
+        let mut desk = Desk::new(Settings::default());
+        desk.show(Page::Home);
+        let spoken = desk.hear().expect("it has opened");
+        let tab = spoken.parts.iter().find(|part| part.name == "Timers");
+        let id = tab.expect("it has a tab").id;
+        desk.wish(id, Wish::Press);
+        assert_eq!(desk.shell.view(), View::Page(Page::Timers));
+        let spoken = desk.hear().expect("the page has changed");
+        let tab = spoken.parts.iter().find(|part| part.id == id);
+        assert_eq!(tab.expect("it is still there").on, Some(true));
+    }
+
+    #[test]
+    fn news_are_said_while_the_panel_is_open_too() {
+        let news = |spoken: Option<Spoken>| {
+            let mut parts = spoken.expect("something happened").parts.into_iter();
+            parts.find(|part| part.kind == Kind::News)
+        };
+        for open in [false, true] {
+            let mut desk = Desk::new(Settings::default());
+            if open {
+                desk.show(Page::Home);
+            }
+            assert_eq!(news(desk.hear()), None);
+            let told = News::Copied("a line".into());
+            desk.shell.tell(&desk.state, told, 3.0, desk.now);
+            let said = news(desk.hear()).expect("they are said");
+            assert!(said.name.contains("a line"), "{}", said.name);
+            desk.wait(4.0);
+            assert_eq!(news(desk.hear()), None, "they are over");
+        }
     }
 }

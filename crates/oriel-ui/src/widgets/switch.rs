@@ -1,6 +1,6 @@
 //! A switch between on and off.
 
-use crate::{Id, Pointer, Ui};
+use crate::{Id, Pointer, Ui, spoken::Kind};
 use oriel_draw::{Color, Point, Rect, Shape};
 use std::hash::Hash;
 
@@ -17,6 +17,7 @@ impl Ui<'_> {
         );
         let mut response = self.interact(id, place);
         self.focusable(id, place, &mut response);
+        self.about(id, |part| (part.kind, part.on) = (Kind::Switch, Some(on)));
         self.focus_ring(&response, place, height / 2.0);
         self.point_with(&response, Pointer::Hand);
         let share = self.ease_bool(id, on, place);

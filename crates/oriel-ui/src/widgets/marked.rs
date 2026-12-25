@@ -1,6 +1,6 @@
 //! Text with marks for headings, lists and boxes to tick, as it is shown.
 
-use crate::{Id, Pointer, Ui};
+use crate::{Id, Pointer, Ui, spoken::Kind as What};
 use oriel_core::marks::{self, Kind, Part};
 use oriel_draw::{Icon, IconStyle, Paragraph, Point, Rect, TextStyle};
 use std::{borrow::Cow, ops::Range};
@@ -128,6 +128,10 @@ impl Marked {
             }
             let id = id.part((name, same));
             let response = draw_box(ui, id, row, &done, ticked, size, whole);
+            ui.about(id, |part| {
+                (part.kind, part.on) = (What::Box, Some(ticked));
+                part.name = name.trim().into();
+            });
             boxes.pressed |= response.pressed.is_some();
             if response.clicked {
                 boxes.ticked = Some(part.range.clone());

@@ -1,6 +1,6 @@
 //! A slider for numbers.
 
-use crate::{Id, Pointer, Ui};
+use crate::{Id, Pointer, Ui, spoken::Number};
 use oriel_draw::{Color, Point, Rect, Shape};
 use std::{hash::Hash, ops::RangeInclusive};
 
@@ -20,6 +20,13 @@ impl Ui<'_> {
         let place = area.centered(area.w, 22.0_f32.min(area.h));
         let mut response = self.interact(id, place);
         self.focusable(id, place, &mut response);
+        let number = Number {
+            now: value,
+            least: min,
+            most: max,
+            step,
+        };
+        let wished = self.slides(id, number);
         self.point_with(&response, Pointer::Hand);
         let lit = self.ease_bool(id, response.hovered || response.held, place);
         let snap = |value: f32| {
@@ -39,9 +46,12 @@ impl Ui<'_> {
             snap(min + share * (max - min))
         });
         let moved = moved.or_else(|| {
-            let by = self.step(&response)?;
+            let to = match wished {
+                Some(to) => to,
+                None => value + self.step(&response)? * step,
+            };
             self.redraw(place);
-            Some(snap(value + by * step))
+            Some(snap(to))
         });
         let shown = moved.unwrap_or(value);
         let share = ((shown - min) / (max - min)).clamp(0.0, 1.0);

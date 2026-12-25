@@ -25,6 +25,7 @@ mod panel;
 mod place;
 mod presence;
 mod shell;
+pub mod spoken;
 mod state;
 mod thumbs;
 mod transition;

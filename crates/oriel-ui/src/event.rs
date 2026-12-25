@@ -1,5 +1,6 @@
 //! What happens to the window, in words that fit every system.
 
+use crate::{Id, spoken::Wish};
 use oriel_draw::Point;
 
 /// Keys that are held down together with something else.
@@ -126,4 +127,6 @@ pub enum Event {
     FilesDropped(Vec<String>),
     /// A button was pressed somewhere else on the screen, outside the window.
     PressedOutside,
+    /// A screen reader wants something from a widget.
+    Wished(Id, Wish),
 }

@@ -1,6 +1,6 @@
 //! A choice between a few things.
 
-use crate::{Id, Pointer, Ui};
+use crate::{Id, Pointer, Ui, spoken::Kind};
 use oriel_draw::{Align, Rect};
 use std::hash::Hash;
 
@@ -34,9 +34,14 @@ impl Ui<'_> {
         let style = oriel_draw::TextStyle { size, ..style };
 
         let mut clicked = None;
+        let entered = self.enter(id, Kind::Choices, "", area);
         for (index, (label, place)) in labels.iter().zip(inside.columns(count, 0.0)).enumerate() {
             let mut response = self.interact(id.part(index), place);
             self.focusable(id.part(index), place, &mut response);
+            let chosen_now = Some(index == chosen);
+            self.about(id.part(index), |part| {
+                (part.kind, part.on) = (Kind::Choice, chosen_now);
+            });
             self.focus_ring(&response, place, radius - 2.0);
             self.point_with(&response, Pointer::Hand);
             let on = index == chosen || response.hovered;
@@ -48,6 +53,7 @@ impl Ui<'_> {
                 clicked = Some(index);
             }
         }
+        self.leave(entered);
         clicked
     }
 }

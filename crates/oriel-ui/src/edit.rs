@@ -60,6 +60,11 @@ impl Editor {
         self.cursor
     }
 
+    /// Both ends of the selection. The cursor is at the second one.
+    pub fn ends(&self) -> (usize, usize) {
+        (self.anchor, self.cursor)
+    }
+
     pub fn selection(&self) -> Range<usize> {
         self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
     }

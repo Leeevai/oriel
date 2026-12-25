@@ -1,6 +1,10 @@
 //! Lists of options that open above everything else.
 
-use crate::{Event, Id, Key, Pointer, Ui, ui::Response};
+use crate::{
+    Event, Id, Key, Pointer, Ui,
+    spoken::{Kind, Wish},
+    ui::Response,
+};
 use oriel_draw::{Color, Icon, IconStyle, Rect, Shape, TextStyle};
 use std::hash::Hash;
 
@@ -94,6 +98,7 @@ impl Ui<'_> {
         let radius = (area.h / 2.0).min(9.0);
         self.canvas.rounded(area, radius, look.fill);
         let response = self.tile(id, area, radius);
+        self.about(id, |part| part.kind = Kind::Opener);
         self.point_with(&response, Pointer::Hand);
         let mut inside = area.inset_xy(10.0, 0.0);
         let arrow = inside.cut_right(10.0).centered(10.0, 10.0);
@@ -139,8 +144,10 @@ impl Ui<'_> {
         response: &Response,
         list: impl Fn() -> Vec<(Icon, &'static str, T)>,
     ) -> Option<T> {
+        self.about(id, |part| part.actions = true);
+        let asked = self.wished(id, |wish| (*wish == Wish::Actions).then_some(()));
         let id = id.part("actions");
-        let by_keys = response.focused && self.asks_for_menu();
+        let by_keys = response.focused && self.asks_for_menu() || asked.is_some();
         if response.secondary || by_keys {
             let anchor = if by_keys {
                 self.event = None;
@@ -225,6 +232,12 @@ impl Ui<'_> {
             let chosen = menu.chosen.unwrap_or(0) as f32;
             self.start_scrolled(scroll, inside, (chosen + 0.5) * ROW);
         }
+        let entered = self.enter(menu.id, Kind::Menu, "Menu", area);
+        let at = menu.at.or(menu.chosen);
+        let at = at.map_or(menu.id, |at| menu.id.part(at));
+        self.listing
+            .iter_mut()
+            .for_each(|listing| listing.at = Some(at));
         let shadow = area.inset(-SHADOW);
         let shown = self.ease_from(menu.id.part("shown"), 0.0, 1.0, 0.14, shadow);
         self.faded(shown, |ui| {
@@ -237,6 +250,7 @@ impl Ui<'_> {
                 picked = ui.options(&mut menu, whole);
             });
         });
+        self.leave(entered);
         let before = menu.at;
         match &self.event {
             Some(Event::Typed(_) | Event::Key { .. }) => menu.by_pointer = false,
@@ -290,8 +304,14 @@ impl Ui<'_> {
             if response.hovered && menu.by_pointer {
                 menu.at = Some(index);
             }
-            if response.clicked {
+            let id = menu.id.part(index);
+            if response.clicked || self.wants_press(id) {
                 picked = Some(index);
+            }
+            if self.describes() && self.sees(row) {
+                self.describe(id, Kind::Entry, row);
+                let chosen = menu.chosen.map(|chosen| chosen == index);
+                self.about(id, |part| (part.on, part.keys) = (chosen, true));
             }
         }
         if let Some(after) = menu.line {

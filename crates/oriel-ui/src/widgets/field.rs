@@ -1,7 +1,10 @@
 //! Fields for text.
 
 use super::{Marked, marked::Boxes};
-use crate::{Editor, Event, Id, Key, Modifiers, Motion, Pointer, Response, Ui};
+use crate::{
+    Editor, Event, Id, Key, Modifiers, Motion, Pointer, Response, Ui,
+    spoken::{Kind, Wish},
+};
 use oriel_core::marks;
 use oriel_draw::{Icon, Paragraph, Point, Rect, Shape, TextStyle};
 use std::hash::Hash;
@@ -164,7 +167,15 @@ impl Ui<'_> {
         let mut response = self.interact(id, area);
         self.reachable(id, area, &mut response);
         self.point_with(&response, Pointer::Text);
-        let wanted = response.pressed.is_some() || response.focused && !self.is_painting();
+        let wish = self.wished(id, |wish| match wish {
+            Wish::Press | Wish::Write(_) | Wish::Select(..) => Some(wish.clone()),
+            _ => None,
+        });
+        if wish.is_some() {
+            self.memory.focus = Some(id);
+        }
+        let wanted =
+            response.pressed.is_some() || wish.is_some() || response.focused && !self.is_painting();
         let has_cursor = self
             .memory
             .editing
@@ -176,6 +187,14 @@ impl Ui<'_> {
         }
         let editing = self.memory.editing.take_if(|editing| editing.id == id);
         self.tended |= editing.is_some();
+        self.about(id, |part| {
+            part.kind = Kind::Field {
+                lines: field.lines,
+                fixed: field.fixed,
+            };
+            (part.name, part.value) = (field.hint.into(), text.into());
+            part.selected = editing.as_ref().map(|editing| editing.editor.ends());
+        });
 
         let look = self.look;
         let radius = (area.h / 2.0).min(9.0);
@@ -223,7 +242,15 @@ impl Ui<'_> {
             self.text(inside, text, &style);
             return Edited::default();
         };
+        if let Some(Wish::Select(from, to)) = wish {
+            editing.editor = Editor::selecting(from, to);
+        }
         editing.editor.fit(text);
+        if let Some(Wish::Write(new)) = wish.filter(|_| !field.fixed) {
+            // As if somebody had selected everything and pasted that.
+            editing.editor.select(0..text.len());
+            self.event = Some(Event::Pasted(new));
+        }
         let (edited, on_box) = if field.lines {
             self.edit_lines(
                 &mut editing,

@@ -16,6 +16,7 @@ pub(crate) struct Tip {
 impl Ui<'_> {
     /// Explains a widget when the pointer rests on it.
     pub fn tip(&mut self, response: &Response, area: Rect, text: &str) {
+        self.label(response, text);
         if !response.hovered || response.held {
             return;
         }
@@ -53,7 +54,7 @@ impl Ui<'_> {
             self.canvas.shadow(shape, 8.0, Color::BLACK.faded(0.4));
             self.canvas
                 .fill(shape, look.background.mix(look.text, 0.17));
-            self.text(area, &tip.text, &style);
+            self.silent(|ui| ui.text(area, &tip.text, &style));
             area.inset(-8.0)
         });
         // Paint what is below it again once it goes, and all of it when it comes.

@@ -1,6 +1,6 @@
 //! The keys for something, which are changed by pressing others.
 
-use crate::{Event, Id, Key, Modifiers, Pointer, Ui};
+use crate::{Event, Id, Key, Modifiers, Pointer, Ui, spoken::Kind};
 use oriel_core::keys::Chord;
 use oriel_draw::{Align, Icon, Rect, Shape};
 use std::hash::Hash;
@@ -53,6 +53,7 @@ impl Ui<'_> {
             self.record(recording, area, response.pressed.is_some())
         });
         self.focusable(id, area, &mut response);
+        self.about(id, |part| part.kind = Kind::Keys);
         self.point_with(&response, Pointer::Hand);
         if response.clicked {
             let start = recording.is_none();
@@ -65,6 +66,9 @@ impl Ui<'_> {
         let radius = (area.h / 2.0).min(9.0);
         let lit = self.ease_bool(id, response.hovered || recording.is_some(), area);
         let chord = Chord::parse(keys).filter(|_| recording.is_none());
+        if let Some(chord) = &chord {
+            self.about(id, |part| part.value = chord.words());
+        }
         // Keys stand on their own until the pointer comes.
         let fill = look.fill.faded(if chord.is_some() { lit } else { 1.0 });
         self.canvas
@@ -74,7 +78,7 @@ impl Ui<'_> {
             let mut place = area.inset_xy((area.h - CAP) / 2.0, 0.0);
             let room = if taken { MARK } else { 0.0 };
             place.cut_left(room);
-            let rest = self.caps(place, &chord);
+            let rest = self.silent(|ui| ui.caps(place, &chord));
             if taken {
                 // Beside the keys, however many there are.
                 let beside = Rect::new(rest.right() - room, rest.y, room, rest.h);
@@ -86,7 +90,10 @@ impl Ui<'_> {
             return pressed;
         }
         let text = match recording {
-            None => "Record",
+            None => {
+                self.about(id, |part| part.value = "None".into());
+                "Record"
+            }
             Some(Recording { alone: false, .. }) => "Press the keys",
             Some(_) if cfg!(target_os = "macos") => "Hold ⌘, ⌥ or ⌃ too",
             Some(_) => "Hold Ctrl or Alt too",

@@ -1,6 +1,6 @@
 //! The row at the top of the open panel.
 
-use crate::{Id, State, Ui, View};
+use crate::{Id, State, Ui, View, spoken::Kind};
 use oriel_core::stats::BatteryInfo;
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 
@@ -30,7 +30,8 @@ pub(crate) fn draw(
         .as_ref()
         .filter(|_| state.settings.panel.show_battery)
     {
-        battery(ui, right.cut_right(29.0).centered(29.0, 14.0), info);
+        let place = right.cut_right(29.0).centered(29.0, 14.0);
+        battery(ui, place, info);
         right.cut_right(9.0);
     }
     if state.settings.panel.show_clock {
@@ -59,12 +60,15 @@ pub(crate) fn draw(
     let at = shown.iter().position(|view| *view == current);
     let at = at.or(chosen.map(|_| shown.len()));
     pill(ui, area, at.and_then(|at| places.get(at)).copied());
+    let entered = ui.enter(Id::new("pages"), Kind::Tabs, "Pages", area);
     for (view, place) in shown.iter().zip(&places) {
         let place = *place;
         if tab(ui, place, *view, current) {
             picked = Some(*view);
         }
         if view.calls(state) {
+            let id = Id::new(("tab", view));
+            ui.about(id, |part| part.more = "Something is over".into());
             let at = Point::new(place.center().x + 8.0, place.center().y - 7.0);
             ui.canvas.circle(at, 2.75, ui.look.warning);
         }
@@ -72,10 +76,9 @@ pub(crate) fn draw(
     if let Some(place) = places.last().filter(|_| !hidden.is_empty()) {
         let id = Id::new("more pages");
         let place = *place;
-        if ui
-            .icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some())
-            .clicked
-        {
+        let dots = ui.icon_button(id, place, Icon::DotsThree, 16.0, chosen.is_some());
+        ui.label(&dots, "More pages");
+        if dots.clicked {
             let names: Vec<_> = hidden.iter().map(|view| view.name()).collect();
             ui.open_menu(id, place.centered(TAB, 24.0), &names, chosen);
         }
@@ -96,6 +99,7 @@ pub(crate) fn draw(
             *settings
         });
     }
+    ui.leave(entered);
     picked
 }
 
@@ -158,11 +162,26 @@ fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> bool {
     let place = area.centered(area.w, 26.0);
     let response = ui.icon_button(("tab", view), place, view.icon(), 16.0, view == current);
     ui.tip(&response, place, view.name());
+    let open = Some(view == current);
+    ui.about(Id::new(("tab", view)), |part| {
+        (part.kind, part.on) = (Kind::Tab, open)
+    });
     response.clicked
+}
+
+/// What there is to say about a battery.
+fn words(info: &BatteryInfo) -> String {
+    let plugged = info.state.plugged_in() == Some(true);
+    let more = if plugged { ", plugged in" } else { "" };
+    format!("Battery {:.0}%{more}", info.percent)
 }
 
 /// Draws a battery with the charge in it.
 pub(crate) fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
+    ui.says(area, || words(info), |ui| draw_battery(ui, area, info));
+}
+
+fn draw_battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
     let look = ui.look;
     let mut body = area;
     let cap = body.cut_right(3.0);

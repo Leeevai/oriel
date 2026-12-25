@@ -82,6 +82,22 @@ impl Chord {
         self.caps_for(MAC)
     }
 
+    /// The same in words, for somebody who hears them.
+    pub fn words(&self) -> String {
+        let names = if MAC {
+            ["Command", "Control", "Option", "Shift"]
+        } else if cfg!(windows) {
+            ["Windows", "Control", "Alt", "Shift"]
+        } else {
+            ["Super", "Control", "Alt", "Shift"]
+        };
+        let held = [self.command, self.control, self.alt, self.shift];
+        let held = names.into_iter().zip(held).filter(|(_, held)| *held);
+        let mut words: Vec<&str> = held.map(|(name, _)| name).collect();
+        words.push(&self.key);
+        words.join(" ")
+    }
+
     fn caps_for(&self, mac: bool) -> Vec<&str> {
         let held = if mac {
             [

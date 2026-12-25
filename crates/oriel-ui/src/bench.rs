@@ -1,6 +1,6 @@
 //! Trying widgets without a window.
 
-use crate::{Button, Event, Look, Memory, Modifiers, Pass, Ui, Wishes};
+use crate::{Button, Event, Look, Memory, Modifiers, Pass, Ui, Wishes, spoken::Spoken};
 use oriel_core::settings::Appearance;
 use oriel_draw::{Cache, Canvas, Pixmap, Point, PxRect, Rect};
 
@@ -39,6 +39,12 @@ impl Bench {
         self.memory.dirty.clear();
         self.memory.wakes.clear();
         self.pass(Pass::Paint, page)
+    }
+
+    /// What a screen reader finds.
+    pub fn describe(&mut self, page: impl FnOnce(&mut Ui)) -> Spoken {
+        self.pass(Pass::Describe, page);
+        self.memory.spoken.take().expect("it was asked for")
     }
 
     pub fn send<R>(&mut self, event: Event, page: impl FnOnce(&mut Ui) -> R) -> R {
