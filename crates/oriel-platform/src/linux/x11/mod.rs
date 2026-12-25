@@ -5,5 +5,6 @@ mod link;
 mod pixels;
 mod pointer;
 mod screens;
+mod shortcuts;
 mod typing;
 mod window;
