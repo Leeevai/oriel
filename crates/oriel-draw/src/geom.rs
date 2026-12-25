@@ -155,6 +155,66 @@ impl Rect {
             mix(self.h, other.h),
         )
     }
+
+    /// Takes a strip of width `w` off the left side and returns it.
+    pub fn cut_left(&mut self, w: f32) -> Self {
+        let w = w.clamp(0.0, self.w.max(0.0));
+        let strip = Self { w, ..*self };
+        self.x += w;
+        self.w -= w;
+        strip
+    }
+
+    /// Takes a strip of width `w` off the right side and returns it.
+    pub fn cut_right(&mut self, w: f32) -> Self {
+        let w = w.clamp(0.0, self.w.max(0.0));
+        self.w -= w;
+        Self {
+            x: self.right(),
+            w,
+            ..*self
+        }
+    }
+
+    /// Takes a strip of height `h` off the top and returns it.
+    pub fn cut_top(&mut self, h: f32) -> Self {
+        let h = h.clamp(0.0, self.h.max(0.0));
+        let strip = Self { h, ..*self };
+        self.y += h;
+        self.h -= h;
+        strip
+    }
+
+    /// Takes a strip of height `h` off the bottom and returns it.
+    pub fn cut_bottom(&mut self, h: f32) -> Self {
+        let h = h.clamp(0.0, self.h.max(0.0));
+        self.h -= h;
+        Self {
+            y: self.bottom(),
+            h,
+            ..*self
+        }
+    }
+
+    /// `count` columns of equal width with `gap` between them.
+    pub fn columns(self, count: usize, gap: f32) -> impl Iterator<Item = Self> {
+        let w = ((self.w - gap * (count.max(1) - 1) as f32) / count.max(1) as f32).max(0.0);
+        (0..count).map(move |i| Self {
+            x: self.x + i as f32 * (w + gap),
+            w,
+            ..self
+        })
+    }
+
+    /// `count` rows of equal height with `gap` between them.
+    pub fn rows(self, count: usize, gap: f32) -> impl Iterator<Item = Self> {
+        let h = ((self.h - gap * (count.max(1) - 1) as f32) / count.max(1) as f32).max(0.0);
+        (0..count).map(move |i| Self {
+            y: self.y + i as f32 * (h + gap),
+            h,
+            ..self
+        })
+    }
 }
 
 #[cfg(test)]
@@ -197,5 +257,42 @@ mod tests {
     fn centers_and_interpolates() {
         assert_eq!(BOX.centered(10.0, 10.0), Rect::new(20.0, 35.0, 10.0, 10.0));
         assert_eq!(BOX.lerp(BOX.shifted(10.0, 0.0), 0.5), BOX.shifted(5.0, 0.0));
+    }
+
+    #[test]
+    fn cuts_strips_from_every_side() {
+        let mut rest = Rect::new(0.0, 0.0, 100.0, 50.0);
+        assert_eq!(rest.cut_left(10.0), Rect::new(0.0, 0.0, 10.0, 50.0));
+        assert_eq!(rest.cut_right(20.0), Rect::new(80.0, 0.0, 20.0, 50.0));
+        assert_eq!(rest.cut_top(5.0), Rect::new(10.0, 0.0, 70.0, 5.0));
+        assert_eq!(rest.cut_bottom(15.0), Rect::new(10.0, 35.0, 70.0, 15.0));
+        assert_eq!(rest, Rect::new(10.0, 5.0, 70.0, 30.0));
+    }
+
+    #[test]
+    fn cuts_no_more_than_there_is() {
+        let mut rest = Rect::new(0.0, 0.0, 10.0, 10.0);
+        assert_eq!(rest.cut_left(50.0).w, 10.0);
+        assert!(rest.is_empty());
+        assert_eq!(rest.cut_right(5.0).w, 0.0);
+    }
+
+    #[test]
+    fn splits_into_columns_and_rows() {
+        let columns: Vec<_> = Rect::new(0.0, 0.0, 100.0, 10.0).columns(3, 5.0).collect();
+        assert_eq!(
+            columns.iter().map(|c| c.x).collect::<Vec<_>>(),
+            [0.0, 35.0, 70.0]
+        );
+        assert!(columns.iter().all(|c| c.w == 30.0));
+        let rows: Vec<_> = Rect::new(0.0, 0.0, 10.0, 21.0).rows(2, 1.0).collect();
+        assert_eq!(
+            rows,
+            [
+                Rect::new(0.0, 0.0, 10.0, 10.0),
+                Rect::new(0.0, 11.0, 10.0, 10.0)
+            ]
+        );
+        assert_eq!(BOX.columns(0, 1.0).count(), 0);
     }
 }
