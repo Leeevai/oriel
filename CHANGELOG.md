@@ -34,6 +34,8 @@ Versioning](https://semver.org/).
   stayed away for good.
 - When you switch the player on again, it shows what plays. Before, that took another start
   of Oriel, too.
+- An app that you put on the list of those to ignore is gone at once. Before, it stayed
+  until its next track.
 
 ## [0.2.2] - 2026-12-25
 

@@ -658,6 +658,8 @@ impl App {
     fn apply_setting(&mut self, host: &mut dyn Host, key: &str) {
         match key {
             "panel.screen" => self.choose_display(host.displays()),
+            // It may be about what plays right now.
+            "player.ignore_apps" => self.show_playing(),
             "stats.history" => {
                 let points = self.state.settings.stats.history as usize;
                 self.state.history.set_points(points);
@@ -1262,16 +1264,9 @@ impl App {
         if !self.watching.media {
             return;
         }
-        let (mut state, mut cover) = (state, cover);
+        let mut state = state;
         if state.app_name.is_empty() && !state.app_id.is_empty() {
             state.app_name = host.app_name(&state.app_id);
-        }
-        let ignored = self.state.settings.player.ignore_apps.iter().any(|app| {
-            let app = app.to_lowercase();
-            state.app_id.to_lowercase() == app || state.app_name.to_lowercase() == app
-        });
-        if ignored {
-            (state, cover) = (MediaState::unavailable(), None);
         }
         if self.trace {
             let artwork = cover.as_ref().map_or("no".to_owned(), |cover| {
@@ -1292,21 +1287,35 @@ impl App {
         }
         let changes = self.playing.report(state, cover, self.state.unix);
         let now = host.now();
-        if changes.track
-            && self.state.settings.player.announce
-            && self.state.settings.player.enabled
-        {
-            let seconds = f64::from(self.state.settings.player.announce_seconds);
+        let player = &self.state.settings.player;
+        if changes.track && player.announce && player.enabled && !self.is_ignored() {
+            let seconds = f64::from(player.announce_seconds);
             self.state.media = self.playing.state().clone();
             self.shell.tell(&self.state, News::Track, seconds, now);
         }
         self.show_playing();
     }
 
+    /// Whether nobody wants to know about the application that plays.
+    fn is_ignored(&self) -> bool {
+        let media = self.playing.state();
+        let (id, name) = (media.app_id.to_lowercase(), media.app_name.to_lowercase());
+        let ignored = &self.state.settings.player.ignore_apps;
+        ignored
+            .iter()
+            .map(|app| app.to_lowercase())
+            .any(|app| app == id || app == name)
+    }
+
     /// Shows what plays.
     fn show_playing(&mut self) {
-        self.state.media = self.playing.state().clone();
-        self.state.cover = self.playing.artwork().cloned();
+        if self.is_ignored() {
+            self.state.media = MediaState::unavailable();
+            self.state.cover = None;
+        } else {
+            self.state.media = self.playing.state().clone();
+            self.state.cover = self.playing.artwork().cloned();
+        }
     }
 }
 
@@ -1849,6 +1858,14 @@ mod tests {
             app.message(&mut host, Message::Media { state, cover });
             assert_eq!(&app.state.cover, shown, "{title}");
         }
+        // Whoever changes their mind does not wait for the next song.
+        let mut ignore = |apps: &[&str]| {
+            let set = Action::Set("player.ignore_apps", serde_json::json!(apps));
+            app.perform(&mut host, set);
+            (app.state.media.title.clone(), app.state.cover.clone())
+        };
+        assert_eq!(ignore(&[]), ("Three".into(), red));
+        assert_eq!(ignore(&["LOUD"]), (String::new(), None));
         fs::remove_dir_all(folder).ok();
     }
 
