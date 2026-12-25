@@ -3,6 +3,7 @@
 mod clipboard;
 mod home;
 mod readings;
+mod settings;
 mod shelf;
 mod stats;
 
@@ -23,6 +24,8 @@ pub(crate) struct Local {
     pub press: Option<oriel_draw::Point>,
     /// Whether a drag to another application has started.
     pub dragging: bool,
+    /// Which section of the settings is shown.
+    pub section: usize,
 }
 
 /// Height of a page.
@@ -43,6 +46,6 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, view: View, state: &State, panel: &m
         View::Page(Page::Clipboard) => clipboard::draw(ui, area, state, panel),
         View::Page(Page::Shelf) => shelf::draw(ui, area, state, panel),
         View::Page(Page::Stats) => stats::draw(ui, area, state),
-        View::Settings => {}
+        View::Settings => settings::draw(ui, area, state, panel),
     }
 }
