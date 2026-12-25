@@ -145,8 +145,12 @@ mod tests {
         frames.run(true);
         let ahead = frames.take().unwrap();
         assert!((0.0..0.1).contains(&ahead), "{ahead}");
-        thread::sleep(Duration::from_millis(100));
-        assert!(lock(&frames.shared.shown).is_some(), "the screen goes on");
+        // The thread needs a while to begin when the computer is busy.
+        let end = Instant::now() + Duration::from_secs(20);
+        while lock(&frames.shared.shown).is_none() {
+            assert!(Instant::now() < end, "the screen goes on");
+            thread::sleep(Duration::from_millis(5));
+        }
         frames.run(false);
         assert_eq!(frames.take(), None);
     }
