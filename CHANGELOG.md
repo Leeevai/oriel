@@ -8,5 +8,5 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Project scaffold: Rust workspace, Tauri application, Svelte frontend,
-  continuous integration and release workflows.
+- Core library: now-playing model, clipboard history, file shelf, window
+  geometry, statistics and settings.
