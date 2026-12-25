@@ -127,6 +127,9 @@ impl App {
             Action::ForgetClip(id) => {
                 self.state.clips.remove(id);
             }
+            Action::ClearClips => {
+                self.state.clips.clear(true);
+            }
             _ => {}
         }
     }

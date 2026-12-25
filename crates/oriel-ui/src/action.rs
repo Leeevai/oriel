@@ -23,4 +23,6 @@ pub enum Action {
     PinClip(u64, bool),
     /// Take an entry out of the history.
     ForgetClip(u64),
+    /// Take every entry that is not pinned out of the history.
+    ClearClips,
 }

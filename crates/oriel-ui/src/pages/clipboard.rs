@@ -1,6 +1,10 @@
 //! What was copied, newest first, ready to be used again.
 
-use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::Field};
+use crate::{
+    Action, Id, Pointer, State, Ui,
+    panel::Panel,
+    widgets::{Field, Tone},
+};
 use oriel_core::{clipboard::ClipContent, clipboard::ClipEntry, format};
 use oriel_draw::{Align, Icon, Rect};
 
@@ -21,7 +25,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         state.clips.search(&query, pinned_first)
     };
     if entries.is_empty() {
-        empty(ui, area);
+        empty(ui, area, state, &query);
         return;
     }
     let height = entries.len() as f32 * ROW;
@@ -42,7 +46,15 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
 }
 
 /// The field to look for something with. Enter uses the first match.
-fn search(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+    if !state.clips.is_empty() {
+        let width = ui.button_width("Clear") + 4.0;
+        let clear = area.cut_right(width);
+        area.cut_right(8.0);
+        if ui.button("clear-clips", clear, "Clear", Tone::Danger) {
+            panel.actions.push(Action::ClearClips);
+        }
+    }
     let field = Field {
         hint: "Search",
         icon: Some(Icon::MagnifyingGlass),
@@ -167,12 +179,21 @@ fn icon(content: &ClipContent) -> Icon {
 }
 
 /// What is said when there is nothing to show.
-fn empty(ui: &mut Ui, area: Rect) {
+fn empty(ui: &mut Ui, area: Rect, state: &State, query: &str) {
     let look = ui.look;
-    let (title, hint) = (
-        "Nothing copied yet",
-        "What you copy shows up here, ready to be used again.",
-    );
+    let (title, hint) = if !query.is_empty() {
+        ("Nothing like that", "Try other words.")
+    } else if state.settings.clipboard.enabled {
+        (
+            "Nothing copied yet",
+            "What you copy shows up here, ready to be used again.",
+        )
+    } else {
+        (
+            "The clipboard history is off",
+            "Turn it on in the settings.",
+        )
+    };
     let place = area.centered(area.w, 44.0);
     let mut rows = place.rows(2, 4.0);
     let (top, bottom) = (rows.next().unwrap(), rows.next().unwrap());
@@ -296,5 +317,13 @@ mod tests {
             draw(ui, AREA, &state, &mut panel)
         });
         assert_eq!(panel.actions, [Action::ForgetClip(id)]);
+    }
+
+    #[test]
+    fn clearing_asks_for_it() {
+        let (state, mut panel) = with_clips(&["one"]);
+        let mut bench = Bench::new(500, 230);
+        bench.click(500.0 - 20.0, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.actions, [Action::ClearClips]);
     }
 }
