@@ -1,15 +1,16 @@
 //! Fonts, and turning text into lines of glyphs.
 
-use crate::{Color, Pixmap, pixel};
+use crate::{Color, Pixmap, Point, Rect, pixel};
 use cosmic_text::{
-    Align as Edge, Attrs, Buffer, CacheKey, CacheKeyFlags, Ellipsize, EllipsizeHeightLimit, Family,
-    FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping, SwashCache,
-    SwashContent, SwashImage, Weight, Wrap, fontdb,
+    Align as Edge, Attrs, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize, EllipsizeHeightLimit,
+    Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping,
+    SwashCache, SwashContent, SwashImage, Weight, Wrap, fontdb,
 };
 use std::{
     borrow::Cow,
     collections::HashMap,
     hash::{DefaultHasher, Hash as _, Hasher as _},
+    ops::Range,
     rc::Rc,
     sync::Arc,
     thread::{self, JoinHandle},
@@ -504,6 +505,118 @@ fn tidy(text: &str, lines: usize) -> Cow<'_, str> {
     text.into()
 }
 
+/// Text laid out for editing: it knows where every character is.
+///
+/// Positions in the text are byte offsets, positions on the screen are in
+/// logical units from its top left corner.
+pub struct Paragraph {
+    buffer: Buffer,
+    /// Where each line of the buffer starts in the text.
+    starts: Vec<usize>,
+    scale: f32,
+}
+
+impl Paragraph {
+    /// Lays out `text`, wrapped at `width` if there is one.
+    pub fn new(
+        fonts: &mut Fonts,
+        text: &str,
+        style: &TextStyle,
+        width: Option<f32>,
+        scale: f32,
+    ) -> Self {
+        let limit = width.map(|width| width * scale);
+        let buffer = fonts.shape(text, &style.lines(0), limit, scale);
+        let mut starts = Vec::with_capacity(buffer.lines.len());
+        let mut start = 0;
+        for line in &buffer.lines {
+            starts.push(start);
+            start += line.text().len() + line.ending().as_str().len();
+        }
+        Self {
+            buffer,
+            starts,
+            scale,
+        }
+    }
+
+    /// How wide and high the text is.
+    pub fn size(&self) -> crate::Size {
+        let (mut width, mut height) = (0.0_f32, 0.0);
+        for run in self.buffer.layout_runs() {
+            width = width.max(run.line_w);
+            height = run.line_top + run.line_height;
+        }
+        crate::Size::new(width / self.scale, height / self.scale)
+    }
+
+    /// Where the cursor is drawn when it is before the character at `offset`.
+    /// The rectangle has no width.
+    pub fn cursor(&self, offset: usize) -> Rect {
+        let cursor = self.to_cursor(offset);
+        let mut place = Rect::new(0.0, 0.0, 0.0, self.buffer.metrics().line_height);
+        for run in self.buffer.layout_runs() {
+            if let Some(x) = run.cursor_position(&cursor) {
+                place = Rect::new(x, run.line_top, 0.0, run.line_height);
+            }
+        }
+        self.to_units(place)
+    }
+
+    /// The offset of the character boundary closest to `point`.
+    pub fn offset_at(&self, point: Point) -> usize {
+        let (x, y) = (point.x * self.scale, point.y * self.scale);
+        let cursor = self.buffer.hit(x, y.max(0.0)).unwrap_or_default();
+        self.starts
+            .get(cursor.line)
+            .map_or(0, |start| start + cursor.index)
+    }
+
+    /// The areas behind the characters in `range`.
+    pub fn marks(&self, range: Range<usize>) -> Vec<Rect> {
+        let (from, to) = (self.to_cursor(range.start), self.to_cursor(range.end));
+        let row = |run: LayoutRun<'_>| {
+            let inside = (from.line..=to.line).contains(&run.line_i) && !range.is_empty();
+            let parts: Vec<_> = if inside {
+                run.highlight(from, to).collect()
+            } else {
+                Vec::new()
+            };
+            let place = |(x, w)| self.to_units(Rect::new(x, run.line_top, w, run.line_height));
+            parts.into_iter().map(place).collect::<Vec<_>>()
+        };
+        self.buffer.layout_runs().flat_map(row).collect()
+    }
+
+    pub(crate) fn lines(&self) -> impl Iterator<Item = Line> {
+        self.buffer.layout_runs().map(|run| Line::new(&run))
+    }
+
+    fn to_cursor(&self, offset: usize) -> Cursor {
+        let line = self
+            .starts
+            .partition_point(|&start| start <= offset)
+            .saturating_sub(1);
+        let start = self.starts.get(line).map_or(0, |&start| start);
+        let length = self
+            .buffer
+            .lines
+            .get(line)
+            .map_or(0, |line| line.text().len());
+        Cursor::new(line, (offset - start).min(length))
+    }
+
+    fn to_units(&self, place: Rect) -> Rect {
+        let units = |pixels: f32| pixels / self.scale;
+        Rect::new(
+            units(place.x),
+            units(place.y),
+            units(place.w),
+            units(place.h),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,5 +708,40 @@ mod tests {
         assert!(fonts.layout("text", &STYLE, 500.0, 1.0).width > 10.0);
         fonts.set_family(None);
         assert!(fonts.layout("text", &STYLE, 500.0, 1.0).width > 10.0);
+    }
+
+    fn paragraph(text: &str, width: Option<f32>) -> Paragraph {
+        Paragraph::new(&mut Fonts::default(), text, &STYLE, width, 2.0)
+    }
+
+    #[test]
+    fn finds_every_character_again() {
+        let text = "First line\nsecond é line\n\nfourth";
+        let paragraph = paragraph(text, None);
+        for (offset, _) in text.char_indices().chain([(text.len(), ' ')]) {
+            let cursor = paragraph.cursor(offset);
+            let point = Point::new(cursor.x + 0.1, cursor.center().y);
+            assert_eq!(paragraph.offset_at(point), offset, "{cursor:?}");
+        }
+        assert_eq!(paragraph.cursor(0).x, 0.0);
+        assert!(paragraph.cursor(24).y > paragraph.cursor(11).y);
+        assert_eq!(paragraph.size().h, 4.0 * paragraph.cursor(0).h);
+    }
+
+    #[test]
+    fn marks_cover_every_line_of_a_selection() {
+        let paragraph = paragraph("one\ntwo\nthree", None);
+        assert_eq!(paragraph.marks(1..2).len(), 1);
+        let marks = paragraph.marks(1..9);
+        assert_eq!(marks.len(), 3);
+        assert_eq!(marks[1].x, 0.0);
+        assert!(paragraph.marks(4..4).is_empty());
+    }
+
+    #[test]
+    fn an_empty_paragraph_still_has_a_cursor() {
+        let paragraph = paragraph("", Some(100.0));
+        assert_eq!(paragraph.cursor(0), Rect::new(0.0, 0.0, 0.0, 13.0));
+        assert_eq!(paragraph.offset_at(Point::new(50.0, 50.0)), 0);
     }
 }

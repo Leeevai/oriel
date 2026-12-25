@@ -1,8 +1,8 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Color, Fonts, Paint, Path, Picture, Pixmap, Point, PxRect, Radii, Rect, Shape, Size,
-    TextStyle,
+    Cache, Color, Fonts, Paint, Paragraph, Path, Picture, Pixmap, Point, PxRect, Radii, Rect,
+    Shape, Size, TextStyle,
     paint::{Mapping, Shader},
     pixel,
     shape::{Corner, Shadow, Silhouette},
@@ -309,6 +309,13 @@ impl<'a> Canvas<'a> {
     pub fn measure(&mut self, text: &str, style: &TextStyle, width: f32) -> Size {
         let layout = self.cache.fonts.layout(text, style, width, self.scale);
         Size::new(layout.width / self.scale, layout.height / self.scale)
+    }
+
+    /// Draws text that was laid out for editing, starting at `origin`.
+    pub fn paragraph(&mut self, origin: Point, paragraph: &Paragraph, color: Color) {
+        for line in paragraph.lines() {
+            self.line(origin, &line, color);
+        }
     }
 
     /// Draws a line of text whose layout starts at `origin`.

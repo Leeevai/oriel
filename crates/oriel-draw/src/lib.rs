@@ -30,4 +30,4 @@ pub use path::Path;
 pub use picture::Picture;
 pub use pixmap::Pixmap;
 pub use shape::{Radii, Shape};
-pub use text::{Align, Fonts, TextStyle};
+pub use text::{Align, Fonts, Paragraph, TextStyle};
