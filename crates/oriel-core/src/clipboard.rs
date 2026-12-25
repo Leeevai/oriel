@@ -309,21 +309,30 @@ impl ClipboardHistory {
     /// name of the app they came from, and that belong to `group` if there is one.
     /// Returns where they are, for [`at`](Self::at), newest first.
     pub fn find(&self, query: &str, group: Option<Group>, pinned_first: bool) -> Vec<usize> {
-        let query = query.to_lowercase();
-        let words: Vec<&str> = query.split_whitespace().collect();
-        let has_words = |entry: &ClipEntry| {
-            let app = entry.source_app.as_deref().unwrap_or_default();
-            let mut words = words.iter();
-            words.all(|word| has_word(app, word) || entry.content.has(word))
-        };
-        let in_group = |entry: &ClipEntry| group.is_none_or(|group| entry.kind.group() == group);
-        let mut found: Vec<usize> = (0..self.entries.len())
-            .filter(|&index| in_group(&self.entries[index]) && has_words(&self.entries[index]))
-            .collect();
+        let mut found: Vec<usize> = (0..self.entries.len()).collect();
+        if let Some(group) = group {
+            found.retain(|&index| self.entries[index].kind.group() == group);
+        }
+        self.narrow(&mut found, query);
         if pinned_first {
             found.sort_by_key(|&index| !self.entries[index].pinned);
         }
         found
+    }
+
+    /// Leaves only what has every word of `query` in it. While somebody types a word,
+    /// only what had the letters before can have the next one too.
+    pub fn narrow(&self, found: &mut Vec<usize>, query: &str) {
+        let query = query.to_lowercase();
+        let words: Vec<&str> = query.split_whitespace().collect();
+        found.retain(|&index| {
+            let Some(entry) = self.entries.get(index) else {
+                return false;
+            };
+            let app = entry.source_app.as_deref().unwrap_or_default();
+            let mut words = words.iter();
+            words.all(|word| has_word(app, word) || entry.content.has(word))
+        });
     }
 
     /// The entry at a place, which is only good until the history changes.
@@ -590,6 +599,9 @@ mod tests {
         assert_eq!(h.find("boats", Some(Group::Text), true), [1]);
         assert_eq!(h.find("boats", None, true), [2, 0, 1], "pinned first");
         assert!(h.find("", Some(Group::Code), true).is_empty());
+        let mut found = h.find("boa", None, true);
+        h.narrow(&mut found, "boats");
+        assert_eq!(found, [2, 0, 1], "the order stays");
         assert_eq!(h.groups(), [Group::Text, Group::Links, Group::Files]);
     }
 

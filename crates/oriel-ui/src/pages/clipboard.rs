@@ -142,6 +142,17 @@ fn find(state: &State, panel: &mut Panel, query: &str) -> Rc<[usize]> {
     );
     let found = &mut panel.local.found;
     if found.key.as_ref() != Some(&key) {
+        let before = found.key.as_ref().filter(|before| {
+            let same = (before.0, before.2, before.3) == (key.0, key.2, key.3);
+            same && !before.1.is_empty() && query.starts_with(&before.1)
+        });
+        if before.is_some() {
+            let mut rows = found.rows.to_vec();
+            state.clips.narrow(&mut rows, query);
+            found.rows = rows.into();
+            found.key = Some(key);
+            return found.rows.clone();
+        }
         found.rows = state.clips.find(query, group, pinned_first).into();
         found.key = Some(key);
         found.groups = state.clips.groups();
