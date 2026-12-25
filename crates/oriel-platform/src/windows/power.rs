@@ -4,6 +4,7 @@ use super::window;
 use crate::{Message, SystemEvent, runtime::Runtime, runtime::with};
 use windows::Win32::{
     Foundation::{HANDLE, HWND, LPARAM, POINT, RECT},
+    Graphics::Gdi::ClientToScreen,
     System::{
         Power::{
             HPOWERNOTIFY, POWERBROADCAST_SETTING, RegisterPowerSettingNotification,
@@ -20,7 +21,7 @@ use windows::Win32::{
         Shell::{ABM_NEW, ABM_REMOVE, APPBARDATA, SHAppBarMessage},
         WindowsAndMessaging::{
             DEVICE_NOTIFY_WINDOW_HANDLE, EVENT_SYSTEM_FOREGROUND, GA_ROOT, GWL_STYLE, GetAncestor,
-            GetClassNameW, GetWindowLongPtrW, GetWindowRect, IsZoomed, PBT_APMRESUMEAUTOMATIC,
+            GetClassNameW, GetClientRect, GetWindowLongPtrW, IsZoomed, PBT_APMRESUMEAUTOMATIC,
             PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
             WS_CAPTION, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
             WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK, WindowFromPoint,
@@ -207,12 +208,28 @@ fn is_full(screen: RECT) -> Option<bool> {
     if name == window::CLASS {
         return None;
     }
-    let mut area = RECT::default();
-    let known = unsafe { GetWindowRect(window, &mut area) }.is_ok();
+    let all = content(window).is_some_and(|content| covers(content, screen));
     let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
     // Where the taskbar hides itself, other windows can be as large as the screen.
     let titled = unsafe { IsZoomed(window) }.as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0;
-    Some(known && covers(area, screen) && !titled && !OWN.contains(&name.as_str()))
+    Some(all && !titled && !OWN.contains(&name.as_str()))
+}
+
+/// Where a window has its content. An application that gives the screen back may
+/// have its title first and its size a moment later, and the taskbar does not wait
+/// for that.
+fn content(window: HWND) -> Option<RECT> {
+    let (mut size, mut corner) = (RECT::default(), POINT::default());
+    unsafe {
+        GetClientRect(window, &mut size).ok()?;
+        ClientToScreen(window, &mut corner).ok().ok()?;
+    }
+    Some(RECT {
+        left: corner.x,
+        top: corner.y,
+        right: corner.x + size.right,
+        bottom: corner.y + size.bottom,
+    })
 }
 
 /// Whether one area is all over another.
@@ -226,6 +243,12 @@ fn covers(area: RECT, screen: RECT) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::{
+        Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+        },
+        core::w,
+    };
 
     fn area(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT {
@@ -243,6 +266,24 @@ mod tests {
         assert!(covers(area(-8, -8, 1928, 1088), screen));
         assert!(!covers(area(-8, -8, 1928, 1048), screen), "the taskbar");
         assert!(!covers(area(1920, 0, 3840, 1080), screen), "the other one");
+    }
+
+    #[test]
+    fn a_title_leaves_no_window_the_whole_screen() {
+        let screen = area(0, 0, 640, 480);
+        for (style, whole) in [(WS_POPUP, true), (WS_OVERLAPPEDWINDOW, false)] {
+            let kind = w!("Static");
+            let plain = WINDOW_EX_STYLE::default();
+            let window = unsafe {
+                CreateWindowExW(
+                    plain, kind, None, style, 0, 0, 660, 540, None, None, None, None,
+                )
+            };
+            let window = window.unwrap();
+            let content = content(window).unwrap();
+            unsafe { DestroyWindow(window) }.unwrap();
+            assert_eq!(covers(content, screen), whole, "{content:?}");
+        }
     }
 
     #[test]
