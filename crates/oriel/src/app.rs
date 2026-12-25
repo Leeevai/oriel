@@ -150,8 +150,13 @@ impl App {
 
     fn follow(&mut self, host: &mut dyn Host, paint: bool) {
         let now = host.now();
-        for action in self.shell.take_actions() {
-            self.perform(host, action);
+        let actions = self.shell.take_actions();
+        if !actions.is_empty() {
+            for action in actions {
+                self.perform(host, action);
+            }
+            // What they changed can be shown anywhere, not only where the click was.
+            self.shell.handle(&self.state, None, now);
         }
         self.sync_watching(host);
         let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
@@ -770,6 +775,8 @@ mod tests {
         /// Whether the display asks for frames.
         in_step: bool,
         time: f64,
+        /// How many pixels were different in the last frame.
+        changed: usize,
     }
 
     impl Host for Recorder {
@@ -785,8 +792,10 @@ mod tests {
             &[]
         }
 
-        fn present(&mut self, _: usize, _: Rect, _: &Pixmap, _: &[PxRect]) {
+        fn present(&mut self, _: usize, _: Rect, _: &Pixmap, changed: &[PxRect]) {
             self.frames += 1;
+            let sizes = changed.iter().map(|area| area.width() * area.height());
+            self.changed = sizes.sum();
         }
 
         fn hide(&mut self) {
@@ -960,6 +969,34 @@ mod tests {
         let mut again = App::new(Folders::under(&folder));
         again.start(&mut host);
         assert_eq!(over(&again), [true, false]);
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn what_a_click_changed_is_painted_wherever_it_is() {
+        let (mut app, mut host, folder) = start("painted");
+        app.shelve(&mut host, &["/one".into(), "/two".into()]);
+        let view = View::Page(Page::Shelf);
+        app.message(&mut host, Message::Asked(Request::Show(view)));
+        host.time = 5.0;
+        app.wake(&mut host);
+        app.wake(&mut host);
+        // The button that takes everything off the shelf is at its right end.
+        let body = app.shell.body(host.time);
+        let broom = Point::new(body.right() - 35.0, body.bottom() - 80.0);
+        app.event(&mut host, Event::Moved(broom));
+        app.event(
+            &mut host,
+            Event::Pressed {
+                button: Button::Primary,
+                clicks: 1,
+                held: Modifiers::default(),
+            },
+        );
+        app.event(&mut host, Event::Released(Button::Primary));
+        assert!(app.state.shelf.is_empty());
+        let scale = app.state.screen.scale;
+        assert!(host.changed as f32 >= body.w * body.h * scale * scale);
         fs::remove_dir_all(folder).ok();
     }
 
