@@ -7,6 +7,8 @@ use oriel_draw::{Align, Color, Icon, Point, Rect, TextStyle};
 use serde_json::{Value, json};
 
 const SIDE: f32 = 134.0;
+/// The sections have no names on pages that are narrower than this.
+const NARROW: f32 = 420.0;
 const SECTION_ROW: f32 = 28.0;
 const ROW: f32 = 35.0;
 /// Height of a line of chips.
@@ -30,11 +32,13 @@ struct Group<'a> {
 }
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let mut side = area.cut_left(SIDE * ui.look.room);
+    let named = area.w >= NARROW;
+    let mut side = area.cut_left(if named { SIDE * ui.look.room } else { 32.0 });
     area.cut_left(12.0);
-    search(ui, side.cut_top(27.0), panel);
-    side.cut_top(7.0);
-    sections(ui, side, panel);
+    let column = if named { &mut side } else { &mut area };
+    search(ui, column.cut_top(27.0), panel);
+    column.cut_top(7.0);
+    sections(ui, side, named, panel);
     let help = area.cut_bottom(HELP * ui.look.room);
     area.cut_bottom(8.0);
 
@@ -48,7 +52,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     let groups: Vec<Group> = found
         .iter()
         .map(|(section, entries)| Group {
-            title: titled.then_some(section.title),
+            title: (titled || !named).then_some(section.title),
             themes: section.id == "appearance" && !titled,
             entries,
         })
@@ -120,8 +124,8 @@ pub(crate) fn show(local: &mut Local, id: &str) {
     }
 }
 
-/// The list of sections at the left.
-fn sections(ui: &mut Ui, area: Rect, panel: &mut Panel) {
+/// The list of sections at the left, only their icons unless it is `named`.
+fn sections(ui: &mut Ui, area: Rect, named: bool, panel: &mut Panel) {
     let look = ui.look;
     let height = SECTIONS.len() as f32 * SECTION_ROW;
     ui.scroll("sections", area, height, |ui, full| {
@@ -151,12 +155,16 @@ fn sections(ui: &mut Ui, area: Rect, panel: &mut Panel) {
                 ui.redraw_everything();
             }
             let mut inside = row.inset_xy(8.0, 0.0);
-            let mark = inside.cut_left(18.0);
+            let mark = if named { inside.cut_left(18.0) } else { row };
             inside.cut_left(8.0);
             let lit = ui.ease_bool(id.part("icon"), chosen, row);
             let color = look.dim.mix(look.accent, lit);
             ui.canvas
                 .icon(mark.centered(15.0, 15.0), icon(section), look.icons, color);
+            if !named {
+                ui.tip(&response, row, section.title);
+                continue;
+            }
             let style = if chosen {
                 look.bold(12.5)
             } else {
@@ -624,6 +632,18 @@ mod tests {
         });
         assert_eq!(panel.local.section, 2);
         assert_eq!(panel.local.settings_search, "", "the section is shown");
+    }
+
+    #[test]
+    fn sections_are_icons_where_there_is_little_room() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(400, 290);
+        let area = Rect { w: 364.0, ..AREA };
+        // The search is above the settings then, and the icons begin at the top.
+        bench.click(16.0, SECTION_ROW * 2.5, |ui| {
+            draw(ui, area, &state, &mut panel)
+        });
+        assert_eq!(panel.local.section, 2);
     }
 
     #[test]
