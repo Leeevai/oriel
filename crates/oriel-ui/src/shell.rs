@@ -140,8 +140,7 @@ impl Shell {
             self.memory.dirty_all();
             self.painted = window;
         }
-        self.memory.dirty.clear();
-        let areas = vec![target.bounds()];
+        let areas = self.damage(target.bounds(), window, scale, now);
         for &area in &areas {
             target.clear(area);
             let mut canvas = Canvas::new(target, &mut self.cache, scale, area);
@@ -154,6 +153,43 @@ impl Shell {
         }
         self.cache.end_frame();
         areas
+    }
+
+    /// The areas to paint, in pixels of the window.
+    fn damage(&mut self, bounds: PxRect, window: Rect, scale: f32, now: f64) -> Vec<PxRect> {
+        // Frames may come a little early.
+        let due = self
+            .memory
+            .wakes
+            .iter()
+            .filter(|(time, _)| *time <= now + 0.004);
+        let areas = due
+            .map(|(_, area)| *area)
+            .chain(self.memory.dirty.drain(..));
+        let mut merged: Vec<PxRect> = Vec::new();
+        for area in areas {
+            let area = area.shifted(-window.x, -window.y);
+            let edge = |at: f32| (at * scale).clamp(-1e6, 1e6);
+            let mut area = PxRect::new(
+                edge(area.x).floor() as i32,
+                edge(area.y).floor() as i32,
+                edge(area.right()).ceil() as i32,
+                edge(area.bottom()).ceil() as i32,
+            )
+            .intersect(bounds);
+            if area.is_empty() {
+                continue;
+            }
+            // Painting twice costs more than painting a little too much.
+            while let Some(at) = merged.iter().position(|other| {
+                let both = other.union(area);
+                size(both) <= (size(*other) + size(area)) * 5 / 4 || merged.len() > 3
+            }) {
+                area = area.union(merged.swap_remove(at));
+            }
+            merged.push(area);
+        }
+        merged
     }
 
     /// Brings everything up to date that follows from the state and the time.
@@ -187,6 +223,10 @@ impl Shell {
 fn look(state: &State) -> Look {
     let accent = state.cover.as_ref().and_then(|cover| cover.accent);
     Look::new(&state.settings.appearance, accent, state.reduce_motion)
+}
+
+fn size(area: PxRect) -> usize {
+    area.width() * area.height()
 }
 
 #[cfg(test)]
@@ -349,5 +389,25 @@ mod tests {
         desk.click(500.0, 10.0);
         assert!(desk.wait(1.0) <= 2);
         assert_eq!(desk.alpha(500.0, 100.0), 255);
+    }
+
+    #[test]
+    fn close_areas_are_painted_together() {
+        let mut desk = Desk::new(Settings::default());
+        desk.click(500.0, 10.0);
+        desk.wait(2.0);
+        let window = desk.shell.window(&desk.state, desk.now);
+        let area = |x: f32| Rect::new(window.x + x, 20.0, 20.0, 20.0);
+        desk.shell
+            .memory
+            .dirty
+            .extend([area(10.0), area(26.0), area(300.0), area(12.0)]);
+        let mut painted = desk.paint();
+        painted.sort_by_key(|area| area.x0);
+        assert_eq!(
+            painted,
+            [PxRect::new(10, 20, 46, 40), PxRect::new(300, 20, 320, 40)]
+        );
+        assert!(desk.paint().is_empty(), "nothing is left");
     }
 }
