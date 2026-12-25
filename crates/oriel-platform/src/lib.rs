@@ -94,6 +94,8 @@ pub enum Request {
     Toggle,
     /// Open the panel on a view.
     Show(View),
+    /// Translate what was copied last.
+    Translate,
     /// Hide Oriel until asked again, or show it again.
     Hide,
     /// Tell the player something.

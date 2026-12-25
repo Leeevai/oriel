@@ -49,6 +49,8 @@ pub enum Action {
     Counter(counters::Command),
     /// Have something translated, or forget what was.
     Translate(Option<translate::Question>),
+    /// Go to the page that translates, with this text.
+    ShowTranslation(String),
     /// Open an application, by its path.
     Launch(String),
     /// Find out what the icon of an application looks like.

@@ -161,6 +161,14 @@ impl Shell {
         self.handle(state, None, now);
     }
 
+    /// Goes to the page that translates, with a text on it.
+    pub fn translate(&mut self, state: &State, text: String, now: f64) {
+        self.panel.local.translate.set(text);
+        self.panel.local.starts_search = true;
+        let stays = !self.is_open();
+        self.open(state, Some(View::Page(Page::Translate)), stays, now);
+    }
+
     /// Lets the open panel have the keyboard until it closes.
     pub fn listen(&mut self, state: &State, now: f64) {
         if self.is_open() {
@@ -537,6 +545,25 @@ mod tests {
         assert_eq!(desk.shell.next_wake(), Some(0.0), "now it can draw them");
         let whole = desk.target.bounds();
         assert_eq!(desk.paint(), [whole]);
+    }
+
+    #[test]
+    fn a_text_can_be_brought_to_the_translation() {
+        let mut desk = Desk::new(Settings::default());
+        desk.shell.translate(&desk.state, "Hallo".into(), desk.now);
+        assert!(desk.shell.is_open());
+        let actions = desk.shell.take_actions();
+        let [Action::Translate(Some(question))] = actions.as_slice() else {
+            panic!("{actions:?}");
+        };
+        assert_eq!(question.text, "Hallo");
+        // The pages turn when it is open already.
+        let home = View::Page(Page::Home);
+        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.wait(2.0);
+        desk.shell.translate(&desk.state, "Hallo".into(), desk.now);
+        assert_eq!(desk.shell.view(), View::Page(Page::Translate));
+        assert!(desk.wait(0.2) > 5, "that takes some frames");
     }
 
     #[test]

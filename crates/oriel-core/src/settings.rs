@@ -965,6 +965,8 @@ settings! {
         clipboard: String = "CmdOrCtrl+Shift+V".into(), "Open the clipboard", Kind::Shortcut;
         /// Open the launcher.
         launcher: String = String::new(), "Open the launcher", Kind::Shortcut;
+        /// Translate what was copied last.
+        translate: String = String::new(), "Translate what was copied", Kind::Shortcut;
         /// Open the notes.
         notes: String = String::new(), "Open the notes", Kind::Shortcut;
         /// Open the calendar.

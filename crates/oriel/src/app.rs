@@ -507,6 +507,9 @@ impl App {
                 self.translate_at = Some(host.now() + wait);
                 self.state.translation.asked = Some(question);
             }
+            Action::ShowTranslation(text) => {
+                self.shell.translate(&self.state, text, host.now());
+            }
             Action::Translate(None) => {
                 self.translate_at = None;
                 self.state.translation.clear();
@@ -636,6 +639,7 @@ impl App {
             (Request::Toggle, keys.toggle.clone()),
             (show(Page::Clipboard), keys.clipboard.clone()),
             (show(Page::Launcher), keys.launcher.clone()),
+            (Request::Translate, keys.translate.clone()),
             (show(Page::Notes), keys.notes.clone()),
             (show(Page::Calendar), keys.calendar.clone()),
             (show(Page::Timers), keys.timers.clone()),
@@ -689,6 +693,16 @@ impl App {
             Request::Show(view) => {
                 self.hidden = false;
                 self.shell.open(&self.state, Some(view), true, now);
+                self.shell.listen(&self.state, now);
+            }
+            Request::Translate => {
+                self.hidden = false;
+                let last = self.state.clips.iter().next();
+                let text = match last.map(|entry| &entry.content) {
+                    Some(ClipContent::Text { text }) => text.clone(),
+                    _ => String::new(),
+                };
+                self.shell.translate(&self.state, text, now);
                 self.shell.listen(&self.state, now);
             }
             Request::Hide => {
@@ -1500,6 +1514,27 @@ mod tests {
         assert!(app.state.translation.is_waiting());
         app.perform(&mut host, Action::Translate(None));
         assert!(app.translate_at.is_none() && !app.state.translation.is_waiting());
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_shortcut_translates_what_was_copied_last() {
+        let (mut app, mut host, folder) = start("translate-copied");
+        for text in ["first", "Guten Morgen"] {
+            let copied = Message::Clipboard {
+                clip: Clip::Text(text.into()),
+                app: None,
+                concealed: false,
+            };
+            app.message(&mut host, copied);
+        }
+        app.message(&mut host, Message::Asked(Request::Translate));
+        assert_eq!(app.shell.view(), View::Page(Page::Translate));
+        let asked = app.state.translation.asked.as_ref();
+        assert_eq!(
+            asked.map(|question| question.text.as_str()),
+            Some("Guten Morgen")
+        );
         fs::remove_dir_all(folder).ok();
     }
 

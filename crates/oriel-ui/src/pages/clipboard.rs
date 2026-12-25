@@ -2,7 +2,7 @@
 
 use super::{files, nothing};
 use crate::{
-    Action, Event, Id, Key, Pointer, State, Ui,
+    Action, Event, Id, Key, Pointer, State, Ui, View,
     panel::Panel,
     ui::EVERYWHERE,
     widgets::{Field, Tone},
@@ -11,6 +11,7 @@ use oriel_core::{
     clipboard::{ClipContent, ClipEntry},
     format,
     kind::{Group, Kind, link_parts},
+    settings::Page,
 };
 use oriel_draw::{Align, Color, Icon, Rect, Shape};
 use std::rc::Rc;
@@ -302,7 +303,7 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
     if response.clicked {
         panel.actions.push(Action::UseClip(entry.id));
     }
-    let done = ui.actions(id, &response, || things_to_do(entry));
+    let done = ui.actions(id, &response, || things_to_do(entry, state));
     panel.actions.extend(done);
     let mut inside = row.inset_xy(8.0, 0.0);
     mark(ui, inside.cut_left(THUMB), entry, panel);
@@ -333,7 +334,7 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
 }
 
 /// What the second button offers for an entry.
-fn things_to_do(entry: &ClipEntry) -> Vec<(Icon, &'static str, Action)> {
+fn things_to_do(entry: &ClipEntry, state: &State) -> Vec<(Icon, &'static str, Action)> {
     let mut list = vec![(Icon::Copy, "Copy", Action::UseClip(entry.id))];
     match (&entry.content, entry.kind) {
         (ClipContent::Text { text }, Kind::Link) => {
@@ -344,6 +345,12 @@ fn things_to_do(entry: &ClipEntry) -> Vec<(Icon, &'static str, Action)> {
             let address = text.trim().trim_start_matches("mailto:");
             let link = Action::OpenLink(format!("mailto:{address}"));
             list.push((Icon::EnvelopeSimple, "Write an email", link));
+        }
+        (ClipContent::Text { text }, Kind::Words)
+            if View::all(state).contains(&View::Page(Page::Translate)) =>
+        {
+            let translate = Action::ShowTranslation(text.clone());
+            list.push((Icon::Translate, "Translate", translate));
         }
         (ClipContent::Image { path, .. }, _) => {
             let open = Action::Open(path.clone());
@@ -596,15 +603,24 @@ mod tests {
     }
 
     #[test]
+    fn words_can_be_translated() {
+        let (state, _) = with_clips(&["Guten Morgen"]);
+        let list = things_to_do(state.clips.entries(true)[0], &state);
+        let translate = Action::ShowTranslation("Guten Morgen".into());
+        assert_eq!(list[1].2, translate);
+    }
+
+    #[test]
     fn what_can_be_done_depends_on_what_was_copied() {
-        let labels = |entry: &ClipEntry| -> Vec<_> {
-            let list = things_to_do(entry).into_iter();
-            list.map(|(_, label, _)| label).collect()
-        };
         assert_eq!(with_scheme("ftp://a.org"), "ftp://a.org");
         assert_eq!(with_scheme("a.org:80/b"), "https://a.org:80/b");
         let copied = ["some words", "www.example.org/a", "mailto:sam@example.org"];
-        let (state, _) = with_clips(&copied);
+        let (mut state, _) = with_clips(&copied);
+        state.settings.translate.enabled = false;
+        let labels = |entry: &ClipEntry| -> Vec<_> {
+            let list = things_to_do(entry, &state).into_iter();
+            list.map(|(_, label, _)| label).collect()
+        };
         // The last thing that was copied comes first.
         let entries = state.clips.entries(true);
         assert_eq!(labels(entries[2]), ["Copy", "Pin", "Forget"]);
@@ -612,7 +628,8 @@ mod tests {
             (entries[1], "https://www.example.org/a"),
             (entries[0], "mailto:sam@example.org"),
         ] {
-            assert_eq!(things_to_do(entry)[1].2, Action::OpenLink(link.into()));
+            let list = things_to_do(entry, &state);
+            assert_eq!(list[1].2, Action::OpenLink(link.into()));
         }
         let files = ClipEntry {
             content: ClipContent::Files {
