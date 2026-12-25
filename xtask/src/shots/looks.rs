@@ -13,7 +13,7 @@ use oriel_core::{
     notes::{Note, Notes},
     settings::{
         Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, OpenOn, SECTIONS,
-        Settings, Shape, Tint, Visualizer,
+        Shape, Tint, Visualizer,
     },
     stats::DiskInfo,
     themes::THEMES,
@@ -24,29 +24,39 @@ use oriel_draw::{Picture, Pixmap, Point, Rect};
 use oriel_ui::{Button, Camera, Cover, Event, Key, Modifiers, News, Shell, State, Wishes};
 use std::sync::Arc;
 
-type Change = fn(&mut Settings);
+type Change = fn(&mut State);
 
-/// Settings at their limits.
+/// Settings at their limits, on screens with and without a notch.
 pub(super) const LIMITS: &[(&str, Change)] = &[
-    ("small", |settings| {
-        settings.panel.width = 400.0;
+    ("narrow", |state| state.settings.panel.width = NARROWEST),
+    ("narrow-notch", |state| {
+        notch(state);
+        state.settings.panel.width = NARROWEST;
+    }),
+    ("low", |state| state.settings.panel.height = 80.0),
+    ("low-notch", |state| {
+        notch(state);
+        state.settings.panel.height = 80.0;
+    }),
+    ("small", |State { settings, .. }| {
+        settings.panel.width = NARROWEST;
         settings.panel.height = 80.0;
         settings.appearance.font_size = 140.0;
         settings.appearance.padding = 32.0;
     }),
-    ("large", |settings| {
+    ("large", |State { settings, .. }| {
         settings.panel.width = 900.0;
         settings.panel.height = 180.0;
         settings.appearance.font_size = 80.0;
         settings.appearance.padding = 8.0;
     }),
-    ("loud", |settings| settings.appearance.font_size = 140.0),
-    ("square", |settings| {
+    ("loud", |state| state.settings.appearance.font_size = 140.0),
+    ("square", |State { settings, .. }| {
         let look = &mut settings.appearance;
         (look.corner_radius, look.corner_smoothing, look.flare) = (0.0, 0.0, 0.0);
         (look.border, look.shadow, look.padding) = (100.0, 0.0, 8.0);
     }),
-    ("round", |settings| {
+    ("round", |State { settings, .. }| {
         let look = &mut settings.appearance;
         (look.corner_radius, look.corner_smoothing, look.flare) = (48.0, 100.0, 28.0);
         (look.opacity, look.shadow, look.glow) = (30.0, 100.0, 100.0);
@@ -54,6 +64,11 @@ pub(super) const LIMITS: &[(&str, Change)] = &[
         settings.panel.idle_width = 400.0;
     }),
 ];
+
+/// The least width of the panel.
+const NARROWEST: f32 = 280.0;
+/// What is drawn at the limits besides the pictures of the documentation.
+pub(super) const LIMITED: &[&str] = &["timers-rounds", "settings-panel", "welcome"];
 
 pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-idle", 60.0, None).with(nothing_plays),

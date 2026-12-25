@@ -103,7 +103,9 @@ pub fn looks(folder: &Path, name: &str) -> io::Result<()> {
 pub fn limits(folder: &Path, name: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     for (limit, change) in looks::LIMITS {
-        for shot in SHOTS {
+        let more = looks::LOOKS.iter();
+        let more = more.filter(|shot| looks::LIMITED.contains(&shot.name));
+        for shot in SHOTS.iter().chain(more) {
             let file = format!("{limit}-{}", shot.name);
             if file.starts_with(name) {
                 let picture = picture(shot, change);
@@ -123,10 +125,10 @@ fn draw(shots: impl Iterator<Item = &'static Shot>, folder: &Path) -> io::Result
     Ok(())
 }
 
-fn picture(shot: &Shot, more: impl Fn(&mut Settings)) -> Pixmap {
+fn picture(shot: &Shot, more: impl Fn(&mut State)) -> Pixmap {
     let mut state = sample::state(Settings::default(), shot.scale);
     (shot.change)(&mut state);
-    more(&mut state.settings);
+    more(&mut state);
     let mut shell = Shell::new(&state);
     if shot.view.is_some() {
         shell.open(&state, shot.view, 0.0);

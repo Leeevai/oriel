@@ -1,8 +1,9 @@
 //! Many small pictures of the panel beside each other, with their names.
 
 use super::{HOME, Shot, looks::LOOKS, picture};
-use oriel_core::{settings::Settings, themes::THEMES};
+use oriel_core::themes::THEMES;
 use oriel_draw::{Align, Cache, Canvas, Color, Picture, Pixmap, Rect, Size, TextStyle};
+use oriel_ui::State;
 
 /// How much closer than usual everything is looked at.
 const SCALE: f32 = 2.0;
@@ -26,7 +27,7 @@ const CLOSED: &[(&str, &str)] = &[
 pub fn themes() -> Pixmap {
     let shot = Shot::new("theme", 178.0, HOME).scaled(1.0);
     let cells = THEMES.iter().map(|theme| {
-        let wear = |settings: &mut Settings| theme.apply(&mut settings.appearance);
+        let wear = |state: &mut State| theme.apply(&mut state.settings.appearance);
         (theme.name, picture(&shot, wear))
     });
     sheet(3, Size::new(320.0, 86.0), cells.collect())
