@@ -124,7 +124,7 @@ impl MacHost {
         Self {
             mtm,
             started: Instant::now(),
-            displays: Vec::new(),
+            displays: screens::displays(mtm),
             window: window::Window::new(mtm),
             placed: None,
         }
