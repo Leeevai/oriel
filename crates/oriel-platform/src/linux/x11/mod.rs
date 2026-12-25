@@ -184,7 +184,7 @@ impl X11 {
                 }
             }
             Event::PresentCompleteNotify(event) if event.kind == CompleteKind::NOTIFY_MSC => {
-                if let Some(ahead) = self.frames.shown(link, &event) {
+                if let Some(ahead) = self.frames.shown(&event) {
                     news.push(News::Frame(ahead));
                 }
             }
@@ -252,6 +252,8 @@ impl Desktop for X11 {
                 None => break,
             }
         }
+        // Not before everything was read, or a quick answer would go on for ever.
+        self.frames.ask(&self.link);
         if let Some(ahead) = self.frames.tick() {
             news.push(News::Frame(ahead));
         }

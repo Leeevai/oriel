@@ -3,13 +3,17 @@
 use super::link::Link;
 use rustix::time::{ClockId, clock_gettime};
 use std::time::{Duration, Instant};
-use x11rb::protocol::{
-    present::{CompleteNotifyEvent, ConnectionExt as _, EventMask},
-    xproto::Window,
+use x11rb::{
+    connection::Connection,
+    protocol::{
+        present::{CompleteNotifyEvent, ConnectionExt as _, EventMask},
+        randr::ConnectionExt as _,
+        xproto::Window,
+    },
 };
 
-/// How long a frame takes on most displays, in seconds.
-const USUAL: f64 = 1.0 / 60.0;
+/// How many frames most displays show in a second.
+const USUAL: f64 = 60.0;
 
 pub(crate) struct Frames {
     window: Window,
@@ -42,7 +46,7 @@ impl Frames {
             on: false,
             asked: false,
             last: None,
-            period: USUAL,
+            period: 1.0 / rate(link),
             due: None,
         }
     }
@@ -58,30 +62,41 @@ impl Frames {
         } else if self.tells {
             self.ask(link);
         } else {
-            self.due = Some(Instant::now() + Duration::from_secs_f64(self.period));
+            self.due = Some(Instant::now() + self.pause());
         }
     }
 
-    fn ask(&mut self, link: &Link) {
-        if !std::mem::replace(&mut self.asked, true) {
+    /// Asks the server to tell about the next frame, unless it was asked already.
+    pub fn ask(&mut self, link: &Link) {
+        if self.on && self.tells && !std::mem::replace(&mut self.asked, true) {
             let next = self.last.map_or(0, |(number, _)| number + 1);
             link.conn
                 .present_notify_msc(self.window, 0, next, 1, 0)
+                .and_then(|_| link.conn.flush())
                 .ok();
         }
     }
 
+    /// How long a frame takes.
+    fn pause(&self) -> Duration {
+        Duration::from_secs_f64(self.period)
+    }
+
     /// The display has shown a frame. The answer is in how many seconds the one
     /// that is painted now will be seen.
-    pub fn shown(&mut self, link: &Link, event: &CompleteNotifyEvent) -> Option<f64> {
+    pub fn shown(&mut self, event: &CompleteNotifyEvent) -> Option<f64> {
         self.asked = false;
         if !self.on {
             return None;
         }
-        if let Some((number, time)) = self.last
-            && event.msc > number
-            && event.ust > time
-        {
+        if let Some((number, time)) = self.last {
+            if event.msc <= number || event.ust <= time {
+                // Some servers in Wayland sessions answer at once, and always with
+                // the same frame.
+                self.tells = false;
+                self.due = Some(Instant::now() + self.pause());
+                return None;
+            }
             let took = (event.ust - time) as f64 / (event.msc - number) as f64 / 1e6;
             if (0.001..0.1).contains(&took) {
                 // The clock of the server is not exact to the microsecond.
@@ -89,7 +104,6 @@ impl Frames {
             }
         }
         self.last = Some((event.msc, event.ust));
-        self.ask(link);
         let now = clock_gettime(ClockId::Monotonic);
         let now = now.tv_sec as f64 + now.tv_nsec as f64 / 1e9;
         let ahead = event.ust as f64 / 1e6 + self.period - now;
@@ -107,9 +121,18 @@ impl Frames {
     pub fn tick(&mut self) -> Option<f64> {
         let now = Instant::now();
         let due = self.due.filter(|due| *due <= now)?;
-        let period = Duration::from_secs_f64(self.period);
+        let period = self.pause();
         // After a long pause, it goes on from now.
         self.due = Some((due + period).max(now + period / 2));
         Some(self.period)
     }
+}
+
+/// How many frames the main screen shows in a second.
+fn rate(link: &Link) -> f64 {
+    let screen = link.conn.randr_get_screen_info(link.root).ok();
+    let screen = screen.and_then(|cookie| cookie.reply().ok());
+    let rate = screen.map(|reply| f64::from(reply.rate));
+    rate.filter(|rate| (20.0..1000.0).contains(rate))
+        .unwrap_or(USUAL)
 }
