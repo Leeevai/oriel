@@ -199,8 +199,12 @@ fn written(value: &Value) -> String {
     match value {
         Value::Bool(on) => if *on { "on" } else { "off" }.into(),
         Value::String(text) => text.clone(),
-        // Without a point where there is nothing behind it.
-        Value::Number(number) => number.as_f64().unwrap_or_default().to_string(),
+        // Without a point where there is nothing behind it, and with no more digits than
+        // somebody wrote.
+        Value::Number(number) => match number.as_u64() {
+            Some(whole) => whole.to_string(),
+            None => (number.as_f64().unwrap_or_default() as f32).to_string(),
+        },
         Value::Array(values) => values.iter().map(written).collect::<Vec<_>>().join(", "),
         other => other.to_string(),
     }
@@ -343,9 +347,11 @@ mod tests {
         let mut settings = Settings::default();
         settings.appearance.accent = "#123456".into();
         settings.launcher.pinned = vec!["One".into(), "Two".into()];
+        settings.mirror.zoom = 1.3;
         let entries: Vec<_> = settings::entries().collect();
         let text = describe(&entries, &settings);
         assert_eq!(text.lines().count(), entries.len());
+        assert!(text.contains("mirror.zoom 1.3\n"), "{text}");
         let mut copy = Settings::default();
         for line in text.lines() {
             // Without a value, a text or a list is empty.

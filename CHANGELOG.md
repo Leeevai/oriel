@@ -281,6 +281,8 @@ Versioning](https://semver.org/).
   any more, however small the panel is and however large the text.
 - `oriel set` refuses a number that a setting cannot have, and says from where to where it
   goes. Before, it stored the nearest one without a word.
+- `oriel get mirror.zoom` says 1.3 when that is what you set. Before, it was
+  1.2999999523162842.
 
 ## [0.2.2] - 2026-12-25
 
