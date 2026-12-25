@@ -1,12 +1,17 @@
 //! What was copied, newest first, ready to be used again.
 
+use super::files;
 use crate::{
     Action, Id, Pointer, State, Ui,
     panel::Panel,
     widgets::{Field, Tone},
 };
-use oriel_core::{clipboard::ClipContent, clipboard::ClipEntry, format};
-use oriel_draw::{Align, Icon, Rect};
+use oriel_core::{
+    clipboard::{ClipContent, ClipEntry},
+    format,
+    kind::{Kind, link_parts},
+};
+use oriel_draw::{Align, Color, Icon, Rect, Shape};
 use std::rc::Rc;
 
 const ROW: f32 = 34.0;
@@ -95,7 +100,6 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
 }
 
 fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mut Panel) {
-    let look = ui.look;
     let id = Id::new(("clip", entry.id));
     let response = ui.tile(id, row, 8.0);
     ui.point_with(&response, Pointer::Hand);
@@ -103,21 +107,8 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
         panel.actions.push(Action::UseClip(entry.id));
     }
     let mut inside = row.inset_xy(8.0, 0.0);
-    let mark = inside.cut_left(THUMB);
+    mark(ui, inside.cut_left(THUMB), entry, panel);
     inside.cut_left(10.0);
-    let picture = match &entry.content {
-        ClipContent::Image { thumbnail, .. } => panel.thumbs.get(thumbnail),
-        _ => None,
-    };
-    match picture {
-        Some(picture) => ui.canvas.picture(mark.centered(THUMB, THUMB), 5.0, picture),
-        None => ui.canvas.icon(
-            mark.centered(16.0, 16.0),
-            icon(&entry.content),
-            look.icons,
-            look.dim,
-        ),
-    }
     if response.hovered {
         let buttons = inside.cut_right(56.0);
         let (pin, forget) = (buttons.cut_left_of(26.0), buttons.cut_right_of(26.0));
@@ -140,7 +131,55 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
     } else {
         meta(ui, &mut inside, entry, state);
     }
-    ui.text(inside, &preview(entry), &look.text(12.5));
+    content(ui, inside, entry);
+}
+
+/// What the entry is, as a picture, a colour or an icon.
+fn mark(ui: &mut Ui, area: Rect, entry: &ClipEntry, panel: &mut Panel) {
+    let look = ui.look;
+    let place = area.centered(THUMB, THUMB);
+    let shape = Shape::Rounded(place, 7.0.into());
+    if let Kind::Color([r, g, b, a]) = entry.kind {
+        let color = Color::rgb(r, g, b).faded(f32::from(a) / 255.0);
+        ui.canvas.fill(shape, color);
+        ui.canvas.outline(shape, 1.0, look.fill_strong);
+        return;
+    }
+    if let ClipContent::Image { thumbnail, .. } = &entry.content
+        && let Some(picture) = panel.thumbs.get(thumbnail)
+    {
+        ui.canvas.picture(place, 7.0, picture);
+        return;
+    }
+    ui.canvas.fill(shape, look.fill);
+    ui.canvas.icon(
+        place.centered(14.0, 14.0),
+        icon(entry),
+        look.icons,
+        look.dim,
+    );
+}
+
+/// What was copied, in one line.
+fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry) {
+    let look = ui.look;
+    let style = look.text(12.5);
+    let ClipContent::Text { text } = &entry.content else {
+        ui.text(area, &preview(entry), &style);
+        return;
+    };
+    if entry.kind != Kind::Link {
+        ui.text(area, &preview(entry), &style);
+        return;
+    }
+    // The host says most about a link.
+    let (host, rest) = link_parts(text);
+    let width = ui.canvas.measure(host, &style, area.w).w;
+    ui.text(area, host, &style);
+    let mut after = area;
+    after.cut_left(width);
+    let rest: String = rest.chars().take(PREVIEW).collect();
+    ui.text(after, &rest, &look.dim(12.5));
 }
 
 /// The app it came from and how long ago, at the right.
@@ -190,11 +229,21 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-fn icon(content: &ClipContent) -> Icon {
-    match content {
-        ClipContent::Text { .. } => Icon::TextAlignLeft,
-        ClipContent::Image { .. } => Icon::Image,
-        ClipContent::Files { .. } => Icon::Files,
+fn icon(entry: &ClipEntry) -> Icon {
+    match entry.kind {
+        Kind::Words => Icon::TextAlignLeft,
+        Kind::Link => Icon::LinkSimple,
+        Kind::Email => Icon::EnvelopeSimple,
+        Kind::Phone => Icon::Phone,
+        Kind::Color(_) => Icon::Palette,
+        Kind::Number => Icon::Hash,
+        Kind::Code => Icon::Code,
+        Kind::Path => Icon::Folder,
+        Kind::Picture => Icon::Image,
+        Kind::Files => match &entry.content {
+            ClipContent::Files { paths } if paths.len() == 1 => files::icon(&paths[0]),
+            _ => Icon::Files,
+        },
     }
 }
 
@@ -297,6 +346,15 @@ mod tests {
             ..state.clips.entries(true)[0].clone()
         };
         assert_eq!(preview(&files), "one.txt and 2 more");
+    }
+
+    #[test]
+    fn a_copied_colour_can_be_seen() {
+        let (state, mut panel) = with_clips(&["#ff0000"]);
+        let mut bench = Bench::new(500, 230);
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        let row = bench.target.row(first_row_middle() as usize);
+        assert_eq!(row[(8.0 + THUMB / 2.0) as usize], 0xFFFF_0000);
     }
 
     #[test]

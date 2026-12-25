@@ -62,6 +62,7 @@ pub fn state(settings: Settings, scale: f32) -> State {
         ("Meet at the pier at six, bring the lanterns", "Messages", 3),
         ("https://example.org/tide-tables/2026", "Safari", 12),
         ("fn flare(radius: f32) -> Path", "Zed", 40),
+        ("#ff8a5c", "Figma", 61),
         ("Low Tide Club — Night Swim (2024)", "Music", 95),
         ("The quick brown fox jumps over the lazy dog", "Notes", 130),
         ("+1 555 0100", "Contacts", 400),
