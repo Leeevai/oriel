@@ -1,0 +1,112 @@
+//! What the interface shows.
+
+use crate::Screen;
+use chrono::{DateTime, NaiveDateTime};
+use oriel_core::{
+    clipboard::ClipboardHistory,
+    media::MediaState,
+    settings::Settings,
+    shelf::Shelf,
+    stats::{BatteryInfo, StatsHistory, StatsSnapshot},
+};
+use oriel_draw::{Color, Picture};
+use std::sync::Arc;
+
+/// Everything that is known about the computer. The interface only reads it.
+pub struct State {
+    pub settings: Settings,
+    pub screen: Screen,
+    /// The time in milliseconds since 1970.
+    pub unix: u64,
+    /// The time that clocks show here.
+    pub time: NaiveDateTime,
+    /// Whether the system writes times like 3:05 PM.
+    pub twelve_hours: bool,
+    /// Whether the system asks for less movement.
+    pub reduce_motion: bool,
+    pub media: MediaState,
+    /// The artwork of what is playing.
+    pub cover: Option<Arc<Cover>>,
+    pub battery: Option<BatteryInfo>,
+    /// The last measurement, once there is one.
+    pub stats: Option<StatsSnapshot>,
+    pub history: StatsHistory,
+    pub clips: ClipboardHistory,
+    pub shelf: Shelf,
+}
+
+impl State {
+    pub fn new(settings: Settings, screen: Screen) -> Self {
+        Self {
+            history: StatsHistory::new(settings.stats.history as usize),
+            clips: ClipboardHistory::new(settings.clipboard.limit as usize),
+            shelf: Shelf::new(settings.shelf.limit as usize),
+            settings,
+            screen,
+            unix: 0,
+            time: NaiveDateTime::default(),
+            twelve_hours: false,
+            reduce_motion: false,
+            media: MediaState::default(),
+            cover: None,
+            battery: None,
+            stats: None,
+        }
+    }
+
+    /// Sets the time. `offset` is how far clocks here are ahead of UTC, in seconds.
+    pub fn set_time(&mut self, unix: u64, offset: i32) {
+        self.unix = unix;
+        let here = unix as i64 + i64::from(offset) * 1000;
+        self.time = DateTime::from_timestamp_millis(here)
+            .unwrap_or_default()
+            .naive_utc();
+    }
+}
+
+/// Artwork, prepared for drawing.
+#[derive(Debug)]
+pub struct Cover {
+    pub picture: Picture,
+    /// Its colours without its shapes, to put behind things.
+    pub ambient: Picture,
+    /// The colour that stands out.
+    pub accent: Option<Color>,
+}
+
+impl Cover {
+    /// Reads an image file. `longest` is the most pixels a side has to have.
+    pub fn new(bytes: &[u8], longest: usize) -> Option<Self> {
+        let picture = Picture::decode(bytes, longest)?;
+        let (ambient, accent) = (picture.ambient(), picture.accent());
+        Some(Self {
+            picture,
+            ambient,
+            accent,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oriel_draw::Size;
+
+    #[test]
+    fn local_time_follows_the_offset() {
+        let screen = Screen {
+            size: Size { w: 100.0, h: 100.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        state.set_time(1_700_000_000_000, -5 * 3600);
+        assert_eq!(state.time.to_string(), "2023-11-14 17:13:20");
+        assert_eq!(state.unix, 1_700_000_000_000);
+    }
+
+    #[test]
+    fn a_broken_file_is_no_cover() {
+        assert!(Cover::new(b"not a picture", 64).is_none());
+    }
+}

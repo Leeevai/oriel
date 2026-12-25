@@ -13,6 +13,7 @@ mod event;
 mod look;
 pub mod motion;
 mod place;
+mod state;
 mod ui;
 pub mod widgets;
 
@@ -20,4 +21,5 @@ pub use edit::{Editor, Motion};
 pub use event::{Button, Event, Key, Modifiers, Pointer};
 pub use look::Look;
 pub use place::{Place, Screen};
+pub use state::{Cover, State};
 pub use ui::{Id, Memory, Pass, Response, Ui};
