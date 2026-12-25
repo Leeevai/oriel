@@ -96,7 +96,7 @@ because Oriel is not signed by a known company.
 
 - Oriel sends nothing about you anywhere. [What it does load](SECURITY.md#what-oriel-loads)
   are links that you gave it, and artwork that a player on Linux only has as a link.
-- Translations need macOS 26, or a server with LibreTranslate.
+- Translations need macOS 26 or newer, or a server with LibreTranslate.
 - The system calendar can only be read on macOS. Elsewhere, use calendar links.
 - On Linux, some things depend on [the desktop](docs/linux.md#desktops).
 

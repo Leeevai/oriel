@@ -165,8 +165,8 @@ Dates can also be written like `14.2.27`, `2027-02-14` or `in 30 days`.
 
 ![Translations](images/translate.webp)
 
-Type or paste a text, or translate what you copied last with a shortcut. On macOS 26 the
-system translates, and nothing leaves your Mac. Languages have to be loaded once in the
+Type or paste a text, or translate what you copied last with a shortcut. From macOS 26 on,
+the system translates, and nothing leaves your Mac. Languages have to be loaded once in the
 system settings. On other systems, a server with
 [LibreTranslate](https://libretranslate.com) does it. Enter its address in the settings.
 

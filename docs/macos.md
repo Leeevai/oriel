@@ -103,9 +103,10 @@ asks you then, and shows its green light while the camera is on.
 
 Only Swift can ask macOS for a translation, so a small program in the bundle does it:
 `helpers/translate.swift`. It starts with the first text and ends half a minute after the
-last one. It needs macOS 26, and the languages have to be loaded in *System Settings* under
-*General*, *Language & Region*, *Translation Languages*. The button *Get languages* leads
-there. Tools older than Xcode 26 do not know that part of macOS and leave it out.
+last one. It needs macOS 26 or newer, and the languages have to be loaded in *System
+Settings* under *General*, *Language & Region*, *Translation Languages*. The button *Get
+languages* leads there. Tools older than Xcode 26 do not know that part of macOS and leave
+it out.
 
 ## The rest
 
