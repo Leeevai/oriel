@@ -9,7 +9,7 @@ use oriel_core::launcher::App;
 use std::thread;
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, PROPERTYKEY},
+        Foundation::{E_INVALIDARG, HWND, LPARAM, PROPERTYKEY},
         Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_TargetParsingPath},
         System::Com::COINIT_APARTMENTTHREADED,
         UI::{
@@ -106,13 +106,22 @@ fn without_exe(file: &str) -> &str {
     }
 }
 
+/// What the Start menu knows about an application.
 fn item(id: &str) -> Result<IShellItem2> {
+    // This would be the folder with all of them.
+    if id.is_empty() {
+        return Err(E_INVALIDARG.into());
+    }
     let path = HSTRING::from(format!("{FOLDER}{id}"));
     unsafe { SHCreateItemFromParsingName(&path, None) }
 }
 
 /// Brings an application to the front, or starts it if it has no window.
 pub(crate) fn show(id: &str) {
+    // Not every player says who it is.
+    if id.is_empty() {
+        return;
+    }
     let id = id.to_owned();
     files::on_the_side(move || {
         let item = item(&id);
@@ -209,6 +218,7 @@ mod tests {
 
     #[test]
     fn programs_without_an_entry_have_the_name_of_their_file() {
+        let _com = Com::start(COINIT_APARTMENTTHREADED);
         assert_eq!(name("Some Player.EXE"), "Some Player");
         assert_eq!(name("ñ"), "ñ");
         assert_eq!(name(""), "");
