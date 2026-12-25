@@ -203,11 +203,16 @@ pub fn short_date(day: Date, today: Date) -> String {
     }
 }
 
-/// How many weeks have begun in the year that most of this week is in.
+/// The number of a week in its year, as people count them where weeks begin on that day.
 pub fn week_number(first: Date) -> i16 {
-    // The fourth day decides, whichever day the week begins with.
-    let middle = first.saturating_add(3.days());
-    (middle.day_of_year() - 1) / 7 + 1
+    let decides = if first.weekday() == Weekday::Monday {
+        // As in ISO 8601, most of the first week is in the new year.
+        first.saturating_add(3.days())
+    } else {
+        // The first of January is in the first week, even if it is the last day of it.
+        first.saturating_add(6.days())
+    };
+    (decides.day_of_year() - 1) / 7 + 1
 }
 
 #[cfg(test)]
@@ -324,5 +329,19 @@ mod tests {
         assert_eq!(week_number(day(2027, 1, 4)), 1);
         assert_eq!(week_number(day(2025, 12, 29)), 1);
         assert_eq!(week_number(day(2026, 12, 21)), 52);
+    }
+
+    #[test]
+    fn weeks_that_begin_on_sunday_or_saturday_are_counted_as_other_calendars_do() {
+        // From Sunday on, as in America.
+        assert_eq!(week_number(day(2025, 12, 28)), 1);
+        assert_eq!(week_number(day(2026, 1, 4)), 2);
+        assert_eq!(week_number(day(2026, 11, 29)), 49);
+        assert_eq!(week_number(day(2026, 12, 20)), 52);
+        assert_eq!(week_number(day(2026, 12, 27)), 1);
+        // From Saturday on, as in Egypt.
+        assert_eq!(week_number(day(2026, 11, 28)), 49);
+        assert_eq!(week_number(day(2026, 12, 26)), 1);
+        assert_eq!(week_number(day(2027, 1, 2)), 2);
     }
 }
