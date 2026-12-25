@@ -117,9 +117,10 @@ it out.
   letter on the key, also on French and German keyboards.
 - *Open at login* uses `SMAppService`, the list in System Settings.
 - Oriel rests while the computer sleeps, the display is dark, or it is locked.
-- An application that takes the whole screen is found in the window list of Core Graphics.
-  The panel hides while *Hide in full screen* is on, and comes back for a shortcut or the
-  menu bar.
+- An application that takes the whole screen is found in the window list of Core Graphics,
+  by the black window that the system puts behind it. Beside a notch, its own window is
+  smaller than the screen. The panel hides while *Hide in full screen* is on, and comes back
+  for a shortcut or the menu bar.
 - Clicks somewhere else, which close the panel, are seen by a global monitor for mouse
   buttons. That needs no permission.
 - Haptic feedback comes from `NSHapticFeedbackManager`, which only trackpads answer.
