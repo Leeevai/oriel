@@ -5,10 +5,7 @@ use super::{
     readings::{self, Reading},
 };
 use crate::{Id, State, Ui};
-use oriel_core::{
-    format,
-    stats::{ProcessInfo, StatsSnapshot},
-};
+use oriel_core::stats::{ProcessInfo, StatsSnapshot};
 use oriel_draw::{Align, Color, Icon, Rect};
 
 const GAP: f32 = 6.0;
@@ -151,7 +148,7 @@ fn busy(ui: &mut Ui, row: Rect, process: &ProcessInfo, most: f32) {
     };
     ui.canvas.rounded(filled, 5.0, look.accent.faded(0.24));
     let mut inside = row.inset_xy(6.0, 0.0);
-    let value = format::percent(process.cpu.into());
+    let value = format!("{:.1}%", process.cpu);
     let style = look.bold(10.5).digits().align(Align::Right);
     let width = ui.canvas.measure(&value, &style, 80.0).w + 2.0;
     ui.text(inside.cut_right(width), &value, &style);
