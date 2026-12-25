@@ -502,7 +502,11 @@ choices! {
         Memory = "memory" "Memory",
         Gpu = "gpu" "GPU",
         Temperature = "temperature" "Temperature",
+        Load = "load" "Load",
         Network = "network" "Network",
+        Disk = "disk" "Disk",
+        DiskSpeed = "disk_speed" "Disk speed",
+        Power = "power" "Power",
     }
 
     /// What opens the panel.
@@ -664,15 +668,26 @@ choices! {
     }
 }
 
+impl Metric {
+    /// Whether the battery says it, so that nothing has to be measured.
+    pub fn is_of_battery(self) -> bool {
+        matches!(self, Self::Battery | Self::Power | Self::Health)
+    }
+}
+
 impl Glance {
-    /// What has to be measured for it.
+    /// What has to be known for it.
     pub fn metric(self) -> Option<Metric> {
         match self {
             Self::Cpu => Some(Metric::Cpu),
             Self::Memory => Some(Metric::Memory),
             Self::Gpu => Some(Metric::Gpu),
             Self::Temperature => Some(Metric::Temperature),
+            Self::Load => Some(Metric::Load),
             Self::Network => Some(Metric::Network),
+            Self::Disk => Some(Metric::Disk),
+            Self::DiskSpeed => Some(Metric::DiskSpeed),
+            Self::Power => Some(Metric::Power),
             Self::Time | Self::Date | Self::Event | Self::Battery => None,
         }
     }

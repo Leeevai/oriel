@@ -137,11 +137,14 @@ fn item(what: Glance, state: &State, look: &Look, fonts: &mut Fonts) -> Option<I
             let reading = readings::read(metric, state, look)?;
             // The shape should not change its size with every measurement.
             widest = match metric {
-                Metric::Network => "999 KB/s",
+                Metric::Network | Metric::DiskSpeed => "999 KB/s",
+                Metric::Load => "9.99",
+                Metric::Power => "99.9 W",
                 _ => "99%",
             };
-            // The icon says already which way it goes.
-            let value = reading.value.trim_start_matches("↓ ").to_owned();
+            // There is only room for one of both ways, and the icon says what it is about.
+            let value = reading.value.trim_start_matches("↓ ");
+            let value = value.trim_start_matches("R ").to_owned();
             (Some((reading.icon, reading.color)), value)
         }
     };
@@ -181,7 +184,7 @@ mod tests {
     use chrono::NaiveDate;
     use oriel_core::{
         settings::{Clock, Settings},
-        stats::{BatteryInfo, StatsSnapshot},
+        stats::{BatteryInfo, Flow, StatsSnapshot},
     };
     use oriel_draw::Size;
 
@@ -248,6 +251,9 @@ mod tests {
             read(&state).sides().0
         };
         assert_eq!(width(3.0), width(47.0));
+        state.stats.as_mut().unwrap().drives = Some(Flow::default());
+        state.settings.panel.closed_left = vec![Glance::DiskSpeed];
+        assert_eq!(texts(&state), ["0 B/s"]);
         state.settings.stats.enabled = false;
         assert!(read(&state).is_empty());
     }

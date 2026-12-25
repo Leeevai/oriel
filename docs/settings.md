@@ -63,8 +63,8 @@ Where the panel is, how large it is and when it opens.
 | **Island distance**<br>Distance between an island and the top of the screen. | `panel.gap` | 6 pt | 0 to 60 pt |
 | **Extra width**<br>Make the closed shape wider than the real notch. | `panel.extra_width` | 0 pt | 0 to 60 pt |
 | **Extra height**<br>Make the closed shape taller than the real notch. | `panel.extra_height` | 0 pt | 0 to 30 pt |
-| **Left when closed**<br>What the closed shape shows at the left, besides music and timers. | `panel.closed_left` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `network` (Network) |
-| **Right when closed**<br>What the closed shape shows at the right. | `panel.closed_right` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `network` (Network) |
+| **Left when closed**<br>What the closed shape shows at the left, besides music and timers. | `panel.closed_left` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `load` (Load), `network` (Network), `disk` (Disk), `disk_speed` (Disk speed), `power` (Power) |
+| **Right when closed**<br>What the closed shape shows at the right. | `panel.closed_right` | None | any of `time` (Time), `date` (Date), `event` (Next event), `battery` (Battery), `cpu` (CPU), `memory` (Memory), `gpu` (GPU), `temperature` (Temperature), `load` (Load), `network` (Network), `disk` (Disk), `disk_speed` (Disk speed), `power` (Power) |
 | **Open with**<br>What opens the panel. | `panel.open_on` | Pointing at it | `hover` (Pointing at it), `click` (A click) |
 | **Opening delay**<br>How long to point at the closed shape until it opens. | `panel.open_delay` | 90 ms | 0 to 1500 ms |
 | **Closing delay**<br>How long the panel stays open after the pointer left it. | `panel.close_delay` | 350 ms | 0 to 3000 ms |

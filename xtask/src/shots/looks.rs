@@ -70,7 +70,7 @@ pub(super) const LOOKS: &[Shot] = &[
         nothing_plays(state);
         notch(state);
         state.settings.panel.closed_left = vec![Glance::Event];
-        state.settings.panel.closed_right = vec![Glance::Network];
+        state.settings.panel.closed_right = vec![Glance::Network, Glance::Power];
     }),
     Shot::new("closed-notch", 60.0, None).with(notch),
     Shot::new("closed-notch-track", 100.0, None)
@@ -397,6 +397,18 @@ pub(super) const LOOKS: &[Shot] = &[
     }),
     Shot::new("stats-few", 280.0, STATS).with(|state| {
         state.settings.stats.page = vec![Metric::Cpu, Metric::Network, Metric::Memory];
+    }),
+    Shot::new("stats-more", 280.0, STATS).with(|state| {
+        state.settings.stats.page = vec![
+            Metric::Power,
+            Metric::Health,
+            Metric::Load,
+            Metric::Swap,
+            Metric::Traffic,
+            Metric::Address,
+            Metric::Uptime,
+            Metric::DiskSpeed,
+        ];
     }),
     Shot::new("stats-disks", 280.0, STATS).with(|state| {
         let disk = |name: &str, total: u64| DiskInfo {

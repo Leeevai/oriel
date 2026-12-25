@@ -282,7 +282,7 @@ impl App {
         let open = self.shell.is_open();
         let (left, right) = (&settings.panel.closed_left, &settings.panel.closed_right);
         let glances = || left.iter().chain(right).copied();
-        let (metrics, interval): (Vec<Metric>, f32) = match view {
+        let (mut metrics, interval): (Vec<Metric>, f32) = match view {
             _ if !open => {
                 let metrics = glances().filter_map(Glance::metric);
                 (metrics.collect(), settings.stats.closed_interval)
@@ -291,6 +291,7 @@ impl App {
             View::Page(Page::Home) => (settings.stats.home.clone(), settings.stats.interval),
             _ => (Vec::new(), 0.0),
         };
+        metrics.retain(|metric| !metric.is_of_battery());
         let processes = open && view == View::Page(Page::Stats) && settings.stats.processes;
         let shown = settings.stats.enabled && !self.resting && (open || !self.shell.is_hidden());
         let stats = (shown && (!metrics.is_empty() || processes)).then(|| Wanted {
@@ -1926,8 +1927,14 @@ mod tests {
         app.shell.close(&app.state, now);
         app.wake(&mut host);
         assert!(asks(&host, "stats off"), "{:?}", host.asked);
-        // On the closed shape, it takes its time.
+        // The battery is read anyway.
         host.asked.clear();
+        let glances = Action::Set("panel.closed_right", serde_json::json!(["power"]));
+        app.perform(&mut host, glances);
+        app.wake(&mut host);
+        let measures = |asked: &String| asked.starts_with("stats");
+        assert!(!host.asked.iter().any(measures), "{:?}", host.asked);
+        // On the closed shape, it takes its time.
         let glances = Action::Set("panel.closed_right", serde_json::json!(["time", "cpu"]));
         app.perform(&mut host, glances);
         app.wake(&mut host);
