@@ -25,6 +25,7 @@ use crate::{
     clock::Clock,
     runtime::{self, Runtime, with},
     sampler::Sampler,
+    zone,
 };
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -40,8 +41,7 @@ use objc2_app_kit::{
     NSHapticFeedbackPerformer, NSPasteboard, NSRunningApplication, NSSound, NSWorkspace,
 };
 use objc2_foundation::{
-    NSCalendar, NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
-    ns_string,
+    NSCalendar, NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimer, ns_string,
 };
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CATransaction};
 use oriel_core::media::MediaCommand;
@@ -231,13 +231,14 @@ impl Host for MacHost {
     }
 
     fn preferences(&self) -> Preferences {
-        let (asked, known) = self.preferences.get();
+        let (asked, mut preferences) = self.preferences.get();
         let now = self.now();
-        if now - asked < 30.0 {
-            return known;
+        if now - asked >= 30.0 {
+            preferences = read_preferences(self.mtm);
+            self.preferences.set((now, preferences));
         }
-        let preferences = preferences(self.mtm);
-        self.preferences.set((now, preferences));
+        // This takes no time, and clocks have to be right as soon as somebody arrives.
+        preferences.offset = zone::offset_at(zone::utc());
         preferences
     }
 
@@ -521,9 +522,8 @@ impl Host for MacHost {
     }
 }
 
-/// Asks the system how it is set up.
-fn preferences(mtm: MainThreadMarker) -> Preferences {
-    let offset = NSTimeZone::localTimeZone().secondsFromGMT() as i32;
+/// Asks the system how it is set up, except for how far clocks are ahead.
+fn read_preferences(mtm: MainThreadMarker) -> Preferences {
     let locale = NSLocale::currentLocale();
     let format = NSDateFormatter::dateFormatFromTemplate_options_locale(
         &objc2_foundation::NSString::from_str("j"),
@@ -544,10 +544,10 @@ fn preferences(mtm: MainThreadMarker) -> Preferences {
     let more_contrast: bool =
         unsafe { msg_send![&*workspace, accessibilityDisplayShouldIncreaseContrast] };
     Preferences {
-        offset,
         twelve_hours,
         first_day,
         reduce_motion,
         more_contrast,
+        ..Preferences::default()
     }
 }

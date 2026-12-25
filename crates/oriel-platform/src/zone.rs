@@ -18,7 +18,6 @@ pub fn offset_at(utc: DateTime) -> i32 {
 }
 
 /// The time in UTC now.
-#[cfg(not(target_os = "macos"))]
 pub(crate) fn utc() -> DateTime {
     Offset::UTC.to_datetime(jiff::Timestamp::now())
 }
