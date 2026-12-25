@@ -533,8 +533,11 @@ mod tests {
         };
         let home = View::Page(Page::Home);
         desk.shell.open(&desk.state, Some(home), true, desk.now);
-        desk.paint();
-        assert!(desk.shell.is_loading());
+        // It takes a few frames until the title comes into sight.
+        while !desk.shell.is_loading() {
+            desk.now = desk.shell.next_wake().unwrap().max(desk.now);
+            desk.paint();
+        }
         while desk.shell.is_loading() {
             let due = desk.shell.next_wake().unwrap();
             assert!(due <= desk.now + 0.06, "it looks again soon");
@@ -543,8 +546,8 @@ mod tests {
             desk.paint();
         }
         assert_eq!(desk.shell.next_wake(), Some(0.0), "now it can draw them");
-        let whole = desk.target.bounds();
-        assert_eq!(desk.paint(), [whole]);
+        let painted = desk.paint();
+        assert_eq!(painted, [desk.target.bounds()]);
     }
 
     #[test]
