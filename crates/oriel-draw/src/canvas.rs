@@ -43,6 +43,8 @@ pub struct State {
     shift: Point,
     opacity: f32,
     fade: Option<Fade>,
+    /// Whether shapes may start and end between pixels.
+    exact: bool,
 }
 
 /// Distances from the edges of an area over which drawing fades out.
@@ -99,6 +101,7 @@ impl<'a> Canvas<'a> {
             shift: Point::default(),
             opacity: 1.0,
             fade: None,
+            exact: false,
         };
         Self {
             target,
@@ -158,6 +161,24 @@ impl<'a> Canvas<'a> {
     /// Makes everything drawn from now on more transparent.
     pub fn fade(&mut self, opacity: f32) {
         self.state.opacity *= opacity.clamp(0.0, 1.0);
+    }
+
+    /// Draws shapes exactly where they are from now on, instead of at the nearest
+    /// pixels. Movements are smoother that way, but edges may look soft.
+    pub fn set_exact(&mut self, exact: bool) {
+        self.state.exact = exact;
+    }
+
+    /// A rectangle whose edges are at the nearest pixels.
+    pub fn snapped(&self, area: Rect) -> Rect {
+        let (at, shift) = (self.pixels(area), self.state.shift);
+        let unit = |pixels: i32| pixels as f32 / self.scale;
+        Rect::new(
+            unit(at.x0) - shift.x,
+            unit(at.y0) - shift.y,
+            unit(at.width() as i32),
+            unit(at.height() as i32),
+        )
     }
 
     /// Whether anything drawn in `area` could be seen.
@@ -453,12 +474,28 @@ impl<'a> Canvas<'a> {
             .corner(radius, Corner::smooth_within(radius, self.smooth, limit))
     }
 
+    /// The pixels of a rectangle, and how far its left, top, right and bottom
+    /// edges are past them in parts of 256.
+    fn edges(&self, area: Rect) -> (PxRect, [u8; 4]) {
+        let aligned = self.pixels(area);
+        if !self.state.exact || aligned.width() < 2 || aligned.height() < 2 {
+            return (aligned, [0; 4]);
+        }
+        let shift = self.state.shift;
+        let edges = [area.x, area.y, area.right(), area.bottom()];
+        let shifts = [shift.x, shift.y, shift.x, shift.y];
+        let at: [f32; 4] = std::array::from_fn(|i| (edges[i] + shifts[i]) * self.scale);
+        let [x0, y0, x1, y1] = at.map(|at| at.floor() as i32);
+        let past = at.map(|at| ((at - at.floor()) * 256.0) as u8);
+        (PxRect::new(x0, y0, x1, y1), past)
+    }
+
     /// The pixels of a shape whose edges are moved `inset` pixels inwards.
     fn silhouette(&mut self, shape: Shape, inset: i32) -> Silhouette {
         let thinner = inset as f32;
         match shape {
             Shape::Rounded(area, radii) => {
-                let outer = self.pixels(area);
+                let (outer, past) = self.edges(area);
                 let limit = outer.width().min(outer.height()) as f32 / 2.0;
                 let corners = radii.list().map(|radius| {
                     let radius = (radius * self.scale).min(limit) - thinner;
@@ -466,6 +503,7 @@ impl<'a> Canvas<'a> {
                 });
                 Silhouette {
                     body: outer.grown(-inset),
+                    past,
                     corners,
                     flare: self.corner(0.0, 0.0),
                 }
@@ -475,7 +513,7 @@ impl<'a> Canvas<'a> {
                 flare,
                 radius,
             } => {
-                let outer = self.pixels(body);
+                let (outer, past) = self.edges(body);
                 let height = outer.height() as f32;
                 let limit = height.min(outer.width() as f32 / 2.0);
                 let square = self.corner(0.0, 0.0);
@@ -488,6 +526,7 @@ impl<'a> Canvas<'a> {
                         y0: outer.y0 - inset,
                         ..outer.grown(-inset)
                     },
+                    past,
                     corners: [square.clone(), square, round.clone(), round],
                     flare: self.corner(flare, height + thinner),
                 }
@@ -642,6 +681,24 @@ mod tests {
             canvas.rect(Rect::new(0.0, 3.0, 20.0, 0.1), RED)
         });
         assert_eq!(drawn(&map), PxRect::new(0, 3, 20, 4));
+    }
+
+    #[test]
+    fn exact_shapes_end_between_pixels() {
+        let bar = Rect::new(2.0, 3.0, 5.25, 4.0);
+        let map = draw(1.0, |canvas| {
+            canvas.set_exact(true);
+            canvas.rounded(bar, 0.0, RED);
+        });
+        assert_eq!(drawn(&map), PxRect::new(2, 3, 8, 7));
+        assert_eq!(map.row(4)[6], 0xFFFF_0000);
+        assert_eq!(map.row(4)[7] >> 24, 63);
+        let map = draw(1.0, |canvas| {
+            let snapped = canvas.snapped(bar);
+            assert_eq!(snapped, Rect::new(2.0, 3.0, 5.0, 4.0));
+            canvas.rounded(bar, 0.0, RED);
+        });
+        assert_eq!(drawn(&map), PxRect::new(2, 3, 7, 7));
     }
 
     #[test]

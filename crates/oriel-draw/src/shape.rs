@@ -171,6 +171,9 @@ fn distance(across: f32, down: f32, power: f32, reach: f32) -> f32 {
 /// A shape in device pixels.
 pub(crate) struct Silhouette {
     pub body: PxRect,
+    /// How far the left, top, right and bottom edges are past those of `body`,
+    /// in parts of 256. They only are between pixels while something moves.
+    pub past: [u8; 4],
     /// Clockwise from the top left.
     pub corners: [Rc<Corner>; 4],
     /// The curves beside the top edge.
@@ -181,16 +184,62 @@ impl Silhouette {
     /// The pixels it can touch.
     pub fn bounds(&self) -> PxRect {
         let flare = self.flare.size as i32;
+        let [_, _, right, bottom] = self.past.map(|past| i32::from(past > 0));
         PxRect {
             x0: self.body.x0 - flare,
-            x1: self.body.x1 + flare,
-            ..self.body
+            y0: self.body.y0,
+            x1: self.body.x1 + flare + right,
+            y1: self.body.y1 + bottom,
         }
     }
 
     /// Writes the coverage of row `y`, one byte per pixel of
     /// [`bounds`](Self::bounds), and returns the part that is fully covered.
     pub fn row(&self, y: i32, cover: &mut [u8]) -> Range<usize> {
+        if self.past == [0; 4] {
+            return self.aligned(y, cover);
+        }
+        // What lies between two pixels belongs to both of them in part. So every
+        // pixel also takes its share of the one above and of the one before.
+        let [left, top, right, bottom] = self.past;
+        let (inner, end) = cover.split_at_mut(self.body.width() + 2 * self.flare.size);
+        end.fill(0);
+        let mut full = self.aligned(y, inner);
+        let middle = i32::midpoint(self.body.y0, self.body.y1);
+        let down = if y < middle { top } else { bottom };
+        if down > 0 && !(self.is_straight(y) && self.is_straight(y - 1)) {
+            let mut above = vec![0; inner.len()];
+            let other = self.aligned(y - 1, &mut above);
+            for (c, &above) in inner.iter_mut().zip(&above) {
+                *c = mix(*c, above, down);
+            }
+            full = full.start.max(other.start)..full.end.min(other.end);
+            if full.is_empty() {
+                let middle = cover.len() / 2;
+                full = middle..middle;
+            }
+        }
+        for i in (full.end.max(1)..cover.len()).rev() {
+            cover[i] = mix(cover[i], cover[i - 1], right);
+        }
+        let start = full.start + usize::from(!full.is_empty() && left > 0);
+        for i in (0..start.min(full.end)).rev() {
+            let before = if i > 0 { cover[i - 1] } else { 0 };
+            cover[i] = mix(cover[i], before, left);
+        }
+        start.min(full.end)..full.end
+    }
+
+    /// Whether a row has nothing to do with the corners.
+    fn is_straight(&self, y: i32) -> bool {
+        let [top_left, top_right, bottom_right, bottom_left] = &self.corners;
+        let above = top_left.size.max(top_right.size).max(self.flare.size);
+        let below = bottom_right.size.max(bottom_left.size);
+        y >= self.body.y0 + above as i32 && y < self.body.y1 - below as i32
+    }
+
+    /// A row of the shape at whole pixels.
+    fn aligned(&self, y: i32, cover: &mut [u8]) -> Range<usize> {
         if y < self.body.y0 || y >= self.body.y1 {
             cover.fill(0);
             return 0..0;
@@ -233,6 +282,12 @@ impl Silhouette {
         let end = cover.len().saturating_sub(right);
         left.min(end)..end
     }
+}
+
+/// `share` parts of 256 of `other`, and the rest of `one`.
+fn mix(one: u8, other: u8, share: u8) -> u8 {
+    let share = u32::from(share);
+    ((u32::from(one) * (256 - share) + u32::from(other) * share) >> 8) as u8
 }
 
 /// The soft shadow of a rounded rectangle.
@@ -332,6 +387,7 @@ mod tests {
         let corners = [0; 4].map(|_| corner(radius));
         Silhouette {
             body: PxRect::new(0, 0, width, height),
+            past: [0; 4],
             corners,
             flare: corner(0.0),
         }
@@ -414,9 +470,38 @@ mod tests {
     }
 
     #[test]
+    fn edges_between_pixels_cover_them_in_part() {
+        let mut shape = rounded(3, 2, 0.0);
+        shape.past = [128, 64, 64, 128];
+        assert_eq!(shape.bounds(), PxRect::new(0, 0, 4, 3));
+        let rows = [0, 1, 2].map(|y| {
+            let mut row = [0; 4];
+            assert!(shape.row(y, &mut row).all(|i| row[i] == 255));
+            row
+        });
+        // From 0.5 to 3.25 across, and from 0.25 to 2.5 down.
+        let share = |c: u8| (f32::from(c) / 255.0 * 32.0).round() / 32.0;
+        assert_eq!(rows[1].map(share), [0.5, 1.0, 1.0, 0.25]);
+        assert_eq!(rows[0].map(share), [0.375, 0.75, 0.75, 0.1875]);
+        assert_eq!(rows[2].map(share), [0.25, 0.5, 0.5, 0.125]);
+    }
+
+    #[test]
+    fn moving_by_parts_of_a_pixel_changes_neither_size_nor_form() {
+        let still = rounded(30, 24, 9.0);
+        for past in [[70, 0, 70, 0], [0, 200, 0, 200], [128; 4], [255, 1, 255, 1]] {
+            let mut moved = rounded(30, 24, 9.0);
+            moved.past = past;
+            let (one, other) = (area(&still), area(&moved));
+            assert!((one - other).abs() < 2.0, "{past:?}: {one} {other}");
+        }
+    }
+
+    #[test]
     fn a_notch_widens_at_the_top() {
         let shape = Silhouette {
             body: PxRect::new(10, 0, 30, 20),
+            past: [0; 4],
             corners: [corner(0.0), corner(0.0), corner(5.0), corner(5.0)],
             flare: corner(6.0),
         };

@@ -226,6 +226,16 @@ impl<'a> Ui<'a> {
         result
     }
 
+    /// Runs `content` with shapes exactly where they are, also between pixels. That
+    /// is for things that move.
+    pub fn exactly<R>(&mut self, content: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = self.canvas.save();
+        self.canvas.set_exact(true);
+        let result = content(self);
+        self.canvas.restore(saved);
+        result
+    }
+
     /// Whether any of `area` can be seen, so that lists can skip the rest.
     pub fn sees(&self, area: Rect) -> bool {
         !self.clip.intersect(area).is_empty()

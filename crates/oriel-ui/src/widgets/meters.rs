@@ -6,6 +6,7 @@ use oriel_draw::{Color, Path, Rect};
 impl Ui<'_> {
     /// A bar that is filled up to `share`, from 0 to 1.
     pub fn meter(&mut self, area: Rect, share: f32, color: Color) {
+        let area = self.canvas.snapped(area);
         let radius = area.h / 2.0;
         self.canvas.rounded(area, radius, color.faded(0.22));
         let share = share.clamp(0.0, 1.0);
@@ -15,7 +16,7 @@ impl Ui<'_> {
                 w: (area.w * share).max(area.h),
                 ..area
             };
-            self.canvas.rounded(filled, radius, color);
+            self.exactly(|ui| ui.canvas.rounded(filled, radius, color));
         }
     }
 

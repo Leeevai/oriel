@@ -167,7 +167,10 @@ impl Panel {
         }
         let shape = self.place.shape(body, shown);
         self.covers.follow(state, now);
+        let saved = ui.canvas.save();
+        ui.canvas.set_exact(!self.is_still(now));
         backdrop::draw(ui, shape, body, shown, state);
+        ui.canvas.restore(saved);
         // While it opens or closes, both can be seen, but only one can be used.
         let open = self.presence.is_open();
         let paints = ui.is_painting();

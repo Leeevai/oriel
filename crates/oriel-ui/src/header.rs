@@ -123,7 +123,7 @@ fn pill(ui: &mut Ui, row: Rect, at: Option<usize>) {
         ..area
     };
     let color = ui.look.text.faded(0.14 * lit);
-    ui.canvas.rounded(light, 9.0, color);
+    ui.exactly(|ui| ui.canvas.rounded(light, 9.0, color));
 }
 
 /// Draws the icon of a view. Returns whether it was clicked.
