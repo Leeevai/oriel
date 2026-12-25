@@ -1,13 +1,16 @@
-//! Text with marks for headings, lists and boxes to tick, as it is shown.
+//! Text with the marks of Markdown, as it is laid out.
 
 use crate::{Id, Ui, spoken::FAR};
-use oriel_core::marks::{self, Kind, Part};
+use oriel_core::marks::{self, Block, Fences, Kind, Part};
 use oriel_draw::{Color, Face, Fonts, Paragraph, Point, Rect, TextStyle};
 use std::{borrow::Cow, ops::Range};
 
 /// How much is laid out above and below what can be seen, at the least. The Tab key
 /// goes to boxes that are out of sight.
 const AROUND: f32 = 64.0;
+
+/// How far code is from both ends of what is behind it, as a multiple of its size.
+const INSET: f32 = 0.6;
 
 /// Text as it is shown, line by line.
 ///
@@ -34,7 +37,7 @@ pub(crate) struct Marked {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Style {
     pub(super) text: TextStyle,
-    width: Option<f32>,
+    pub(super) width: Option<f32>,
     scale: f32,
     /// Whether marks are read.
     marks: bool,
@@ -49,16 +52,24 @@ pub(super) struct Line {
     pub(super) key: u32,
     /// Where it is in the text, without what ends it.
     pub(super) range: Range<usize>,
+    pub(super) block: Block,
     pub(super) top: f32,
-    height: f32,
+    pub(super) height: f32,
     laid_out: Option<Box<LaidOut>>,
 }
 
 pub(super) struct LaidOut {
     pub(super) paragraph: Paragraph,
-    pub(super) parts: Vec<Part>,
-    /// The rows that each part covers, where that matters.
-    pub(super) places: Vec<Vec<Rect>>,
+    /// How far it is from the left.
+    pub(super) left: f32,
+    pub(super) read: marks::Line,
+    /// Where the signs are that something else is shown for.
+    pub(super) signs: Vec<(Part, Rect)>,
+    /// The rows of code, with its signs, of words that are struck, and of an item that
+    /// was ticked.
+    pub(super) code: Vec<Rect>,
+    pub(super) struck: Vec<Rect>,
+    pub(super) done: Vec<Rect>,
     /// Whether a ticked box is shown as it was typed.
     typed: bool,
 }
@@ -97,40 +108,99 @@ impl Style {
         row * rows.max(1.0)
     }
 
-    fn lay_out(&self, fonts: &mut Fonts, line: &str, typed: bool) -> LaidOut {
-        let parts = if self.marks {
-            marks::parts(line)
+    /// Lays out a line. A box that is ticked is as wide as any other, unless it is to be
+    /// shown as it was `typed`.
+    fn lay_out(&self, fonts: &mut Fonts, line: &str, block: Block, typed: bool) -> LaidOut {
+        let read = if self.marks {
+            marks::Line::read(line, block)
         } else {
-            Vec::new()
+            marks::Line::default()
         };
-        let signs = if self.marks {
-            marks::signs(line)
-        } else {
-            Vec::new()
-        };
-        let headings = parts.iter().filter(|part| part.kind == Kind::Heading);
-        let bold = Face {
-            bold: true,
-            ..Face::default()
-        };
-        let faces: Vec<_> = headings.map(|part| (part.range.clone(), bold)).collect();
-        let line = match parts.first() {
-            Some(part) if !typed => with_equal_box(line, part),
+        let faces = read
+            .parts
+            .iter()
+            .map(|part| (part.range.clone(), face(part.kind, block)));
+        let faces: Vec<_> = faces.filter(|(_, face)| *face != Face::default()).collect();
+        let sign = 0..read.sign;
+        let signs = std::slice::from_ref(&sign);
+        let signs = if sign.is_empty() { &[] } else { signs };
+        let shown = match ticked(&read) {
+            Some(range) if !typed => with_equal_box(line, range),
             _ => Cow::Borrowed(line),
         };
-        let (style, width) = (&self.text, self.width);
-        let paragraph = Paragraph::new(fonts, &line, &faces, &signs, style, width, self.scale);
-        let place = |part: &Part| match part.kind {
-            Kind::Sign | Kind::Heading => Vec::new(),
-            _ => paragraph.marks(part.range.clone()),
+        let left = if block == Block::Text {
+            0.0
+        } else {
+            INSET * self.text.size
+        };
+        let width = self.width.map(|width| width - 2.0 * left);
+        let paragraph = Paragraph::new(fonts, &shown, &faces, signs, &self.text, width, self.scale);
+        let rows = |range: Range<usize>| {
+            let rows = paragraph.marks(range).into_iter();
+            rows.map(|row| row.shifted(left, 0.0)).collect::<Vec<_>>()
+        };
+        let (mut signs, mut code, mut struck) = (Vec::new(), Vec::new(), Vec::new());
+        for part in &read.parts {
+            match part.kind {
+                Kind::Words(look) => {
+                    if look.code && block == Block::Text {
+                        code.extend(rows(with_ticks(line, &part.range)));
+                    }
+                    if look.struck {
+                        struck.extend(rows(part.range.clone()));
+                    }
+                }
+                Kind::Sign | Kind::Number => {}
+                _ => {
+                    let row = rows(part.range.clone()).into_iter().next();
+                    signs.extend(row.map(|row| (part.clone(), row)));
+                }
+            }
+        }
+        let done = if read.done {
+            rows(read.sign..line.len())
+        } else {
+            Vec::new()
         };
         LaidOut {
-            places: parts.iter().map(place).collect(),
             paragraph,
-            parts,
+            left,
+            read,
+            signs,
+            code,
+            struck,
+            done,
             typed,
         }
     }
+}
+
+/// How the letters of a part of a line look.
+fn face(kind: Kind, block: Block) -> Face {
+    let look = match kind {
+        Kind::Words(look) => look,
+        _ => marks::Look::default(),
+    };
+    Face {
+        bold: look.bold,
+        italic: look.italic,
+        code: look.code || block != Block::Text,
+    }
+}
+
+/// Where the box is that begins an item which was ticked.
+fn ticked(read: &marks::Line) -> Option<Range<usize>> {
+    let is_ticked = |part: &&Part| part.kind == (Kind::Box { ticked: true });
+    let part = read.parts.iter().find(is_ticked);
+    part.map(|part| part.range.clone())
+}
+
+/// Code with the signs around it.
+fn with_ticks(line: &str, code: &Range<usize>) -> Range<usize> {
+    let (before, after) = (&line[..code.start], &line[code.end..]);
+    let start = before.trim_end_matches('`').len();
+    let end = line.len() - after.trim_start_matches('`').len();
+    start..end
 }
 
 impl Marked {
@@ -156,18 +226,25 @@ impl Marked {
     fn take_in(&mut self, text: &str, style: &Style) {
         let old = std::mem::take(&mut self.lines);
         let mut start = 0;
+        let mut fences = Fences::default();
         for line in text.split('\n') {
             let words = line.strip_suffix('\r').unwrap_or(line);
             self.next = self.next.wrapping_add(1);
             self.lines.push(Line {
                 key: self.next,
                 range: start..start + words.len(),
+                block: if style.marks {
+                    fences.next(words)
+                } else {
+                    Block::Text
+                },
                 ..Line::default()
             });
             start += line.len() + 1;
         }
-        let same =
-            |(old, new): &(&Line, &Line)| self.text[old.range.clone()] == text[new.range.clone()];
+        let same = |(old, new): &(&Line, &Line)| {
+            old.block == new.block && self.text[old.range.clone()] == text[new.range.clone()]
+        };
         let front = old.iter().zip(&self.lines).take_while(same).count();
         let ends = old[front..]
             .iter()
@@ -297,12 +374,18 @@ impl Marked {
         };
         let words = &self.text[line.range.clone()];
         let cursor = self.cursor.and_then(|at| at.checked_sub(line.range.start));
-        let typed = style.marks && cursor.is_some_and(|at| is_in_box(words, at));
-        let same = |known: &LaidOut| known.typed == typed;
+        let typed = |known: &LaidOut| {
+            let range = ticked(&known.read).zip(cursor);
+            range.is_some_and(|(range, at)| at > range.start && at < range.end)
+        };
+        let same = |known: &LaidOut| known.typed == typed(known);
         if line.laid_out.as_deref().is_some_and(same) {
             return false;
         }
-        let laid_out = style.lay_out(fonts, words, typed);
+        let mut laid_out = style.lay_out(fonts, words, line.block, false);
+        if typed(&laid_out) {
+            laid_out = style.lay_out(fonts, words, line.block, true);
+        }
         let height = laid_out.paragraph.size().h;
         line.laid_out = Some(Box::new(laid_out));
         let changed = line.height != height;
@@ -331,7 +414,7 @@ impl Marked {
             return Rect::default();
         };
         let within = offset.min(line.range.end) - line.range.start;
-        let place = |known: &LaidOut| known.paragraph.cursor(within);
+        let place = |known: &LaidOut| known.paragraph.cursor(within).shifted(known.left, 0.0);
         let place = line.laid_out.as_deref().map_or(Rect::default(), place);
         place.shifted(0.0, line.top)
     }
@@ -351,9 +434,11 @@ impl Marked {
         let Some(line) = self.lines.get(at) else {
             return 0;
         };
-        let point = Point::new(point.x, point.y - line.top);
-        let known = line.laid_out.as_deref();
-        line.range.start + known.map_or(0, |known| known.paragraph.offset_at(point))
+        let within = |known: &LaidOut| {
+            let point = Point::new(point.x - known.left, point.y - line.top);
+            known.paragraph.offset_at(point)
+        };
+        line.range.start + line.laid_out.as_deref().map_or(0, within)
     }
 
     /// Where the cursor comes one row up or down from `offset`. It keeps to a `column`,
@@ -395,7 +480,7 @@ impl Marked {
         };
         let marks = self.laid_out().filter_map(|(line, known)| {
             let marks = known.paragraph.marks(inside(line)?).into_iter();
-            Some(marks.map(|mark| mark.shifted(0.0, line.top)))
+            Some(marks.map(|mark| mark.shifted(known.left, line.top)))
         });
         marks.flatten().collect()
     }
@@ -489,20 +574,10 @@ impl Ui<'_> {
     }
 }
 
-/// Whether a position is in the sign of a box that is ticked.
-fn is_in_box(line: &str, at: usize) -> bool {
-    let ticked = Kind::Box { ticked: true };
-    let parts = marks::parts(line);
-    let part = parts.first().filter(|part| part.kind == ticked);
-    part.is_some_and(|part| at > part.range.start && at < part.range.end)
-}
-
-/// A line with nothing in its box, so that ticking it moves nothing.
-fn with_equal_box<'a>(line: &'a str, part: &Part) -> Cow<'a, str> {
+/// A line with nothing in the box at `range`, so that ticking it moves nothing.
+fn with_equal_box(line: &str, range: Range<usize>) -> Cow<'_, str> {
     let mut line = Cow::Borrowed(line);
-    if part.kind == (Kind::Box { ticked: true })
-        && let Some((at, sign)) = marks::tick(&line, part.range.clone())
-    {
+    if let Some((at, sign)) = marks::tick(&line, range) {
         line.to_mut().replace_range(at..at + 1, sign);
     }
     line
@@ -516,6 +591,18 @@ mod tests {
     const AREA: Rect = Rect::new(0.0, 0.0, 200.0, 100.0);
     /// What scrolls in there.
     const ROOM: f32 = 84.0;
+
+    /// What the items of lists begin with.
+    fn signs(text: &str) -> Vec<Range<usize>> {
+        let mut start = 0;
+        let lines = text.split('\n').filter_map(|line| {
+            let sign = marks::Line::read(line, Block::Text).sign;
+            let from = start;
+            start += line.len() + 1;
+            (sign > 0).then_some(from..from + sign)
+        });
+        lines.collect()
+    }
 
     /// Lines of many lengths, some of them with letters whose width is hard to guess.
     fn long() -> String {
@@ -633,7 +720,7 @@ mod tests {
         }
         let expected = Bench::new(200, 100).paint(|ui| {
             let style = ui.look.text(12.5);
-            let signs = marks::signs(&text);
+            let signs = signs(&text);
             let (width, fonts) = (Some(180.0), ui.canvas.fonts());
             Paragraph::new(fonts, &text, &[], &signs, &style, width, 1.0)
         });

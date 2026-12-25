@@ -54,6 +54,10 @@ Versioning](https://semver.org/).
 
 ### Added
 
+- Notes show more of Markdown: **bold** and *italic* words, words that are struck, `code`,
+  links, quotes, and a line for `---`. Their signs stay there, but faint, and the files stay
+  plain text. Quotes go on by themselves when you press <kbd>Enter</kbd>, as lists do.
+  *Lists and headings* in the settings is called *Show Markdown* now.
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
   goes.
 - A notice when the battery is low: at 20% and once more at 10%, with the time that is left.

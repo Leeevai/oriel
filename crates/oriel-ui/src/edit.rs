@@ -129,33 +129,34 @@ impl Editor {
         (self.cursor, self.anchor) = (cursor, anchor);
     }
 
-    /// Starts a new line. In a list, it begins with the same mark as this one. After
-    /// an item that says nothing, the list ends instead.
+    /// Starts a new line. In a list or a quote, it begins with the same mark as this one.
+    /// After an item that says nothing, the list ends instead.
     pub fn new_line(&mut self, text: &mut String) {
         let selection = self.selection();
         let start = target(text, selection.start, Motion::LineStart);
         let end = target(text, selection.end, Motion::LineEnd);
         let (line, rest) = (&text[start..selection.start], &text[selection.end..end]);
-        match marks::list(line) {
-            Some((length, _)) if length == line.len() && rest.trim().is_empty() => {
-                self.replace(text, start..end, "");
+        match mark_of(text, start, line) {
+            Some(mark) if mark.length == line.len() && rest.trim().is_empty() => {
+                self.replace(text, start + mark.rest..end, "");
             }
-            Some((_, next)) => self.insert(text, &format!("\n{next}")),
+            Some(mark) => self.insert(text, &format!("\n{}", mark.next)),
             None => self.insert(text, "\n"),
         }
     }
 
-    /// Deletes the mark of a list if the cursor is right behind it. Returns whether
-    /// it was.
+    /// Deletes the mark of a list or a quote if the cursor is right behind it. Returns
+    /// whether it was.
     pub fn delete_mark(&mut self, text: &mut String) -> bool {
         let start = target(text, self.cursor, Motion::LineStart);
         let line = &text[start..self.cursor];
-        let behind = marks::list(line).is_some_and(|(length, _)| length == line.len());
-        let is_one = behind && self.selection().is_empty();
-        if is_one {
-            self.replace(text, start..self.cursor, "");
-        }
-        is_one
+        let behind = |mark: &marks::Start| mark.length == line.len();
+        let mark = mark_of(text, start, line).filter(behind);
+        let Some(mark) = mark.filter(|_| self.selection().is_empty()) else {
+            return false;
+        };
+        self.replace(text, start + mark.rest..self.cursor, "");
+        true
     }
 
     fn replace(&mut self, text: &mut String, range: Range<usize>, new: &str) {
@@ -235,6 +236,12 @@ impl Editor {
         }
         self.past.push(change);
     }
+}
+
+/// What the `line` that begins at `start` in a text begins with, up to the cursor. In code,
+/// that is nothing.
+fn mark_of(text: &str, start: usize, line: &str) -> Option<marks::Start> {
+    marks::Start::of(line).filter(|_| !marks::is_code(text, start))
 }
 
 /// Puts `new` in the place of `old`. Returns whether `old` was there: something
@@ -406,6 +413,11 @@ mod tests {
         assert_eq!(after("text|", new_line), "text\n|");
         assert_eq!(after("- one\n- |", new_line), "- one\n|", "the list ends");
         assert_eq!(after("  - [ ] |  \nend", new_line), "|\nend");
+        assert_eq!(after("> so|", new_line), "> so\n> |");
+        assert_eq!(after("> - so\n> - |", new_line), "> - so\n> |");
+        assert_eq!(after("> |", new_line), "|");
+        assert_eq!(after("---|", new_line), "---\n|", "a line is no list");
+        assert_eq!(after("```\n- a|", new_line), "```\n- a\n|", "it is code");
     }
 
     #[test]
@@ -413,7 +425,8 @@ mod tests {
         let delete = |editor: &mut Editor, text: &mut String| _ = editor.delete_mark(text);
         assert_eq!(after("a\n- [ ] |milk", delete), "a\n|milk");
         assert_eq!(after("- |", delete), "|");
-        for text in ["- m|ilk", "|- milk", "- [|] milk", "text|"] {
+        assert_eq!(after("> - |milk", delete), "> |milk");
+        for text in ["- m|ilk", "|- milk", "- [|] milk", "text|", "```\n- |a"] {
             assert_eq!(after(text, delete), text);
         }
     }

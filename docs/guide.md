@@ -150,9 +150,23 @@ join it.
 ![Notes](images/notes.webp)
 
 Text files in a folder, which other programs can open too. The first line is the title of a
-note. `#` makes a heading, `-` a list and `- [ ]` a box to tick. *Folder* in the settings
-puts them somewhere else, such as a folder that is synchronized. On a narrow panel, *Notes*
-above the text leads to the list.
+note. *Folder* in the settings puts them somewhere else, such as a folder that is
+synchronized. On a narrow panel, *Notes* above the text leads to the list.
+
+What you type can say how it looks, as in Markdown:
+
+| You type | It is |
+| --- | --- |
+| `# Plan` | a heading |
+| `- tea`, `1. tea` | an item of a list, and <kbd>Enter</kbd> begins the next one |
+| `- [ ] tea` | an item with a box to tick |
+| `> so they said` | a quote |
+| `**bold**`, `*italic*`, `~~struck~~` | words that stand out |
+| `` `code` `` | code, and so is what is between two lines with ` ``` ` |
+| `---` | a line across the note |
+| `[words](https://…)`, `https://…` | a link |
+
+The files stay plain text. *Show Markdown* in the settings shows them as they are.
 
 ### Stats
 

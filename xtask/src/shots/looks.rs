@@ -104,6 +104,31 @@ pub(super) const LIMITED: &[&str] = &[
     "clipboard-glimpse",
 ];
 
+/// A note with everything that stands out in one.
+const MARKED: &str = "# The *big* boat trip\n\
+    Ask **Mira** first, she has *all* the maps, and ~~Tom~~ Ada has `boat.key`.\n\
+    > It was _not_ my turn to steer, and there was no wind.\n\
+    > - And who said that?\n\
+    ---\n\
+    1. Look at the [tide table](https://example.org/tides)\n\
+    2. Read https://example.org/a_long_way\n\
+    - [x] Pack the `red` tent\n\
+    - snake_case_names and 2 * 3 * 4 stay";
+const FENCED: &str = "## Setting up\n\
+    ```sh\n\
+    for name in *.md; do\n    \
+        echo \"$name\" # **not** bold\n\
+    done\n\
+    ```\n\
+    Then `make all`, and with a \\*sign\\* it is done.\n\
+    ```\n\
+    A line that is too long for one row goes on in the next one, as everywhere\n\
+    ```";
+
+fn marked(state: &mut State) {
+    state.notes = known_notes(&[MARKED, FENCED]);
+}
+
 pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-idle", 60.0, None).with(nothing_plays),
     Shot::new("closed-1x", 60.0, None).scaled(1.0),
@@ -625,6 +650,20 @@ pub(super) const LOOKS: &[Shot] = &[
         let line = "A longer line that goes on and on until it does not fit any more. ";
         state.notes = known_notes(&[&line.repeat(20), "Short", &"One\n".repeat(30)]);
     }),
+    Shot::new("notes-marks", 310.0, NOTES).with(marked),
+    Shot::new("notes-marks-light", 310.0, NOTES).with(|state| {
+        light(state);
+        marked(state);
+    }),
+    Shot::new("notes-marks-code", 310.0, NOTES).with(|state| {
+        state.notes = known_notes(&[FENCED]);
+    }),
+    // With the cursor in signs that something else is shown for.
+    Shot::new("notes-marks-write", 310.0, NOTES)
+        .with(marked)
+        .then(|shell, state, now| {
+            click(shell, state, (274.0, 176.0), Button::Primary, now);
+        }),
     Shot::new("notes-menu", 310.0, NOTES).then(|shell, state, now| {
         click(shell, state, (100.0, 140.0), Button::Secondary, now);
     }),

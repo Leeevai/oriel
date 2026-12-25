@@ -25,7 +25,7 @@ pub struct Field<'a> {
     pub icon: Option<Icon>,
     /// Whether the text can have several lines.
     pub lines: bool,
-    /// Whether these can begin with marks for headings, lists and boxes to tick.
+    /// Whether what the marks of Markdown stand for is shown.
     pub marks: bool,
     /// Whether the text can only be read and copied.
     pub fixed: bool,
@@ -148,6 +148,15 @@ impl Ui<'_> {
             quiet: true,
             ..Editing::new(Id::new(id), text, self.now())
         });
+    }
+
+    /// The same with the cursor somewhere else.
+    #[cfg(test)]
+    pub(crate) fn edit_at(&mut self, id: impl Hash, at: usize) {
+        self.edit(id, "");
+        if let Some(editing) = &mut self.memory.editing {
+            editing.editor.place(at, false);
+        }
     }
 
     /// The same with all of the text selected, so that typing begins with another.
@@ -346,8 +355,9 @@ impl Ui<'_> {
     ) -> Edited {
         let style = Style::new(self, style, marks, Some(area.w));
         let boxes = self.lines(id, area, (text, None), style, |ui, marked, origin| {
+            marked.ground(ui, origin);
             marked.draw(ui, origin);
-            marked.boxes(ui, id, origin)
+            marked.signs(ui, id, origin)
         });
         Edited {
             text: change_box(&mut Editor::default(), text, boxes),
@@ -376,7 +386,7 @@ impl Ui<'_> {
             ui.point_at_text(editing, marked, text, origin, response);
             let edited = ui.change_text(editing, marked, text, field, area);
             ui.draw_text(editing, marked, origin, !field.fixed);
-            (edited, marked.boxes(ui, id, origin))
+            (edited, marked.signs(ui, id, origin))
         });
         if edited.text.is_some() || editing.editor.cursor() != before {
             let shown = editing.shown(edited.text.as_deref().unwrap_or(text));
@@ -539,6 +549,7 @@ impl Ui<'_> {
             return;
         }
         let look = self.look;
+        marked.ground(self, origin);
         let selection = editing.editor.selection();
         for mark in marked.marks(selection) {
             self.canvas

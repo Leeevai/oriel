@@ -284,7 +284,8 @@ fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, pan
         ui.redraw_everything();
     }
     let (title, when, more) = if fresh {
-        ("New note", String::new(), "Nothing written yet")
+        let (title, more) = ("New note", "Nothing written yet");
+        (title.into(), String::new(), more.into())
     } else {
         let done = ui.actions(id, row, &response, || things_to_do(note));
         panel.actions.extend(done);
@@ -292,7 +293,7 @@ fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, pan
         (note.title(), when, note.more())
     };
     let mut lines = row.inset_xy(9.0, 5.0);
-    ui.text(lines.cut_top(lines.h * 0.53), title, &look.bold(12.0));
+    ui.text(lines.cut_top(lines.h * 0.53), &title, &look.bold(12.0));
     let style = look.dim(10.5);
     if !when.is_empty() {
         let width = ui.canvas.measure(&when, &style, lines.w).w;
@@ -304,7 +305,7 @@ fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, pan
         color: look.faint,
         ..style
     };
-    ui.text(lines, more, &faint);
+    ui.text(lines, &more, &faint);
 }
 
 /// What the second button offers for a note.

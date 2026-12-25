@@ -201,7 +201,7 @@ Notes, which are text files in a folder.
 | **Notes**<br>Write things down on a page. | `notes.enabled` | On | `on`, `off` |
 | **Folder**<br>The folder they are in, such as ~/Documents/Notes. Empty for a folder of Oriel. | `notes.folder` | None | text |
 | **Size of the text**<br>How large the text is. | `notes.size` | 13 pt | 10 to 22 pt |
-| **Lists and headings**<br>Show boxes for `- [ ]`, points for `-` and headings for `#`. | `notes.marks` | On | `on`, `off` |
+| **Show Markdown**<br>Show what Markdown stands for, such as `#`, `- [ ]` and `**`. The files stay plain text. | `notes.marks` | On | `on`, `off` |
 | **Count words**<br>Show how many words a note has. | `notes.words` | On | `on`, `off` |
 
 ## Timers

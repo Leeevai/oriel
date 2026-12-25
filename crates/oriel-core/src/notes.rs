@@ -1,6 +1,10 @@
 //! Notes, each of them in a text file of its own.
 
+use crate::marks::{Fences, plain};
 use std::{cmp::Reverse, collections::BTreeSet};
+
+/// How much of a line is looked at to say what a note is about.
+const SHOWN: usize = 300;
 
 /// One note.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,23 +18,22 @@ pub struct Note {
 
 impl Note {
     /// The first line that says something.
-    pub fn title(&self) -> &str {
-        self.lines().next().unwrap_or("Empty note")
+    pub fn title(&self) -> String {
+        self.lines().next().unwrap_or_else(|| "Empty note".into())
     }
 
     /// The line after that. Empty if there is none.
-    pub fn more(&self) -> &str {
+    pub fn more(&self) -> String {
         self.lines().nth(1).unwrap_or_default()
     }
 
-    /// The lines with something on them, without marks for headings and lists.
-    fn lines(&self) -> impl Iterator<Item = &str> {
-        let marks = |c: char| c.is_whitespace() || "#-*>".contains(c);
+    /// The lines with something on them, without their marks.
+    fn lines(&self) -> impl Iterator<Item = String> {
+        let mut fences = Fences::default();
         let lines = self.text.lines().map(move |line| {
-            let line = line.trim_start_matches(marks);
-            let done = ["[ ]", "[x]", "[X]"];
-            let after = done.iter().find_map(|mark| line.strip_prefix(mark));
-            after.unwrap_or(line).trim()
+            let block = fences.next(line);
+            let end = line.char_indices().nth(SHOWN).map(|(at, _)| at);
+            plain(&line[..end.unwrap_or(line.len())], block)
         });
         lines.filter(|line| !line.is_empty())
     }
@@ -178,9 +181,16 @@ mod tests {
         assert_eq!(shopping.more(), "Milk, 2 l");
         assert_eq!(shopping.words(), 6);
         let empty = note("b.md", " \n ---\n", 0);
-        assert_eq!((empty.title(), empty.more()), ("Empty note", ""));
+        assert_eq!(empty.title() + &empty.more(), "Empty note");
         assert_eq!(empty.words(), 0);
         assert_eq!(note("c.md", "- 5 apples", 0).title(), "5 apples");
+        let code = note(
+            "d.md",
+            "```rust\nlet *a = 1;\n```\n> **So** [it](https://a.org) is",
+            0,
+        );
+        assert_eq!(code.title(), "let *a = 1;");
+        assert_eq!(code.more(), "So it is");
     }
 
     #[test]
