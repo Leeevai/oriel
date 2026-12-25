@@ -1,0 +1,66 @@
+# Design
+
+The rules that keep the look and the movement of Oriel in one piece. They come from looking
+at every page, every movement and every setting at its limits, again and again, and changing
+what was not right. Whoever adds something can hold it against them.
+
+## The look
+
+- **The panel is black, like the notch.** Colour comes from what plays: a soft light behind
+  the content, and one accent that is taken from the artwork.
+- **The accent is for what moves or is on**, such as the progress of a track, a switch or
+  the main button. What is chosen in a list is marked with light, not with colour.
+- **Cards hold together what belongs together.** Nothing has a frame that means nothing.
+- **Text has three strengths**: what counts, what explains it, and hints. On every theme
+  they have a contrast of at least 4.5 and 2.9 to 1 to what is behind them, and the accent
+  4.3 to 1. A test measures that for all twelve themes.
+- **Digits that change are equally wide**, so nothing dances.
+- **Icons are never the only explanation.** Each has a tip.
+- **An empty page says what it is for**, and what to do first.
+
+## The words
+
+- Short and plain. A button says what happens: *Set it back*, *Clear all that is not
+  pinned*.
+- Names of settings have at most 24 letters. Their explanations are whole sentences.
+- Say what is missing, not only that something did not work: *Needs LocalSend or KDE
+  Connect*.
+- What cannot be undone asks for a second click in the same place. There are no dialogs.
+
+## Room
+
+A page has to work in a panel between 400 and 900 units wide and 80 to 180 high, with text
+between 80 and 140%. When there is little room, in this order:
+
+1. words get shorter, such as *14 Feb* instead of *14 February*,
+2. names give way to what can be clicked,
+3. names of files are cut in the middle, so that their end can still be read.
+
+Nothing may touch, overlap or leave the panel. `cargo xtask limits` draws all of it.
+
+## Movement
+
+- **It explains something**: where a thing came from, where it went, what belongs to it. The
+  artwork flies from the closed shape into the page, and the light behind an icon slides to
+  the next one.
+- **Nothing appears or is gone at once.** The old page leaves while the new one comes. What
+  changes together, such as artwork, accent and light, takes the same time.
+- **It can be interrupted.** A movement starts from where things are now, with the speed
+  they have. The panel hangs on springs. *Smooth* and *Snappy* do not pass their target,
+  *Bouncy* does.
+- **It is short.** Small things take 0.16 seconds, a page 0.3.
+- **It keeps pace with the display**, up to 240 frames in a second. A frame takes one to two
+  milliseconds to draw on an M4, and less than four at worst.
+- **It ends.** Slow things, such as the progress of a track, are drawn again when they have
+  moved a quarter of a unit, which nobody can tell from moving all the time.
+- **It can be switched off**, here or for the whole system. Then everything is in its place
+  at once.
+
+`cargo xtask film` draws every movement as a strip of frames, which shows what is wrong
+better than watching it.
+
+## The keyboard
+
+Everything can be reached without a pointer: <kbd>Tab</kbd> goes to every button and row,
+lists follow it, and a ring shows where it is. Menus open at what is chosen, and typing
+finds an option. Letters go to the page that is open, or to the launcher.
