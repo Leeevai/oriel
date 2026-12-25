@@ -229,10 +229,10 @@ impl App {
             // What they changed can be shown anywhere, not only where the click was.
             self.shell.handle(&self.state, None, now);
         }
-        self.sync_watching(host);
         let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
         self.shell
             .hide(self.hidden || (covered && !self.shell.is_open()));
+        self.sync_watching(host);
         if paint {
             let window = self.shell.window(&self.state, now);
             let changed = self.shell.paint(&self.state, &mut self.pixels, now);
