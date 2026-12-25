@@ -54,6 +54,10 @@ const COPIED_SECONDS: f64 = 1.5;
 const SYSTEM_CALENDAR: &str = "system";
 /// How much of a copy its announcement shows.
 const PREVIEW_CHARS: usize = 40;
+/// How long a camera has for its first picture, in seconds.
+const CAMERA_WARM_UP: f64 = 10.0;
+/// How long it has for each of the next ones.
+const CAMERA_PATIENCE: f64 = 4.0;
 
 /// How long somebody has to stop typing before their text is translated.
 const TYPING: f64 = 0.4;
@@ -123,6 +127,8 @@ pub struct App {
     recording: bool,
     /// Whether the person is asked for their calendar right now.
     asks_calendar: bool,
+    /// When the camera has to have shown something.
+    camera_due: Option<f64>,
     /// The calendars that links lead to.
     feeds: Feeds,
     /// When something begins that has to be said before, by the clock here.
@@ -189,6 +195,7 @@ impl App {
             hidden: false,
             recording: false,
             asks_calendar: false,
+            camera_due: None,
             upcoming: None,
             reminded: None,
             counted: 0.0,
@@ -1073,6 +1080,7 @@ impl App {
             self.state.timers.next_end(&plan).map(at),
             self.next_nudge(),
             self.translate_at,
+            self.camera_due,
             self.feeds.due().filter(|_| !self.resting).map(at),
             self.reminder().map(|due| {
                 let left = (due - self.state.time).num_milliseconds().max(0);
@@ -1116,13 +1124,17 @@ impl App {
             zoom: settings.zoom,
         });
         if lens != self.watching.lens {
+            let camera = |lens: &Option<Lens>| lens.as_ref().map(|lens| lens.camera.clone());
+            if camera(&lens) != camera(&self.watching.lens) {
+                self.camera_due = None;
+            }
             host.watch_camera(lens.as_ref());
             self.watching.lens = lens;
         }
     }
 
     /// Takes in what became of the camera. Returns whether that is only a new picture.
-    fn see(&mut self, sight: Sight) -> bool {
+    fn see(&mut self, now: f64, sight: Sight) -> bool {
         if self.watching.lens.is_none() {
             // It was turned off since.
             return true;
@@ -1131,16 +1143,19 @@ impl App {
         if self.trace && !(shows && matches!(sight, Sight::Picture(_))) {
             eprintln!("oriel: the camera says {sight:?}");
         }
+        self.camera_due = None;
         match sight {
             Sight::Asked => self.state.camera = Camera::Asking,
             Sight::On { names, used } => {
                 self.state.cameras = names;
                 self.state.used = used;
+                self.camera_due = Some(now + CAMERA_WARM_UP);
                 if !shows {
                     self.state.camera = Camera::Starting;
                 }
             }
             Sight::Picture(film) => {
+                self.camera_due = Some(now + CAMERA_PATIENCE);
                 if let Some(picture) = film.take() {
                     self.state.camera = Camera::On(picture);
                 }
@@ -1151,6 +1166,14 @@ impl App {
             Sight::Broken => self.state.camera = Camera::Broken,
         }
         false
+    }
+
+    /// Notices when the camera shows nothing any more.
+    fn check_camera(&mut self, now: f64) {
+        if self.camera_due.take_if(|due| *due <= now).is_some() {
+            self.state.camera = Camera::Broken;
+            self.shell.handle(&self.state, None, now);
+        }
     }
 
     fn save_notes(&mut self, now: f64) {
@@ -1365,7 +1388,7 @@ impl Handler for App {
                 }
             }
             Message::Camera(sight) => {
-                if self.see(sight) {
+                if self.see(host.now(), sight) {
                     // This happens many times a second, and nothing else is different.
                     self.shell.refresh(&self.state, host.now());
                     self.flush(host);
@@ -1405,6 +1428,7 @@ impl Handler for App {
         self.remind(host);
         self.nudge(host);
         self.translate(host);
+        self.check_camera(now);
         if self.playing.settle(self.state.unix) {
             self.show_playing(host);
             self.shell.handle(&self.state, None, now);
@@ -2049,6 +2073,36 @@ mod tests {
         app.message(&mut host, Message::System(SystemEvent::Active));
         assert_eq!(last_of_camera(&host), "camera Front on");
         app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert_eq!(last_of_camera(&host), "camera off");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_camera_that_shows_nothing_is_given_up() {
+        let (mut app, mut host, folder) = before_the_mirror("mirror-broken", true);
+        app.message(&mut host, Message::Camera(Sight::Asked));
+        host.time += 60.0;
+        app.wake(&mut host);
+        assert_eq!(app.state.camera, Camera::Asking, "people take their time");
+        let (names, used) = (vec!["Front".into()], "Front".into());
+        app.message(&mut host, Message::Camera(Sight::On { names, used }));
+        assert_eq!(app.state.camera, Camera::Starting);
+        host.time += CAMERA_WARM_UP - 1.0;
+        app.message(&mut host, a_sight());
+        host.time += CAMERA_PATIENCE - 1.0;
+        app.message(&mut host, a_sight());
+        assert!(matches!(app.state.camera, Camera::On(_)));
+        let due = app.next_wake(host.time).unwrap();
+        assert!(due <= host.time + CAMERA_PATIENCE);
+        host.time += CAMERA_PATIENCE + 1.0;
+        app.wake(&mut host);
+        assert_eq!(app.state.camera, Camera::Broken);
+        assert_eq!(last_of_camera(&host), "camera off");
+
+        app.perform(&mut host, Action::Camera(true));
+        app.wake(&mut host);
+        app.message(&mut host, Message::Camera(Sight::Denied));
+        assert_eq!(app.state.camera, Camera::Denied);
         assert_eq!(last_of_camera(&host), "camera off");
         fs::remove_dir_all(folder).ok();
     }
