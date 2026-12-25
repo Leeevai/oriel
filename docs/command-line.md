@@ -32,7 +32,8 @@ Oriel that runs, so scripts, other programs and the shortcuts of your desktop ca
   ```
 
 - **Linux:** `/usr/bin/oriel` from the package, `~/.local/bin/oriel` from the archive.
-- **Windows:** `oriel.exe` in the folder where you put it.
+- **Windows:** in the folder `bin` next to `oriel.exe`. Add that folder to your *Path* once,
+  which *Edit environment variables for your account* in the Start menu does.
 
 ## Examples
 

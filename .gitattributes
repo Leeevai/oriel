@@ -1,2 +1,4 @@
 # Written by scripts/icons.py; GitHub folds it away in diffs.
 crates/oriel-draw/src/icons.rs linguist-generated=true
+# Labels in these are not always found with other ends of lines.
+*.cmd text eol=crlf
