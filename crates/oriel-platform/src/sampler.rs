@@ -1,6 +1,6 @@
 //! Measures the computer on its own thread, only while something shows it.
 
-use crate::{Message, Proxy, Wanted, gpu, heat::Heat, processes::Processes};
+use crate::{Message, Proxy, Wanted, drives::Drives, gpu, heat::Heat, processes::Processes};
 use oriel_core::stats::{
     BatteryInfo, BatteryState, CpuSample, DiskInfo, Flow, MemorySample, StatsSnapshot,
 };
@@ -169,6 +169,7 @@ struct Meter {
     networks: Networks,
     disks: Disks,
     processes: Processes,
+    drives: Drives,
     heat: Option<Heat>,
     /// When the network was read last.
     network_read: Instant,
@@ -200,6 +201,7 @@ impl Meter {
             networks: Networks::new_with_refreshed_list().ok()?,
             disks: Disks::new_with_refreshed_list().ok()?,
             processes: Processes::default(),
+            drives: Drives::default(),
             heat: None,
             network_read: Instant::now(),
             ticks: 0,
@@ -262,6 +264,7 @@ impl Meter {
             memory,
             network,
             disks,
+            drives: wanted.drives.then(|| self.drives.read()).flatten(),
             gpus: if wanted.gpu { gpu::read() } else { Vec::new() },
             temperature,
             load: load(),

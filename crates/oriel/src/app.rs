@@ -298,6 +298,7 @@ impl App {
             processes,
             temperature: metrics.contains(&Metric::Temperature),
             gpu: metrics.contains(&Metric::Gpu),
+            drives: metrics.contains(&Metric::DiskSpeed),
         });
         let awake = !self.resting;
         let battery = settings.panel.show_battery

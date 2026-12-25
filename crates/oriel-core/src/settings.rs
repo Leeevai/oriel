@@ -624,6 +624,7 @@ choices! {
         Cpu = "cpu" "CPU",
         Memory = "memory" "Memory",
         Disk = "disk" "Disk",
+        DiskSpeed = "disk_speed" "Disk speed",
         Network = "network" "Network",
         Gpu = "gpu" "GPU",
         Battery = "battery" "Battery",

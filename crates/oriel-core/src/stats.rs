@@ -113,6 +113,8 @@ pub struct StatsSnapshot {
     /// Per second, through all networks.
     pub network: Flow,
     pub disks: Vec<DiskInfo>,
+    /// What is read from all drives and written to them, per second.
+    pub drives: Option<Flow>,
     pub gpus: Vec<GpuSample>,
     /// Of the hottest part of the processor, in degrees Celsius.
     pub temperature: Option<f32>,
@@ -140,6 +142,7 @@ impl StatsSnapshot {
             Metric::Memory => Some((self.memory.percent(), None)),
             Metric::Gpu => Some((self.gpus.first()?.utilization, None)),
             Metric::Network => Some(flow(self.network)),
+            Metric::DiskSpeed => self.drives.map(flow),
             Metric::Temperature => Some((self.temperature?, None)),
             Metric::Load => Some((self.busy()? * 100.0, None)),
             Metric::Disk | Metric::Battery | Metric::Swap => None,

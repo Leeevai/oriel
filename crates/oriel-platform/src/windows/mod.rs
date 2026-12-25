@@ -5,6 +5,7 @@ mod clipboard;
 mod com;
 mod counters;
 mod drag;
+pub(crate) mod drives;
 mod drop;
 mod events;
 mod files;

@@ -80,6 +80,10 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
             Some(stats) => (format!("↓ {}", format::rate(stats.network.incoming)), None),
             None => (waiting().0, None),
         },
+        Metric::DiskSpeed => match stats {
+            Some(stats) => (format!("R {}", format::rate(stats.drives?.incoming)), None),
+            None => (waiting().0, None),
+        },
         Metric::Gpu => match stats {
             Some(stats) => percent(stats.gpus.first()?.utilization),
             None => waiting(),
@@ -108,7 +112,7 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
     let color = match metric {
         Metric::Cpu | Metric::Load => color(&settings.cpu_color),
         Metric::Memory | Metric::Swap => color(&settings.memory_color),
-        Metric::Disk => color(&settings.disk_color),
+        Metric::Disk | Metric::DiskSpeed => color(&settings.disk_color),
         Metric::Network => color(&settings.network_color),
         Metric::Gpu => color(&settings.gpu_color),
         Metric::Temperature => look.warning,
@@ -126,14 +130,16 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
     let track = state.history.of(metric);
     let (history, opposite) = (&track.values, &track.opposite);
     let highest = history.iter().chain(opposite).copied().fold(0.0, f32::max);
-    let top = if metric == Metric::Network {
-        // There is no whole, so the highest value takes its place.
-        highest.max(10_000.0)
-    } else {
-        // Small shares get a closer look.
-        let steps = [25.0, 50.0];
-        let fits = |top: &f32| highest < top * 0.95;
-        steps.into_iter().find(fits).unwrap_or(100.0)
+    let top = match metric {
+        // There is no whole, so the highest value takes its place. Drives always do a little.
+        Metric::Network => highest.max(10_000.0),
+        Metric::DiskSpeed => highest.max(1_000_000.0),
+        _ => {
+            // Small shares get a closer look.
+            let steps = [25.0, 50.0];
+            let fits = |top: &f32| highest < top * 0.95;
+            steps.into_iter().find(fits).unwrap_or(100.0)
+        }
     };
     let parts = match (metric, stats) {
         (Metric::Cpu, Some(stats)) => stats.cpu.per_core.iter().map(|part| part / 100.0).collect(),
@@ -158,6 +164,7 @@ fn icon(metric: Metric) -> Icon {
         Metric::Cpu => Icon::Cpu,
         Metric::Memory => Icon::Memory,
         Metric::Disk => Icon::HardDrive,
+        Metric::DiskSpeed => Icon::HardDrives,
         Metric::Network => Icon::ArrowsDownUp,
         Metric::Gpu => Icon::GraphicsCard,
         Metric::Battery => Icon::BatteryHigh,
@@ -200,6 +207,7 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::Swap => of(memory.swap_used, memory.swap_total),
         Metric::Disk => free(main_disk(&stats.disks)?),
         Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing)),
+        Metric::DiskSpeed => format!("W {}", format::rate(stats.drives?.outgoing)),
         Metric::Gpu => {
             let gpu = stats.gpus.first()?;
             match gpu.memory_used {
@@ -386,7 +394,7 @@ mod tests {
     use crate::{Screen, Wishes, bench::Bench};
     use oriel_core::{
         settings::{Appearance, Settings},
-        stats::{BatteryInfo, CpuSample, GpuSample, StatsSnapshot},
+        stats::{BatteryInfo, CpuSample, Flow, GpuSample, StatsSnapshot},
     };
     use oriel_draw::Size;
 
@@ -457,6 +465,27 @@ mod tests {
         ] {
             assert_eq!(read(metric, &state, &look).unwrap().detail, detail);
         }
+    }
+
+    #[test]
+    fn drives_have_letters_for_reading_and_writing() {
+        let (mut state, look) = (state(), look());
+        state.stats = Some(StatsSnapshot::default());
+        let drives = read(Metric::DiskSpeed, &state, &look);
+        assert!(drives.is_none(), "nobody knows");
+        state.stats = Some(StatsSnapshot {
+            drives: Some(Flow {
+                incoming: 2_621_440.0,
+                outgoing: 300.0,
+            }),
+            ..StatsSnapshot::default()
+        });
+        let drives = read(Metric::DiskSpeed, &state, &look).unwrap();
+        assert_eq!(
+            (&*drives.value, &*drives.detail),
+            ("R 2.5 MB/s", "W 300 B/s")
+        );
+        assert_eq!(drives.top, 1_000_000.0, "a few files are not much");
     }
 
     #[test]

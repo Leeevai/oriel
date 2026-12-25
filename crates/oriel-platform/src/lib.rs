@@ -9,6 +9,7 @@
 #![warn(missing_docs)]
 
 mod clock;
+mod drives;
 mod gpu;
 mod heat;
 mod line;
@@ -178,6 +179,8 @@ pub struct Wanted {
     pub temperature: bool,
     /// Whether to read how busy the graphics processor is.
     pub gpu: bool,
+    /// Whether to read how much goes to the drives, and comes from them.
+    pub drives: bool,
 }
 
 /// Something that happened on another thread, told on the main thread.

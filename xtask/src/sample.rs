@@ -281,6 +281,10 @@ fn measurement(step: f64) -> StatsSnapshot {
             total: 995_000_000_000,
             available: 425_000_000_000,
         }],
+        drives: Some(Flow {
+            incoming: 48e6 * wave(0.33, 1.1).powi(8),
+            outgoing: 9e6 * wave(0.61, 0.4).powi(4),
+        }),
         gpus: vec![GpuSample {
             name: "Apple M4".into(),
             utilization: 6.0 + 30.0 * mix(0.17, 0.9),
