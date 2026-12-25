@@ -2,15 +2,26 @@
 
 use super::readings::{self, Reading};
 use crate::{State, Ui};
-use oriel_draw::{Align, Rect};
+use oriel_core::{format, stats::DiskInfo};
+use oriel_draw::{Align, Color, Rect};
 
-pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State) {
+const DISK_ROW: f32 = 22.0;
+
+pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
     let settings = &state.settings.stats;
     let readings: Vec<Reading> = settings
         .page
         .iter()
         .filter_map(|metric| readings::read(*metric, state, ui.look))
         .collect();
+    if let Some(stats) = &state.stats
+        && !stats.disks.is_empty()
+    {
+        let rows = stats.disks.len().min(3);
+        let place = area.cut_bottom(rows as f32 * DISK_ROW);
+        area.cut_bottom(8.0);
+        disks(ui, place, &stats.disks[..rows]);
+    }
     if readings.is_empty() {
         let look = ui.look;
         ui.text(
@@ -64,6 +75,34 @@ fn graph(ui: &mut Ui, mut area: Rect, reading: &Reading, state: &State) {
     }
 }
 
+/// Every disk: its name, how full it is, and what is left.
+fn disks(ui: &mut Ui, area: Rect, disks: &[DiskInfo]) {
+    let look = ui.look;
+    let color = Color::from_hex("#bf5af2").unwrap_or(look.accent);
+    for (row, disk) in area.rows(disks.len(), 0.0).zip(disks) {
+        let mut row = row.inset_xy(0.0, 2.0);
+        let name = if disk.name.is_empty() {
+            disk.mount.as_str()
+        } else {
+            disk.name.as_str()
+        };
+        let label = row.cut_left((row.w * 0.3).min(120.0));
+        ui.text(label, name, &look.text(11.5));
+        let free = format!(
+            "{} free of {}",
+            format::bytes(disk.available),
+            format::bytes(disk.total)
+        );
+        let style = look.dim(10.5).digits().align(Align::Right);
+        let width = ui.canvas.measure(&free, &style, 220.0).w + 4.0;
+        let value = row.cut_right(width);
+        ui.text(value, &free, &style);
+        row.cut_right(8.0);
+        row.cut_left(8.0);
+        ui.meter(row.centered(row.w, 5.0), disk.percent() / 100.0, color);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,13 +122,20 @@ mod tests {
             notch: None,
         };
         let mut state = State::new(Settings::default(), screen);
-        let snapshot = StatsSnapshot {
+        let mut snapshot = StatsSnapshot {
             cpu: CpuSample {
                 total: 42.0,
                 ..CpuSample::default()
             },
             ..StatsSnapshot::default()
         };
+        snapshot.disks.push(DiskInfo {
+            name: "Macintosh HD".into(),
+            mount: "/".into(),
+            total: 1000,
+            available: 400,
+            ..DiskInfo::default()
+        });
         state.history.push(&snapshot);
         state.stats = Some(snapshot);
         state
@@ -116,5 +162,16 @@ mod tests {
             painted(&bench, Rect::new(260.0, 0.0, 100.0, 30.0)),
             "the second column"
         );
+    }
+
+    #[test]
+    fn disks_are_listed_at_the_bottom() {
+        let state = measured();
+        let mut bench = Bench::new(500, 180);
+        bench.paint(|ui| draw(ui, AREA, &state));
+        assert!(painted(
+            &bench,
+            Rect::new(0.0, 180.0 - DISK_ROW, 100.0, DISK_ROW)
+        ));
     }
 }
