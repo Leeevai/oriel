@@ -164,6 +164,8 @@ Versioning](https://semver.org/).
 - Names of files such as `main.rs` and `photo.png` start a search in the launcher. Before,
   <kbd>Enter</kbd> led to a website that is not there.
 - `10 % 3` in the launcher is 1, the rest of that division. Before, it was 0.3.
+- On a narrow panel, the clipboard page has room for the search and for what was copied. The
+  icons that filter are in a menu there, and only the time is said, not the app.
 
 ## [0.2.2] - 2026-12-25
 

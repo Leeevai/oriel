@@ -27,6 +27,10 @@ const SURE: f64 = 3.0;
 const FILTER: f32 = 28.0;
 /// Width of what sets the button to clear everything apart from those.
 const APART: f32 = 13.0;
+/// The least room for the search. With less, the icons are in a menu.
+const LEAST_FIELD: f32 = 130.0;
+/// A row with less room does not say where something was copied.
+const NARROW: f32 = 300.0;
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let query = panel.local.clip_search.trim().to_string();
@@ -288,8 +292,22 @@ fn filters(ui: &mut Ui, area: &mut Rect, panel: &mut Panel) {
     if groups.len() < 2 {
         return;
     }
-    let row = area.cut_right(groups.len() as f32 * FILTER);
+    let width = groups.len() as f32 * FILTER;
+    let picked = if area.w - width < LEAST_FIELD {
+        filter_menu(ui, area.cut_right(FILTER), &groups, panel)
+    } else {
+        filter_icons(ui, area.cut_right(width), &groups, panel)
+    };
     area.cut_right(6.0);
+    if let Some(group) = picked {
+        panel.local.clip_group = group;
+        panel.local.clip_row = None;
+        ui.redraw_everything();
+    }
+}
+
+/// Returns what is to be shown from now on, if somebody clicks.
+fn filter_icons(ui: &mut Ui, row: Rect, groups: &[Group], panel: &Panel) -> Option<Option<Group>> {
     let chosen = panel.local.clip_group;
     let at = groups.iter().position(|group| Some(*group) == chosen);
     let id = Id::new("clip-filter");
@@ -301,18 +319,36 @@ fn filters(ui: &mut Ui, area: &mut Rect, panel: &mut Panel) {
         ui.exactly(|ui| ui.canvas.rounded(light.centered(26.0, 26.0), 9.0, color));
     }
     let mut rest = row;
-    for group in groups {
+    let mut picked = None;
+    for &group in groups {
         let place = rest.cut_left(FILTER);
         let on = Some(group) == chosen;
         let response = ui.icon_button(id.part(group), place, group_icon(group), 14.0, on);
         ui.tip(&response, place, group.label());
         ui.on_or_off(&response, on);
         if response.clicked {
-            panel.local.clip_group = if on { None } else { Some(group) };
-            panel.local.clip_row = None;
-            ui.redraw_everything();
+            picked = Some((!on).then_some(group));
         }
     }
+    picked
+}
+
+/// The same as a menu, for when there is no room for icons.
+fn filter_menu(ui: &mut Ui, place: Rect, groups: &[Group], panel: &Panel) -> Option<Option<Group>> {
+    let chosen = panel.local.clip_group;
+    let icon = chosen.map_or(Icon::SlidersHorizontal, group_icon);
+    let id = Id::new("clip-filter-menu");
+    let response = ui.icon_button(id, place, icon, 14.0, chosen.is_some());
+    ui.tip(&response, place, "Show only one kind");
+    if response.clicked {
+        let labels = groups.iter().map(|group| group.label());
+        let labels: Vec<&str> = std::iter::once("Everything").chain(labels).collect();
+        let at = groups.iter().position(|group| Some(*group) == chosen);
+        ui.open_menu(id, place, &labels, Some(at.map_or(0, |at| at + 1)))
+            .line_after(1);
+    }
+    let picked = ui.picked(id)?;
+    Some(picked.checked_sub(1).and_then(|at| groups.get(at).copied()))
 }
 
 fn group_icon(group: Group) -> Icon {
@@ -517,7 +553,9 @@ fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry) {
     let words = || format!("{host}{rest}");
     ui.says(area, words, |ui| {
         ui.text(area, host, &style);
-        ui.text(after, &rest, &look.dim(12.5));
+        if after.w > 12.0 {
+            ui.text(after, &rest, &look.dim(12.5));
+        }
     });
 }
 
@@ -525,8 +563,9 @@ fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry) {
 fn meta(ui: &mut Ui, inside: &mut Rect, entry: &ClipEntry, state: &State) {
     let look = ui.look;
     let ago = format::ago(entry.created, state.unix);
-    let text = match (&entry.source_app, state.settings.clipboard.show_source) {
-        (Some(app), true) => format!("{app} · {ago}"),
+    let named = state.settings.clipboard.show_source && inside.w > NARROW;
+    let text = match &entry.source_app {
+        Some(app) if named => format!("{app} · {ago}"),
         _ => ago,
     };
     let style = look.dim(11.0).align(Align::Right);
@@ -769,6 +808,24 @@ mod tests {
         bench.click(links, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.local.clip_group, None, "the same icon ends it");
         assert_eq!(find(&state, &mut panel, "").len(), 3);
+    }
+
+    #[test]
+    fn a_narrow_page_has_its_filters_in_a_menu() {
+        let (state, mut panel) = with_clips(&["words", "https://example.org"]);
+        let area = Rect::new(0.0, 0.0, 200.0, 230.0);
+        let mut bench = Bench::new(200, 230);
+        let mut page = |ui: &mut Ui| {
+            draw(ui, area, &state, &mut panel);
+            ui.overlays(area);
+        };
+        bench.click(200.0 - FILTER - APART - FILTER / 2.0, 14.0, &mut page);
+        // Everything is chosen, and words come before links.
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            bench.send(press(key), &mut page);
+        }
+        bench.settle(&mut page);
+        assert_eq!(panel.local.clip_group, Some(Group::Links));
     }
 
     #[test]
