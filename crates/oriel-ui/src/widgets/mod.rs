@@ -9,6 +9,7 @@ mod meters;
 mod running;
 mod scroll;
 mod segments;
+mod shortened;
 mod slider;
 mod switch;
 mod tip;
