@@ -75,6 +75,7 @@ impl Ui<'_> {
 
     /// Draws what is above everything else, inside `bounds`. Call this last.
     pub fn overlays(&mut self, bounds: Rect) {
+        self.draw_tip(bounds);
         if let Some(menu) = self.memory.menu.take() {
             self.covered = false;
             if let Some(menu) = self.draw_menu(menu, bounds) {

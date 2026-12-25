@@ -9,7 +9,7 @@
 use crate::{
     Button, Event, Look, Pointer,
     motion::{FRAME, Tween},
-    widgets::{Editing, Menu, Scroll},
+    widgets::{Editing, Menu, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Point, Rect, TextStyle};
 use std::{
@@ -72,6 +72,11 @@ pub struct Memory {
     pub(crate) picked: Option<(Id, usize)>,
     /// Whether another update pass is needed to finish handling an event.
     pub(crate) again: bool,
+    /// When the pointer came to the widget it is on.
+    pub(crate) hot_since: f64,
+    pub(crate) tip: Option<Tip>,
+    /// Where the last tip was drawn.
+    pub(crate) tip_area: Option<Rect>,
 }
 
 /// What the pointer does with a widget.
@@ -128,6 +133,7 @@ impl<'a> Ui<'a> {
             _ => {}
         }
         memory.shape = Pointer::Arrow;
+        memory.tip = None;
         let covered = memory.menu.is_some();
         Self {
             canvas,
@@ -284,6 +290,7 @@ impl<'a> Ui<'a> {
             for (_, area) in [self.under, self.memory.hot].into_iter().flatten() {
                 self.redraw(area);
             }
+            self.memory.hot_since = self.now;
         }
         self.memory.hot = self.under;
         if matches!(self.event, Some(Event::Released(Button::Primary))) {
