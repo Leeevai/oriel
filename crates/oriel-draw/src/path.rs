@@ -10,8 +10,10 @@ pub struct Path {
     commands: Vec<Command>,
 }
 
-/// The rasterizer counts in small whole numbers, which overflow far outside of
-/// any screen, or with a number that is none.
+/// As far away as points may be, in pixels. No window is that large. The
+/// rasterizer adds up three distances times 65,536 and has 32 bits for that.
+const FAR: f32 = 5_000.0;
+
 fn vector(point: Point) -> Vector {
     let safe = |value: f32| {
         if value.is_nan() {
@@ -134,6 +136,50 @@ impl Path {
         mask: &mut Vec<u8>,
     ) -> PxRect {
         let bounds = zeno::bounds(&self.commands, style, Some(mapping));
+        let least = bounds.min.x.min(bounds.min.y);
+        let most = bounds.max.x.max(bounds.max.y);
+        if least < -FAR || most > FAR {
+            let near = self.near(mapping);
+            return near.cover_near(style, mapping, clip, mask);
+        }
+        self.cover_near(style, mapping, clip, mask)
+    }
+
+    /// The same path with all points close enough to be counted.
+    fn near(&self, mapping: Transform) -> Self {
+        let x = |x: f32| {
+            x.clamp(
+                (-FAR - mapping.x) / mapping.xx,
+                (FAR - mapping.x) / mapping.xx,
+            )
+        };
+        let y = |y: f32| {
+            y.clamp(
+                (-FAR - mapping.y) / mapping.yy,
+                (FAR - mapping.y) / mapping.yy,
+            )
+        };
+        let near = |point: Vector| Vector::new(x(point.x), y(point.y));
+        let commands = self.commands.iter().map(|command| match *command {
+            Command::MoveTo(to) => Command::MoveTo(near(to)),
+            Command::LineTo(to) => Command::LineTo(near(to)),
+            Command::QuadTo(one, to) => Command::QuadTo(near(one), near(to)),
+            Command::CurveTo(one, two, to) => Command::CurveTo(near(one), near(two), near(to)),
+            Command::Close => Command::Close,
+        });
+        Self {
+            commands: commands.collect(),
+        }
+    }
+
+    fn cover_near(
+        &self,
+        style: Style,
+        mapping: Transform,
+        clip: PxRect,
+        mask: &mut Vec<u8>,
+    ) -> PxRect {
+        let bounds = zeno::bounds(&self.commands, style, Some(mapping));
         let (min, max) = (bounds.min.floor(), bounds.max.ceil());
         let area = PxRect::new(min.x as i32, min.y as i32, max.x as i32, max.y as i32);
         let area = area.intersect(clip);
@@ -201,6 +247,18 @@ mod tests {
             area(&path, Style::default(), PAGE);
             area(&path, Style::Stroke(zeno::Stroke::new(2.0)), PAGE);
         }
+    }
+
+    #[test]
+    fn what_is_near_is_drawn_whatever_is_far() {
+        let mut path = Path::new();
+        path.move_to(Point::new(10.0, -9e4))
+            .line_to(Point::new(30.0, -9e4))
+            .line_to(Point::new(30.0, 9e4))
+            .line_to(Point::new(10.0, 9e4))
+            .close();
+        let (_, covered) = area(&path, Style::default(), PAGE);
+        assert!((covered - 2000.0).abs() < 1.0, "{covered}");
     }
 
     fn triangle() -> Path {
