@@ -7,6 +7,7 @@
 use std::{
     collections::VecDeque,
     hash::{DefaultHasher, Hash, Hasher},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -128,6 +129,14 @@ pub struct ClipboardHistory {
     next_id: u64,
     /// Maximum number of unpinned entries kept; `0` means unlimited.
     max_entries: usize,
+    #[serde(skip)]
+    revision: u64,
+}
+
+/// A number that no history has had before.
+fn new_revision() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 /// What happened when content was pushed.
@@ -147,7 +156,14 @@ impl ClipboardHistory {
             entries: VecDeque::new(),
             next_id: 1,
             max_entries,
+            revision: new_revision(),
         }
+    }
+
+    /// A number that changes whenever the entries do. No two histories share it,
+    /// so what was worked out for one is never taken for another.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Records `content`, deduplicating against existing entries.
@@ -155,6 +171,7 @@ impl ClipboardHistory {
         if content.is_empty() {
             return Push::Ignored;
         }
+        self.revision = new_revision();
         let digest = content.digest();
         if let Some(index) = self.entries.iter().position(|e| e.digest == digest) {
             let mut entry = self.entries.remove(index).expect("index from position");
@@ -204,6 +221,7 @@ impl ClipboardHistory {
     /// Changes the cap and trims if needed.
     pub fn set_max_entries(&mut self, max_entries: usize) {
         self.max_entries = max_entries;
+        self.revision = new_revision();
         self.trim();
     }
 
@@ -223,11 +241,13 @@ impl ClipboardHistory {
         let mut entry = self.entries.remove(index).expect("index from position");
         entry.last_used = now;
         self.entries.push_front(entry);
+        self.revision = new_revision();
         true
     }
 
     pub fn remove(&mut self, id: u64) -> Option<ClipEntry> {
         let index = self.entries.iter().position(|e| e.id == id)?;
+        self.revision = new_revision();
         self.entries.remove(index)
     }
 
@@ -235,6 +255,7 @@ impl ClipboardHistory {
         match self.entries.iter_mut().find(|e| e.id == id) {
             Some(entry) => {
                 entry.pinned = pinned;
+                self.revision = new_revision();
                 self.trim();
                 true
             }
@@ -245,6 +266,7 @@ impl ClipboardHistory {
     /// Removes every entry, or every unpinned entry when `keep_pinned` is set.
     /// Returns the removed entries so their files can be deleted.
     pub fn clear(&mut self, keep_pinned: bool) -> Vec<ClipEntry> {
+        self.revision = new_revision();
         if keep_pinned {
             let (kept, removed): (Vec<_>, Vec<_>) = self.entries.drain(..).partition(|e| e.pinned);
             self.entries = kept.into();
@@ -295,6 +317,7 @@ impl ClipboardHistory {
 
     /// Works out what is not stored, after a history was read.
     pub fn rehash(&mut self) {
+        self.revision = new_revision();
         for entry in &mut self.entries {
             entry.digest = entry.content.digest();
             entry.kind = Kind::of(&entry.content);
@@ -426,6 +449,31 @@ mod tests {
         assert_eq!(h.iter().next().unwrap().id, 1);
         assert_eq!(h.get(1).unwrap().last_used, 9);
         assert!(!h.touch(42, 9));
+    }
+
+    #[test]
+    fn every_change_gives_a_new_number() {
+        let mut h = ClipboardHistory::new(0);
+        let mut last = h.revision();
+        let mut changed =
+            |h: &ClipboardHistory| std::mem::replace(&mut last, h.revision()) != h.revision();
+        assert_ne!(ClipboardHistory::new(0).revision(), h.revision());
+        h.push(text("a"), None, 1);
+        assert!(changed(&h));
+        h.push(text(" "), None, 1);
+        assert!(!changed(&h), "nothing was added");
+        h.push(text("a"), None, 2);
+        assert!(changed(&h), "it moved to the front");
+        h.touch(1, 3);
+        assert!(changed(&h));
+        h.set_pinned(1, true);
+        assert!(changed(&h));
+        h.remove(7);
+        assert!(!changed(&h), "there is no such entry");
+        h.remove(1);
+        assert!(changed(&h));
+        h.clear(false);
+        assert!(changed(&h));
     }
 
     #[test]
