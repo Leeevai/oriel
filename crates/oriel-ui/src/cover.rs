@@ -1,11 +1,16 @@
 //! Drawing the artwork of what is playing.
 
 use crate::{State, Ui};
+use oriel_core::settings::ArtworkShape;
 use oriel_draw::{Icon, Rect};
 
 /// Draws the artwork, or a sign that there is none.
 pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State) {
-    let radius = area.w * 0.14;
+    let radius = match state.settings.player.artwork_shape {
+        ArtworkShape::Rounded => area.w * 0.14,
+        ArtworkShape::Square => 0.0,
+        ArtworkShape::Circle => area.w / 2.0,
+    };
     match &state.cover {
         Some(cover) => ui.canvas.picture(area, radius, &cover.picture),
         None => placeholder(ui, area, radius),
