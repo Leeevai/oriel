@@ -137,6 +137,17 @@ impl<'a> Canvas<'a> {
         self.fill(Shape::Rounded(area, radii.into()), paint);
     }
 
+    /// Fills a circle.
+    pub fn circle(&mut self, center: Point, radius: f32, paint: impl Into<Paint>) {
+        let area = Rect::new(
+            center.x - radius,
+            center.y - radius,
+            2.0 * radius,
+            2.0 * radius,
+        );
+        self.rounded(area, radius, paint);
+    }
+
     /// Fills a shape.
     pub fn fill(&mut self, shape: Shape, paint: impl Into<Paint>) {
         let shader = self.shader(paint);
@@ -374,5 +385,12 @@ mod tests {
             [2, 3, 4, 10].map(|y| map.row(y)[10] >> 24),
             [255, 255, 0, 0]
         );
+    }
+
+    #[test]
+    fn circles_fill_their_square() {
+        let map = draw(2.0, |canvas| canvas.circle(Point::new(5.0, 5.0), 4.0, RED));
+        assert_eq!(drawn(&map), PxRect::new(2, 2, 18, 18));
+        assert_eq!(map.row(2)[2], 0);
     }
 }
