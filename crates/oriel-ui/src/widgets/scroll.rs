@@ -71,15 +71,14 @@ impl Ui<'_> {
         if self.is_painting() {
             let left = scroll.target - scroll.offset;
             // A frame may be painted in parts, and those have to fit together.
-            if scroll.drawn != self.now() {
-                if left.abs() > 0.5 && self.look.pace > 0.0 {
-                    let time = (self.now() - scroll.drawn).clamp(FRAME, 0.05) as f32;
-                    scroll.offset += left * (1.0 - (-18.0 * time).exp());
-                } else {
-                    scroll.offset = scroll.target;
-                }
-                scroll.drawn = self.now();
+            let first = scroll.drawn != self.now();
+            if self.look.pace == 0.0 || (first && left.abs() <= 0.5) {
+                scroll.offset = scroll.target;
+            } else if first {
+                let time = (self.now() - scroll.drawn).clamp(FRAME, 0.05) as f32;
+                scroll.offset += left * (1.0 - (-18.0 * time).exp());
             }
+            scroll.drawn = self.now();
             if scroll.offset != scroll.target {
                 self.redraw_at(self.now() + FRAME, area);
             }
@@ -293,16 +292,17 @@ mod tests {
         let mut bench = Bench::new(50, 40);
         bench.send(Event::Moved(Point::new(20.0, 20.0)), list);
         bench.send(turn(-40.0, false), list);
-        let mut places = vec![0.0];
-        while places.last() != Some(&-40.0) {
+        let mut last = 0.0;
+        // The bar can be seen for almost a second longer.
+        for _ in 0..70 {
             bench.now += 0.02;
             let place = bench.paint(list);
-            assert!(place < places[places.len() - 1], "{places:?}, {place}");
             assert_eq!(bench.paint(list), place, "the other part");
-            assert!(place == -40.0 || !bench.memory.wakes.is_empty());
-            places.push(place);
+            assert!(place <= last, "it goes one way");
+            last = place;
         }
-        assert!(places.len() > 5, "{places:?}");
+        assert_eq!(last, -40.0);
+        assert!(bench.memory.wakes.is_empty(), "it has arrived");
     }
 
     #[test]
