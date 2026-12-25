@@ -47,10 +47,6 @@ impl Glances {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.left.is_empty() && self.right.is_empty()
-    }
-
     /// Whether they say no more than any clock does.
     pub fn is_clock(&self) -> bool {
         let mut items = self.left.iter().chain(&self.right);
@@ -235,7 +231,6 @@ mod tests {
     fn what_is_not_there_takes_no_room() {
         let mut state = state(&[Glance::Battery, Glance::Event, Glance::Gpu]);
         state.stats = Some(StatsSnapshot::default());
-        assert!(read(&state).is_empty());
         assert_eq!(read(&state).sides(), (0.0, 0.0));
         state.battery = Some(BatteryInfo::default());
         assert_eq!(read(&state).sides().0, BATTERY + GAP);
@@ -255,6 +250,6 @@ mod tests {
         state.settings.panel.closed_left = vec![Glance::DiskSpeed];
         assert_eq!(texts(&state), ["0 B/s"]);
         state.settings.stats.enabled = false;
-        assert!(read(&state).is_empty());
+        assert_eq!(read(&state).sides(), (0.0, 0.0));
     }
 }

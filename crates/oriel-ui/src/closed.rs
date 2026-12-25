@@ -1,7 +1,7 @@
 //! What can be seen while the panel is closed.
 
 use crate::{
-    Place, State, Ui, cover,
+    Id, Place, State, Ui, cover,
     glance::Glances,
     pages::timers::{next_second, remaining},
     panel::Panel,
@@ -21,7 +21,7 @@ const END: f32 = 9.0;
 
 /// What there is to show, beside a real notch or inside of the shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Content {
+pub(crate) struct Content {
     artwork: bool,
     visualizer: bool,
     title: bool,
@@ -166,75 +166,122 @@ const STRIP: f32 = 4.0;
 /// Draws what is on the closed shape, in the upper part of `body`.
 pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
     let content = Content::of(state);
-    if content.is_empty() && panel.glances.is_empty() {
-        return;
+    // Everything fades when it comes or goes, and what is beside it makes room. What
+    // goes says what it said last.
+    let mut seen = |what: &str, there: bool| {
+        let id = Id::new(("closed", what));
+        ui.ease_bool(id, there, body)
+    };
+    let artwork = seen("artwork", content.artwork);
+    let visualizer = seen("visualizer", content.visualizer);
+    let timed = seen("timer", content.timer.is_some());
+    let filed = seen("files", content.files > 0);
+    let titled = seen("title", content.title);
+    let last = &mut panel.closed;
+    last.timer = content.timer.or(last.timer);
+    if content.files > 0 {
+        last.files = content.files;
     }
     let height = panel.place.idle.h;
     // While the shape grows, everything stays at its ends.
     let mut row = Rect { h: height, ..body }.inset_xy(END, 0.0);
-    if content.artwork {
-        let side = artwork_side(height);
+    if artwork > 0.0 {
+        let side = artwork_side(height) * artwork;
         let place = row.cut_left(side).centered(side, side);
-        if !panel.carries {
+        if artwork < 1.0 && !panel.carries {
+            ui.faded(artwork, |ui| {
+                cover::carry(ui, place, state, &panel.covers);
+            });
+        } else if !panel.carries {
             cover::draw(ui, place, state, &panel.covers);
         }
-        row.cut_left(8.0);
+        row.cut_left(8.0 * artwork);
     }
-    if content.visualizer {
+    if visualizer > 0.0 {
         let player = &state.settings.player;
-        let place = row
-            .cut_right(VISUALIZER)
-            .centered(VISUALIZER, height * 0.45);
+        let width = VISUALIZER * visualizer;
+        let place = row.cut_right(width).centered(width, height * 0.45);
         let colors = ui.look.tint(player.visualizer_tint);
         let (style, rate) = (player.visualizer, player.visualizer_rate);
-        ui.visualizer("closed", place, style, &colors, state.media.playing, rate);
-        row.cut_right(8.0);
+        let playing = state.media.playing;
+        ui.faded(visualizer, |ui| {
+            ui.visualizer("closed", place, style, &colors, playing, rate);
+        });
+        row.cut_right(8.0 * visualizer);
     }
-    if let Some(timer) = content.timer {
-        let place = row.cut_right(time_width(timer));
-        let style = ui.look.bold(11.5).digits().align(Align::Right);
-        // The digits are a little narrower than their room.
-        ui.text(place.shifted(0.0, -0.25), &time(timer), &style);
-        let mark = if content.artwork {
-            row.cut_right(5.0);
-            row.cut_right(MARK)
-        } else {
-            row.cut_left(MARK)
-        };
-        draw_timer(ui, mark.centered(MARK, MARK), place, timer);
-        row.cut_right(8.0);
+    if let Some(timer) = panel.closed.timer.filter(|_| timed > 0.0) {
+        let place = at_right(&mut row, time_width(timer), timed);
+        // Its mark is beside the time or, without artwork, at the other end.
+        let beside = at_right(&mut row, MARK + 5.0, timed * artwork);
+        let mark = Rect { w: MARK, ..beside };
+        let alone = row.cut_left((MARK + 8.0) * timed * (1.0 - artwork));
+        let end = Rect { w: MARK, ..alone };
+        ui.faded(timed, |ui| {
+            let style = ui.look.bold(11.5).digits().align(Align::Right);
+            // The digits are a little narrower than their room.
+            ui.text(place.shifted(0.0, -0.25), &time(timer), &style);
+            for (mark, seen) in [(mark, artwork), (end, 1.0 - artwork)] {
+                if seen > 0.0 {
+                    ui.faded(seen, |ui| {
+                        draw_timer(ui, mark.centered(MARK, MARK), place, timer);
+                    });
+                }
+            }
+        });
+        row.cut_right(8.0 * timed);
     }
-    if content.files > 0 {
-        let look = ui.look;
-        let mut place = row.cut_right(BADGE.0).centered(BADGE.0, BADGE.1);
-        ui.canvas.rounded(place, BADGE.1 / 2.0, look.fill_strong);
-        place.cut_left(6.0);
-        let icon = place.cut_left(10.5).centered(10.5, 10.5);
-        ui.canvas.icon(icon, Icon::Tray, look.icons, look.dim);
-        place.cut_right(4.0);
-        let count = content.files.min(99).to_string();
-        let style = look.bold(10.0).digits().align(Align::Center);
-        ui.text(place, &count, &style);
-        row.cut_right(8.0);
+    if filed > 0.0 {
+        let place = at_right(&mut row, BADGE.0, filed);
+        let files = panel.closed.files;
+        ui.faded(filed, |ui| {
+            badge(ui, place.centered(BADGE.0, BADGE.1), files)
+        });
+        row.cut_right(8.0 * filed);
     }
     panel.glances.draw_left(ui, &mut row, state);
     panel.glances.draw_right(ui, &mut row, state);
     if let Some(due) = panel.glances.due(state, ui.now()) {
         ui.redraw_at(due, body);
     }
-    if content.title {
+    if titled > 0.0 {
         if let Some(notch) = panel.place.notch {
             row.w = (notch.x - 6.0 - row.x).max(0.0);
         }
         let style = ui.look.bold(11.5);
-        let moves = state.settings.player.scroll_titles;
-        ui.running_text("closed title", row, &state.media.title, &style, moves);
+        let (title, moves) = (&panel.played.title, state.settings.player.scroll_titles);
+        ui.faded(titled, |ui| {
+            ui.running_text("closed title", row, title, &style, moves);
+        });
     }
     let left = lingers(state);
     if left > 0 && left < u64::MAX {
         // Look again once it is time to go.
         ui.redraw_at(ui.now() + left as f64 / 1000.0 + 0.01, body);
     }
+}
+
+/// The place at the right of `row` for something as wide as that, of which there is only
+/// a share so far. The rest is under what is next to it.
+fn at_right(row: &mut Rect, width: f32, share: f32) -> Rect {
+    let room = row.cut_right(width * share);
+    Rect {
+        x: room.right() - width,
+        w: width,
+        ..room
+    }
+}
+
+/// Draws how many files there are on the shelf.
+fn badge(ui: &mut Ui, mut place: Rect, files: usize) {
+    let look = ui.look;
+    ui.canvas.rounded(place, BADGE.1 / 2.0, look.fill_strong);
+    place.cut_left(6.0);
+    let icon = place.cut_left(10.5).centered(10.5, 10.5);
+    ui.canvas.icon(icon, Icon::Tray, look.icons, look.dim);
+    place.cut_right(4.0);
+    let count = files.min(99).to_string();
+    let style = look.bold(10.0).digits().align(Align::Center);
+    ui.text(place, &count, &style);
 }
 
 /// Draws the mark of a timer, and has both drawn again when they change.

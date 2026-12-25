@@ -4,7 +4,7 @@ use super::{idle, readings};
 use crate::{Action, Id, Pointer, State, Ui, cover, motion::STEP, panel::Panel};
 use oriel_core::{
     format,
-    media::MediaCommand,
+    media::{MediaCommand, MediaState},
     settings::{EndTime, Idle, Progress, Visualizer},
 };
 use oriel_draw::{Align, Icon, IconStyle, Paint, Path, Point, Rect};
@@ -27,7 +27,16 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let seen = ui.ease_bool(Id::new("plays"), plays, area);
     let paints = ui.is_painting();
     if plays {
-        ui.faded(seen, |ui| player(ui, rest, side(area), state, panel));
+        ui.faded(seen, |ui| {
+            player(ui, rest, side(area), &state.media, state, panel);
+        });
+    } else if seen > 0.0 && paints {
+        // What was played last stays until it cannot be seen any more.
+        let played = std::mem::take(&mut panel.played);
+        ui.faded(seen, |ui| {
+            player(ui, rest, side(area), &played, state, panel);
+        });
+        panel.played = played;
     }
     if seen < 1.0 && (paints || !plays) && state.settings.player.idle != Idle::Player {
         ui.faded(1.0 - seen, |ui| {
@@ -67,7 +76,14 @@ fn readings(ui: &mut Ui, rest: &mut Rect, state: &State) {
 }
 
 /// The artwork, and the player beside it.
-fn player(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mut Panel) {
+fn player(
+    ui: &mut Ui,
+    area: Rect,
+    side: f32,
+    media: &MediaState,
+    state: &State,
+    panel: &mut Panel,
+) {
     let mut rest = area;
     let place = rest.cut_left(side).centered(side, side);
     let id = Id::new("artwork");
@@ -78,16 +94,16 @@ fn player(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mut Panel) 
     if !panel.carries {
         cover::draw(ui, shown, state, &panel.covers);
     }
-    if state.media.has_content() {
+    if media.has_content() {
         ui.point_with(&response, Pointer::Hand);
-        ui.tip(&response, place, &format!("Show {}", player_name(state)));
+        ui.tip(&response, place, &format!("Show {}", player_name(media)));
         if response.clicked {
             panel.actions.push(Action::ShowPlayer);
         }
     }
     rest.cut_left(18.0);
     let player = &state.settings.player;
-    if state.media.has_content() {
+    if media.has_content() {
         // Behind the buttons, it has to be quiet. Rings are around the one to play.
         let mut place = rest.centered(rest.w, side);
         place = place.cut_bottom(46.0 * side / HEIGHT);
@@ -97,12 +113,11 @@ fn player(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mut Panel) 
         }
         let colors = ui.look.tint(player.visualizer_tint);
         let (style, rate) = (player.home_visualizer, player.visualizer_rate);
-        let playing = state.media.playing;
         ui.faded(0.3, |ui| {
-            ui.visualizer("home", place, style, &colors, playing, rate);
+            ui.visualizer("home", place, style, &colors, media.playing, rate);
         });
     }
-    controls(ui, rest.centered(rest.w, side), state, panel);
+    controls(ui, rest.centered(rest.w, side), media, state, panel);
 }
 
 /// The length of the sides of the artwork, which grows with the page.
@@ -116,18 +131,17 @@ pub(crate) fn artwork(mut area: Rect) -> Rect {
     area.cut_left(side).centered(side, side)
 }
 
-fn player_name(state: &State) -> &str {
-    let name = state.media.app_name.as_str();
+fn player_name(media: &MediaState) -> &str {
+    let name = media.app_name.as_str();
     if name.is_empty() { "the player" } else { name }
 }
 
 /// The title, and everything to control the player with. All of it is as large as
 /// the artwork beside it wants, if there is enough room.
-fn controls(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+fn controls(ui: &mut Ui, mut area: Rect, media: &MediaState, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let grown = area.h / HEIGHT;
     let size = (1.0 + (grown / look.room - 1.0) * 0.8).min((area.w / 160.0).max(1.0));
-    let media = &state.media;
     let (title, artist) = if media.has_content() {
         (media.title.as_str(), media.artist.as_str())
     } else {
@@ -140,13 +154,22 @@ fn controls(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     ui.changing_text("title", row, title, &title_style, moves);
     let row = area.cut_top(18.0 * grown);
     ui.changing_text("artist", row, artist, &artist_style, moves);
-    buttons(ui, area.cut_bottom(34.0 * grown), grown, state, panel);
-    position(ui, area.centered(area.w, 16.0), size.max(1.0), state, panel);
+    let row = area.cut_bottom(34.0 * grown);
+    buttons(ui, row, grown, media, state, panel);
+    let row = area.centered(area.w, 16.0);
+    position(ui, row, size.max(1.0), media, state, panel);
 }
 
 /// Previous, play or pause, and next.
-fn buttons(ui: &mut Ui, area: Rect, grown: f32, state: &State, panel: &mut Panel) {
-    let play = if state.media.playing {
+fn buttons(
+    ui: &mut Ui,
+    area: Rect,
+    grown: f32,
+    media: &MediaState,
+    state: &State,
+    panel: &mut Panel,
+) {
+    let play = if media.playing {
         (Icon::Pause, "Pause")
     } else {
         (Icon::Play, "Play")
@@ -157,12 +180,12 @@ fn buttons(ui: &mut Ui, area: Rect, grown: f32, state: &State, panel: &mut Panel
         (Icon::SkipForward, 20.0, "Next", MediaCommand::Next),
     ];
     let (back, forward);
-    let elapsed = state.media.elapsed_at(state.unix);
+    let elapsed = media.elapsed_at(state.unix);
     if let Some(elapsed) = elapsed.filter(|_| state.settings.player.seek_buttons) {
         let seconds = state.settings.player.seek_seconds;
         back = format!("Back {seconds} s");
         forward = format!("Forward {seconds} s");
-        let end = state.media.duration.unwrap_or(f64::MAX);
+        let end = media.duration.unwrap_or(f64::MAX);
         let to = |step: f64| MediaCommand::Seek {
             position: (elapsed + step).clamp(0.0, end),
         };
@@ -200,8 +223,14 @@ fn buttons(ui: &mut Ui, area: Rect, grown: f32, state: &State, panel: &mut Panel
 }
 
 /// Where in the track it is.
-fn position(ui: &mut Ui, area: Rect, size: f32, state: &State, panel: &mut Panel) {
-    let media = &state.media;
+fn position(
+    ui: &mut Ui,
+    area: Rect,
+    size: f32,
+    media: &MediaState,
+    state: &State,
+    panel: &mut Panel,
+) {
     let (Some(duration), Some(elapsed)) = (
         media.duration.filter(|length| *length > 0.0),
         media.elapsed_at(state.unix),
@@ -336,7 +365,7 @@ fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {
 mod tests {
     use super::*;
     use crate::{Screen, bench::Bench};
-    use oriel_core::{media::MediaState, settings::Settings};
+    use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
     const AREA: Rect = Rect::new(0.0, 0.0, 500.0, HEIGHT);

@@ -596,6 +596,35 @@ mod tests {
     }
 
     #[test]
+    fn what_was_played_last_goes_gently() {
+        let mut desk = Desk::new(Settings::default());
+        for opens in [true, false] {
+            desk.play(Some(0xFFFF_0000));
+            if opens {
+                desk.show(Page::Home);
+            } else {
+                desk.shell.close(&desk.state, desk.now);
+            }
+            desk.wait(2.0);
+            let red = |desk: &mut Desk| {
+                let body = desk.shell.body(desk.now);
+                if opens {
+                    desk.red(body.x + 60.0, 44.0)
+                } else {
+                    desk.red(body.x + 11.0, body.center().y)
+                }
+            };
+            assert_eq!(red(&mut desk), 255);
+            desk.play(None);
+            desk.wait(0.03);
+            let faded = red(&mut desk);
+            assert!((50..230).contains(&faded), "{faded}, open: {opens}");
+            desk.wait(1.0);
+            assert!(red(&mut desk) < 20, "open: {opens}");
+        }
+    }
+
+    #[test]
     fn a_menu_does_not_stay_when_another_page_comes() {
         let mut desk = Desk::new(Settings::default());
         let files: fn(&mut Desk) = |desk| desk.send(Event::FilesOver(Point::new(500.0, 80.0)));

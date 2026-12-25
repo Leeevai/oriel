@@ -10,7 +10,10 @@ use crate::{
     pages,
     thumbs::Thumbs,
 };
-use oriel_core::settings::{Motion, Page};
+use oriel_core::{
+    media::MediaState,
+    settings::{Motion, Page},
+};
 use oriel_draw::{Rect, Size};
 
 /// Slow at both ends, from 0 to 1.
@@ -40,6 +43,10 @@ pub(crate) struct Panel {
     swiped: (f32, f64),
     pub local: pages::Local,
     pub covers: Covers,
+    /// What plays, or did so last.
+    pub played: MediaState,
+    /// What there was on the closed shape last.
+    pub closed: closed::Content,
     /// Whether the artwork moves between the closed shape and the page. Neither of
     /// them draws it then.
     pub carries: bool,
@@ -71,6 +78,8 @@ impl Panel {
             swiped: (0.0, 0.0),
             local: pages::Local::default(),
             covers: Covers::default(),
+            played: MediaState::default(),
+            closed: closed::Content::default(),
             carries: false,
             thumbs: Thumbs::default(),
             news: None,
@@ -126,8 +135,11 @@ impl Panel {
         self.body(now).union(self.place.body(target))
     }
 
-    /// Takes in the artwork. Returns whether it is another one.
+    /// Takes in what plays. Returns whether the artwork is another one.
     pub fn follow(&mut self, state: &State, pace: f32, now: f64) -> bool {
+        if state.media.has_content() && self.played != state.media {
+            self.played.clone_from(&state.media);
+        }
         self.covers.follow(state, now, pace)
     }
 
