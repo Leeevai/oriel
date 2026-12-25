@@ -1,0 +1,132 @@
+//! Colours, sizes and speeds, worked out from the settings.
+
+use oriel_core::settings::{self, Appearance, Icons, Motion};
+use oriel_draw::{Color, IconStyle, TextStyle};
+
+/// How everything on the panel looks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    /// The main colour behind the content.
+    pub background: Color,
+    pub text: Color,
+    /// For text that is less important.
+    pub dim: Color,
+    /// For hints and things that cannot be used.
+    pub faint: Color,
+    /// Behind cards and controls.
+    pub fill: Color,
+    /// The same under the pointer.
+    pub fill_strong: Color,
+    /// For thin lines.
+    pub line: Color,
+    pub accent: Color,
+    /// For text on the accent colour.
+    pub on_accent: Color,
+    pub good: Color,
+    pub warning: Color,
+    pub bad: Color,
+    /// Factor for the size of text.
+    pub type_scale: f32,
+    pub icons: IconStyle,
+    /// Factor for how long movements take. 0 if nothing moves.
+    pub pace: f32,
+    /// From 0 to 1, see [`oriel_draw::Canvas::set_corner_smoothing`].
+    pub smoothing: f32,
+}
+
+impl Look {
+    /// `artwork` is the colour that stands out in the artwork, if there is one.
+    pub fn new(appearance: &Appearance, artwork: Option<Color>, still: bool) -> Self {
+        let color = |hex: &str| Color::from_hex(hex).unwrap_or(Color::BLACK);
+        let background = color(&appearance.background_color);
+        let text = background.readable();
+        let own = color(&appearance.accent);
+        let accent = match appearance.accent_from {
+            settings::Accent::Artwork => artwork.unwrap_or(own),
+            settings::Accent::Custom => own,
+        };
+        // Keep the accent apart from the background, whatever it was picked from.
+        let accent = if text == Color::WHITE {
+            accent.with_lightness(0.55, 0.85)
+        } else {
+            accent.with_lightness(0.25, 0.5)
+        };
+        let moves = appearance.motion != Motion::Off && !still;
+        Self {
+            background,
+            text,
+            dim: text.faded(0.62),
+            faint: text.faded(0.36),
+            fill: text.faded(0.09),
+            fill_strong: text.faded(0.17),
+            line: text.faded(0.12),
+            accent,
+            on_accent: accent.readable(),
+            good: Color::rgb(48, 209, 88),
+            warning: Color::rgb(255, 176, 32),
+            bad: Color::rgb(255, 69, 58),
+            type_scale: appearance.font_size / 100.0,
+            icons: match appearance.icons {
+                Icons::Filled => IconStyle::Filled,
+                Icons::Outlined => IconStyle::Outlined,
+            },
+            pace: if moves {
+                100.0 / appearance.motion_speed
+            } else {
+                0.0
+            },
+            smoothing: appearance.corner_smoothing / 100.0,
+        }
+    }
+
+    /// The style of normal text.
+    pub fn text(&self, size: f32) -> TextStyle {
+        TextStyle::new(size * self.type_scale, self.text)
+    }
+
+    /// The style of titles.
+    pub fn bold(&self, size: f32) -> TextStyle {
+        self.text(size).weight(600)
+    }
+
+    /// The style of text that is less important.
+    pub fn dim(&self, size: f32) -> TextStyle {
+        TextStyle::new(size * self.type_scale, self.dim)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_can_be_read_on_any_background() {
+        let mut appearance = Appearance::default();
+        for (background, text) in [("#000000", Color::WHITE), ("#f4f4f0", Color::BLACK)] {
+            appearance.background_color = background.into();
+            assert_eq!(Look::new(&appearance, None, false).text, text);
+        }
+    }
+
+    #[test]
+    fn accents_from_artwork_are_kept_apart_from_the_background() {
+        let mut appearance = Appearance::default();
+        let nearly_black = Color::rgb(20, 0, 0);
+        let look = Look::new(&appearance, Some(nearly_black), false);
+        assert!(look.accent.luminance() > 0.1, "{:?}", look.accent);
+        appearance.accent_from = settings::Accent::Custom;
+        let own = Look::new(&appearance, Some(nearly_black), false).accent;
+        assert_ne!(own, look.accent);
+    }
+
+    #[test]
+    fn nothing_moves_when_the_system_asks_for_that() {
+        let mut appearance = Appearance::default();
+        assert_eq!(Look::new(&appearance, None, false).pace, 1.0);
+        assert_eq!(Look::new(&appearance, None, true).pace, 0.0);
+        appearance.motion_speed = 200.0;
+        assert_eq!(Look::new(&appearance, None, false).pace, 0.5);
+        appearance.motion = Motion::Off;
+        assert_eq!(Look::new(&appearance, None, false).pace, 0.0);
+    }
+}

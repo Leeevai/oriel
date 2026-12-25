@@ -7,5 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod event;
+mod look;
 
 pub use event::{Button, Event, Key, Modifiers, Pointer};
+pub use look::Look;
