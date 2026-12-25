@@ -1,5 +1,6 @@
 //! Editing text: the cursor and the selection, without any drawing.
 
+use oriel_core::marks;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -113,6 +114,43 @@ impl Editor {
         if !range.is_empty() {
             self.replace(text, range, "");
         }
+    }
+
+    /// Changes a sign somewhere in the text into another one that is as long. The
+    /// cursor stays where it is.
+    pub fn change(&mut self, text: &mut String, at: usize, sign: &str) {
+        let (cursor, anchor) = (self.cursor, self.anchor);
+        self.replace(text, at..at + sign.len(), sign);
+        (self.cursor, self.anchor) = (cursor, anchor);
+    }
+
+    /// Starts a new line. In a list, it begins with the same mark as this one. After
+    /// an item that says nothing, the list ends instead.
+    pub fn new_line(&mut self, text: &mut String) {
+        let selection = self.selection();
+        let start = target(text, selection.start, Motion::LineStart);
+        let end = target(text, selection.end, Motion::LineEnd);
+        let (line, rest) = (&text[start..selection.start], &text[selection.end..end]);
+        match marks::list(line) {
+            Some((length, _)) if length == line.len() && rest.trim().is_empty() => {
+                self.replace(text, start..end, "");
+            }
+            Some((_, next)) => self.insert(text, &format!("\n{next}")),
+            None => self.insert(text, "\n"),
+        }
+    }
+
+    /// Deletes the mark of a list if the cursor is right behind it. Returns whether
+    /// it was.
+    pub fn delete_mark(&mut self, text: &mut String) -> bool {
+        let start = target(text, self.cursor, Motion::LineStart);
+        let line = &text[start..self.cursor];
+        let behind = marks::list(line).is_some_and(|(length, _)| length == line.len());
+        let is_one = behind && self.selection().is_empty();
+        if is_one {
+            self.replace(text, start..self.cursor, "");
+        }
+        is_one
     }
 
     fn replace(&mut self, text: &mut String, range: Range<usize>, new: &str) {
@@ -351,6 +389,39 @@ mod tests {
         assert!(editor.redo(&mut text) && editor.redo(&mut text));
         assert_eq!(show(&editor, &text), "hi you|");
         assert!(!editor.redo(&mut text));
+    }
+
+    #[test]
+    fn a_new_line_goes_on_with_a_list() {
+        let new_line = Editor::new_line;
+        assert_eq!(after("- milk|", new_line), "- milk\n- |");
+        assert_eq!(after("- [x] mi|lk", new_line), "- [x] mi\n- [ ] |lk");
+        assert_eq!(after("1. one|\n", new_line), "1. one\n2. |\n");
+        assert_eq!(after("|- milk", new_line), "\n|- milk");
+        assert_eq!(after("text|", new_line), "text\n|");
+        assert_eq!(after("- one\n- |", new_line), "- one\n|", "the list ends");
+        assert_eq!(after("  - [ ] |  \nend", new_line), "|\nend");
+    }
+
+    #[test]
+    fn a_mark_is_deleted_in_one_step() {
+        let delete = |editor: &mut Editor, text: &mut String| _ = editor.delete_mark(text);
+        assert_eq!(after("a\n- [ ] |milk", delete), "a\n|milk");
+        assert_eq!(after("- |", delete), "|");
+        for text in ["- m|ilk", "|- milk", "- [|] milk", "text|"] {
+            assert_eq!(after(text, delete), text);
+        }
+    }
+
+    #[test]
+    fn a_sign_changes_without_the_cursor() {
+        let change = |editor: &mut Editor, text: &mut String| editor.change(text, 3, "x");
+        assert_eq!(after("- [ ] mi|lk", change), "- [x] mi|lk");
+        let back = |editor: &mut Editor, text: &mut String| {
+            editor.change(text, 3, "x");
+            editor.undo(text);
+        };
+        assert_eq!(after("- [ ] milk|", back), "- [[ |] milk");
     }
 
     #[test]

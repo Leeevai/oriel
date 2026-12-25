@@ -1,6 +1,8 @@
 //! Fields for text.
 
+use super::{Marked, marked::Boxes};
 use crate::{Editor, Event, Id, Key, Modifiers, Motion, Pointer, Response, Ui};
+use oriel_core::marks;
 use oriel_draw::{Icon, Paragraph, Point, Rect, Shape, TextStyle};
 use std::hash::Hash;
 
@@ -16,6 +18,8 @@ pub struct Field<'a> {
     pub icon: Option<Icon>,
     /// Whether the text can have several lines.
     pub lines: bool,
+    /// Whether these can begin with marks for headings, lists and boxes to tick.
+    pub marks: bool,
     /// Size of the text.
     pub size: f32,
 }
@@ -26,6 +30,7 @@ impl Default for Field<'_> {
             hint: "",
             icon: None,
             lines: false,
+            marks: false,
             size: 12.5,
         }
     }
@@ -53,7 +58,7 @@ pub(crate) struct Editing {
     /// When something last happened. The cursor starts blinking from then.
     touched: f64,
     /// The text as it was last laid out.
-    laid_out: Option<(Id, Paragraph)>,
+    laid_out: Option<Marked>,
     /// Whether the cursor came by itself, and nothing was typed since.
     pub(crate) quiet: bool,
 }
@@ -83,23 +88,14 @@ impl Editing {
         &mut self,
         ui: &mut Ui,
         text: &str,
+        marks: bool,
         style: &TextStyle,
         width: Option<f32>,
-    ) -> (Id, Paragraph) {
-        let scale = ui.canvas.scale();
+    ) -> Marked {
         let shown = self.shown(text);
-        let text = shown.as_str();
-        let key = Id::new((
-            text,
-            [style.size, width.unwrap_or(-1.0), scale].map(f32::to_bits),
-        ));
-        let known = self.laid_out.take().filter(|(known, _)| *known == key);
-        known.unwrap_or_else(|| {
-            (
-                key,
-                Paragraph::new(ui.canvas.fonts(), text, &[], style, width, scale),
-            )
-        })
+        let cursor = Some(self.editor.cursor() + self.composing.len());
+        let known = self.laid_out.take();
+        Marked::new(ui, known, &shown, marks, cursor, style, width)
     }
 
     /// Where the cursor is drawn in the laid out text.
@@ -180,27 +176,24 @@ impl Ui<'_> {
 
         let Some(mut editing) = editing else {
             if field.lines {
-                let height = self.canvas.measure(text, &style, inside.w).h;
-                self.scroll(id.part("lines"), inside, height, |ui, whole| {
-                    ui.text(whole, text, &style);
-                });
-            } else {
-                self.text(inside, text, &style);
+                return self.show_lines(id.part("lines"), inside, text, field.marks, &style);
             }
+            self.text(inside, text, &style);
             return Edited::default();
         };
         editing.editor.fit(text);
-        let edited = if field.lines {
+        let (edited, on_box) = if field.lines {
             self.edit_lines(
                 &mut editing,
                 id.part("lines"),
                 inside,
-                text,
+                (text, field.marks),
                 &style,
                 &response,
             )
         } else {
-            self.edit_line(&mut editing, inside, text, &style, &response)
+            let edited = self.edit_line(&mut editing, inside, text, &style, &response);
+            (edited, false)
         };
         // Escape leaves the field, and so does a click somewhere else.
         let escape = matches!(
@@ -211,7 +204,7 @@ impl Ui<'_> {
             })
         );
         let click = matches!(self.event, Some(Event::Pressed { .. }));
-        if escape || click && response.pressed.is_none() {
+        if escape || click && response.pressed.is_none() && !on_box {
             if escape {
                 self.event = None;
                 self.memory.focus = None;
@@ -231,8 +224,8 @@ impl Ui<'_> {
         style: &TextStyle,
         response: &Response,
     ) -> Edited {
-        let laid_out = editing.lay_out(self, text, style, None);
-        let paragraph = &laid_out.1;
+        let laid_out = editing.lay_out(self, text, false, style, None);
+        let paragraph = &laid_out.paragraph;
         // Keep the cursor in sight.
         let cursor = editing.cursor(paragraph);
         let furthest = (paragraph.size().w - area.w + 2.0).max(0.0);
@@ -248,48 +241,81 @@ impl Ui<'_> {
         );
 
         self.point_at_text(editing, paragraph, text, origin, response);
-        let edited = self.change_text(editing, paragraph, text, false, area);
+        let edited = self.change_text(editing, paragraph, text, None, area);
         self.clipped(
             Rect {
                 w: area.w + 2.0,
                 ..area
             },
             |ui| {
-                ui.draw_text(editing, paragraph, origin);
+                ui.draw_text(editing, &laid_out, origin);
             },
         );
         editing.laid_out = Some(laid_out);
         edited
     }
 
+    /// Shows text with several lines while it does not have the cursor. Its boxes
+    /// can be ticked all the same.
+    fn show_lines(
+        &mut self,
+        id: Id,
+        area: Rect,
+        text: &str,
+        marks: bool,
+        style: &TextStyle,
+    ) -> Edited {
+        let known = self.memory.marked.take();
+        let marked = Marked::new(self, known, text, marks, None, style, Some(area.w));
+        let height = marked.paragraph.size().h;
+        let boxes = self.scroll(id, area, height, |ui, whole| {
+            let origin = Point::new(whole.x, whole.y);
+            marked.draw(ui, origin);
+            marked.boxes(ui, id, text, origin, style.size)
+        });
+        self.memory.marked = Some(marked);
+        Edited {
+            text: change_box(&mut Editor::default(), text, boxes),
+            entered: false,
+        }
+    }
+
+    /// Returns also whether the button went down on a box.
     fn edit_lines(
         &mut self,
         editing: &mut Editing,
         id: Id,
         area: Rect,
-        text: &str,
+        (text, marks): (&str, bool),
         style: &TextStyle,
         response: &Response,
-    ) -> Edited {
-        let laid_out = editing.lay_out(self, text, style, Some(area.w));
-        let paragraph = &laid_out.1;
+    ) -> (Edited, bool) {
+        let laid_out = editing.lay_out(self, text, marks, style, Some(area.w));
+        let paragraph = &laid_out.paragraph;
         let before = editing.editor.cursor();
-        let edited = self.scroll(id, area, paragraph.size().h, |ui, whole| {
+        let (mut edited, boxes) = self.scroll(id, area, paragraph.size().h, |ui, whole| {
             let origin = Point::new(whole.x, whole.y);
             ui.point_at_text(editing, paragraph, text, origin, response);
-            let edited = ui.change_text(editing, paragraph, text, true, area);
-            ui.draw_text(editing, paragraph, origin);
-            edited
+            let edited = ui.change_text(editing, paragraph, text, Some(marks), area);
+            ui.draw_text(editing, &laid_out, origin);
+            // What is being composed is not in the text yet.
+            let shown = editing.shown(text);
+            (edited, laid_out.boxes(ui, id, &shown, origin, style.size))
         });
         editing.laid_out = Some(laid_out);
         if edited.text.is_some() || editing.editor.cursor() != before {
             let text = edited.text.as_deref().unwrap_or(text);
-            let laid_out = editing.lay_out(self, text, style, Some(area.w));
-            let cursor = editing.cursor(&laid_out.1);
+            let laid_out = editing.lay_out(self, text, marks, style, Some(area.w));
+            let cursor = editing.cursor(&laid_out.paragraph);
             self.scroll_to(id, area, cursor.y, cursor.bottom());
             editing.laid_out = Some(laid_out);
         }
-        edited
+        let on_box = boxes.pressed;
+        if editing.composing.is_empty() {
+            let changed = change_box(&mut editing.editor, text, boxes);
+            edited.text = edited.text.or(changed);
+        }
+        (edited, on_box)
     }
 
     /// Places the cursor and selects text with the pointer.
@@ -318,15 +344,17 @@ impl Ui<'_> {
         editing.touched = self.now();
     }
 
-    /// Changes the text and moves the cursor with the keyboard.
+    /// Changes the text and moves the cursor with the keyboard. `lines` says whether
+    /// there can be several, and whether they have marks.
     fn change_text(
         &mut self,
         editing: &mut Editing,
         paragraph: &Paragraph,
         text: &str,
-        lines: bool,
+        lines: Option<bool>,
         area: Rect,
     ) -> Edited {
+        let (lines, marks) = (lines.is_some(), lines == Some(true));
         let mut edited = Edited::default();
         let Some(event) = self.event.take() else {
             return edited;
@@ -350,15 +378,22 @@ impl Ui<'_> {
                 true
             }
             Event::Key {
-                key: Key::Enter, ..
+                key: Key::Enter,
+                held,
             } => {
-                if lines {
+                if marks && !held.shift {
+                    editing.editor.new_line(&mut changed);
+                } else if lines {
                     editing.editor.insert(&mut changed, "\n");
                 } else {
                     edited.entered = true;
                 }
                 true
             }
+            Event::Key {
+                key: Key::Backspace,
+                ..
+            } if marks && editing.editor.delete_mark(&mut changed) => true,
             Event::Key {
                 key: Key::Character(letter),
                 held,
@@ -405,10 +440,11 @@ impl Ui<'_> {
         true
     }
 
-    fn draw_text(&mut self, editing: &Editing, paragraph: &Paragraph, origin: Point) {
+    fn draw_text(&mut self, editing: &Editing, laid_out: &Marked, origin: Point) {
         if !self.is_painting() {
             return;
         }
+        let paragraph = &laid_out.paragraph;
         let look = self.look;
         let selection = editing.editor.selection();
         for mark in paragraph.marks(selection) {
@@ -425,8 +461,7 @@ impl Ui<'_> {
             self.canvas
                 .rect(line.shifted(origin.x, origin.y), look.text);
         }
-        self.canvas
-            .paragraph(origin, paragraph, |_| Some(look.text));
+        laid_out.draw(self, origin);
         let cursor = editing.cursor(paragraph).shifted(origin.x, origin.y);
         let place = Rect { w: 1.5, ..cursor }.inset_xy(0.0, 1.0);
         let blinks = ((self.now() - editing.touched) / BLINK) as u64;
@@ -435,6 +470,14 @@ impl Ui<'_> {
         }
         self.redraw_at(editing.touched + (blinks + 1) as f64 * BLINK, place);
     }
+}
+
+/// Ticks the box that was clicked, or takes that back. Returns the new text.
+fn change_box(editor: &mut Editor, text: &str, boxes: Boxes) -> Option<String> {
+    let (at, sign) = marks::tick(text, boxes.ticked?)?;
+    let mut changed = text.to_owned();
+    editor.change(&mut changed, at, sign);
+    Some(changed)
 }
 
 /// Handles the keys that move the cursor and delete. Returns whether `key` is one.
@@ -529,6 +572,38 @@ mod tests {
             key: Key::Character(letter),
             held,
         }
+    }
+
+    #[test]
+    fn boxes_are_ticked_with_a_click() {
+        let field = Field {
+            lines: true,
+            marks: true,
+            ..Field::default()
+        };
+        let mut bench = Bench::new(200, 60);
+        let text = "# Two\n- [ ] one";
+        let show = |text: &'static str| move |ui: &mut Ui| ui.field("text", AREA, text, field).text;
+        let (x, y) = (27.0, 35.0);
+        let ticked = bench.click(x, y, show(text));
+        assert_eq!(ticked.as_deref(), Some("# Two\n- [x] one"));
+        assert!(bench.memory.editing.is_none(), "the cursor stays away");
+        // With the cursor in the text, it stays there.
+        bench.click(120.0, y, show("# Two\n- [x] one"));
+        let before = bench.memory.editing.as_ref().unwrap().editor.cursor();
+        let back = bench.click(x, y, show("# Two\n- [x] one"));
+        assert_eq!(back.as_deref(), Some(text));
+        let editing = bench.memory.editing.as_ref().unwrap();
+        assert_eq!(editing.editor.cursor(), before);
+        // Elsewhere, there are no boxes.
+        let plain = Field {
+            marks: false,
+            ..field
+        };
+        let mut bench = Bench::new(200, 60);
+        let clicked = bench.click(x, y, |ui| ui.field("text", AREA, text, plain).text);
+        assert_eq!(clicked, None);
+        assert!(bench.memory.editing.is_some());
     }
 
     #[test]

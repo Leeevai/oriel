@@ -9,7 +9,7 @@
 use crate::{
     Button, Event, Key, Look, Pointer,
     motion::{FRAME, Tween},
-    widgets::{Changing, Editing, Menu, Recording, Scroll, Tip},
+    widgets::{Changing, Editing, Marked, Menu, Recording, Scroll, Tip},
 };
 use oriel_draw::{Canvas, Point, Rect, Shape, TextStyle};
 use std::{
@@ -48,6 +48,8 @@ pub enum Pass {
 pub struct Memory {
     /// Areas that have to be painted again.
     pub(crate) dirty: Vec<Rect>,
+    /// The last text with several lines that was shown without a cursor.
+    pub(crate) marked: Option<Marked>,
     /// Areas that have to be painted again at some time.
     pub(crate) wakes: Vec<(f64, Rect)>,
     pub(crate) pointer: Option<Point>,
@@ -101,6 +103,7 @@ impl Memory {
     pub(crate) fn close_all(&mut self) {
         self.menu = None;
         self.editing = None;
+        self.marked = None;
         self.recording = None;
         self.focus = None;
         self.held = None;
