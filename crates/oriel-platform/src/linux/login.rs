@@ -1,11 +1,12 @@
 //! Starting with the session, through a file in the autostart folder.
 
+use super::ID;
 use std::{env, fs, io, path::PathBuf};
 
 fn file() -> Option<PathBuf> {
     let settings = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     let settings = settings.or_else(|| Some(env::home_dir()?.join(".config")))?;
-    Some(settings.join("autostart/oriel.desktop"))
+    Some(settings.join(format!("autostart/{ID}.desktop")))
 }
 
 /// Whether the program starts with the session.
@@ -41,7 +42,7 @@ fn write(file: &PathBuf, program: &str) -> io::Result<()> {
         }
     }
     let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Oriel\nIcon=oriel\nExec=\"{quoted}\"\n\
+        "[Desktop Entry]\nType=Application\nName=Oriel\nIcon={ID}\nExec=\"{quoted}\"\n\
          NoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
     );
     fs::write(file, text)
