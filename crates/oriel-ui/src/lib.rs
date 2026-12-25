@@ -1,0 +1,11 @@
+//! The interface of Oriel.
+//!
+//! It is a function of what is known about the computer and of what the pointer
+//! and the keyboard do. It draws into plain memory and returns what should be
+//! done, so all of it can be tried and tested without a screen.
+
+#![forbid(unsafe_code)]
+
+mod event;
+
+pub use event::{Button, Event, Key, Modifiers, Pointer};

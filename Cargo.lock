@@ -351,6 +351,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oriel-ui"
+version = "0.1.0"
+dependencies = [
+ "oriel-draw",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

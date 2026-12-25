@@ -1,0 +1,111 @@
+//! What happens to the window, in words that fit every system.
+
+use oriel_draw::Point;
+
+/// Keys that are held down together with something else.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub control: bool,
+    /// Alt, or Option on a Mac.
+    pub alt: bool,
+    /// Command on a Mac, the Windows or Super key elsewhere.
+    pub command: bool,
+}
+
+impl Modifiers {
+    /// Whether the key for shortcuts is held: Command on a Mac, Ctrl elsewhere.
+    pub fn shortcut(self) -> bool {
+        if cfg!(target_os = "macos") {
+            self.command
+        } else {
+            self.control
+        }
+    }
+
+    /// Whether the key for moving by words is held: Option on a Mac, Ctrl elsewhere.
+    pub fn words(self) -> bool {
+        if cfg!(target_os = "macos") {
+            self.alt
+        } else {
+            self.control
+        }
+    }
+}
+
+/// A key that does something other than typing, or a letter pressed with a modifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// What the key would type, in lower case.
+    Character(char),
+    Enter,
+    Escape,
+    Tab,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+}
+
+/// A button of the mouse or trackpad.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Primary,
+    Secondary,
+}
+
+/// The shape of the pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pointer {
+    #[default]
+    Arrow,
+    /// Over something that can be clicked.
+    Hand,
+    /// Over text that can be edited.
+    Text,
+}
+
+/// Something that happened to the window. Positions are in logical units from
+/// the top left corner of the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// The pointer is at a new position.
+    Moved(Point),
+    /// The pointer left the window.
+    Left,
+    Pressed {
+        button: Button,
+        /// 2 for a double click, 3 for a triple click.
+        clicks: u8,
+        held: Modifiers,
+    },
+    Released(Button),
+    Scrolled {
+        dx: f32,
+        dy: f32,
+        /// Whether a trackpad moved it by exact distances, not a wheel by notches.
+        exact: bool,
+    },
+    Key {
+        key: Key,
+        held: Modifiers,
+    },
+    /// Text was typed.
+    Typed(String),
+    /// Text was pasted.
+    Pasted(String),
+    /// Text is being composed from several keys. Empty when that ends.
+    Composing(String),
+    /// Files are held above this position.
+    FilesOver(Point),
+    /// The files were taken away again.
+    FilesLeft,
+    /// Files were dropped here.
+    FilesDropped(Vec<String>),
+}
