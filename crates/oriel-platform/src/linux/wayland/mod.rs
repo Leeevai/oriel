@@ -2,6 +2,7 @@
 
 mod buffers;
 mod cursor;
+mod drag;
 mod front;
 mod outside;
 mod panel;
@@ -10,6 +11,7 @@ mod screens;
 mod typing;
 
 use super::desktop::News;
+use drag::Dragging;
 use front::Fronts;
 use outside::Outside;
 use panel::Panel;
@@ -60,6 +62,7 @@ struct State {
     pointing: Pointing,
     typing: Typing,
     fronts: Fronts,
+    dragging: Dragging,
 }
 
 /// What the compositor can do.
