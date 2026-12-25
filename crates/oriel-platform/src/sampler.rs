@@ -434,7 +434,8 @@ mod tests {
         let (count, busiest) = meter.processes();
         assert!(count > 0 && busiest.len() <= BUSIEST);
         let mut all = meter.system.processes().values();
-        assert!(all.all(|process| process.thread_kind().is_none()));
+        // The kernel has processes that are called threads.
+        assert!(all.all(|process| process.thread_kind() != Some(sysinfo::ThreadKind::Userland)));
         drop(stop);
         other.join().unwrap();
     }
