@@ -184,18 +184,21 @@ it reads that:
 
 ![Counters](images/counters.webp)
 
-Type what you want to count:
+Type what you want to count. While you type, the field says how it reads that:
 
 | Type | To get |
 | --- | --- |
 | `Water 8 glasses` | A goal for every day |
-| `Water 2000 ml by 250` | The same, in steps |
+| `Steps 10 000` or `Steps 10k` | The same for a large one |
+| `Water 1.5 l by 0.25` | A goal in steps |
 | `Books 12 in total` | A goal that does not begin again every day |
 | `Push-ups` | A number without a goal |
 | `Trip 14 Feb 2027` | The days until then |
 | `Birthday 14 Feb` | The same, every year |
 
-Dates can also be written like `14.2.27`, `2027-02-14` or `in 30 days`.
+Dates can also be written like `14.2.27`, `2027-02-14`, `next Friday` or `in 30 days`. One
+like `3/5/2027` is read in the order of your system, or in the one that *Dates* in the
+settings has.
 
 ### Translate
 

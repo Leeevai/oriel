@@ -1349,7 +1349,7 @@ impl App {
         if let Some((counter, tally)) = self.state.counters.behind() {
             let news = News::Goal {
                 name: counter.name.clone(),
-                progress: tally.progress(),
+                progress: tally.progress(self.state.region()),
             };
             self.counted = now;
             self.shell.tell(&self.state, news, EVENT_SECONDS, now);
@@ -2431,8 +2431,7 @@ mod tests {
     #[test]
     fn counters_are_kept_and_their_goals_are_not_forgotten() {
         let (mut app, mut host, folder) = start("counters");
-        let day = app.state.counting_day();
-        let (name, what) = counters::read("Water 2 glasses", day).unwrap();
+        let (name, what) = counters::read("Water 2 glasses", app.state.here()).unwrap();
         let count = |app: &App| match &app.state.counters.list[0].what {
             counters::What::Tally(tally) => tally.count,
             counters::What::Date(date) => panic!("{date:?}"),
@@ -2461,11 +2460,11 @@ mod tests {
         app.stop(&mut host);
         let mut again = App::new(Folders::under(&folder));
         again.start(&mut host);
-        assert_eq!(count(&again), 2);
+        assert_eq!(count(&again), counters::Amount::whole(2));
         // The next day has not seen any water yet.
         let tomorrow = again.state.counting_day().tomorrow().unwrap();
         assert!(again.state.counters.begin(tomorrow));
-        assert_eq!(count(&again), 0);
+        assert!(count(&again).is_zero());
         fs::remove_dir_all(folder).ok();
     }
 

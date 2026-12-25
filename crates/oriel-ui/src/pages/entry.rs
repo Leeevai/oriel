@@ -117,9 +117,10 @@ impl Entry<'_> {
         };
         let small = look.dim(10.5).digits().align(Align::Right);
         let typed = ui.canvas.measure(text, &style, f32::MAX).w + 4.0;
-        let said = ui.fitting(&said, &small, room - typed.min(room * 0.6));
+        let most = room - typed.min(room * 0.6);
+        let said = ui.fitting(&said, &small, most);
         let said_width = ui.canvas.measure(said, &small, f32::MAX).w.ceil();
-        let place = inner.cut_right(said_width.min(room * 0.6) + 7.0);
+        let place = inner.cut_right(said_width.min(most) + 7.0);
         let field = Field {
             hint,
             icon: Some(self.icon),

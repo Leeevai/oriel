@@ -112,6 +112,10 @@ Versioning](https://semver.org/).
   such as `5 Minuten`.
 - While you type a countdown, the field says how long it takes and until when. The launcher
   does so too, and `oriel timer` when it has started one.
+- Counters can have parts, as in `Water 1.5 l by 0.25`. The field says what a text comes to
+  while you type, and what is wrong with `31 Feb`.
+- Counters understand `Trip 2/14/2027`, in the order that your system has, `Trip tomorrow`
+  and `Trip next Friday`.
 
 ### Fixed
 
@@ -134,6 +138,8 @@ Versioning](https://semver.org/).
   called *30*. `1 day` took a minute, `meeting at 15:00` ended after 15 of them, and `set
   timer 5 minutes` was called *set timer*.
 - The launcher does not take `1 h in min` for a countdown any more.
+- `Steps 10 000`, `Steps 10,000` and `Steps 10k` all have a goal of 10,000. Before, the
+  first had one of 10, and the others none. `8 glasses of water` counts glasses of *water*.
 - Opening Oriel once more on a Mac opens the panel, as it does elsewhere. Before, nothing
   happened.
 - The panel opens when the pointer rests on it, and no longer when it only passes. Before,

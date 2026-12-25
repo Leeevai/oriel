@@ -1,15 +1,12 @@
 //! Things to count, and the days until something.
 
-use crate::{
-    Action, Event, Id, Key, Modifiers, State, Ui,
-    look::Look,
-    panel::Panel,
-    widgets::{Field, Tone},
-};
+use super::entry::Entry;
+use crate::{Action, Event, Id, Key, Modifiers, State, Ui, look::Look, panel::Panel};
 use jiff::civil::Date;
 use oriel_core::{
     calendar,
     counters::{self, Command, Counter, Tally, What},
+    region::Region,
 };
 use oriel_draw::{Align, Color, Icon, Paint, Path, Point, Rect, Shape, TextStyle};
 use std::f32::consts::TAU;
@@ -49,12 +46,9 @@ enum Task {
 }
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
-    let mut top = area.cut_top(26.0);
+    let top = area.cut_top(26.0);
     area.cut_top(10.0);
-    let field = top.cut_right((top.w * 0.5).max(210.0).min(top.w));
-    top.cut_right(GAP);
-    summary(ui, top, state);
-    entry(ui, field, state, panel);
+    entry(ui, top, state, panel);
     if state.counters.list.is_empty() {
         ideas(ui, area, state, panel);
     } else {
@@ -69,7 +63,7 @@ fn summary(ui: &mut Ui, mut area: Rect, state: &State) {
         let What::Tally(tally) = &counter.what else {
             return None;
         };
-        (tally.goal > 0 && tally.daily).then(|| tally.is_enough())
+        (tally.has_goal() && tally.daily).then(|| tally.is_enough())
     });
     let (mut all, mut reached) = (0, 0);
     for enough in goals {
@@ -90,84 +84,101 @@ fn summary(ui: &mut Ui, mut area: Rect, state: &State) {
     ui.text(area, &more, &look.dim(12.0).digits());
 }
 
-/// The field to type a counter into.
-fn entry(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
-    let look = ui.look;
-    let today = state.time.date();
-    let draft = &mut panel.local.counter;
-    let changes = draft.id.is_some();
-    let hints = ["Water 8 glasses, or Trip 14 Feb", "Water 8 glasses"];
-    let field = Field::default();
-    // Beside it are the icon and the edges of the field.
-    let hint = ui.fitting(&hints, &look.text(field.size), area.w - 41.0);
-    let field = Field {
-        hint,
-        icon: Some(if changes {
+/// The field to type a counter into, beside how far the others are.
+fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
+    let text = panel.local.counter.text.clone();
+    let changes = panel.local.counter.id.is_some();
+    let entry = Entry {
+        id: FIELD,
+        icon: if changes {
             Icon::PencilSimple
         } else {
             Icon::Plus
-        }),
-        ..field
+        },
+        hints: &["Water 8 glasses, or Trip 14 Feb", "Water 8 glasses"],
+        name: if changes {
+            "Change the counter"
+        } else {
+            "New counter"
+        },
+        verb: if changes { "Change" } else { "Add" },
     };
-    let name = if changes {
-        "Change the counter"
-    } else {
-        "New counter"
-    };
-    let edited = ui.named(name, "Such as Water 8 glasses, or Trip 14 Feb", |ui| {
-        ui.field(FIELD, area, &draft.text, field)
-    });
-    if let Some(text) = edited.text {
+    let width = top.w - (top.w * 0.5).max(210.0).min(top.w) - GAP;
+    let row = entry.share(ui, top, width, &text);
+    row.beside(ui, |ui, place| summary(ui, place, state));
+    let read = counters::read(&text, state.here());
+    let reading = read.as_ref().map_err(|wrong| *wrong);
+    let reading = reading.map(|(_, what)| promise(what, state).into());
+    let reading = (!text.trim().is_empty()).then_some(reading);
+    let typed = entry.show(ui, &row, &text, reading);
+    let draft = &mut panel.local.counter;
+    if let Some(text) = typed.text {
         draft.text = text;
-        ui.redraw(area);
     }
     if draft.text.is_empty() {
         draft.id = None;
         return;
     }
-    // What is typed is said back the way it was understood.
-    let mut end = area.inset_xy(3.0, 3.0);
-    let mut start = edited.entered;
-    let read = counters::read(&draft.text, today);
-    if let Some((_, what)) = &read {
-        let label = promise(what, today);
-        let place = end.cut_right(ui.button_width(&label).min(end.w * 0.6));
-        start |= ui.button("counter-add", place, &label, Tone::Accent);
-    } else {
-        let style = look.dim(10.5).align(Align::Right);
-        ui.text(end.inset_xy(6.0, 0.0), "Count what?", &style);
-    }
-    if let Some((name, what)) = read.filter(|_| start) {
+    if let Ok((name, what)) = read
+        && typed.done
+    {
         let command = match draft.id.take() {
             Some(id) => Command::Change { id, name, what },
             None => Command::Add { name, what },
         };
         draft.text.clear();
         panel.actions.push(Action::Counter(command));
+        ui.redraw_everything();
     }
 }
 
-/// What will happen with what was typed.
-fn promise(what: &What, today: Date) -> String {
+/// What comes of something that was typed, in many words and in a few.
+fn promise(what: &What, state: &State) -> [String; 2] {
+    let (region, today) = (state.region(), state.time.date());
     match what {
-        What::Tally(tally) if tally.goal > 0 => format!("Count to {}", tally.goal),
-        What::Tally(_) => "Count".into(),
-        What::Date(date) => match date.days(today) {
-            0 => "Today".into(),
-            1 => "Tomorrow".into(),
-            days if days > 0 => format!("In {days} days"),
-            -1 => "Yesterday".into(),
-            days => format!("{} days ago", -days),
-        },
+        What::Tally(tally) if tally.has_goal() => {
+            let every = if tally.daily { "a day" } else { "in total" };
+            let goal = format!("{} {}", tally.goal.written(region), tally.unit);
+            let short = format!("{} {every}", goal.trim_end());
+            let step = tally.step.written(region);
+            [format!("{short}, {step} at a time"), short]
+        }
+        What::Tally(tally) if tally.daily => ["No goal, from 0 every day".into(), "No goal".into()],
+        What::Tally(_) => ["No goal".into(), "No goal".into()],
+        What::Date(date) => {
+            let left = days_left(date.days(today));
+            match date {
+                counters::Date::Once(day) => {
+                    let [long, short] = written(*day, today, region);
+                    [format!("{long}, {left}"), short]
+                }
+                counters::Date::Yearly(month, day) => {
+                    let month = calendar::month_name(*month);
+                    let every = |month| format!("every {}", region.day(*day, month));
+                    [format!("{}, {left}", every(month)), every(&month[..3])]
+                }
+            }
+        }
+    }
+}
+
+/// When something is, seen from today.
+fn days_left(days: i32) -> String {
+    match days {
+        0 => "today".into(),
+        1 => "tomorrow".into(),
+        -1 => "yesterday".into(),
+        2.. => format!("in {days} days"),
+        _ => format!("{} days ago", -days),
     }
 }
 
 /// Things that many people count, to start with.
 fn ideas(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
-    let today = state.time.date();
+    let (region, today) = (state.region(), state.time.date());
     for (place, text) in area.columns(IDEAS.len(), GAP).zip(IDEAS) {
-        let Some((name, what)) = counters::read(text, today) else {
+        let Ok((name, what)) = counters::read(text, state.here()) else {
             continue;
         };
         ui.canvas.rounded(place, RADIUS, look.card);
@@ -184,10 +195,12 @@ fn ideas(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         let title = look.bold(12.5).align(Align::Center);
         ui.text(rows.cut_top(18.0), &counter.name, &title);
         let note = match &counter.what {
-            What::Tally(tally) if tally.goal == 0 => "every day".into(),
-            What::Tally(tally) if tally.unit.is_empty() => format!("{} a day", tally.goal),
-            What::Tally(tally) => format!("{} {} a day", tally.goal, tally.unit),
-            What::Date(_) => promise(&counter.what, today),
+            What::Tally(tally) if !tally.has_goal() => "every day".into(),
+            What::Tally(tally) if tally.unit.is_empty() => {
+                format!("{} a day", tally.goal.written(region))
+            }
+            What::Tally(tally) => format!("{} {} a day", tally.goal.written(region), tally.unit),
+            What::Date(date) => days_left(date.days(today)),
         };
         let style = look.dim(11.0).align(Align::Center);
         ui.text(rows.cut_top(16.0), &note, &style);
@@ -302,14 +315,21 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
     let middle = inside.centered(inside.w, 42.0);
     match &counter.what {
         What::Tally(tally) => {
-            let beside = amount(ui, id, middle, tally, color);
-            controls(ui, id, row, counter.id, tally, (beside, color), panel);
+            let beside = amount(ui, id, middle, (tally, color), state.region());
+            controls(
+                ui,
+                (id, row),
+                (counter.id, tally),
+                (beside, color),
+                state,
+                panel,
+            );
         }
         What::Date(date) => {
             let today = state.time.date();
             days(ui, middle, date.days(today), color);
             let style = look.dim(11.0).digits();
-            let [long, short] = written(date.day(today), today);
+            let [long, short] = written(date.day(today), today, state.region());
             let fits = ui.canvas.measure(&long, &style, f32::MAX).w <= row.w;
             ui.text(row, if fits { &long } else { &short }, &style);
         }
@@ -323,7 +343,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
     });
     match task {
         Some(Task::Rewrite) => {
-            let text = counters::write(counter);
+            let text = counters::write(counter, state.region());
             ui.edit(FIELD, &text);
             panel.local.counter.text = text;
             panel.local.counter.id = Some(counter.id);
@@ -395,18 +415,18 @@ fn water(ui: &mut Ui, id: Id, area: Rect, share: f32, color: Color) {
 }
 
 /// A day as people write it, in full and as short as it can be.
-fn written(day: Date, today: Date) -> [String; 2] {
+fn written(day: Date, today: Date, region: Region) -> [String; 2] {
     let (weekday, month) = (
         calendar::day_name(day.weekday()),
         calendar::month_name(day.month()),
     );
-    let (weekday, day) = (&weekday[..3], (day.day(), day.year()));
     [month, &month[..3]].map(|month| {
-        if day.1 == today.year() {
-            format!("{weekday}, {} {month}", day.0)
+        let date = if day.year() == today.year() {
+            region.day(day.day(), month)
         } else {
-            format!("{weekday}, {} {month} {}", day.0, day.1)
-        }
+            region.date(day.day(), month, day.year())
+        };
+        format!("{}, {date}", &weekday[..3])
     })
 }
 
@@ -416,10 +436,16 @@ fn same_line(look: &Look, large: f32, small: f32) -> f32 {
 }
 
 /// Writes how much was counted. Returns whether there was room for the goal.
-fn amount(ui: &mut Ui, id: Id, area: Rect, tally: &Tally, color: Color) -> bool {
+fn amount(
+    ui: &mut Ui,
+    id: Id,
+    area: Rect,
+    (tally, color): (&Tally, Color),
+    region: Region,
+) -> bool {
     let look = ui.look;
-    let count = tally.count.to_string();
-    let goal = goal(tally);
+    let count = tally.count.written(region);
+    let goal = goal(tally, region);
     let small = look.dim(12.5).digits();
     let width = |ui: &mut Ui, text: &str, style: &TextStyle| {
         ui.canvas.measure(text, style, f32::MAX).w.ceil() + 1.0
@@ -453,22 +479,21 @@ fn amount(ui: &mut Ui, id: Id, area: Rect, tally: &Tally, color: Color) -> bool 
 }
 
 /// The goal after the number, such as `of 8 glasses`.
-fn goal(tally: &Tally) -> String {
-    if tally.goal == 0 {
+fn goal(tally: &Tally, region: Region) -> String {
+    if !tally.has_goal() {
         return String::new();
     }
-    let goal = format!("of {} {}", tally.goal, tally.unit);
+    let goal = format!("of {} {}", tally.goal.written(region), tally.unit);
     goal.trim_end().into()
 }
 
 /// What is to say about a count, and the buttons to change it.
 fn controls(
     ui: &mut Ui,
-    id: Id,
-    mut row: Rect,
-    counter: u64,
-    tally: &Tally,
+    (id, mut row): (Id, Rect),
+    (counter, tally): (u64, &Tally),
     (says_goal, color): (bool, Color),
+    state: &State,
     panel: &mut Panel,
 ) {
     let look = ui.look;
@@ -480,7 +505,7 @@ fn controls(
     let place = row.cut_right(24.0);
     let less = ui.icon_button(id.part("minus"), place, Icon::Minus, 13.0, false);
     ui.label(&less, "One less");
-    if more.clicked || less.clicked && tally.count > 0 {
+    if more.clicked || less.clicked && !tally.count.is_zero() {
         step(panel, counter, less.clicked);
     }
     row.cut_right(4.0);
@@ -494,14 +519,15 @@ fn controls(
         if tally.is_enough() {
             mark(ui, Icon::CheckCircle, color);
         }
-        goal(tally)
+        goal(tally, state.region())
     } else if days > 1 {
         mark(ui, Icon::Flame, look.warning);
         format!("{days} days")
     } else if tally.is_enough() {
         "Done".into()
-    } else if tally.goal > 0 {
-        format!("{} to go", tally.goal - tally.count)
+    } else if tally.has_goal() {
+        let left = tally.count.until(tally.goal);
+        format!("{} to go", left.written(state.region()))
     } else if tally.daily {
         "today".into()
     } else {
@@ -649,7 +675,7 @@ mod tests {
         let mut state = State::new(Settings::default(), screen);
         state.time = day(2026, 12, 25).at(12, 0, 0, 0);
         for text in texts {
-            let (name, what) = counters::read(text, state.time.date()).unwrap();
+            let (name, what) = counters::read(text, state.here()).unwrap();
             state
                 .counters
                 .obey(Command::Add { name, what }, state.time.date());
@@ -698,7 +724,7 @@ mod tests {
         let (state, mut panel) = with(&[]);
         panel.local.counter.text = "Water 8 glasses".into();
         let actions = click(&state, &mut panel, 508.0 - 20.0, 13.0);
-        let (name, what) = counters::read("Water 8 glasses", state.time.date()).unwrap();
+        let (name, what) = counters::read("Water 8 glasses", state.here()).unwrap();
         assert_eq!(actions, [Action::Counter(Command::Add { name, what })]);
         assert!(panel.local.counter.text.is_empty());
         // One of the ideas does the same.
@@ -707,6 +733,28 @@ mod tests {
             &actions[..],
             [Action::Counter(Command::Add { .. })]
         ));
+    }
+
+    #[test]
+    fn the_field_says_what_comes_of_a_text() {
+        let (state, _) = with(&[]);
+        let said = |text: &str| {
+            let (_, what) = counters::read(text, state.here()).unwrap();
+            promise(&what, &state)
+        };
+        for (text, long) in [
+            ("Steps 10 000", "10,000 a day, 1000 at a time"),
+            ("Walk 10k steps", "10,000 steps a day, 1000 at a time"),
+            ("Books 12 in total", "12 in total, 1 at a time"),
+            ("Water 1.5 l", "1.5 l a day, 0.25 at a time"),
+            ("Coffee a day", "No goal, from 0 every day"),
+            ("Trip 14 Feb 2027", "Sun, 14 February 2027, in 51 days"),
+            ("Trip tomorrow", "Sat, 26 December, tomorrow"),
+            ("Birthday 14 Feb", "every 14 February, in 51 days"),
+        ] {
+            assert_eq!(said(text)[0], long, "{text}");
+        }
+        assert_eq!(said("Walk 10k steps")[1], "10,000 steps a day");
     }
 
     #[test]
@@ -766,7 +814,7 @@ mod tests {
         let mut bench = Bench::new(508, 400);
         bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
         let today = state.time.date();
-        let (name, what) = counters::read("D", today).unwrap();
+        let (name, what) = counters::read("D", state.here()).unwrap();
         state.counters.obey(Command::Add { name, what }, today);
         for _ in 0..60 {
             bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
@@ -781,11 +829,17 @@ mod tests {
     #[test]
     fn dates_can_be_written_short() {
         let today = day(2026, 12, 25);
+        let region = Region::default();
         assert_eq!(
-            written(day(2027, 2, 14), today),
+            written(day(2027, 2, 14), today, region),
             ["Sun, 14 February 2027", "Sun, 14 Feb 2027"]
         );
-        assert_eq!(written(today, today)[1], "Fri, 25 Dec");
+        assert_eq!(written(today, today, region)[1], "Fri, 25 Dec");
+        let american = Region::new(true, ".", ",");
+        assert_eq!(
+            written(day(2027, 2, 14), today, american)[1],
+            "Sun, Feb 14, 2027"
+        );
     }
 
     #[test]

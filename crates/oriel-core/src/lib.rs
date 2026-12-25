@@ -8,6 +8,7 @@ pub mod calc;
 pub mod calendar;
 pub mod clipboard;
 pub mod counters;
+pub mod dates;
 pub mod format;
 pub mod fuzzy;
 pub mod keys;

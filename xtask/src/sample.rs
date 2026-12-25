@@ -4,7 +4,7 @@ use jiff::SignedDuration;
 use oriel_core::{
     calendar::{Access, Event},
     clipboard::ClipContent,
-    counters::{self, Command, What},
+    counters::{self, Amount, Command, What},
     launcher::App,
     media::MediaState,
     notes::Note,
@@ -108,10 +108,10 @@ pub fn state(settings: Settings, scale: f32) -> State {
     state.notes.take_in(notes.collect());
     let today = state.time.date();
     for (text, count, streak) in COUNTERS {
-        let (name, what) = counters::read(text, today).expect("it can be read");
+        let (name, what) = counters::read(text, state.here()).expect("it can be read");
         state.counters.obey(Command::Add { name, what }, today);
         if let Some(What::Tally(tally)) = state.counters.list.last_mut().map(|new| &mut new.what) {
-            (tally.count, tally.streak) = (*count, *streak);
+            (tally.count, tally.streak) = (Amount::whole(*count), *streak);
         }
     }
     state.access = Access::Unasked;

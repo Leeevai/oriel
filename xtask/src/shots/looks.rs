@@ -800,6 +800,13 @@ pub(super) const LOOKS: &[Shot] = &[
         click(shell, state, (400.0, 49.0), Button::Primary, now);
         shell.handle(state, Some(Event::Typed("Exam 14 Feb".into())), now);
     }),
+    Shot::new("counters-wrong", 240.0, COUNTERS).then(|shell, state, now| {
+        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        shell.handle(state, Some(Event::Typed("Trip 31 Feb".into())), now);
+    }),
+    Shot::new("counters-parts", 240.0, COUNTERS).with(|state| {
+        counters(state, &[("Water 1.5 l", 3), ("Steps 12 500", 4)]);
+    }),
     Shot::new("counters-light", 240.0, COUNTERS).with(light),
     Shot::new("counters-contrast", 240.0, COUNTERS).with(contrast),
     Shot::new("counters-narrow", 240.0, COUNTERS).with(narrow),
@@ -1182,7 +1189,7 @@ fn counters(state: &mut State, texts: &[(&str, usize)]) {
     state.counters = Counters::default();
     let today = state.time.date();
     for (text, steps) in texts {
-        let (name, what) = counters::read(text, today).expect("it can be read");
+        let (name, what) = counters::read(text, state.here()).expect("it can be read");
         let mut obey = |command| state.counters.obey(command, today);
         obey(counters::Command::Add { name, what });
         let id = state.counters.list.last().map_or(0, |counter| counter.id);
