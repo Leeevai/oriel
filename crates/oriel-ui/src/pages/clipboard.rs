@@ -2,7 +2,7 @@
 
 use super::{files, nothing};
 use crate::{
-    Action, Event, Id, Key, Pointer, State, Ui, View,
+    Action, Event, Id, Key, Modifiers, Pointer, State, Ui, View,
     panel::Panel,
     ui::EVERYWHERE,
     widgets::{Field, Tone},
@@ -94,12 +94,7 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
             return;
         }
         (Key::Enter, Some(row)) => {
-            let id = entries[row].id;
-            panel.actions.push(if held.shift {
-                Action::UsePlainClip(id)
-            } else {
-                Action::UseClip(id)
-            });
+            panel.actions.push(choose(entries[row], held));
             ui.event = None;
             return;
         }
@@ -109,6 +104,15 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
     let top = next as f32 * ROW;
     ui.scroll_to("clips", area, top, top + ROW);
     ui.event = None;
+}
+
+/// What Enter does with an entry.
+fn choose(entry: &ClipEntry, held: Modifiers) -> Action {
+    if held.shift {
+        Action::UsePlainClip(entry.id)
+    } else {
+        Action::UseClip(entry.id)
+    }
 }
 
 /// Draws the light behind the row that the keyboard chose, which slides there.
@@ -198,6 +202,10 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         _ => false,
     };
     let kept = ui.event.take_if(for_row);
+    let held = match ui.event {
+        Some(Event::Key { held, .. }) => held,
+        _ => Modifiers::default(),
+    };
     let edited = ui.field("clip-search", area, &panel.local.clip_search, field);
     ui.event = kept.or(ui.event.take());
     if let Some(text) = edited.text {
@@ -209,7 +217,7 @@ fn search(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
         let query = panel.local.clip_search.trim().to_string();
         let first = find(state, panel, &query).first().copied();
         if let Some(first) = first.and_then(|index| state.clips.at(index)) {
-            panel.actions.push(Action::UseClip(first.id));
+            panel.actions.push(choose(first, held));
         }
     }
 }
@@ -566,7 +574,7 @@ impl Cut for Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Modifiers, Screen, bench::Bench};
+    use crate::{Screen, bench::Bench};
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
@@ -805,6 +813,19 @@ mod tests {
             bench.send(Event::Key { key, held }, |ui| {
                 draw(ui, AREA, &state, &mut panel)
             });
+        }
+        assert_eq!(panel.actions, [Action::UsePlainClip(1)]);
+        // The same goes for what was looked for.
+        panel.actions.clear();
+        (panel.listens, panel.local.starts_search) = (true, true);
+        for event in [
+            Event::Typed("on".into()),
+            Event::Key {
+                key: Key::Enter,
+                held: shift,
+            },
+        ] {
+            bench.send(event, |ui| draw(ui, AREA, &state, &mut panel));
         }
         assert_eq!(panel.actions, [Action::UsePlainClip(1)]);
         state.settings.clipboard.plain_text = true;
