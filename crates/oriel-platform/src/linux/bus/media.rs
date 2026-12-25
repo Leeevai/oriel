@@ -6,6 +6,7 @@ use futures_util::{StreamExt, stream::select};
 use oriel_core::media::{MediaCommand, MediaState};
 use oriel_ui::Cover;
 use std::{
+    borrow::Cow,
     collections::HashMap,
     fs,
     process::{Command, Stdio},
@@ -435,7 +436,7 @@ fn read_picture(link: &str, trace: bool) -> Option<Vec<u8>> {
         let (about, data) = data.split_once(',')?;
         about.ends_with(";base64").then(|| base64(data))?
     } else if link.starts_with("http://") || link.starts_with("https://") {
-        download(link)
+        download(&current(link))
     } else {
         let path = formats::path(link).unwrap_or_else(|| link.to_owned());
         let small = fs::metadata(&path).is_ok_and(|about| about.len() <= MOST);
@@ -447,6 +448,14 @@ fn read_picture(link: &str, trace: bool) -> Option<Vec<u8>> {
         eprintln!("oriel: {length} bytes of artwork from {shown}");
     }
     bytes.filter(|bytes| !bytes.is_empty())
+}
+
+/// Where a link leads now. Older versions of Spotify give one that has nothing behind it.
+fn current(link: &str) -> Cow<'_, str> {
+    match link.strip_prefix("https://open.spotify.com/image/") {
+        Some(name) => format!("https://i.scdn.co/image/{name}").into(),
+        None => link.into(),
+    }
 }
 
 /// Gets something from a server, with a program that every desktop has.
@@ -656,6 +665,15 @@ mod tests {
         ];
         let expected = expected.map(|(title, cover)| (title.to_owned(), cover));
         assert_eq!(said.collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn old_links_of_spotify_lead_to_a_picture() {
+        let old = current("https://open.spotify.com/image/ab67616d");
+        assert_eq!(old, "https://i.scdn.co/image/ab67616d");
+        for link in ["https://i.scdn.co/image/ab67", "https://example.org/a.png"] {
+            assert_eq!(current(link), link);
+        }
     }
 
     #[test]
