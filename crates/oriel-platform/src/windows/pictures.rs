@@ -12,7 +12,10 @@ use windows::{
         Foundation::SIZE,
         Graphics::Gdi::{BITMAP, DIB_RGB_COLORS, GetDC, GetDIBits, GetObjectW, HBITMAP, ReleaseDC},
         System::Com::COINIT_APARTMENTTHREADED,
-        UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT},
+        UI::Shell::{
+            IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT,
+            SIIGBF_THUMBNAILONLY,
+        },
     },
     core::{HSTRING, Owned},
 };
@@ -55,7 +58,8 @@ fn work(wanted: &Receiver<(String, usize)>, proxy: &Proxy) {
     }
 }
 
-/// What the Explorer shows for a file: what is in it, or else its icon.
+/// What is in a file, or else its icon. The Explorer can be set up to only show
+/// icons, since it has to be fast with many files, but here there are only a few.
 fn find(path: &str, side: usize) -> Option<Picture> {
     let size = SIZE {
         cx: side as i32,
@@ -64,7 +68,12 @@ fn find(path: &str, side: usize) -> Option<Picture> {
     let bitmap = unsafe {
         let item: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
-        Owned::new(item.GetImage(size, SIIGBF_RESIZETOFIT).ok()?)
+        let inside = item.GetImage(size, SIIGBF_THUMBNAILONLY);
+        Owned::new(
+            inside
+                .or_else(|_| item.GetImage(size, SIIGBF_RESIZETOFIT))
+                .ok()?,
+        )
     };
     read(*bitmap)
 }
