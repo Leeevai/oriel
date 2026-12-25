@@ -31,7 +31,7 @@ pulse push-pin push-pin-slash question record repeat repeat-once resize rocket-l
 scissors screencast selection-background share-network shield-check shopping-cart shuffle
 skip-back skip-forward sliders-horizontal smiley snowflake sparkle speaker-high speaker-low
 speaker-slash square squares-four stack star stop sun swap tag terminal-window text-align-left
-text-t thermometer-simple timer translate trash tray trophy user vinyl-record warning
+text-t thermometer-simple timer translate trash tray trophy user video-camera vinyl-record warning
 wave-sine waveform wifi-high wind wrench x x-circle youtube-logo spotify-logo apple-podcasts-logo
 """.split()
 
