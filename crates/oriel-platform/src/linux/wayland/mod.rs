@@ -1,5 +1,7 @@
 //! Wayland, in sessions that have a place for panels, piece by piece.
 
+mod buffers;
+
 use super::desktop::News;
 use std::io::ErrorKind;
 use wayland_client::{
