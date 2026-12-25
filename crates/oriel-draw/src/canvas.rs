@@ -1,8 +1,8 @@
 //! Drawing into a [`Pixmap`].
 
 use crate::{
-    Cache, Color, Fonts, Paint, Paragraph, Path, Picture, Pixmap, Point, PxRect, Radii, Rect,
-    Shape, Size, TextStyle,
+    Cache, Color, Fonts, Icon, IconStyle, Paint, Paragraph, Path, Picture, Pixmap, Point, PxRect,
+    Radii, Rect, Shape, Size, TextStyle,
     paint::{Mapping, Shader},
     pixel,
     shape::{Corner, Shadow, Silhouette},
@@ -282,6 +282,21 @@ impl<'a> Canvas<'a> {
         let body = silhouette.body;
         let scaled = self.cache.scaled(picture, body.width(), body.height());
         self.fill_silhouette(&silhouette, &Shader::Copy(scaled, body.x0, body.y0));
+    }
+
+    /// Draws an icon as large as fits in the middle of `area`.
+    pub fn icon(&mut self, area: Rect, icon: Icon, style: IconStyle, color: Color) {
+        let side = area.w.min(area.h);
+        let place = area.centered(side, side);
+        if !self.shows(place) {
+            return;
+        }
+        let shader = self.shader(color);
+        let place = self.pixels(place);
+        let stencil = self.cache.icon(icon, style, place.width());
+        for (row, y) in stencil.rows().zip(place.y0 + stencil.top..) {
+            self.blend(place.x0 + stencil.left, y, Cover::Mask(row), &shader);
+        }
     }
 
     /// Draws text and returns the area it covers. A single line sits in the
@@ -824,5 +839,16 @@ mod tests {
         assert!(row[4..16].iter().all(|&alpha| alpha == 255), "{row:?}");
         assert!(row.iter().eq(row.iter().rev()));
         assert_eq!(map.row(0), map.row(10));
+    }
+
+    #[test]
+    fn icons_are_centered() {
+        let map = draw(1.0, |canvas| {
+            let area = Rect::new(0.0, 4.0, 20.0, 12.0);
+            canvas.icon(area, Icon::Stop, IconStyle::Filled, RED);
+        });
+        let ink = drawn(&map);
+        assert_eq!((ink.x0 + ink.x1, ink.y0 + ink.y1), (20, 20), "{ink:?}");
+        assert!(ink.width() <= 12 && ink.width() >= 8);
     }
 }

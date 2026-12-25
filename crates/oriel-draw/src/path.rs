@@ -142,6 +142,32 @@ impl Path {
     }
 }
 
+/// The coverage of a small drawing, kept to be drawn again.
+pub(crate) struct Stencil {
+    pub left: i32,
+    pub top: i32,
+    width: usize,
+    cover: Vec<u8>,
+}
+
+impl Stencil {
+    /// Fills an outline in the notation of SVG paths.
+    pub fn svg(outline: &str, scale: f32) -> Self {
+        let mapping = Transform::scale(scale, scale);
+        let (cover, place) = Mask::new(outline).transform(Some(mapping)).render();
+        Self {
+            left: place.left,
+            top: place.top,
+            width: place.width as usize,
+            cover,
+        }
+    }
+
+    pub fn rows(&self) -> impl Iterator<Item = &[u8]> {
+        self.cover.chunks_exact(self.width.max(1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

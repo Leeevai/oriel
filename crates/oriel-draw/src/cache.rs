@@ -1,6 +1,6 @@
 //! What is kept between frames.
 
-use crate::{Fonts, Picture, Pixmap, shape::Corner};
+use crate::{Fonts, Icon, IconStyle, Picture, Pixmap, path::Stencil, shape::Corner};
 use std::{collections::HashMap, rc::Rc};
 
 /// Pictures scaled for the screen are dropped after this many unused frames.
@@ -17,6 +17,7 @@ pub struct Cache {
     corners: HashMap<[u32; 2], Rc<Corner>>,
     pictures: HashMap<(u64, usize, usize), Scaled>,
     frame: u32,
+    icons: HashMap<(Icon, IconStyle, usize), Rc<Stencil>>,
     /// Spare memory for the coverage of a row.
     pub(crate) cover: Vec<u8>,
     /// The same for a second shape.
@@ -66,6 +67,18 @@ impl Cache {
             .or_insert_with(make);
         scaled.used = self.frame;
         scaled.pixels.clone()
+    }
+
+    /// The coverage of an icon that is `size` pixels wide and high.
+    pub(crate) fn icon(&mut self, icon: Icon, style: IconStyle, size: usize) -> Rc<Stencil> {
+        if self.icons.len() > 512 {
+            self.icons.clear();
+        }
+        let make = || Rc::new(Stencil::svg(icon.outline(style), size as f32 / Icon::UNITS));
+        self.icons
+            .entry((icon, style, size))
+            .or_insert_with(make)
+            .clone()
     }
 
     /// Call this after every frame. It drops what has not been drawn lately.
