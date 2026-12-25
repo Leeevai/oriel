@@ -5,6 +5,7 @@
 //! The settings page, the command line and the reference in `docs/settings.md`
 //! are made from it, so a new setting cannot be missing from one of them.
 
+use crate::keys::Chord;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -136,9 +137,14 @@ impl Entry {
                 let text = value.as_str()?.to_lowercase();
                 is_color(&text).then(|| text.into())
             }
-            Kind::Text | Kind::Font | Kind::Screen | Kind::Shortcut => {
-                value.as_str().map(|text| text.trim().into())
+            Kind::Shortcut => {
+                let text = value.as_str()?.trim();
+                if text.is_empty() {
+                    return Some(json!(""));
+                }
+                Some(json!(Chord::parse(text)?.to_string()))
             }
+            Kind::Text | Kind::Font | Kind::Screen => value.as_str().map(|text| text.trim().into()),
             Kind::List => {
                 let texts = value.as_array()?.iter().filter_map(Value::as_str);
                 Some(
@@ -941,6 +947,10 @@ mod tests {
         assert_eq!(settings.appearance.accent, "#ff0000");
         assert!(settings.set("panel.shape", &json!("island")));
         assert_eq!(settings.panel.shape, Shape::Island);
+        assert!(settings.set("shortcuts.hide", &json!("shift + cmdorctrl + h")));
+        assert_eq!(settings.shortcuts.hide, "CmdOrCtrl+Shift+H");
+        assert!(settings.set("shortcuts.hide", &json!(" ")));
+        assert_eq!(settings.shortcuts.hide, "");
         assert!(settings.set("stats.home", &json!(["disk", "cpu", "disk", "moon"])));
         assert_eq!(settings.stats.home, [Metric::Disk, Metric::Cpu]);
         assert_eq!(settings.get("panel.shape"), Some(json!("island")));
@@ -954,6 +964,7 @@ mod tests {
             ("appearance.accent", json!("#12345")),
             ("panel.shape", json!("triangle")),
             ("panel.width", json!("wide")),
+            ("shortcuts.toggle", json!("Shift+Something")),
             ("general.tray_icon", json!(1)),
             ("general.nothing", json!(true)),
             ("nothing", json!(true)),
