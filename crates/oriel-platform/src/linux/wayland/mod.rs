@@ -4,14 +4,16 @@ mod buffers;
 mod outside;
 mod panel;
 mod screens;
+mod typing;
 
 use super::desktop::News;
 use outside::Outside;
 use panel::Panel;
 use screens::Screens;
 use std::io::ErrorKind;
+use typing::Typing;
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
     backend::WaylandError,
     delegate_noop,
     globals::{GlobalList, GlobalListContents},
@@ -21,7 +23,7 @@ use wayland_client::{
         wl_output::WlOutput,
         wl_region::WlRegion,
         wl_registry::{self, WlRegistry},
-        wl_seat::WlSeat,
+        wl_seat::{self, Capability, WlSeat},
         wl_shm::WlShm,
         wl_shm_pool::WlShmPool,
         wl_surface::WlSurface,
@@ -50,6 +52,7 @@ struct State {
     screens: Screens,
     panel: Panel,
     outside: Outside,
+    typing: Typing,
 }
 
 /// What the compositor can do.
@@ -116,6 +119,14 @@ fn hear<S: 'static>(
 }
 
 impl State {
+    fn sync_keys(&mut self, queue: &QueueHandle<Self>) {
+        self.panel.set_keys(self.typing.mode());
+        let display = self.panel.output(&self.screens);
+        let watch = self.typing.needs_watch() && self.outside.wanted;
+        self.outside
+            .show(&self.globals, queue, display.filter(|_| watch));
+    }
+
     /// Whether a surface is the panel.
     fn is_panel(&self, surface: &WlSurface) -> bool {
         self.panel.surface().is_some_and(|own| own == surface)
@@ -148,6 +159,25 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
     }
 }
 
+impl Dispatch<WlSeat, ()> for State {
+    fn event(
+        state: &mut Self,
+        seat: &WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        queue: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: WEnum::Value(can),
+        } = event
+        {
+            let types = can.contains(Capability::Keyboard);
+            state.typing.meet(queue, seat, types);
+        }
+    }
+}
+
 // These have nothing to say, or nothing that matters here.
 delegate_noop!(State: WlCompositor);
 delegate_noop!(State: WlRegion);
@@ -163,4 +193,3 @@ delegate_noop!(State: ZxdgOutputManagerV1);
 delegate_noop!(State: ZwlrLayerShellV1);
 delegate_noop!(State: ignore WlShm);
 delegate_noop!(State: ignore WlSurface);
-delegate_noop!(State: ignore WlSeat);
