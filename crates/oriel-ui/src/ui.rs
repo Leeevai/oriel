@@ -145,6 +145,8 @@ pub struct Ui<'a> {
     under: Option<(Id, Rect)>,
     /// Whether something on top of the widgets gets the pointer.
     pub(crate) covered: bool,
+    /// What this pass handles, until that is drawn.
+    pub(crate) kept: Option<Event>,
     /// Whether the widget that uses the keyboard was part of this pass.
     pub(crate) tended: bool,
 }
@@ -174,7 +176,13 @@ impl<'a> Ui<'a> {
         if !painting {
             memory.order.clear();
         }
+        // What is behind a menu does not notice anything.
         let covered = memory.menu.is_some();
+        let (event, kept) = if covered {
+            (None, event)
+        } else {
+            (event, None)
+        };
         Self {
             canvas,
             look,
@@ -185,6 +193,7 @@ impl<'a> Ui<'a> {
             clip: area,
             under: None,
             covered,
+            kept,
             tended: false,
         }
     }

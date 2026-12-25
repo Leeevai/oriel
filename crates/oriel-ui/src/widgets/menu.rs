@@ -105,6 +105,7 @@ impl Ui<'_> {
         self.draw_tip(bounds);
         if let Some(menu) = self.memory.menu.take() {
             self.covered = false;
+            self.event = self.kept.take().or(self.event.take());
             if let Some(menu) = self.draw_menu(menu, bounds) {
                 self.memory.menu = Some(menu);
             } else {
@@ -301,6 +302,25 @@ mod tests {
         bench.paint(page);
         bench.click(80.0, 24.0 + MARGIN + 1.5 * ROW, page);
         assert_eq!(bench.send(Event::Left, page), Some('f'));
+    }
+
+    #[test]
+    fn what_is_behind_a_menu_does_not_notice_the_keyboard() {
+        let mut behind = Vec::new();
+        let mut page = |ui: &mut Ui| {
+            ui.menu("size", Rect::new(20.0, 10.0, 100.0, 24.0), &["S", "M"], 0);
+            behind.extend(ui.event.clone());
+            ui.overlays(BOUNDS);
+            ui.event.is_none()
+        };
+        let mut bench = Bench::new(200, 160);
+        bench.click(50.0, 20.0, &mut page);
+        let (key, held) = (Key::Down, Modifiers::default());
+        assert!(bench.send(Event::Key { key, held }, &mut page));
+        let (dx, dy, exact) = (0.0, -9.0, true);
+        bench.send(Event::Scrolled { dx, dy, exact }, &mut page);
+        let is_seen = |event: &Event| matches!(event, Event::Key { .. } | Event::Scrolled { .. });
+        assert!(!behind.iter().any(is_seen), "{behind:?}");
     }
 
     #[test]
