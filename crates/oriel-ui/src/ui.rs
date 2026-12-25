@@ -210,6 +210,9 @@ impl<'a> Ui<'a> {
     /// for all of these. So if something repeats, take the next one of fixed
     /// times: counted from now, it would never come while events do.
     pub fn redraw_at(&mut self, time: f64, area: Rect) {
+        // One that is over, if only by a rounding error, would be over again and
+        // again.
+        let time = time.max(self.now + 0.001);
         self.memory.wakes.push((time, area.inset(-3.0)));
     }
 
@@ -469,6 +472,18 @@ mod tests {
             ui.interact(Id::new("left"), LEFT),
             ui.interact(Id::new("right"), RIGHT),
         ]
+    }
+
+    #[test]
+    fn a_time_that_is_over_is_not_asked_for() {
+        let mut bench = Bench::new(100, 40);
+        bench.paint(|ui| {
+            let now = ui.now();
+            ui.redraw_at(now - 1.0, LEFT);
+            ui.redraw_at(now, LEFT);
+        });
+        let now = bench.now;
+        assert!(bench.memory.wakes.iter().all(|(time, _)| *time > now));
     }
 
     #[test]
