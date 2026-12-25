@@ -2,14 +2,21 @@
 
 use super::{Runtime, events, with};
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class,
+    msg_send,
+    rc::Retained,
+    runtime::{AnyObject, ProtocolObject},
+    sel,
 };
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSCursor, NSEvent, NSPanel, NSTrackingArea, NSTrackingAreaOptions,
-    NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSCursor, NSDragOperation, NSDraggingContext, NSDraggingItem,
+    NSDraggingSession, NSDraggingSource, NSEvent, NSPanel, NSPasteboardWriting, NSTrackingArea,
+    NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
-    NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize,
+    NSArray, NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString,
+    NSURL,
 };
 use objc2_quartz_core::{CADisplayLink, CALayer};
 use oriel_draw::{Pixmap, Point, Rect};
@@ -18,6 +25,8 @@ use std::cell::RefCell;
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
 const LEVEL: isize = 26;
+/// The side of a file's icon while it is dragged, in logical units.
+const DRAG_ICON: f64 = 64.0;
 
 pub(crate) struct Window {
     panel: Retained<Panel>,
@@ -102,6 +111,45 @@ impl Window {
         Some(link)
     }
 
+    /// Starts dragging files out of the window, from where the button was pressed.
+    pub fn drag(&self, paths: &[String]) {
+        let Some(event) = self.view.ivars().press.borrow().clone() else {
+            return;
+        };
+        let at = self
+            .view
+            .convertPoint_fromView(event.locationInWindow(), None);
+        let frame = NSRect::new(
+            NSPoint::new(at.x - DRAG_ICON / 2.0, at.y - DRAG_ICON / 2.0),
+            NSSize::new(DRAG_ICON, DRAG_ICON),
+        );
+        let items: Vec<Retained<NSDraggingItem>> = paths
+            .iter()
+            .map(|path| {
+                let path = NSString::from_str(path);
+                let url = NSURL::fileURLWithPath(&path);
+                let writer: &ProtocolObject<dyn NSPasteboardWriting> =
+                    ProtocolObject::from_ref(&*url);
+                let item =
+                    NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), writer);
+                let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
+                icon.setSize(NSSize::new(DRAG_ICON, DRAG_ICON));
+                let icon: &AnyObject = &icon;
+                unsafe { item.setDraggingFrame_contents(frame, Some(icon)) };
+                item
+            })
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let source: &ProtocolObject<dyn NSDraggingSource> = ProtocolObject::from_ref(&*self.view);
+        self.view.beginDraggingSessionWithItems_event_source(
+            &NSArray::from_retained_slice(&items),
+            &event,
+            source,
+        );
+    }
+
     /// Takes the keyboard, or gives it back to whoever had it.
     pub fn take_keys(&self, wanted: bool) {
         if wanted {
@@ -142,6 +190,8 @@ define_class!(
 #[derive(Default)]
 struct ViewIvars {
     tracking: RefCell<Option<Retained<NSTrackingArea>>>,
+    /// The last press, which a drag has to start from.
+    press: RefCell<Option<Retained<NSEvent>>>,
 }
 
 define_class!(
@@ -168,6 +218,7 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
+            *self.ivars().press.borrow_mut() = Some(event.retain());
             self.pointer(event);
             self.send(events::pressed(event, oriel_ui::Button::Primary));
         }
@@ -234,6 +285,28 @@ define_class!(
         #[unsafe(method(tick:))]
         fn tick(&self, _link: &CADisplayLink) {
             with(Runtime::wake);
+        }
+    }
+
+    unsafe impl NSDraggingSource for View {
+        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+        fn drag_operations(
+            &self,
+            _session: &NSDraggingSession,
+            _context: NSDraggingContext,
+        ) -> NSDragOperation {
+            NSDragOperation::Copy
+        }
+
+        /// The button comes up somewhere else, so the window never hears of it.
+        #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+        fn drag_ended(
+            &self,
+            _session: &NSDraggingSession,
+            _at: NSPoint,
+            _operation: NSDragOperation,
+        ) {
+            self.send(oriel_ui::Event::Released(oriel_ui::Button::Primary));
         }
     }
 );

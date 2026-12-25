@@ -389,6 +389,10 @@ impl Host for MacHost {
     fn share(&mut self, paths: &[String]) {
         share::airdrop(self.mtm, paths);
     }
+
+    fn drag(&mut self, paths: &[String]) {
+        self.window.drag(paths);
+    }
 }
 
 /// Asks the system how it is set up.

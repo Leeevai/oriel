@@ -217,6 +217,8 @@ pub trait Host {
     fn open(&mut self, path: &str);
     /// Offers files to other people, the way the system does.
     fn share(&mut self, paths: &[String]);
+    /// Starts dragging files out of the window, while a button is held.
+    fn drag(&mut self, paths: &[String]);
 }
 
 /// Runs a program until it quits.

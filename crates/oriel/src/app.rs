@@ -239,6 +239,7 @@ impl App {
                 self.state.shelf.clear();
             }
             Action::Share(paths) => host.share(&paths),
+            Action::Drag(paths) => host.drag(&paths),
             _ => {}
         }
     }
@@ -669,6 +670,10 @@ mod tests {
 
         fn share(&mut self, paths: &[String]) {
             self.asked.push(format!("share {}", paths.join(" ")));
+        }
+
+        fn drag(&mut self, paths: &[String]) {
+            self.asked.push(format!("drag {}", paths.join(" ")));
         }
     }
 
