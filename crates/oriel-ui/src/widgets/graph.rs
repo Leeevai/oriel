@@ -20,7 +20,14 @@ impl Ui<'_> {
             return;
         }
         let values = &values[values.len().saturating_sub(count)..];
-        let share = |value: f32| (value / top.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+        // What could not be measured counts as nothing.
+        let share = |value: f32| {
+            if value > 0.0 {
+                (value / top.max(f32::MIN_POSITIVE)).min(1.0)
+            } else {
+                0.0
+            }
+        };
         match style {
             Graph::Area | Graph::Line => {
                 // Leave room for the thickness of the line.
