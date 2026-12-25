@@ -39,6 +39,12 @@ One command does the same. It takes away the mark that a browser left on the app
 xattr -dr com.apple.quarantine /Applications/Oriel.app
 ```
 
+### After an update
+
+macOS asks again whether Oriel may see your calendar and use the camera, as soon as you want
+to. Without a signature from Apple, every version is another application to it. Everything
+else stays as it was, also what you copied.
+
 ### Remove it
 
 Switch *Open at login* off in the settings, quit Oriel, and move it to the trash. Your notes
