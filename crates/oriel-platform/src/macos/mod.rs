@@ -14,7 +14,8 @@ use objc2::{
     runtime::ProtocolObject,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSRunningApplication,
+    NSWorkspace,
 };
 use objc2_foundation::{
     NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
@@ -318,6 +319,15 @@ impl Host for MacHost {
         });
         let name = name.unwrap_or_else(|| id.rsplit('.').next().unwrap_or(id).to_string());
         name.strip_suffix(".app").unwrap_or(&name).to_string()
+    }
+
+    fn show_app(&mut self, id: &str) {
+        let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
+            &objc2_foundation::NSString::from_str(id),
+        );
+        if let Some(app) = apps.iter().next() {
+            app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
+        }
     }
 
     fn quit(&mut self) {

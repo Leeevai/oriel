@@ -1,9 +1,9 @@
 //! The program: the interface, the state it shows, and what it does for it.
 
-use oriel_core::settings::Settings;
+use oriel_core::{media::NowPlaying, settings::Settings};
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{Display, Event, Folders, Handler, Host, Message};
-use oriel_ui::{Action, Cover, Screen, Shell, State};
+use oriel_ui::{Action, Cover, News, Screen, Shell, State};
 use std::{
     fs, io,
     path::Path,
@@ -25,6 +25,9 @@ pub struct App {
     folders: Folders,
     /// When the settings are to be written, if they changed.
     save_at: Option<f64>,
+    playing: NowPlaying,
+    /// The artwork that the cover was made from.
+    decoded: Option<Arc<[u8]>>,
 }
 
 impl App {
@@ -47,6 +50,8 @@ impl App {
             display: 0,
             folders,
             save_at: None,
+            playing: NowPlaying::default(),
+            decoded: None,
         }
     }
 
@@ -102,15 +107,27 @@ impl App {
                 }
             }
             Action::Media(command) => {
+                if let oriel_core::media::MediaCommand::Seek { position } = command {
+                    // Show it there right away. The player will say so too.
+                    self.state.media.elapsed = Some(position);
+                    self.state.media.timestamp = Some(self.state.unix);
+                }
                 host.media(command);
             }
+            Action::ShowPlayer => host.show_app(&self.state.media.app_id.clone()),
             _ => {}
         }
     }
 
     /// When something has to happen next.
-    fn next_wake(&self, _now: f64) -> Option<f64> {
-        let wakes = [self.shell.next_wake(), self.save_at];
+    fn next_wake(&self, now: f64) -> Option<f64> {
+        let wakes = [
+            self.shell.next_wake(),
+            self.save_at,
+            self.playing
+                .due()
+                .map(|due| now + (due.saturating_sub(self.state.unix)) as f64 / 1000.0),
+        ];
         wakes.into_iter().flatten().min_by(f64::total_cmp)
     }
 
@@ -119,6 +136,50 @@ impl App {
             self.save_at = None;
             if let Err(error) = save(&self.folders.settings_file(), &self.state.settings) {
                 eprintln!("oriel: could not save the settings: {error}");
+            }
+        }
+    }
+
+    /// Takes in what a player says.
+    fn hear(
+        &mut self,
+        host: &mut dyn Host,
+        state: oriel_core::media::MediaState,
+        artwork: Option<Arc<[u8]>>,
+    ) {
+        let mut state = state;
+        if state.app_name.is_empty() && !state.app_id.is_empty() {
+            state.app_name = host.app_name(&state.app_id);
+        }
+        let ignored = self.state.settings.player.ignore_apps.iter().any(|app| {
+            let app = app.to_lowercase();
+            state.app_id.to_lowercase() == app || state.app_name.to_lowercase() == app
+        });
+        if ignored {
+            state = oriel_core::media::MediaState::unavailable();
+        }
+        let changes = self.playing.report(state, artwork, self.state.unix);
+        let now = host.now();
+        if changes.track
+            && self.state.settings.player.announce
+            && self.state.settings.player.enabled
+        {
+            let seconds = f64::from(self.state.settings.player.announce_seconds);
+            self.state.media = self.playing.state().clone();
+            self.shell.tell(&self.state, News::Track, seconds, now);
+        }
+        self.show_playing(host);
+    }
+
+    /// Shows what plays, and has its artwork decoded if that is new.
+    fn show_playing(&mut self, host: &mut dyn Host) {
+        self.state.media = self.playing.state().clone();
+        let artwork = self.playing.artwork().cloned();
+        if artwork.as_ref().map(Arc::as_ptr) != self.decoded.as_ref().map(Arc::as_ptr) {
+            self.decoded = artwork.clone();
+            match artwork {
+                Some(bytes) => decode(bytes, host.proxy()),
+                None => self.state.cover = None,
             }
         }
     }
@@ -139,13 +200,7 @@ impl Handler for App {
 
     fn message(&mut self, host: &mut dyn Host, message: Message) {
         match message {
-            Message::Media { state, artwork } => {
-                self.state.media = state;
-                match artwork {
-                    Some(bytes) => decode(bytes, host.proxy()),
-                    None => self.state.cover = None,
-                }
-            }
+            Message::Media { state, artwork } => self.hear(host, state, artwork),
             Message::Cover(cover) => self.state.cover = cover,
             Message::Note(_) => {}
         }
@@ -156,6 +211,10 @@ impl Handler for App {
     fn wake(&mut self, host: &mut dyn Host) {
         let now = host.now();
         self.save_if_due(now);
+        if self.playing.settle(self.state.unix) {
+            self.show_playing(host);
+            self.shell.handle(&self.state, None, now);
+        }
         self.flush(host);
     }
 

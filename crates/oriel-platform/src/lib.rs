@@ -120,6 +120,8 @@ pub trait Host {
     fn media(&mut self, command: MediaCommand);
     /// The name of an application, from its identifier.
     fn app_name(&self, id: &str) -> String;
+    /// Brings an application to the front, by its identifier.
+    fn show_app(&mut self, id: &str);
     /// Ends the program.
     fn quit(&mut self);
 }
