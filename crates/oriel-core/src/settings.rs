@@ -32,10 +32,10 @@ pub enum Kind {
     Order(&'static [(&'static str, &'static str)]),
     /// A colour such as `#ff9f0a`.
     Color,
-    /// Any text.
-    Text,
-    /// Any number of texts.
-    List,
+    /// Any text. An empty field says what belongs there.
+    Text(&'static str),
+    /// Any number of texts, and the same.
+    List(&'static str),
     /// The name of an installed font family. Empty for Inter.
     Font,
     /// The name of a screen. Empty for the main one.
@@ -169,8 +169,10 @@ impl Entry {
                 }
                 Some(json!(Chord::parse(text)?.to_string()))
             }
-            Kind::Text | Kind::Font | Kind::Screen => value.as_str().map(|text| text.trim().into()),
-            Kind::List => {
+            Kind::Text(_) | Kind::Font | Kind::Screen => {
+                value.as_str().map(|text| text.trim().into())
+            }
+            Kind::List(_) => {
                 let texts = value.as_array()?.iter().filter_map(Value::as_str);
                 Some(
                     texts
@@ -218,7 +220,7 @@ impl Entry {
                 .map(|part| find(options, part))
                 .collect::<Option<Vec<_>>>()?
                 .into(),
-            Kind::List => parts().collect(),
+            Kind::List(_) => parts().collect(),
             _ => text.into(),
         };
         self.accept(&value)
@@ -254,7 +256,7 @@ impl Entry {
                 let chosen = value.as_array().into_iter().flatten();
                 list(chosen.map(|value| name(options, value)).collect())
             }
-            Kind::List => {
+            Kind::List(_) => {
                 let texts = value
                     .as_array()
                     .into_iter()
@@ -768,7 +770,7 @@ settings! {
         /// Move titles that are too long instead of cutting them off.
         scroll_titles: bool = true, "Scroll long titles", Kind::Toggle;
         /// Apps whose playback is not shown, by name.
-        ignore_apps: Vec<String> = Vec::new(), "Ignored apps", Kind::List;
+        ignore_apps: Vec<String> = Vec::new(), "Ignored apps", Kind::List("Names, with commas");
     }
 
     /// Everything you copy.
@@ -786,7 +788,7 @@ settings! {
         /// Skip what password managers mark as secret.
         skip_secrets: bool = true, "Skip passwords", Kind::Toggle;
         /// Apps whose copies are not remembered, by name.
-        ignore_apps: Vec<String> = Vec::new(), "Ignored apps", Kind::List;
+        ignore_apps: Vec<String> = Vec::new(), "Ignored apps", Kind::List("Names, with commas");
         /// List pinned things first.
         pinned_first: bool = true, "Pinned first", Kind::Toggle;
         /// Show which app something was copied from.
@@ -859,9 +861,9 @@ settings! {
         engine: Engine = Engine::default(), "Search the web with", Kind::Choice(Engine::OPTIONS);
         /// Links with their names, such as Mail mail.example.org. With %s in a link, its name
         /// starts a search there.
-        bookmarks: Vec<String> = Vec::new(), "Bookmarks", Kind::List;
+        bookmarks: Vec<String> = Vec::new(), "Bookmarks", Kind::List("Name https://…, and more");
         /// Applications that always come first.
-        pinned: Vec<String> = Vec::new(), "Pinned applications", Kind::List;
+        pinned: Vec<String> = Vec::new(), "Pinned applications", Kind::List("Names, with commas");
         /// How large the icons of applications are.
         icons: f32 = 40.0, "Size of the icons", number(28.0, 64.0, 2.0, "pt");
         /// Write the names of applications below their icons.
@@ -876,7 +878,7 @@ settings! {
         system: bool = false, "Calendar of this Mac", Kind::Toggle;
         /// Links to calendars, which most online calendars have in their settings, or files
         /// that end in .ics.
-        links: Vec<String> = Vec::new(), "Calendar links", Kind::List;
+        links: Vec<String> = Vec::new(), "Calendar links", Kind::List("https://…, and more");
         /// How often links are read again.
         refresh: u32 = 30, "Read links every", number(5.0, 720.0, 5.0, "min");
         /// Say it before something begins. At 0, nothing is said.
@@ -895,7 +897,7 @@ settings! {
         /// Write things down on a page.
         enabled: bool = true, "Notes", Kind::Toggle;
         /// The folder they are in, such as ~/Documents/Notes. Empty for a folder of Oriel.
-        folder: String = String::new(), "Folder", Kind::Text;
+        folder: String = String::new(), "Folder", Kind::Text("One of its own");
         /// How large the text is.
         size: f32 = 13.0, "Size of the text", number(10.0, 22.0, 1.0, "pt");
         /// Show boxes for `- [ ]`, points for `-` and headings for `#`.
@@ -910,7 +912,7 @@ settings! {
         enabled: bool = true, "Timers", Kind::Toggle;
         /// The countdowns that start with one click, such as 5 min or Tea 4 min.
         quick: Vec<String> = ["1 min", "3 min", "5 min", "10 min", "15 min", "20 min", "30 min", "1 h"]
-            .map(String::from).to_vec(), "Quick countdowns", Kind::List;
+            .map(String::from).to_vec(), "Quick countdowns", Kind::List("5 min, 1 h 30 min");
         /// Show what is left of the next one beside the closed shape.
         closed: bool = true, "Show the time left", Kind::Toggle;
         /// Play a sound when a countdown, a round or a break is over.
@@ -984,8 +986,8 @@ pub fn reference() -> String {
                 Kind::Choice(options) => names(options),
                 Kind::Order(options) => format!("any of {}", names(options)),
                 Kind::Color => "a colour such as `#7c9cff`".into(),
-                Kind::Text => "text".into(),
-                Kind::List => "names separated by commas".into(),
+                Kind::Text(_) => "text".into(),
+                Kind::List(_) => "texts separated by commas".into(),
                 Kind::Font => "an installed font family".into(),
                 Kind::Screen => "the name of a screen".into(),
                 Kind::Shortcut => "keys such as `Ctrl+Shift+V`".into(),

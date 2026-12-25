@@ -348,7 +348,7 @@ fn control(
         }
         Kind::Color => color(ui, id, line.cut_right(112.0), value),
         Kind::Order(_) => None,
-        Kind::Text | Kind::List | Kind::Font => {
+        Kind::Text(_) | Kind::List(_) | Kind::Font => {
             let place = line.cut_right(CONTROL);
             written(ui, id, place.centered(place.w, 25.0), entry, value)
         }
@@ -383,7 +383,7 @@ fn written(ui: &mut Ui, id: Id, area: Rect, entry: &Entry, value: &Value) -> Opt
         _ => String::new(),
     };
     let hint = match entry.kind {
-        Kind::List => "Names, with commas",
+        Kind::Text(hint) | Kind::List(hint) => hint,
         Kind::Font => "Inter",
         _ => "",
     };
@@ -392,7 +392,7 @@ fn written(ui: &mut Ui, id: Id, area: Rect, entry: &Entry, value: &Value) -> Opt
         ..Field::default()
     };
     let text = ui.field(id, area, &text, field).text?;
-    Some(if matches!(entry.kind, Kind::List) {
+    Some(if matches!(entry.kind, Kind::List(_)) {
         let names = text.split(',').map(str::trim);
         json!(names.filter(|name| !name.is_empty()).collect::<Vec<_>>())
     } else {

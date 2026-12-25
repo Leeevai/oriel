@@ -93,7 +93,7 @@ What is playing, whichever app it comes from.
 | **Jump buttons**<br>Show buttons that jump back and forward in the track. | `player.seek_buttons` | Off | `on`, `off` |
 | **Jump by**<br>How far those buttons jump. | `player.seek_seconds` | 10 s | 5 to 60 s |
 | **Scroll long titles**<br>Move titles that are too long instead of cutting them off. | `player.scroll_titles` | On | `on`, `off` |
-| **Ignored apps**<br>Apps whose playback is not shown, by name. | `player.ignore_apps` | None | names separated by commas |
+| **Ignored apps**<br>Apps whose playback is not shown, by name. | `player.ignore_apps` | None | texts separated by commas |
 
 ## Clipboard
 
@@ -107,7 +107,7 @@ Everything you copy.
 | **Pictures**<br>Remember copied pictures. | `clipboard.images` | On | `on`, `off` |
 | **Files**<br>Remember copied files. | `clipboard.files` | On | `on`, `off` |
 | **Skip passwords**<br>Skip what password managers mark as secret. | `clipboard.skip_secrets` | On | `on`, `off` |
-| **Ignored apps**<br>Apps whose copies are not remembered, by name. | `clipboard.ignore_apps` | None | names separated by commas |
+| **Ignored apps**<br>Apps whose copies are not remembered, by name. | `clipboard.ignore_apps` | None | texts separated by commas |
 | **Pinned first**<br>List pinned things first. | `clipboard.pinned_first` | On | `on`, `off` |
 | **Show the app**<br>Show which app something was copied from. | `clipboard.show_source` | On | `on`, `off` |
 | **Announce copies**<br>Show for a moment what you just copied. | `clipboard.announce` | Off | `on`, `off` |
@@ -157,8 +157,8 @@ Finding and opening applications, links and everything else by typing.
 | **Just type**<br>Start the launcher when you type while the panel is open. | `launcher.types` | On | `on`, `off` |
 | **Calculate and convert**<br>Work out calculations such as 80 + 10%, and amounts such as 10 km in miles. | `launcher.calculate` | On | `on`, `off` |
 | **Search the web with**<br>Where everything else is searched. It opens in your browser. | `launcher.engine` | Google | `google` (Google), `duckduckgo` (DuckDuckGo), `bing` (Bing), `brave` (Brave), `ecosia` (Ecosia), `startpage` (Startpage), `qwant` (Qwant), `kagi` (Kagi), `perplexity` (Perplexity), `wikipedia` (Wikipedia), `none` (Nothing) |
-| **Bookmarks**<br>Links with their names, such as Mail mail.example.org. With %s in a link, its name starts a search there. | `launcher.bookmarks` | None | names separated by commas |
-| **Pinned applications**<br>Applications that always come first. | `launcher.pinned` | None | names separated by commas |
+| **Bookmarks**<br>Links with their names, such as Mail mail.example.org. With %s in a link, its name starts a search there. | `launcher.bookmarks` | None | texts separated by commas |
+| **Pinned applications**<br>Applications that always come first. | `launcher.pinned` | None | texts separated by commas |
 | **Size of the icons**<br>How large the icons of applications are. | `launcher.icons` | 40 pt | 28 to 64 pt |
 | **Show names**<br>Write the names of applications below their icons. | `launcher.names` | On | `on`, `off` |
 
@@ -170,7 +170,7 @@ A month at a glance, and what happens on its days.
 | --- | --- | --- | --- |
 | **Calendar**<br>Show a calendar on a page. | `calendar.enabled` | On | `on`, `off` |
 | **Calendar of this Mac**<br>Show the events of the calendar app that comes with macOS. The system asks you first. | `calendar.system` | Off | `on`, `off` |
-| **Calendar links**<br>Links to calendars, which most online calendars have in their settings, or files that end in .ics. | `calendar.links` | None | names separated by commas |
+| **Calendar links**<br>Links to calendars, which most online calendars have in their settings, or files that end in .ics. | `calendar.links` | None | texts separated by commas |
 | **Read links every**<br>How often links are read again. | `calendar.refresh` | 30 min | 5 to 720 min |
 | **Remind me before**<br>Say it before something begins. At 0, nothing is said. | `calendar.remind` | 5 min | 0 to 60 min |
 | **Sound**<br>Play a sound with the reminder. | `calendar.sound` | Off | `on`, `off` |
@@ -196,7 +196,7 @@ Counting down, counting up, and working in rounds.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Timers**<br>Keep countdowns, a stopwatch and rounds of work on a page. | `timers.enabled` | On | `on`, `off` |
-| **Quick countdowns**<br>The countdowns that start with one click, such as 5 min or Tea 4 min. | `timers.quick` | 1 min, 3 min, 5 min, 10 min, 15 min, 20 min, 30 min, 1 h | names separated by commas |
+| **Quick countdowns**<br>The countdowns that start with one click, such as 5 min or Tea 4 min. | `timers.quick` | 1 min, 3 min, 5 min, 10 min, 15 min, 20 min, 30 min, 1 h | texts separated by commas |
 | **Show the time left**<br>Show what is left of the next one beside the closed shape. | `timers.closed` | On | `on`, `off` |
 | **Sound**<br>Play a sound when a countdown, a round or a break is over. | `timers.sound` | On | `on`, `off` |
 | **Work**<br>How long a round of work is. | `timers.work` | 25 min | 1 to 120 min |
