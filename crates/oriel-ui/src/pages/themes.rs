@@ -73,7 +73,8 @@ fn preview(ui: &mut Ui, id: Id, mut place: Rect, theme: &Theme, state: &State) {
         let ring = Shape::Rounded(area.inset(-3.0), 11.0.into());
         ui.canvas.outline(ring, 1.6, ui.look.accent.faded(lit));
     }
-    let paint = backdrop::paint(look.background, area, 1.0, &look, &appearance, state);
+    let light = &mut backdrop::Kept::default();
+    let paint = backdrop::paint(look.background, area, 1.0, &look, &appearance, state, light);
     ui.canvas.fill(shape, paint);
     let edge = look.text.faded(0.1 + 0.5 * look.edge);
     ui.canvas.outline(shape, 1.0, edge);

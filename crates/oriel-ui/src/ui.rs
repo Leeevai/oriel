@@ -7,7 +7,7 @@
 //! remember in between is kept in [`Memory`].
 
 use crate::{
-    Button, Event, Key, Look, Pointer,
+    Button, Event, Key, Look, Pointer, backdrop,
     motion::{FRAME, Tween},
     widgets::{Changing, Editing, Marked, Menu, Recording, Scroll, Tip},
 };
@@ -48,6 +48,8 @@ pub enum Pass {
 pub struct Memory {
     /// Areas that have to be painted again.
     pub(crate) dirty: Vec<Rect>,
+    /// The light behind everything.
+    pub(crate) light: backdrop::Kept,
     /// The last text with several lines that was shown without a cursor.
     pub(crate) marked: Option<Marked>,
     /// Areas that have to be painted again at some time.

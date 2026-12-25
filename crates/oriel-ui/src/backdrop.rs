@@ -7,6 +7,47 @@ use oriel_draw::{Color, Paint, Picture, Point, Rect, Shape};
 /// Pixels of the light behind the content, before it is stretched.
 const LIGHT: (usize, usize) = (36, 20);
 
+/// The light that was drawn last, so that it is not mixed again for every frame.
+#[derive(Default)]
+pub(crate) struct Kept(Option<(Light, Picture)>);
+
+/// Everything that light follows from.
+#[derive(PartialEq)]
+struct Light {
+    source: Source,
+    plain: Color,
+    strength: f32,
+    dark: bool,
+}
+
+#[derive(PartialEq)]
+enum Source {
+    Aurora([Color; 2]),
+    Artwork(Picture),
+}
+
+impl Kept {
+    fn get(&mut self, light: Light) -> Picture {
+        match &self.0 {
+            Some((kept, picture)) if *kept == light => picture.clone(),
+            _ => {
+                let picture = light.mixed();
+                self.0 = Some((light, picture.clone()));
+                picture
+            }
+        }
+    }
+}
+
+impl Light {
+    fn mixed(&self) -> Picture {
+        match &self.source {
+            Source::Aurora(colors) => aurora(self.plain, *colors, self.strength, self.dark),
+            Source::Artwork(ambient) => blurred(self.plain, ambient, self.strength, self.dark),
+        }
+    }
+}
+
 /// Draws the shape, which is `open` to some extent from 0 to 1.
 pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &State) {
     if !ui.is_painting() {
@@ -27,8 +68,9 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
         look.background
     };
     let plain = closed.mix(look.background, open);
-    ui.canvas
-        .fill(shape, paint(plain, body, open, look, appearance, state));
+    let light = &mut ui.memory.light;
+    let paint = paint(plain, body, open, look, appearance, state, light);
+    ui.canvas.fill(shape, paint);
     if appearance.opacity < 100.0 && open > 0.0 {
         let seen = 1.0 - open * (1.0 - appearance.opacity / 100.0);
         ui.canvas.see_through(shape, seen);
@@ -48,21 +90,28 @@ pub(crate) fn paint(
     look: &Look,
     appearance: &Appearance,
     state: &State,
+    kept: &mut Kept,
 ) -> Paint {
     let strength = open * appearance.artwork_strength / 100.0;
     let dark = look.text == Color::WHITE;
-    let lit = |light: Picture| Paint::Stretch {
-        picture: light,
-        area: body,
+    let mut lit = |source: Source| {
+        let picture = kept.get(Light {
+            source,
+            plain,
+            strength,
+            dark,
+        });
+        let area = body;
+        Paint::Stretch { picture, area }
     };
     // Everything is mixed before it is drawn, to fill the shape only once.
     match (appearance.background, &state.cover) {
         _ if open == 0.0 => plain.into(),
         (Background::Aurora, _) => {
             let colors = lights(state, look, &appearance.gradient_color);
-            lit(aurora(plain, colors, strength, dark))
+            lit(Source::Aurora(colors))
         }
-        (Background::Artwork, Some(cover)) => lit(blurred(plain, &cover.ambient, strength, dark)),
+        (Background::Artwork, Some(cover)) => lit(Source::Artwork(cover.ambient.clone())),
         (Background::Gradient, _) => {
             let second = Color::from_hex(&appearance.gradient_color).unwrap_or(plain);
             let colors = [plain, plain.mix(held(second, dark), open)];
@@ -249,6 +298,29 @@ mod tests {
         assert!(left.0 > 90 && left.0 > left.1, "{left:?}");
         assert!(right.1 > 90 && right.1 > right.0, "{right:?}");
         assert_eq!(channels(100, 2), (0, 0), "the top is plain");
+    }
+
+    #[test]
+    fn light_is_only_mixed_again_when_it_changes() {
+        let red = Picture::new(Pixmap::from_pixels(1, 1, vec![0xFFFF_0000]));
+        let light = |strength: f32, source: Source| Light {
+            source,
+            plain: Color::BLACK,
+            strength,
+            dark: true,
+        };
+        let mut kept = Kept::default();
+        let first = kept.get(light(0.5, Source::Artwork(red.clone())));
+        assert!(first == kept.get(light(0.5, Source::Artwork(red.clone()))));
+        for other in [
+            light(0.6, Source::Artwork(red.clone())),
+            light(0.6, Source::Artwork(red.ambient())),
+            light(0.6, Source::Aurora([Color::WHITE, Color::BLACK])),
+            light(0.6, Source::Aurora([Color::BLACK, Color::WHITE])),
+        ] {
+            let last = kept.0.as_ref().map(|(_, picture)| picture.clone());
+            assert!(last.is_some_and(|last| last != kept.get(other)));
+        }
     }
 
     #[test]

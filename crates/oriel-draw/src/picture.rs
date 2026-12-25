@@ -20,6 +20,13 @@ struct Inner {
     pixels: Pixmap,
 }
 
+impl PartialEq for Picture {
+    /// Whether both share their pixels. They are not looked at.
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+}
+
 impl Picture {
     /// A picture made of `pixels`.
     pub fn new(pixels: Pixmap) -> Self {
