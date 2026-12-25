@@ -7,11 +7,12 @@ use crate::sample;
 use oriel_core::{
     clipboard::ClipContent,
     counters::Command,
-    settings::{Page, Settings},
+    media::MediaState,
+    settings::{Page, Settings, Visualizer},
     translate::Question,
 };
 use oriel_draw::{Pixmap, Point};
-use oriel_ui::{Event, Shell, State, View};
+use oriel_ui::{Button, Event, Modifiers, News, Shell, State, View};
 use std::time::Instant;
 
 /// Frames of a fast display in a second.
@@ -60,6 +61,7 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
         desk.show(Page::Translate);
     }),
     movement("wait for a translation", 2.0, Desk::translate),
+    movement("open a long menu", 0.7, Desk::choose_language),
     movement("turn to the clipboard", 0.7, |desk| {
         desk.show(Page::Clipboard);
     }),
@@ -67,6 +69,21 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
     movement("point at the clipboard", 2.0, |desk| desk.pointing = true),
     movement("close again", 0.7, Desk::close),
     movement("closed, music playing", 5.0, |_| {}),
+    movement("tell what was copied", 2.5, |desk| {
+        let copied = News::Copied("Meet at the pier at six".into());
+        desk.shell.tell(&desk.state, copied, 1.5, desk.now);
+    }),
+    movement("open with waves", 0.7, |desk| {
+        desk.state.settings.player.home_visualizer = Visualizer::Wave;
+        desk.show(Page::Home);
+    }),
+    movement("rest with waves", 5.0, |_| {}),
+    movement("the music ends", 0.9, |desk| {
+        desk.state.media = MediaState::default();
+        desk.state.cover = None;
+        desk.shell.handle(&desk.state, None, desk.now);
+    }),
+    movement("rest without music", 5.0, |_| {}),
 ];
 
 /// Paints every movement and prints what its frames took.
@@ -133,6 +150,20 @@ impl Desk {
         self.state.translation.asked = Some(question);
         let typed = Event::Typed(text.into());
         self.shell.handle(&self.state, Some(typed), self.now);
+    }
+
+    /// Clicks on the language that it is translated from.
+    fn choose_language(&mut self) {
+        let body = self.shell.body(self.now);
+        let at = Point::new(body.x + 40.0, body.y + 58.0);
+        let pressed = Event::Pressed {
+            button: Button::Primary,
+            clicks: 1,
+            held: Modifiers::default(),
+        };
+        for event in [Event::Moved(at), pressed, Event::Released(Button::Primary)] {
+            self.shell.handle(&self.state, Some(event), self.now);
+        }
     }
 
     /// Counts the first thing that is counted one step further.
