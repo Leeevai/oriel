@@ -556,6 +556,7 @@ choices! {
     Idle {
         #[default]
         Clock = "clock" "The time",
+        Hands = "hands" "A clock with hands",
         Player = "player" "An empty player",
     }
 

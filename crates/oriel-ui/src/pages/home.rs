@@ -28,7 +28,9 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         ui.faded(seen, |ui| player(ui, rest, state, panel));
     }
     if seen < 1.0 && (paints || !plays) && state.settings.player.idle != Idle::Player {
-        ui.faded(1.0 - seen, |ui| idle::draw(ui, rest, state, panel));
+        ui.faded(1.0 - seen, |ui| {
+            idle::draw(ui, rest, HEIGHT.min(area.h), state, panel)
+        });
     }
 }
 

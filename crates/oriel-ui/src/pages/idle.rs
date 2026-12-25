@@ -5,9 +5,10 @@ use crate::{Id, Pointer, State, Ui, View, panel::Panel};
 use chrono::{Datelike, TimeDelta, Timelike};
 use oriel_core::{
     calendar::{Event, day_name, month_name},
-    settings::Page,
+    settings::{Idle, Page},
 };
-use oriel_draw::{Align, Color, Rect};
+use oriel_draw::{Align, Color, Path, Point, Rect};
+use std::f32::consts::TAU;
 
 /// Height of the lines about something that comes next, and the space above them.
 const NEXT: f32 = 30.0;
@@ -15,15 +16,22 @@ const ABOVE: f32 = 8.0;
 /// The least width of what comes next beside the time.
 const BESIDE: f32 = 130.0;
 
-/// Draws the page.
-pub(super) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+/// Draws the page. `side` is the height of artwork, which a clock with hands has too.
+pub(super) fn draw(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mut Panel) {
     let mut rest = area;
     let look = ui.look;
     let time = state.time;
     let date = format!("{} {}", time.day(), month_name(time.month()));
     let day = day_name(time.weekday());
-    let (title, below) = (state.clock(), format!("{day}, {date}"));
-    let size = 46.0;
+    let has_hands = state.settings.player.idle == Idle::Hands && area.w > side + 90.0;
+    let (title, size, below) = if has_hands {
+        let face = rest.cut_left(side);
+        rest.cut_left(18.0);
+        clock_face(ui, face.centered(side, side), state);
+        (day.to_string(), 24.0, date)
+    } else {
+        (state.clock(), 46.0, format!("{day}, {date}"))
+    };
     let title_style = look.bold(size).digits();
     let below_style = look.dim(13.0);
     let title_size = ui.canvas.measure(&title, &title_style, rest.w);
@@ -34,7 +42,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let mut one = None;
     if !events.is_empty() {
         let width = title_size.w.max(below_size.w) + 34.0;
-        if rest.w - width >= BESIDE {
+        if !has_hands && rest.w - width >= BESIDE {
             let mut column = rest;
             rest = column.cut_left(width);
             list(ui, column, &events, state, panel);
@@ -134,6 +142,58 @@ fn entry(ui: &mut Ui, area: Rect, event: &Event, state: &State, panel: &mut Pane
     }
 }
 
+/// Draws a clock with hands.
+fn clock_face(ui: &mut Ui, area: Rect, state: &State) {
+    let look = ui.look;
+    let middle = area.center();
+    let radius = area.w.min(area.h) / 2.0 - 1.0;
+    ui.canvas.circle(middle, radius, look.fill);
+    for hour in 0..12 {
+        let quarter = hour % 3 == 0;
+        let (from, width, color) = if quarter {
+            (0.8, 2.4, look.text.faded(0.85))
+        } else {
+            (0.86, 1.6, look.faint)
+        };
+        let turn = hour as f32 / 12.0;
+        line(ui, middle, turn, radius * from, radius * 0.9, width, color);
+    }
+    let seconds = state.time.num_seconds_from_midnight();
+    let minutes = seconds as f32 / 60.0;
+    let hour = (minutes / 720.0).fract();
+    let minute = (minutes / 60.0).fract();
+    line(ui, middle, hour, 0.0, radius * 0.5, 5.0, look.text);
+    line(ui, middle, minute, 0.0, radius * 0.74, 3.4, look.text);
+    // The hand for the seconds takes a short step for each.
+    let at = seconds as f32;
+    let at = ui.ease_from(Id::new("seconds"), at, at, 0.18, area);
+    let turn = (at / 60.0).fract();
+    line(
+        ui,
+        middle,
+        turn,
+        -radius * 0.16,
+        radius * 0.8,
+        1.6,
+        look.accent,
+    );
+    ui.canvas.circle(middle, 3.6, look.accent);
+    ui.canvas.circle(middle, 1.4, look.background);
+    let left = 1000 - state.unix % 1000;
+    ui.redraw_at(ui.now() + left as f64 / 1000.0 + 0.001, area);
+}
+
+/// Draws a line from the middle of a clock to its edge. `turn` is where it points
+/// to: 0 is at the top, and 0.25 at the right.
+fn line(ui: &mut Ui, middle: Point, turn: f32, from: f32, to: f32, width: f32, color: Color) {
+    let (sin, cos) = (turn * TAU).sin_cos();
+    let at = |far: f32| Point::new(middle.x + sin * far, middle.y - cos * far);
+    let mut path = Path::new();
+    path.move_to(at(from));
+    path.line_to(at(to));
+    ui.canvas.stroke_path(&path, width, color);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,7 +235,7 @@ mod tests {
         let mut bench = Bench::new(360, 112);
         // There is room for it beside the time.
         bench.click(230.0, 56.0, |ui| {
-            draw(ui, AREA, &state, &mut panel);
+            draw(ui, AREA, 112.0, &state, &mut panel);
         });
         assert_eq!(panel.view, View::Page(Page::Calendar));
     }

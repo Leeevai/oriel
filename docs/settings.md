@@ -78,7 +78,7 @@ What is playing, whichever app it comes from.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Player**<br>Show what is playing. | `player.enabled` | On | `on`, `off` |
-| **When nothing plays**<br>What the home page shows while nothing plays. | `player.idle` | The time | `clock` (The time), `player` (An empty player) |
+| **When nothing plays**<br>What the home page shows while nothing plays. | `player.idle` | The time | `clock` (The time), `hands` (A clock with hands), `player` (An empty player) |
 | **Artwork when closed**<br>Show the artwork beside the closed shape. | `player.closed_artwork` | On | `on`, `off` |
 | **Title when closed**<br>Show the title beside the closed shape. | `player.closed_title` | Off | `on`, `off` |
 | **Visualizer**<br>The moving picture beside the closed shape. It follows the music only in time, not in sound. | `player.visualizer` | Bars | `bars` (Bars), `mirror` (Mirrored bars), `wave` (Wave), `dots` (Dots), `rings` (Rings), `off` (None) |
