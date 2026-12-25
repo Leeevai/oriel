@@ -21,6 +21,8 @@ Starting Oriel, and what is the same everywhere.
 
 Colours, shapes, type and motion.
 
+Themes set several of these at once: Midnight, Artwork, Graphite, Snow, Paper, Ocean, Forest, Sunset, Grape, Rose, Neon, Contrast.
+
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Background**<br>What is behind everything on the panel. Aurora is light in the colours of what is playing. | `appearance.background` | Aurora | `aurora` (Aurora), `artwork` (Blurred artwork), `gradient` (Gradient), `solid` (One colour) |

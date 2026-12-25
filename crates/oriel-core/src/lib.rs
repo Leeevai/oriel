@@ -20,6 +20,7 @@ pub mod paths;
 pub mod settings;
 pub mod shelf;
 pub mod stats;
+pub mod themes;
 pub mod timers;
 pub mod translate;
 pub mod units;

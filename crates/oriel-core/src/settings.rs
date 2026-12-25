@@ -5,7 +5,7 @@
 //! The settings page, the command line and the reference in `docs/settings.md`
 //! are made from it, so a new setting cannot be missing from one of them.
 
-use crate::{keys::Chord, translate};
+use crate::{keys::Chord, themes::THEMES, translate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -1046,6 +1046,11 @@ pub fn reference() -> String {
     );
     for section in SECTIONS {
         text += &format!("\n## {}\n\n{}\n\n", section.title, section.about);
+        if section.id == "appearance" {
+            let names: Vec<_> = THEMES.iter().map(|theme| theme.name).collect();
+            let names = names.join(", ");
+            text += &format!("Themes set several of these at once: {names}.\n\n");
+        }
         text += "| Setting | Key | Default | Values |\n| --- | --- | --- | --- |\n";
         for entry in section.entries {
             let names = |options: &[(&str, &str)]| {
