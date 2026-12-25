@@ -1,7 +1,7 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Event, Key, Place, Presence, State, Ui, View, backdrop,
+    Action, Event, Key, Place, Presence, State, Ui, View, backdrop, closed,
     cover::Covers,
     header,
     motion::{FRAME, Spring, Tween},
@@ -59,10 +59,7 @@ impl Panel {
         if self.presence.is_open() {
             return self.open_size(state);
         }
-        Size {
-            w: self.place.idle.w,
-            h: self.place.idle.h,
-        }
+        closed::size(state, &self.place)
     }
 
     fn open_size(&self, state: &State) -> Size {
@@ -157,6 +154,11 @@ impl Panel {
         let open = self.presence.is_open();
         let paints = ui.is_painting();
         ui.clipped(body, |ui| {
+            if shown < 1.0 && (paints || !open) {
+                ui.faded(1.0 - shown, |ui| {
+                    closed::draw(ui, body, state, self);
+                });
+            }
             if shown > 0.0 && (paints || open) {
                 ui.faded(shown, |ui| self.draw_open(ui, state));
             }

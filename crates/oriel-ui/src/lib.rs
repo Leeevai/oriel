@@ -10,6 +10,7 @@ mod action;
 mod backdrop;
 #[cfg(test)]
 mod bench;
+mod closed;
 mod cover;
 mod edit;
 mod event;
