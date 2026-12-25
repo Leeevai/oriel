@@ -1,9 +1,9 @@
 //! Measures the computer on its own thread, only while something shows it.
 
-use crate::{Message, Proxy, Wanted, gpu};
+use crate::{Message, Proxy, Wanted, gpu, processes::Processes};
 use oriel_core::stats::{
-    BatteryInfo, BatteryState, CpuSample, DiskInfo, MemorySample, NetworkSample, ProcessInfo,
-    StatsSnapshot, Temperature,
+    BatteryInfo, BatteryState, CpuSample, DiskInfo, MemorySample, NetworkSample, StatsSnapshot,
+    Temperature,
 };
 use starship_battery::State;
 use std::{
@@ -12,8 +12,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use sysinfo::{
-    Components, CpuRefreshKind, DiskKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind,
-    ProcessesToUpdate, RefreshKind, System, UpdateKind,
+    Components, CpuRefreshKind, DiskKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System,
 };
 
 /// How often the battery is read, in seconds.
@@ -165,6 +164,7 @@ struct Meter {
     system: System,
     networks: Networks,
     disks: Disks,
+    processes: Processes,
     components: Option<Components>,
     /// When the network was read last.
     network_read: Instant,
@@ -190,15 +190,6 @@ fn hidden_mount(mount: &str) -> bool {
     HIDDEN.iter().any(|prefix| mount.starts_with(prefix))
 }
 
-/// The name of a program. On Windows, all of them end with the same.
-fn short(name: &str) -> &str {
-    let end = name.len().saturating_sub(4);
-    match name.split_at_checked(end) {
-        Some((stem, end)) if end.eq_ignore_ascii_case(".exe") => stem,
-        _ => name,
-    }
-}
-
 fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -214,6 +205,7 @@ impl Meter {
             system: System::new_with_specifics(refresh).ok()?,
             networks: Networks::new_with_refreshed_list().ok()?,
             disks: Disks::new_with_refreshed_list().ok()?,
+            processes: Processes::default(),
             components: None,
             network_read: Instant::now(),
             ticks: 0,
@@ -291,7 +283,7 @@ impl Meter {
             _ => Vec::new(),
         };
         let (process_count, top_processes) = if wanted.processes {
-            self.processes()
+            self.processes.read(&mut self.system, BUSIEST)
         } else {
             (0, Vec::new())
         };
@@ -332,42 +324,6 @@ impl Meter {
         sample.rx_bps = received as f64 / elapsed;
         sample.tx_bps = sent as f64 / elapsed;
         sample
-    }
-
-    /// How many processes there are, and the busiest of them.
-    fn processes(&mut self) -> (usize, Vec<ProcessInfo>) {
-        // Without that, Linux would list every thread as a process of its own.
-        let kind = ProcessRefreshKind::nothing()
-            .without_tasks()
-            .with_cpu()
-            .with_memory()
-            .with_exe(UpdateKind::OnlyIfNotSet);
-        self.system
-            .refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-        let cores = self.system.cpus().len().max(1) as f32;
-        let mut all: Vec<ProcessInfo> = self
-            .system
-            .processes()
-            .values()
-            .map(|process| {
-                // The name is cut short by the system; the program's file is not.
-                let name = process
-                    .exe()
-                    .and_then(|exe| exe.file_name())
-                    .unwrap_or(process.name())
-                    .to_string_lossy();
-                ProcessInfo {
-                    pid: process.pid().as_u32(),
-                    name: short(&name).to_owned(),
-                    cpu: process.cpu_usage() / cores,
-                    memory: process.memory(),
-                }
-            })
-            .collect();
-        let count = all.len();
-        all.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
-        all.truncate(BUSIEST);
-        (count, all)
     }
 }
 
@@ -430,39 +386,5 @@ mod tests {
         assert!(!hidden_mount("/"));
         assert!(!hidden_mount("/Volumes/Backup"));
         assert!(!hidden_mount("/home"));
-    }
-
-    #[test]
-    fn threads_are_not_processes() {
-        let wanted = Wanted {
-            interval: 1.0,
-            processes: true,
-            temperature: false,
-            gpu: false,
-        };
-        let mut meter = Meter::new(wanted).expect("something can be measured");
-        let (stop, waits) = channel::<()>();
-        let other = thread::spawn(move || waits.recv().ok());
-        let (count, busiest) = meter.processes();
-        assert!(count > 0 && busiest.len() <= BUSIEST);
-        let mut all = meter.system.processes().values();
-        // The kernel has processes that are called threads.
-        assert!(all.all(|process| process.thread_kind() != Some(sysinfo::ThreadKind::Userland)));
-        drop(stop);
-        other.join().unwrap();
-    }
-
-    #[test]
-    fn programs_are_named_without_their_ending() {
-        for (name, shown) in [
-            ("explorer.exe", "explorer"),
-            ("Setup.EXE", "Setup"),
-            ("Finder", "Finder"),
-            ("exe", "exe"),
-            ("läuft", "läuft"),
-            ("", ""),
-        ] {
-            assert_eq!(short(name), shown);
-        }
     }
 }

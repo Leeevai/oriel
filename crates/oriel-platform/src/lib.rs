@@ -17,6 +17,7 @@ mod linux;
 mod macos;
 mod menu;
 mod paths;
+mod processes;
 #[cfg(any(target_os = "macos", windows))]
 mod runtime;
 mod sampler;

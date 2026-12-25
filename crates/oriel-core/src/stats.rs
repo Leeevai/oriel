@@ -191,8 +191,6 @@ pub struct ProcessInfo {
     pub name: String,
     /// Usage in percent of the whole processor.
     pub cpu: f32,
-    /// Resident memory in bytes.
-    pub memory: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

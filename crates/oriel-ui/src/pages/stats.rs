@@ -177,7 +177,6 @@ mod tests {
             pid,
             name: format!("App {pid}"),
             cpu,
-            memory: 10,
         }
     }
 

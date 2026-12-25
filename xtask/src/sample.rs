@@ -305,7 +305,6 @@ fn measurement(step: f64) -> StatsSnapshot {
             pid: 100 + index as u32,
             name: (*name).to_string(),
             cpu: *cpu,
-            memory: (900 - 100 * index as u64) << 20,
         })
         .collect(),
         temperatures: vec![Temperature {
