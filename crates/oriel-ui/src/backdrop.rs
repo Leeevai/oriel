@@ -1,6 +1,6 @@
 //! What is behind the content: the shape itself, its shadow and its edge.
 
-use crate::{Look, State, Ui};
+use crate::{Cover, Look, State, Ui, cover::Covers};
 use oriel_core::settings::{Appearance, Background};
 use oriel_draw::{Color, Paint, Picture, Point, Rect, Shape};
 
@@ -23,7 +23,9 @@ struct Light {
 #[derive(PartialEq)]
 enum Source {
     Aurora([Color; 2]),
-    Artwork(Picture),
+    /// The colours of the artwork and those of the last one, and how far the change
+    /// between them went.
+    Artwork([Option<Picture>; 2], f32),
 }
 
 impl Kept {
@@ -43,13 +45,22 @@ impl Light {
     fn mixed(&self) -> Picture {
         match &self.source {
             Source::Aurora(colors) => aurora(self.plain, *colors, self.strength, self.dark),
-            Source::Artwork(ambient) => blurred(self.plain, ambient, self.strength, self.dark),
+            Source::Artwork(both, share) => {
+                blurred(self.plain, both, *share, self.strength, self.dark)
+            }
         }
     }
 }
 
 /// Draws the shape, which is `open` to some extent from 0 to 1.
-pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &State) {
+pub(crate) fn draw(
+    ui: &mut Ui,
+    shape: Shape,
+    body: Rect,
+    open: f32,
+    state: &State,
+    covers: &Covers,
+) {
     if !ui.is_painting() {
         return;
     }
@@ -69,7 +80,7 @@ pub(crate) fn draw(ui: &mut Ui, shape: Shape, body: Rect, open: f32, state: &Sta
     };
     let plain = closed.mix(look.background, open);
     let light = &mut ui.memory.light;
-    let paint = paint(plain, body, open, look, appearance, state, light);
+    let paint = paint(plain, body, open, look, appearance, covers, light);
     ui.canvas.fill(shape, paint);
     if appearance.opacity < 100.0 && open > 0.0 {
         let seen = 1.0 - open * (1.0 - appearance.opacity / 100.0);
@@ -89,7 +100,7 @@ pub(crate) fn paint(
     open: f32,
     look: &Look,
     appearance: &Appearance,
-    state: &State,
+    covers: &Covers,
     kept: &mut Kept,
 ) -> Paint {
     let strength = open * appearance.artwork_strength / 100.0;
@@ -105,14 +116,23 @@ pub(crate) fn paint(
         Paint::Stretch { picture, area }
     };
     // Everything is mixed before it is drawn, to fill the shape only once.
-    match (appearance.background, &state.cover) {
+    let both = covers.both();
+    match appearance.background {
         _ if open == 0.0 => plain.into(),
-        (Background::Aurora, _) => {
-            let colors = lights(state, look, &appearance.gradient_color);
-            lit(Source::Aurora(colors))
+        Background::Aurora => {
+            let second = &appearance.gradient_color;
+            let [new, last] = both.map(|cover| lights(cover, look, second));
+            let share = covers.share();
+            lit(Source::Aurora([
+                last[0].mix(new[0], share),
+                last[1].mix(new[1], share),
+            ]))
         }
-        (Background::Artwork, Some(cover)) => lit(Source::Artwork(cover.ambient.clone())),
-        (Background::Gradient, _) => {
+        Background::Artwork if both.iter().any(Option::is_some) => {
+            let colors = both.map(|cover| Some(cover?.ambient.clone()));
+            lit(Source::Artwork(colors, covers.share()))
+        }
+        Background::Gradient => {
             let second = Color::from_hex(&appearance.gradient_color).unwrap_or(plain);
             let colors = [plain, plain.mix(held(second, dark), open)];
             slanted(body, appearance.gradient_angle, &colors)
@@ -123,8 +143,8 @@ pub(crate) fn paint(
 
 /// The two colours that light up the panel: those of the artwork, or those of
 /// the settings while nothing plays.
-fn lights(state: &State, look: &Look, second: &str) -> [Color; 2] {
-    let found = state.cover.as_ref().map(|cover| cover.accents.as_slice());
+fn lights(cover: Option<&Cover>, look: &Look, second: &str) -> [Color; 2] {
+    let found = cover.map(|cover| cover.accents.as_slice());
     let colors = match found.unwrap_or_default() {
         [first, second, ..] => [*first, *second],
         [only] => {
@@ -195,12 +215,28 @@ fn aurora(plain: Color, colors: [Color; 2], strength: f32, dark: bool) -> Pictur
     })
 }
 
-/// The artwork without its shapes, coming up from below.
-fn blurred(plain: Color, ambient: &Picture, strength: f32, dark: bool) -> Picture {
+/// The artwork without its shapes, coming up from below. While it changes, there is
+/// still some of the last one.
+fn blurred(
+    plain: Color,
+    both: &[Option<Picture>; 2],
+    share: f32,
+    strength: f32,
+    dark: bool,
+) -> Picture {
     Picture::from_fn(LIGHT.0, LIGHT.1, |across, down| {
         let rise = (down * 1.15).min(1.0);
         let rise = rise * rise * (3.0 - 2.0 * rise);
-        let color = held(ambient.color_at(across, down), dark);
+        let color = |ambient: &Option<Picture>| {
+            let color = ambient.as_ref()?.color_at(across, down);
+            Some(held(color, dark))
+        };
+        let new = color(&both[0]).unwrap_or(plain);
+        let color = if share < 1.0 {
+            color(&both[1]).unwrap_or(plain).mix(new, share)
+        } else {
+            new
+        };
         plain.mix(color, rise * strength)
     })
 }
@@ -234,7 +270,9 @@ mod tests {
         let mut bench = Bench::new(200, 140);
         bench.look = crate::Look::new(&state.settings.appearance, None, state.wishes);
         let shape = Shape::Rounded(BODY, 0.0.into());
-        bench.paint(|ui| draw(ui, shape, BODY, 1.0, state));
+        let mut covers = Covers::default();
+        covers.follow(state, 0.0, 0.0);
+        bench.paint(|ui| draw(ui, shape, BODY, 1.0, state, &covers));
         bench.target.row(y)[x]
     }
 
@@ -310,11 +348,12 @@ mod tests {
             dark: true,
         };
         let mut kept = Kept::default();
-        let first = kept.get(light(0.5, Source::Artwork(red.clone())));
-        assert!(first == kept.get(light(0.5, Source::Artwork(red.clone()))));
+        let artwork = |picture: Picture| Source::Artwork([Some(picture), None], 1.0);
+        let first = kept.get(light(0.5, artwork(red.clone())));
+        assert!(first == kept.get(light(0.5, artwork(red.clone()))));
         for other in [
-            light(0.6, Source::Artwork(red.clone())),
-            light(0.6, Source::Artwork(red.ambient())),
+            light(0.6, artwork(red.clone())),
+            light(0.6, artwork(red.ambient())),
             light(0.6, Source::Aurora([Color::WHITE, Color::BLACK])),
             light(0.6, Source::Aurora([Color::BLACK, Color::WHITE])),
         ] {

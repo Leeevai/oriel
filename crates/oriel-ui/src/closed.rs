@@ -176,7 +176,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
         let side = artwork_side(height);
         let place = row.cut_left(side).centered(side, side);
         if !panel.carries {
-            cover::draw(ui, place, state, &mut panel.covers);
+            cover::draw(ui, place, state, &panel.covers);
         }
         row.cut_left(8.0);
     }

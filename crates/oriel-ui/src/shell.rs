@@ -5,7 +5,7 @@ use crate::{
     glance::Glances, pages::shelf::Target, panel::Panel,
 };
 use oriel_core::settings::{FirstPage, Page};
-use oriel_draw::{Cache, Canvas, Pixmap, PxRect, Rect};
+use oriel_draw::{Cache, Canvas, Color, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
 /// needs, when it wants to be painted, and what should be done.
@@ -15,6 +15,8 @@ pub struct Shell {
     memory: Memory,
     cache: Cache,
     look: Look,
+    /// The accent colour while the last artwork began to change.
+    accent: Color,
     panel: Panel,
     /// The window that was painted last, and the pixels it had.
     painted: Rect,
@@ -30,10 +32,12 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(state: &State) -> Self {
+        let look = look(state);
         Self {
             memory: Memory::default(),
             cache: Cache::new(),
-            look: look(state),
+            accent: look.accent,
+            look,
             panel: Panel::new(state),
             painted: Rect::default(),
             nowhere: Pixmap::new(0, 0),
@@ -372,7 +376,18 @@ impl Shell {
     /// Brings everything up to date that follows from the state and the time.
     fn sync(&mut self, state: &State, now: f64) {
         let place = Place::new(&state.screen, &state.settings);
-        let look = look(state);
+        let mut look = look(state);
+        if self.panel.follow(state, look.pace, now) {
+            self.accent = self.look.accent;
+        }
+        // The colour that comes from the artwork changes along with it. On the closed
+        // shape, nothing has the old one when the music begins.
+        let covers = &self.panel.covers;
+        let share = covers.share();
+        if share < 1.0 && (self.panel.presence.is_open() || !covers.comes()) {
+            look.accent = self.accent.mix(look.accent, share);
+            look.on_accent = look.accent.readable();
+        }
         let font = &state.settings.appearance.font;
         self.cache.fonts.set_family(Some(font));
         if place != self.panel.place || look != self.look {
@@ -441,9 +456,10 @@ fn size(area: PxRect) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Button, Modifiers, Screen};
+    use crate::{Button, Cover, Modifiers, Screen};
     use oriel_core::{media::MediaState, settings::Settings};
-    use oriel_draw::{Point, Size};
+    use oriel_draw::{Picture, Point, Size};
+    use std::sync::Arc;
 
     /// A shell on a screen of 1000 by 600 with one pixel for each unit.
     struct Desk {
@@ -517,14 +533,66 @@ mod tests {
             frames
         }
 
-        /// How solid the pixel at a place of the screen is.
-        fn alpha(&mut self, x: f32, y: f32) -> u32 {
+        /// The pixel at a place of the screen, if there is a window.
+        fn pixel(&mut self, x: f32, y: f32) -> u32 {
             let window = self.shell.window(&self.state, self.now);
             if !window.contains(Point::new(x, y)) {
                 return 0;
             }
-            self.target.row((y - window.y) as usize)[(x - window.x) as usize] >> 24
+            self.target.row((y - window.y) as usize)[(x - window.x) as usize]
         }
+
+        /// How solid that is.
+        fn alpha(&mut self, x: f32, y: f32) -> u32 {
+            self.pixel(x, y) >> 24
+        }
+
+        /// How red it is.
+        fn red(&mut self, x: f32, y: f32) -> u32 {
+            self.pixel(x, y) >> 16 & 0xFF
+        }
+
+        /// Goes on to a track with artwork in one colour, or to silence.
+        fn play(&mut self, color: Option<u32>) {
+            let cover = |color| {
+                let picture = Picture::new(Pixmap::from_pixels(8, 8, vec![color; 64]));
+                Arc::new(Cover {
+                    ambient: picture.ambient(),
+                    accents: picture.accents(2),
+                    picture,
+                })
+            };
+            self.state.media = MediaState {
+                available: color.is_some(),
+                title: color.map_or(String::new(), |color| format!("{color:x}")),
+                ..MediaState::default()
+            };
+            self.state.cover = color.map(cover);
+            self.shell.handle(&self.state, None, self.now);
+        }
+    }
+
+    #[test]
+    fn everything_changes_along_with_the_artwork() {
+        let mut desk = Desk::new(Settings::default());
+        desk.play(Some(0xFFFF_0000));
+        desk.show(Page::Home);
+        desk.wait(2.0);
+        let body = desk.shell.body(desk.now);
+        let corner = (body.x + 30.0, body.bottom() - 6.0);
+        let artwork = (body.x + 60.0, 44.0);
+        let reds = |desk: &mut Desk| [corner, artwork].map(|(x, y)| desk.red(x, y));
+        let [light, cover] = reds(&mut desk);
+        assert!(light > 70 && cover == 255, "{light}, {cover}");
+        desk.play(Some(0xFF00_00FF));
+        desk.wait(0.17);
+        let [light, cover] = reds(&mut desk);
+        assert!((25..70).contains(&light), "{light}");
+        assert!((60..190).contains(&cover), "{cover}");
+        desk.wait(1.0);
+        let [light, cover] = reds(&mut desk);
+        assert!(light < 20 && cover == 0, "{light}, {cover}");
+        assert_eq!(desk.shell.next_wake(), None);
     }
 
     #[test]

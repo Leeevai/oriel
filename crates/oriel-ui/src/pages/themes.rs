@@ -1,6 +1,6 @@
 //! Small previews of the themes, to choose one with a click.
 
-use crate::{Action, Id, Look, State, Ui, Wishes, backdrop, panel::Panel};
+use crate::{Action, Id, Look, State, Ui, Wishes, backdrop, cover::Covers, panel::Panel};
 use oriel_core::{
     settings,
     themes::{THEMES, Theme},
@@ -45,7 +45,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         let id = Id::new(("theme", theme.name));
         let response = ui.tile(id, place.inset_xy(1.0, -4.0), 9.0);
         if ui.is_painting() {
-            preview(ui, id, place, theme, state);
+            preview(ui, id, place, theme, state, &panel.covers);
         }
         if response.clicked {
             let changes = theme.changes(&state.settings).into_iter();
@@ -56,7 +56,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
 }
 
 /// Draws what the panel would look like, with a piece of music on it.
-fn preview(ui: &mut Ui, id: Id, mut place: Rect, theme: &Theme, state: &State) {
+fn preview(ui: &mut Ui, id: Id, mut place: Rect, theme: &Theme, state: &State, covers: &Covers) {
     let mut appearance: settings::Appearance = state.settings.appearance.clone();
     theme.apply(&mut appearance);
     let artwork = state.cover.as_ref().and_then(|cover| cover.accent());
@@ -74,7 +74,8 @@ fn preview(ui: &mut Ui, id: Id, mut place: Rect, theme: &Theme, state: &State) {
         ui.canvas.outline(ring, 1.6, ui.look.accent.faded(lit));
     }
     let light = &mut backdrop::Kept::default();
-    let paint = backdrop::paint(look.background, area, 1.0, &look, &appearance, state, light);
+    let plain = look.background;
+    let paint = backdrop::paint(plain, area, 1.0, &look, &appearance, covers, light);
     ui.canvas.fill(shape, paint);
     let edge = look.text.faded(0.1 + 0.5 * look.edge);
     ui.canvas.outline(shape, 1.0, edge);

@@ -126,6 +126,11 @@ impl Panel {
         self.body(now).union(self.place.body(target))
     }
 
+    /// Takes in the artwork. Returns whether it is another one.
+    pub fn follow(&mut self, state: &State, pace: f32, now: f64) -> bool {
+        self.covers.follow(state, now, pace)
+    }
+
     /// Pulls the shape to where it should be. `pace` is 0 if nothing should move.
     pub fn aim(&mut self, state: &State, pace: f32, now: f64) {
         let size = self.size(state);
@@ -183,14 +188,13 @@ impl Panel {
         let now = ui.now();
         let (body, window) = (self.body(now), self.window(now));
         let shown = self.shown.at(now);
-        if !self.is_still(now) {
+        if !self.is_still(now) || self.covers.share() < 1.0 {
             ui.redraw_at(now + FRAME, window);
         }
         let shape = self.place.shape(body, shown);
-        self.covers.follow(state, now);
         let saved = ui.canvas.save();
         ui.canvas.set_exact(!self.is_still(now));
-        backdrop::draw(ui, shape, body, shown, state);
+        backdrop::draw(ui, shape, body, shown, state, &self.covers);
         ui.canvas.restore(saved);
         // While it opens or closes, both can be seen, but only one can be used.
         let open = self.presence.is_open();

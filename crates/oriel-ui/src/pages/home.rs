@@ -76,7 +76,7 @@ fn player(ui: &mut Ui, area: Rect, side: f32, state: &State, panel: &mut Panel) 
     let pressed = ui.ease_bool(id, response.held && response.hovered, place);
     let shown = place.inset(pressed * 2.0);
     if !panel.carries {
-        cover::draw(ui, shown, state, &mut panel.covers);
+        cover::draw(ui, shown, state, &panel.covers);
     }
     if state.media.has_content() {
         ui.point_with(&response, Pointer::Hand);
