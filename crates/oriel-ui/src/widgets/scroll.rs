@@ -4,6 +4,9 @@ use crate::{Event, Id, Ui, motion::FRAME};
 use oriel_draw::{Edges, Point, Rect};
 use std::hash::Hash;
 
+/// How much is shown next to what the keyboard went to. Any row is less than that.
+const NEXT: f32 = 48.0;
+
 /// How far something is scrolled.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Scroll {
@@ -103,12 +106,25 @@ impl Ui<'_> {
                 },
             ),
         };
+        let known = self.memory.arrival.is_some();
+        // The keyboard can be ahead of what is on its way into sight.
+        let ahead = NEXT + (scroll.target - scroll.offset).abs();
+        let reach = std::mem::replace(&mut self.reach, ahead);
         let result = self.clipped(area, |ui| {
             if furthest > 0.0 {
                 ui.canvas.fade_edges(area, edges);
             }
             content(ui, whole)
         });
+        self.reach = reach;
+        if let (false, Some(at)) = (known, self.memory.arrival) {
+            // Something in it has the keyboard now. What comes next should be seen too.
+            let (from, to) = match way {
+                Way::Down => (at.y - whole.y, at.bottom() - whole.y),
+                Way::Across => (at.x - whole.x, at.right() - whole.x),
+            };
+            self.scroll_into(id, area, room, (from - NEXT).max(0.0), to + NEXT);
+        }
 
         // What is inside comes first: it may scroll itself, or have changed how
         // far this is scrolled.
@@ -264,6 +280,53 @@ mod tests {
         for (dy, expected) in [(-10.0, -10.0), (-500.0, -60.0), (20.0, -40.0), (500.0, 0.0)] {
             bench.send(turn(dy, true), list);
             assert_eq!(bench.paint(list), expected);
+        }
+    }
+
+    #[test]
+    fn the_keyboard_reaches_every_row_and_brings_it_into_sight() {
+        let area = Rect::new(0.0, 0.0, 50.0, 90.0);
+        let rows = |ui: &mut Ui| {
+            ui.scroll("rows", area, 600.0, |ui, whole| {
+                for n in 0..20 {
+                    let row = Rect::new(0.0, whole.y + 30.0 * n as f32, 50.0, 30.0);
+                    if ui.sees(row) {
+                        let id = Id::new(n);
+                        let mut response = ui.interact(id, row);
+                        ui.focusable(id, row, &mut response);
+                    }
+                }
+                whole.y
+            })
+        };
+        // Once as fast as it goes, and once with a picture of every step.
+        for paints in [false, true] {
+            let mut bench = Bench::new(50, 90);
+            for (shift, order) in [(false, 0..20), (true, 0..19)] {
+                let mut order: Vec<i32> = order.collect();
+                if shift {
+                    order.reverse();
+                }
+                for n in order {
+                    let held = crate::Modifiers {
+                        shift,
+                        ..Default::default()
+                    };
+                    let key = crate::Key::Tab;
+                    bench.send(Event::Key { key, held }, rows);
+                    while std::mem::take(&mut bench.memory.again) {
+                        bench.send(Event::FilesLeft, rows);
+                    }
+                    assert_eq!(bench.memory.focus, Some(Id::new(n)));
+                    for _ in 0..if paints { 30 } else { 0 } {
+                        bench.now += 0.03;
+                        bench.paint(rows);
+                    }
+                    let top = bench.paint(rows) + 30.0 * n as f32;
+                    let seen = (0.0..=60.0).contains(&top);
+                    assert!(seen || !paints, "{n} is at {top}");
+                }
+            }
         }
     }
 

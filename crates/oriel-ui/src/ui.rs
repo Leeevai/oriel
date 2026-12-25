@@ -90,6 +90,10 @@ pub struct Memory {
     pub(crate) focus: Option<Id>,
     /// The widgets that can have it, in order.
     order: Vec<Id>,
+    /// Whether the keyboard just went to that widget.
+    arrives: bool,
+    /// Where that is, so that a list can bring it into sight.
+    pub(crate) arrival: Option<Rect>,
 }
 
 /// Covers any screen.
@@ -145,6 +149,8 @@ pub struct Ui<'a> {
     clip: Rect,
     /// The area that cuts off what is outside of it, whatever of it is painted now.
     bounds: Rect,
+    /// How far out of sight things in a list count as seen while nothing is painted.
+    pub(crate) reach: f32,
     /// The widget that turned out to be under the pointer in this pass.
     under: Option<(Id, Rect)>,
     /// Whether something on top of the widgets gets the pointer.
@@ -196,6 +202,7 @@ impl<'a> Ui<'a> {
             now,
             clip: area,
             bounds: EVERYWHERE,
+            reach: 0.0,
             under: None,
             covered,
             kept,
@@ -264,9 +271,11 @@ impl<'a> Ui<'a> {
         result
     }
 
-    /// Whether any of `area` can be seen, so that lists can skip the rest.
+    /// Whether any of `area` can be seen, so that lists can skip the rest. What is
+    /// next to that counts too while nothing is painted: the keyboard can go there.
     pub fn sees(&self, area: Rect) -> bool {
-        !self.clip.intersect(area).is_empty()
+        let reach = if self.painting { 0.0 } else { self.reach };
+        !self.clip.inset(-reach).intersect(area).is_empty()
     }
 
     /// Writes text and returns the area it covers.
@@ -388,6 +397,9 @@ impl<'a> Ui<'a> {
         if !response.focused {
             return;
         }
+        if !self.painting && std::mem::take(&mut self.memory.arrives) {
+            self.memory.arrival = Some(area);
+        }
         let pressed = match &self.event {
             Some(Event::Key {
                 key: Key::Enter, ..
@@ -436,6 +448,8 @@ impl<'a> Ui<'a> {
             Some(at) => (at + 1) % count,
         };
         self.memory.focus = Some(order[next]);
+        self.memory.arrives = true;
+        self.memory.again = true;
         self.memory.editing = None;
         self.memory.recording = None;
         self.redraw(self.clip);
@@ -443,6 +457,7 @@ impl<'a> Ui<'a> {
 
     /// Ends the pass.
     pub fn finish(mut self) {
+        self.memory.arrival = None;
         self.move_focus();
         if matches!(self.event, Some(Event::Pressed { .. })) {
             // No tip from now on, until the pointer comes to something else.
