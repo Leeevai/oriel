@@ -92,6 +92,7 @@ fn special(code: u16) -> Option<Key> {
         119 => Key::End,
         116 => Key::PageUp,
         121 => Key::PageDown,
+        110 => Key::Menu,
         code => Key::Function(function(code)?),
     })
 }

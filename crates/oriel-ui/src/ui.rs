@@ -297,6 +297,14 @@ impl<'a> Ui<'a> {
         !self.clip.inset(-reach).intersect(area).is_empty()
     }
 
+    /// Where something is once all of it can be seen, for what is on its way there.
+    pub(crate) fn in_sight(&self, area: Rect) -> Rect {
+        let clip = self.clip;
+        let x = area.x.min(clip.right() - area.w).max(clip.x);
+        let y = area.y.min(clip.bottom() - area.h).max(clip.y);
+        Rect { x, y, ..area }
+    }
+
     /// Writes text and returns the area it covers.
     pub fn text(&mut self, area: Rect, text: &str, style: &TextStyle) -> Rect {
         self.canvas.text(area, text, style)
@@ -458,7 +466,7 @@ impl<'a> Ui<'a> {
         let pressed = match &self.event {
             Some(Event::Key {
                 key: Key::Enter, ..
-            }) => true,
+            }) => !self.asks_for_menu(),
             Some(Event::Typed(text)) => text == " ",
             _ => false,
         };
@@ -466,6 +474,20 @@ impl<'a> Ui<'a> {
             self.event = None;
             response.clicked = true;
             self.redraw(area);
+        }
+    }
+
+    /// Whether somebody presses what stands in for the second button: a key of its own,
+    /// Shift with F10, or on a Mac Control with Enter.
+    pub(crate) fn asks_for_menu(&self) -> bool {
+        let Some(Event::Key { key, held }) = self.event else {
+            return false;
+        };
+        match key {
+            Key::Menu => true,
+            Key::Function(10) => held.shift,
+            Key::Enter => cfg!(target_os = "macos") && held.control,
+            _ => false,
         }
     }
 

@@ -51,6 +51,8 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    /// The key that does what the second button of the mouse does.
+    Menu,
     /// F1 and the keys beside it.
     Function(u8),
 }

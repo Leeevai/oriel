@@ -178,7 +178,7 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &m
         panel.local.dragging = true;
         panel.actions.push(Action::Drag(vec![item.path.clone()]));
     }
-    let done = ui.actions(id, &response, || {
+    let done = ui.actions(id, tile, &response, || {
         let path = item.path.clone();
         let paths = vec![path.clone()];
         vec![

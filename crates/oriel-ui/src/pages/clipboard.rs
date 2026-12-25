@@ -55,7 +55,8 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
                 // It glides there from where it was before.
                 let id = Id::new(("clip-place", entry.id));
                 let y = full.y + ui.ease_from(id, top, top, 0.22, full);
-                if draw_row(ui, Rect { y, ..row }, entry, state, panel) {
+                let (row, chosen) = (Rect { y, ..row }, chosen == Some(index));
+                if draw_row(ui, row, entry, chosen, state, panel) {
                     // The other keys are for the row that Tab went to.
                     panel.local.clip_row = Some(index);
                 }
@@ -75,6 +76,9 @@ fn press_keys(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], panel: &mut Panel
     let Some(Event::Key { key, held }) = ui.event else {
         return;
     };
+    if ui.asks_for_menu() {
+        return;
+    }
     let last = entries.len() - 1;
     let page = (area.h / ROW) as usize;
     let next = match (key, *row) {
@@ -344,14 +348,22 @@ fn row_id(entry: &ClipEntry) -> Id {
 }
 
 /// Draws an entry. Returns whether the keyboard acts on it.
-fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mut Panel) -> bool {
+fn draw_row(
+    ui: &mut Ui,
+    row: Rect,
+    entry: &ClipEntry,
+    chosen: bool,
+    state: &State,
+    panel: &mut Panel,
+) -> bool {
     let id = row_id(entry);
-    let response = ui.tile(id, row, 8.0);
+    let mut response = ui.tile(id, row, 8.0);
+    response.focused |= chosen && ui.memory.tabbed().is_none();
     ui.point_with(&response, Pointer::Hand);
     if response.clicked {
         panel.actions.push(Action::UseClip(entry.id));
     }
-    let done = ui.actions(id, &response, || things_to_do(entry, state));
+    let done = ui.actions(id, row, &response, || things_to_do(entry, state));
     panel.actions.extend(done);
     let mut inside = row.inset_xy(8.0, 0.0);
     mark(ui, inside.cut_left(THUMB), entry, panel);
@@ -811,6 +823,29 @@ mod tests {
         assert_eq!(panel.local.clip_row, None);
         assert_eq!(send(&mut panel, Event::Typed(" t".into())), None);
         assert_eq!(panel.local.clip_search, " t");
+    }
+
+    #[test]
+    fn keys_open_what_can_be_done_with_the_chosen_row() {
+        let (state, mut panel) = with_clips(&["two", "one"]);
+        let mut bench = Bench::new(500, 230);
+        (panel.listens, panel.local.starts_search) = (true, true);
+        for event in [
+            press(Key::Down),
+            press(Key::Down),
+            press(Key::Menu),
+            Event::Typed("p".into()),
+            press(Key::Enter),
+            Event::Left,
+        ] {
+            bench.send(event, |ui| {
+                draw(ui, AREA, &state, &mut panel);
+                ui.overlays(AREA);
+            });
+        }
+        let second = state.clips.entries(true)[1].id;
+        assert_eq!(panel.actions, [Action::PinClip(second, true)]);
+        assert_eq!(panel.local.clip_search, "");
     }
 
     #[test]

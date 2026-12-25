@@ -366,6 +366,7 @@ fn special(symbol: u32) -> Option<Key> {
         0xFF57 | 0xFF9C => Key::End,
         0xFF55 | 0xFF9A => Key::PageUp,
         0xFF56 | 0xFF9B => Key::PageDown,
+        0xFF67 => Key::Menu,
         0xFFBE..=0xFFD5 => Key::Function((symbol - 0xFFBE) as u8 + 1),
         _ => return None,
     })
@@ -381,6 +382,7 @@ mod tests {
     const ONE: u32 = 10;
     const ENTER: u32 = 36;
     const RIGHT: u32 = 114;
+    const MENU: u32 = 135;
     const SHIFT: u32 = 1;
     const CONTROL: u32 = 4;
 
@@ -433,6 +435,7 @@ mod tests {
         assert_eq!(keys.code_of(Key::Character('1')), Some(ONE));
         assert_eq!(keys.code_of(Key::Right), Some(RIGHT));
         assert_eq!(keys.code_of(Key::Enter), Some(ENTER));
+        assert_eq!(keys.code_of(Key::Menu), Some(MENU));
         let escape = keys.code_of(Key::Escape).unwrap();
         let held = Modifiers::default();
         let key = Key::Escape;

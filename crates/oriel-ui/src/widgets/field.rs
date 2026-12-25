@@ -404,8 +404,11 @@ impl Ui<'_> {
             },
             _ => false,
         };
-        // What would change a text that is only there to read is left for others.
-        let Some(event) = self.event.take_if(|event| !field.fixed || !changes(event)) else {
+        // What would change a text that is only there to read is left for others, and so
+        // is what opens a menu.
+        let others = self.asks_for_menu();
+        let ours = |event: &mut Event| !others && (!field.fixed || !changes(event));
+        let Some(event) = self.event.take_if(ours) else {
             return edited;
         };
         let mut changed = text.to_owned();

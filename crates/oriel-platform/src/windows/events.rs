@@ -12,9 +12,9 @@ use windows::Win32::{
             },
             KeyboardAndMouse::{
                 GetDoubleClickTime, GetKeyState, MAPVK_VK_TO_CHAR, MapVirtualKeyW, VIRTUAL_KEY,
-                VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F24, VK_HOME,
-                VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_PRIOR, VK_RETURN,
-                VK_RIGHT, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP,
+                VK_APPS, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F24,
+                VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_PRIOR,
+                VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP,
             },
             RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEMOUSE,
         },
@@ -113,6 +113,7 @@ fn special(code: u16) -> Option<Key> {
         VK_END => Key::End,
         VK_PRIOR => Key::PageUp,
         VK_NEXT => Key::PageDown,
+        VK_APPS => Key::Menu,
         _ if (VK_F1.0..=VK_F24.0).contains(&code) => Key::Function((code - VK_F1.0) as u8 + 1),
         _ => return None,
     })
@@ -248,6 +249,7 @@ mod tests {
         };
         assert_eq!(key(VK_RETURN.0, nothing, false), Some(Key::Enter));
         assert_eq!(key(VK_F1.0 + 11, nothing, false), Some(Key::Function(12)));
+        assert_eq!(key(VK_APPS.0, nothing, false), Some(Key::Menu));
         assert_eq!(key(0x56, nothing, false), None);
         assert_eq!(key(0x56, control, false), Some(Key::Character('v')));
         assert_eq!(key(0x56, both, false), None, "it may be AltGr");

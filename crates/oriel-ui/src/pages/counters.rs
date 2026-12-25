@@ -1,7 +1,7 @@
 //! Things to count, and the days until something.
 
 use crate::{
-    Action, Id, State, Ui,
+    Action, Event, Id, Key, Modifiers, State, Ui,
     look::Look,
     panel::Panel,
     widgets::{Field, Tone},
@@ -251,7 +251,15 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
                 area.h - 66.0,
             );
             ui.canvas.icon(mark, icon, look.icons, color.faded(0.13));
-            ui.interact(id, area)
+            let mut response = ui.interact(id, area);
+            ui.focusable(id, area, &mut response);
+            ui.focus_ring(&response, area, RADIUS);
+            if response.focused && response.clicked {
+                // There is nothing to count, so Enter opens what can be done with it.
+                let (key, held) = (Key::Menu, Modifiers::default());
+                ui.event = Some(Event::Key { key, held });
+            }
+            response
         }
     };
     let mut inside = area.inset_xy(13.0, 11.0);
@@ -297,7 +305,7 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
 
     let place = state.counters.list.iter().position(|c| c.id == counter.id);
     let place = place.unwrap_or(0);
-    let task = ui.actions(id, &response, || {
+    let task = ui.actions(id, area, &response, || {
         let is_last = place + 1 == state.counters.list.len();
         things_to_do(counter, place == 0, is_last)
     });
@@ -611,7 +619,7 @@ fn color(icon: Icon, look: &Look) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Button, Event, Modifiers, Screen, bench::Bench};
+    use crate::{Button, Screen, bench::Bench};
     use jiff::civil::date as day;
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
@@ -712,6 +720,30 @@ mod tests {
         assert!(
             matches!(&actions[..], [Action::Counter(Command::Change { id: changed, .. })] if *changed == id)
         );
+    }
+
+    #[test]
+    fn enter_counts_and_opens_what_can_be_done_with_a_date() {
+        let (state, mut panel) = with(&["Water 8 glasses", "Trip 3 May"]);
+        let [water, trip] = [0, 1].map(|at| state.counters.list[at].id);
+        let mut bench = Bench::new(508, 400);
+        let mut enter = |id: u64| {
+            for _ in 0..20 {
+                let held = Modifiers::default();
+                let there = bench.memory.focus == Some(Id::new(("counter", id)));
+                let key = if there { Key::Enter } else { Key::Tab };
+                bench.send(Event::Key { key, held }, |ui| {
+                    draw(ui, AREA, &state, &mut panel)
+                });
+                if there {
+                    break;
+                }
+            }
+            let menu = bench.memory.menu.take().is_some();
+            (std::mem::take(&mut panel.actions), menu)
+        };
+        assert_eq!(enter(water), (counted(water, false), false));
+        assert_eq!(enter(trip), (vec![], true));
     }
 
     #[test]

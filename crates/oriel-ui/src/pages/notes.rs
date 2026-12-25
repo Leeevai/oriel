@@ -151,7 +151,7 @@ fn draw_row(ui: &mut Ui, row: Rect, note: &Note, fresh: bool, state: &State, pan
     let (title, when, more) = if fresh {
         ("New note", String::new(), "Nothing written yet")
     } else {
-        let done = ui.actions(id, &response, || things_to_do(note));
+        let done = ui.actions(id, row, &response, || things_to_do(note));
         panel.actions.extend(done);
         let when = format::ago(note.changed, state.unix);
         (note.title(), when, note.more())

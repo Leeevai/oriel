@@ -163,6 +163,9 @@ fn press_keys(ui: &mut Ui, area: Rect, hits: &[Hit], state: &State, panel: &mut 
     let Some(last) = hits.len().checked_sub(1) else {
         return;
     };
+    if ui.asks_for_menu() {
+        return;
+    }
     let at = panel.local.launcher_at.unwrap_or(0).min(last);
     let next = match key {
         Key::Down if at == last => 0,
@@ -291,7 +294,8 @@ fn draw_hit(
     let shown = words(hit, state);
     let id = hit_id(&shown);
     let (icon, title, note, verb) = shown;
-    let response = ui.tile(id, row, 9.0);
+    let mut response = ui.tile(id, row, 9.0);
+    response.focused |= chosen && ui.memory.tabbed().is_none();
     if response.clicked {
         open(ui, hit, state, panel);
     }
@@ -300,7 +304,7 @@ fn draw_hit(
         _ => None,
     };
     if let Some(app) = app {
-        let done = ui.actions(id, &response, || things_to_do(app, state));
+        let done = ui.actions(id, row, &response, || things_to_do(app, state));
         panel.actions.extend(done);
     }
     let mut inside = row.inset_xy(7.0, 0.0);
@@ -486,6 +490,9 @@ impl Grid {
         let Some(Event::Key { key, .. }) = ui.event else {
             return;
         };
+        if ui.asks_for_menu() {
+            return;
+        }
         let at = panel.local.launcher_at.filter(|at| *at < self.cells.len());
         match (key, at) {
             (Key::Enter, Some(at)) => {
@@ -566,11 +573,13 @@ impl Grid {
         let look = ui.look;
         let id = self.id(index, state);
         let body = place.inset(1.0);
-        let response = ui.tile(id, body, 13.0);
+        let mut response = ui.tile(id, body, 13.0);
         if response.clicked {
             panel.actions.push(Action::Launch(app.path.clone()));
         }
-        let done = ui.actions(id, &response, || things_to_do(app, state));
+        let chosen = panel.local.launcher_at == Some(index);
+        response.focused |= chosen && ui.memory.tabbed().is_none();
+        let done = ui.actions(id, body, &response, || things_to_do(app, state));
         panel.actions.extend(done);
         let give = ui.pressed(id, &response, body);
         let mut inside = body.inset_xy(3.0, 6.0);
@@ -708,6 +717,21 @@ mod tests {
         desk.send(Event::Typed("17".into()));
         desk.press(Key::Enter);
         assert_eq!(desk.launched(), ["/17.app"]);
+    }
+
+    #[test]
+    fn keys_open_what_can_be_done_with_an_application() {
+        let mut desk = Desk::new(20);
+        let mut asks = |event| {
+            desk.send(event);
+            desk.press(Key::Menu);
+            desk.bench.memory.menu.take().is_some()
+        };
+        assert!(!asks(Event::Left), "none is chosen");
+        let (key, held) = (Key::Down, Modifiers::default());
+        assert!(asks(Event::Key { key, held }));
+        assert!(asks(Event::Typed("app 1".into())), "the first one is");
+        assert!(desk.launched().is_empty());
     }
 
     #[test]

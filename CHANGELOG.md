@@ -12,6 +12,10 @@ Versioning](https://semver.org/).
 
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
   goes.
+- What a right-click offers opens with the keyboard as well: with
+  <kbd>⌃</kbd><kbd>Enter</kbd> on a Mac, and with <kbd>Menu</kbd> or
+  <kbd>Shift</kbd><kbd>F10</kbd> elsewhere. It is for what <kbd>Tab</kbd> or the arrow keys
+  went to.
 
 ### Fixed
 

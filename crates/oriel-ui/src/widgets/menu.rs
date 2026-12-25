@@ -130,28 +130,37 @@ impl Ui<'_> {
         })
     }
 
-    /// Opens a list of things to do at the pointer when the second button goes
-    /// down on a widget. Returns what was picked from it.
+    /// Opens a list of things to do when the second button goes down on a widget, or when
+    /// the keyboard acts on it and asks for that. Returns what was picked from it.
     pub fn actions<T>(
         &mut self,
         id: Id,
+        area: Rect,
         response: &Response,
         list: impl Fn() -> Vec<(Icon, &'static str, T)>,
     ) -> Option<T> {
         let id = id.part("actions");
-        if response.secondary {
-            let at = self.memory.pointer.unwrap_or_default();
+        let by_keys = response.focused && self.asks_for_menu();
+        if response.secondary || by_keys {
+            let anchor = if by_keys {
+                self.event = None;
+                let area = self.in_sight(area);
+                Rect { w: 0.0, ..area }
+            } else {
+                let at = self.memory.pointer.unwrap_or_default();
+                Rect::new(at.x, at.y, 0.0, 0.0)
+            };
             let list = list();
             self.memory.menu = Some(Menu {
                 id,
-                anchor: Rect::new(at.x, at.y, 0.0, 0.0),
+                anchor,
                 labels: list.iter().map(|(_, label, _)| (*label).into()).collect(),
                 icons: list.iter().map(|(icon, _, _)| *icon).collect(),
                 chosen: None,
                 line: None,
                 leads: true,
-                at: None,
-                by_pointer: true,
+                at: by_keys.then_some(0),
+                by_pointer: !by_keys,
                 width: None,
                 typed: Default::default(),
             });
@@ -238,13 +247,14 @@ impl Ui<'_> {
             menu.look_for(text, self.now());
             self.event = None;
         } else if let Some(Event::Key { key, .. }) = self.event {
+            if key == Key::Escape || self.asks_for_menu() {
+                // What opened it closes it too.
+                self.event = None;
+                return None;
+            }
             let last = menu.labels.len().saturating_sub(1);
             let at = menu.at.or(menu.chosen);
             match key {
-                Key::Escape => {
-                    self.event = None;
-                    return None;
-                }
                 Key::Enter => picked = menu.at,
                 Key::Down => menu.at = Some(at.map_or(0, |at| (at + 1).min(last))),
                 Key::Up => menu.at = Some(at.map_or(last, |at| at.saturating_sub(1))),
@@ -387,7 +397,7 @@ mod tests {
             let id = Id::new("thing");
             let response = ui.interact(id, Rect::new(0.0, 0.0, 200.0, 40.0));
             let list = || vec![(Icon::Copy, "Copy", 'c'), (Icon::Trash, "Forget", 'f')];
-            let picked = ui.actions(id, &response, list);
+            let picked = ui.actions(id, Rect::default(), &response, list);
             ui.overlays(BOUNDS);
             picked
         };
@@ -402,6 +412,51 @@ mod tests {
         bench.paint(page);
         bench.click(80.0, 24.0 + MARGIN + 1.5 * ROW, page);
         assert_eq!(bench.send(Event::Left, page), Some('f'));
+    }
+
+    #[test]
+    fn keys_open_what_can_be_done() {
+        const THING: Rect = Rect::new(10.0, 0.0, 180.0, 40.0);
+        let page = |ui: &mut Ui| {
+            let id = Id::new("thing");
+            let response = ui.tile(id, THING, 0.0);
+            let list = || vec![(Icon::Copy, "Copy", 'c'), (Icon::Trash, "Forget", 'f')];
+            let picked = ui.actions(id, THING, &response, list);
+            ui.overlays(BOUNDS);
+            assert!(!response.clicked);
+            picked
+        };
+        let mut bench = Bench::new(200, 160);
+        let mut send = |key, held| {
+            let picked = bench.send(Event::Key { key, held }, page);
+            let again = std::mem::take(&mut bench.memory.again);
+            let picked = picked.or(again.then(|| bench.send(Event::Left, page)).flatten());
+            let menu = bench.memory.menu.as_ref();
+            (menu.map(|menu| (menu.anchor.y, menu.at)), picked)
+        };
+        let none = Modifiers::default();
+        assert_eq!(send(Key::Menu, none), (None, None), "it is for nothing yet");
+        assert_eq!(send(Key::Tab, none), (None, None));
+        let shift = Modifiers {
+            shift: true,
+            ..none
+        };
+        let control = Modifiers {
+            control: true,
+            ..none
+        };
+        let mut shortcuts = vec![(Key::Menu, none), (Key::Function(10), shift)];
+        if cfg!(target_os = "macos") {
+            shortcuts.push((Key::Enter, control));
+        }
+        for (key, held) in shortcuts {
+            let open = (Some((THING.y, Some(0))), None);
+            assert_eq!(send(key, held), open);
+            assert_eq!(send(key, held), (None, None), "it closes it too");
+            assert_eq!(send(key, held), open);
+            send(Key::Down, none);
+            assert_eq!(send(Key::Enter, none), (None, Some('f')));
+        }
     }
 
     #[test]

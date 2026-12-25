@@ -319,6 +319,14 @@ define_class!(
             }
         }
 
+        /// The shortcut for what the second button offers was pressed, which people can
+        /// choose since macOS 15.
+        #[unsafe(method(showContextMenuForSelection:))]
+        fn show_menu(&self, _sender: Option<&AnyObject>) {
+            let (key, held) = (oriel_ui::Key::Menu, oriel_ui::Modifiers::default());
+            self.send(oriel_ui::Event::Key { key, held });
+        }
+
         /// The display is about to show another frame.
         #[unsafe(method(tick:))]
         fn tick(&self, link: &CADisplayLink) {
