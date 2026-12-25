@@ -34,6 +34,10 @@ use windows::{
     core::{PCWSTR, w},
 };
 
+/// How long to leave the clipboard alone after something was copied. Many programs
+/// first promise what they copy and then put it there, which fails if somebody else
+/// has the clipboard open in between.
+const SETTLE: Duration = Duration::from_millis(120);
 /// How long to wait before the clipboard is tried again, when others have it.
 const PAUSE: Duration = Duration::from_millis(10);
 /// How often that is tried when nobody waits for it, and when the panel does.
@@ -101,9 +105,12 @@ impl Clipboard {
 fn work(window: isize, jobs: &Receiver<Job>, proxy: &Proxy) {
     let _com = Com::start(COINIT_APARTMENTTHREADED);
     let window = HWND(window as *mut _);
-    while let Ok(job) = jobs.recv() {
+    let mut next = None;
+    while let Some(job) = next.take().or_else(|| jobs.recv().ok()) {
         match job {
             Job::Read => {
+                thread::sleep(SETTLE);
+                next = after_reads(jobs);
                 if let Some(message) = read(window) {
                     proxy.send(message);
                 }
@@ -111,6 +118,12 @@ fn work(window: isize, jobs: &Receiver<Job>, proxy: &Proxy) {
             Job::Write(clip) => write(window, &clip),
         }
     }
+}
+
+/// What there is to do after everything that was copied by now, since one look is
+/// enough for all of that.
+fn after_reads(jobs: &Receiver<Job>) -> Option<Job> {
+    jobs.try_iter().find(|job| !matches!(job, Job::Read))
 }
 
 /// The text on the clipboard, if there is any.
@@ -460,6 +473,19 @@ mod tests {
         let memory = memory(&files(&list)).unwrap();
         assert_eq!(paths(HDROP(memory.0)), list);
         unsafe { GlobalFree(Some(memory)) }.ok();
+    }
+
+    #[test]
+    fn several_copies_in_a_row_are_read_once() {
+        let (send, jobs) = channel();
+        let write = Job::Write(Clip::Text("text".into()));
+        for job in [Job::Read, Job::Read, write, Job::Read] {
+            send.send(job).unwrap();
+        }
+        // What the person wants there is not lost, and neither is what comes after.
+        assert!(matches!(after_reads(&jobs), Some(Job::Write(_))));
+        assert!(matches!(jobs.try_recv(), Ok(Job::Read)));
+        assert!(after_reads(&jobs).is_none());
     }
 
     #[test]
