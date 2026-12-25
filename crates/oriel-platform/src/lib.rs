@@ -215,6 +215,8 @@ pub trait Host {
     fn paste(&mut self) -> Option<String>;
     /// Opens a file with the application for it.
     fn open(&mut self, path: &str);
+    /// Offers files to other people, the way the system does.
+    fn share(&mut self, paths: &[String]);
 }
 
 /// Runs a program until it quits.

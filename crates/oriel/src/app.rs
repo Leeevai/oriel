@@ -238,6 +238,7 @@ impl App {
             Action::ClearShelf => {
                 self.state.shelf.clear();
             }
+            Action::Share(paths) => host.share(&paths),
             _ => {}
         }
     }
@@ -664,6 +665,10 @@ mod tests {
 
         fn open(&mut self, path: &str) {
             self.asked.push(format!("open {path}"));
+        }
+
+        fn share(&mut self, paths: &[String]) {
+            self.asked.push(format!("share {}", paths.join(" ")));
         }
     }
 
