@@ -373,6 +373,13 @@ pub(super) const LOOKS: &[Shot] = &[
         .then(|shell, state, now| {
             type_in(shell, state, "26,2 mi in m", now);
         }),
+    Shot::new("launcher-own", 310.0, LAUNCHER).then(|shell, state, now| {
+        type_in(shell, state, "hide", now);
+    }),
+    Shot::new("launcher-setting", 360.0, LAUNCHER).then(|shell, state, now| {
+        type_in(shell, state, "announce charger", now);
+        press(shell, state, Key::Enter, now);
+    }),
     Shot::new("launcher-timer", 310.0, LAUNCHER).then(|shell, state, now| {
         type_in(shell, state, "9 min pasta", now);
     }),

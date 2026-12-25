@@ -722,6 +722,7 @@ impl App {
                 host.reveal(&self.notes_folder.join(file).to_string_lossy());
             }
             Action::Close => self.shell.close(&self.state, host.now()),
+            Action::Hide => self.asked(host, Request::Hide),
             Action::Quit => host.quit(),
             Action::Drag(paths) => host.drag(&paths),
             Action::Tap => {
@@ -2939,7 +2940,8 @@ mod tests {
         assert_eq!(app.shell.view(), View::Settings);
         app.message(&mut host, Message::Asked(Request::Toggle));
         assert!(!app.shell.is_open());
-        app.message(&mut host, Message::Asked(Request::Hide));
+        app.perform(&mut host, Action::Hide);
+        assert!(app.hidden, "the launcher can do that");
         for _ in 0..2 {
             app.message(&mut host, Message::Asked(Request::Open));
             assert!(app.shell.is_open() && !app.hidden, "however it was");

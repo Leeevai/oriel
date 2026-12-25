@@ -52,6 +52,8 @@ pub(crate) struct Local {
     pub section: usize,
     /// What is looked for in the settings.
     pub settings_search: String,
+    /// The section or the setting that somebody was just led to from elsewhere.
+    pub sought: Option<&'static str>,
     /// The setting that the pointer is at.
     pub pointed: Option<&'static str>,
     /// The setting that the keyboard acts on.
@@ -90,6 +92,7 @@ impl Local {
         self.launcher_text.clear();
         self.launcher_at = None;
         self.lists_notes = false;
+        self.sought = None;
     }
 }
 

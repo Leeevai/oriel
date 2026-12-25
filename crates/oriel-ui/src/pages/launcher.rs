@@ -1,6 +1,6 @@
 //! Finding and opening applications, links and everything else by typing.
 
-use super::{Local, files, nothing};
+use super::{Local, files, nothing, settings as setting};
 use crate::{Action, Event, Id, Key, State, Ui, View, panel::Panel, widgets::Field};
 use oriel_core::{
     format,
@@ -206,6 +206,19 @@ fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
             panel.actions.push(Action::Launch(app.path.clone()));
         }
         Hit::Page(page) => panel.turn_to(ui, state, View::Page(*page)),
+        Hit::Settings(place) => {
+            setting::show(&mut panel.local, place);
+            panel.turn_to(ui, state, View::Settings);
+        }
+        Hit::Theme(theme) => {
+            let changes = theme.changes(&state.settings).into_iter();
+            let actions = changes.map(|(key, value)| Action::Set(key, value));
+            panel.actions.extend(actions);
+            // It can be seen right here, and another one may suit better.
+            return;
+        }
+        Hit::Hide => panel.actions.push(Action::Hide),
+        Hit::Quit => panel.actions.push(Action::Quit),
         Hit::Result { plain, .. } | Hit::Converted { plain, .. } => {
             // It is announced as something that was copied, below the closed shape.
             panel.actions.push(Action::Close);
@@ -251,6 +264,20 @@ fn words(hit: &Hit, state: &State) -> (Icon, String, String, &'static str) {
             let view = View::Page(*page);
             (view.icon(), view.name().into(), "Page".into(), "Go there")
         }
+        Hit::Settings(place) => {
+            let (icon, title, note) = setting::name(place);
+            (icon, title.into(), note.into(), "Go there")
+        }
+        Hit::Theme(theme) => {
+            let is_on = theme.is_on(&state.settings.appearance);
+            let note = if is_on { "Your theme now" } else { "Theme" };
+            (Icon::Palette, theme.name.into(), note.into(), "Use")
+        }
+        Hit::Hide => {
+            let note = "Until you open it again";
+            (Icon::EyeSlash, "Hide Oriel".into(), note.into(), "Hide")
+        }
+        Hit::Quit => (Icon::Power, "Quit Oriel".into(), String::new(), "Quit"),
         Hit::Result { shown, .. } => (Icon::Calculator, shown.clone(), String::new(), "Copy"),
         Hit::Converted { shown, .. } => {
             (Icon::ArrowsLeftRight, shown.clone(), String::new(), "Copy")
@@ -789,6 +816,25 @@ mod tests {
         let link = "https://www.google.com/search?q=tide".into();
         let opened = [Action::Close, Action::OpenLink(link)];
         assert_eq!(std::mem::take(&mut desk.panel.actions), opened);
+    }
+
+    #[test]
+    fn a_setting_opens_and_a_theme_is_used_at_once() {
+        let mut desk = Desk::new(3);
+        desk.paint();
+        desk.send(Event::Typed("theme snow".into()));
+        desk.press(Key::Enter);
+        let used = std::mem::take(&mut desk.panel.actions);
+        assert!(used.iter().all(|action| matches!(action, Action::Set(..))));
+        assert!(!used.is_empty());
+        let local = &desk.panel.local;
+        assert_eq!(local.launcher_text, "theme snow", "another may suit better");
+        desk.press(Key::Escape);
+        desk.send(Event::Typed("closed width".into()));
+        desk.press(Key::Enter);
+        assert_eq!(desk.panel.view, View::Settings);
+        assert_eq!(desk.panel.local.sought, Some("panel.idle_width"));
+        assert!(desk.panel.actions.is_empty());
     }
 
     #[test]

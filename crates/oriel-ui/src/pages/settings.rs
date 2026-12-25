@@ -3,6 +3,7 @@
 use super::{Local, about, themes};
 use crate::{
     Action, Event, Id, Key, Pointer, Response, State, Ui,
+    motion::FRAME,
     panel::Panel,
     spoken,
     widgets::{Field, Meaning},
@@ -38,6 +39,10 @@ const FIND: &str = if cfg!(target_os = "macos") {
 /// What is said about a text that is no colour.
 const NO_COLOR: &str =
     "This is no colour yet. Write one like #ff9f0a, fa0, rgb(255, 159, 10) or orange.";
+/// How many seconds a setting stays lit that somebody was led to, and how many it takes
+/// for the light to go out.
+const LIT: f64 = 1.0;
+const FADES: f64 = 0.7;
 
 /// Settings that are shown together, with a title if they need one.
 struct Group<'a> {
@@ -99,6 +104,9 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
             help.y = help.y.min(area.y + seen.height + 8.0);
         });
     }
+    if ui.is_painting() && sought(ui, panel).is_some_and(|(_, age)| age >= LIT + FADES) {
+        panel.local.sought = None;
+    }
     let local = &mut panel.local;
     if std::mem::replace(&mut local.pointed, seen.pointed) != seen.pointed {
         // What is under the pointer is only certain while painting, and then this
@@ -155,18 +163,47 @@ fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
     }
 }
 
-/// Has the section with this name shown.
-pub(crate) fn show(local: &mut Local, id: &str) {
-    if let Some(index) = SECTIONS.iter().position(|section| section.id == id) {
+/// Leads to a section by its id, or to one setting by its key.
+pub(crate) fn show(local: &mut Local, place: &'static str) {
+    let id = place.split('.').next();
+    if let Some(index) = SECTIONS.iter().position(|section| Some(section.id) == id) {
         local.section = index;
         local.settings_search.clear();
+        local.sought = Some(place);
     }
+}
+
+/// The icon and the names of a place that [`show`] leads to, and of what it belongs to.
+pub(crate) fn name(place: &str) -> (Icon, &'static str, &'static str) {
+    let id = place.split('.').next();
+    let section = SECTIONS.iter().find(|section| Some(section.id) == id);
+    match (section, settings::entry(place)) {
+        (Some(section), Some(entry)) => (icon(section), entry.name(), section.title),
+        (Some(section), None) => (icon(section), section.title, "Settings"),
+        _ => (Icon::GearSix, "Settings", "Oriel"),
+    }
+}
+
+/// The place that somebody was led to, and for how many seconds they have seen it.
+fn sought(ui: &mut Ui, panel: &Panel) -> Option<(&'static str, f64)> {
+    let place = panel.local.sought?;
+    Some((place, ui.since(Id::new(("sought", place)))))
+}
+
+/// The same in the moment when they come there.
+fn arrival(ui: &mut Ui, panel: &Panel) -> Option<&'static str> {
+    let (place, age) = sought(ui, panel)?;
+    (age == 0.0).then_some(place)
 }
 
 /// The list of sections at the left, only their icons unless it is `named`.
 fn sections(ui: &mut Ui, area: Rect, named: bool, panel: &mut Panel) {
     let look = ui.look;
     let height = SECTIONS.len() as f32 * SECTION_ROW;
+    if arrival(ui, panel).is_some() {
+        let top = panel.local.section as f32 * SECTION_ROW;
+        ui.start_scrolled("sections", area, top + SECTION_ROW / 2.0);
+    }
     ui.scroll("sections", area, height, |ui, full| {
         // The light behind the chosen section slides to the next one.
         let at = panel.local.section as f32;
@@ -264,6 +301,14 @@ fn entries(
         height: all,
         ..Seen::default()
     };
+    if let (Some(place), [group]) = (arrival(ui, panel), groups) {
+        let is_sought = |entry: &&Entry| entry.key == place;
+        if let Some(index) = group.entries.iter().position(is_sought) {
+            let above: f32 = heights[0][..index].iter().sum();
+            let middle = title(group) + above + heights[0][index] / 2.0;
+            ui.start_scrolled(id, area, middle);
+        }
+    }
     ui.scroll(id, area, all, |ui, full| {
         let mut y = full.y;
         for (group, heights) in groups.iter().zip(&heights) {
@@ -341,8 +386,14 @@ fn draw_entry(
     let value = values.get(entry.key).unwrap_or(&Value::Null);
     let response = ui.interact(id.part("row"), row);
     let lit = ui.ease_bool(id.part("row"), response.hovered, row);
-    let light = look.fill.faded(0.6 * lit);
-    ui.canvas.rounded(row.inset(3.0), 9.0, light);
+    ui.canvas
+        .rounded(row.inset(3.0), 9.0, look.fill.faded(0.6 * lit));
+    if let Some((_, age)) = sought(ui, panel).filter(|(place, _)| *place == entry.key) {
+        let lit = (1.0 - (age - LIT) / FADES).clamp(0.0, 1.0) as f32;
+        ui.canvas
+            .rounded(row.inset(3.0), 9.0, look.accent.faded(0.3 * lit));
+        ui.redraw_at(ui.now() + (LIT - age).max(FRAME), row);
+    }
     let mut inside = row.inset_xy(MARGIN, 0.0);
     let mut line = inside.cut_top(ROW);
     // Where there is no room for both, what changes it comes first.
@@ -730,6 +781,40 @@ mod tests {
         });
         assert_eq!(panel.local.section, 2);
         assert_eq!(panel.local.settings_search, "", "the section is shown");
+    }
+
+    #[test]
+    fn whoever_is_led_to_a_setting_sees_where_it_is() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 290);
+        panel.local.settings_search = "colour".into();
+        // It is far below what the page begins with.
+        show(&mut panel.local, "panel.announce_power");
+        let accent = |bench: &Bench| {
+            let lit = |pixel: &&u32| (*pixel & 0xff) > (*pixel >> 16 & 0xff) + 20;
+            bench.target.pixels().iter().filter(lit).count()
+        };
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(SECTIONS[panel.local.section].id, "panel");
+        assert_eq!(panel.local.settings_search, "");
+        bench.now += 0.5;
+        bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        let before = accent(&bench);
+        assert!(panel.local.sought.is_some());
+        for _ in 0..3 {
+            bench.now += 1.0;
+            bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
+        }
+        assert_eq!(panel.local.sought, None, "the light went out");
+        assert!(accent(&bench) + 1000 < before);
+    }
+
+    #[test]
+    fn every_place_has_a_name() {
+        assert_eq!(name("").1, "Settings");
+        assert_eq!(name("panel").1, "Panel");
+        let (icon, title, section) = name("panel.width");
+        assert_eq!((icon, title, section), (Icon::AppWindow, "Width", "Panel"));
     }
 
     #[test]

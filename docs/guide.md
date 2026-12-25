@@ -117,6 +117,7 @@ Press the shortcut and type. You do not have to open this page first.
 | `tea 4 min` | A countdown |
 | `translate good morning` | The page for translations, with the text |
 | `github.com` | The website |
+| `closed width`, `theme snow`, `quit` | Settings, themes and commands of Oriel |
 | Anything else | A search on the web |
 
 Bookmarks are names with a link, such as `Mail mail.example.org`. If a link has `%s` in it,

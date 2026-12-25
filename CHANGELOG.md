@@ -47,6 +47,9 @@ Versioning](https://semver.org/).
   settings, scroll with the arrow keys, <kbd>Page Up</kbd>, <kbd>Page Down</kbd>,
   <kbd>Home</kbd> and <kbd>End</kbd>.
 - The search field of the settings shows the keys that lead there.
+- The launcher finds the settings of Oriel by their names, and its themes: `closed width`
+  leads to that setting, and `theme snow` changes how the panel looks. `hide` and `quit` do
+  what they say.
 
 ### Fixed
 

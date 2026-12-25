@@ -53,6 +53,8 @@ pub enum Action {
     Translate(Option<translate::Question>),
     /// Turn the camera on, or off.
     Camera(bool),
+    /// Hide the closed shape as well, until somebody opens the panel again.
+    Hide,
     /// Go to the page that translates, with this text.
     ShowTranslation(String),
     /// Open an application, by its path.

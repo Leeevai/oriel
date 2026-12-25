@@ -5,10 +5,13 @@ use crate::{
     kind::{self, Kind},
     region::Region,
     settings::{self, Engine, Page},
+    themes::Theme,
     timers, units,
 };
 use serde::{Deserialize, Serialize};
 use std::{cmp::Reverse, collections::HashMap};
+
+mod own;
 
 /// An installed application.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +28,14 @@ pub enum Hit {
     App(usize),
     /// A page of Oriel.
     Page(Page),
+    /// The settings of Oriel, one of their sections by its id, or one setting by its key.
+    Settings(&'static str),
+    /// A theme to use.
+    Theme(&'static Theme),
+    /// Hiding Oriel, until somebody opens it again.
+    Hide,
+    /// Ending Oriel.
+    Quit,
     /// The result of a calculation, as it is shown and as it is copied.
     Result { shown: String, plain: String },
     /// An amount in another unit.
@@ -101,7 +112,7 @@ impl Choice<'_> {
         hits
     }
 
-    /// Applications, bookmarks and pages with a name like `text`.
+    /// Applications, bookmarks, pages and settings with a name like `text`.
     fn names(&self, text: &str, marks: &[Bookmark]) -> Vec<Hit> {
         let mut found: Vec<(i32, Hit)> = Vec::new();
         for (index, app) in self.apps.iter().enumerate() {
@@ -123,6 +134,7 @@ impl Choice<'_> {
                 found.push((score - 12, Hit::Page(*page)));
             }
         }
+        found.extend(own::find(text));
         found.sort_by_key(|(score, _)| Reverse(*score));
         // Letters that are all over a name mean nothing if another one fits well.
         let best = found.first().map_or(0, |(score, _)| *score);
@@ -358,6 +370,9 @@ mod tests {
         let words = |hit: Hit| match hit {
             Hit::App(index) => apps[index].name.clone(),
             Hit::Page(page) => format!("page {}", page.label()),
+            Hit::Settings(place) => format!("setting {place}"),
+            Hit::Theme(theme) => format!("theme {}", theme.name),
+            Hit::Hide | Hit::Quit => format!("{hit:?}"),
             Hit::Result { plain, .. } => format!("= {plain}"),
             Hit::Converted { shown, .. } => format!("= {shown}"),
             Hit::Countdown { name, length } => format!("{length} ms {name}"),
@@ -376,9 +391,30 @@ mod tests {
     fn applications_are_found_by_their_letters() {
         assert_eq!(plain("saf"), ["Safari"]);
         assert_eq!(plain("term"), ["Terminal"]);
-        assert_eq!(plain("time"), ["page Timers"]);
+        assert_eq!(plain("tim"), ["page Timers"]);
         assert!(plain("  ").is_empty());
         assert!(plain("xyzzy").is_empty());
+    }
+
+    #[test]
+    fn settings_come_after_applications_with_such_a_name() {
+        assert_eq!(plain("closed width")[0], "setting panel.idle_width");
+        assert_eq!(plain("theme snow")[0], "theme Snow");
+        assert_eq!(plain("quit"), ["Quit"]);
+        assert_eq!(plain("cale")[0], "Calendar");
+        let apps = apps(&["System Settings"]);
+        let choice = Choice {
+            apps: &apps,
+            uses: &Uses::default(),
+            settings: &settings::Launcher::default(),
+            pages: &[],
+            region: Region::USUAL,
+            now: 0,
+        };
+        let expected = [Hit::App(0), Hit::Settings("")];
+        for text in ["sett", "settings"] {
+            assert_eq!(choice.find(text)[..2], expected);
+        }
     }
 
     #[test]
@@ -438,7 +474,7 @@ mod tests {
     fn words_can_be_translated() {
         assert_eq!(plain("guten Morgen"), ["translate guten Morgen"]);
         assert_eq!(plain("Translate  Hallo")[0], "translate Hallo");
-        assert_eq!(plain("translate"), ["page Translate"]);
+        assert_eq!(plain("translate")[0], "page Translate");
         assert_eq!(plain("tea 4 min"), ["240000 ms tea"], "nobody means that");
     }
 
