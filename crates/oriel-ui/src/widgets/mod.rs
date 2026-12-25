@@ -14,6 +14,7 @@ mod scroll;
 mod segments;
 mod shortcut;
 mod shortened;
+mod signs;
 mod slider;
 mod switch;
 mod tip;

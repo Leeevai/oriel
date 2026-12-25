@@ -1,9 +1,6 @@
 //! Fields for text.
 
-use super::{
-    Draft, Marked,
-    marked::{Boxes, Style},
-};
+use super::{Draft, Marked, marked::Style, signs::Boxes};
 use crate::{
     Editor, Event, Id, Key, Modifiers, Motion, Pointer, Response, Ui,
     spoken::{Kind, Wish},
