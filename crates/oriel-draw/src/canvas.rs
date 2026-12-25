@@ -9,7 +9,7 @@ use crate::{
     text::{Ink, Spot},
 };
 use std::{mem::take, ops::Range, rc::Rc};
-use zeno::{Cap, Join, Stroke, Style, Transform};
+use zeno::Transform;
 
 /// How much of a run of pixels is covered.
 #[derive(Clone, Copy)]
@@ -351,7 +351,7 @@ impl<'a> Canvas<'a> {
 
     /// Fills the inside of a path.
     pub fn fill_path(&mut self, path: &Path, paint: impl Into<Paint>) {
-        self.draw_path(path, Style::default(), paint);
+        self.draw_path(paint, |mapping, clip, mask| path.cover(mapping, clip, mask));
     }
 
     /// Fills what is inside both a path and a shape.
@@ -363,7 +363,7 @@ impl<'a> Canvas<'a> {
         let mut mask = take(&mut self.cache.mask);
         let mut cover = take(&mut self.cache.cover);
         cover.resize(bounds.width(), 0);
-        let area = path.cover(Style::default(), self.mapping(), clip, &mut mask);
+        let area = path.cover(self.mapping(), clip, &mut mask);
         let rows = mask.chunks_exact_mut(area.width().max(1));
         for (row, y) in rows.zip(area.y0..area.y1) {
             let full = silhouette.row(y, &mut cover);
@@ -380,9 +380,10 @@ impl<'a> Canvas<'a> {
 
     /// Draws along a path with a round pen that is `width` wide.
     pub fn stroke_path(&mut self, path: &Path, width: f32, paint: impl Into<Paint>) {
-        let mut pen = Stroke::new(width);
-        pen.cap(Cap::Round).join(Join::Round);
-        self.draw_path(path, Style::Stroke(pen), paint);
+        let width = width * self.scale;
+        self.draw_path(paint, |mapping, clip, mask| {
+            path.trace(width, mapping, clip, mask)
+        });
     }
 
     /// Draws a picture that fills `area`, cutting off what does not fit.
@@ -517,10 +518,15 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    fn draw_path(&mut self, path: &Path, style: Style, paint: impl Into<Paint>) {
+    /// Draws what `cover` writes to a mask, which gets the pixels that it returns.
+    fn draw_path(
+        &mut self,
+        paint: impl Into<Paint>,
+        cover: impl FnOnce(Transform, PxRect, &mut Vec<u8>) -> PxRect,
+    ) {
         let shader = self.shader(paint);
         let mut mask = take(&mut self.cache.mask);
-        let area = path.cover(style, self.mapping(), self.state.clip, &mut mask);
+        let area = cover(self.mapping(), self.state.clip, &mut mask);
         for (row, y) in mask.chunks_exact(area.width().max(1)).zip(area.y0..area.y1) {
             self.blend(area.x0, y, Cover::Mask(row), &shader);
         }

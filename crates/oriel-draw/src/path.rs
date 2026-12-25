@@ -2,7 +2,7 @@
 
 use crate::{Point, PxRect};
 use std::f32::consts::TAU;
-use zeno::{Command, Mask, PathBuilder as _, Style, Transform, Vector};
+use zeno::{Command, Mask, PathBuilder as _, Transform, Vector};
 
 /// Lines and curves in logical units.
 #[derive(Clone, Debug, Default)]
@@ -126,23 +126,42 @@ impl Path {
         self
     }
 
-    /// Writes how much of every pixel is covered to `mask`, for the pixels the
-    /// path shares with `clip`, and returns which pixels those are.
-    pub(crate) fn cover(
-        &self,
-        style: Style,
-        mapping: Transform,
-        clip: PxRect,
-        mask: &mut Vec<u8>,
-    ) -> PxRect {
-        let bounds = zeno::bounds(&self.commands, style, Some(mapping));
-        let least = bounds.min.x.min(bounds.min.y);
-        let most = bounds.max.x.max(bounds.max.y);
-        if least < -FAR || most > FAR {
+    /// Writes how much of every pixel is inside the path to `mask`, for the pixels it
+    /// shares with `clip`, and returns which pixels those are.
+    pub(crate) fn cover(&self, mapping: Transform, clip: PxRect, mask: &mut Vec<u8>) -> PxRect {
+        let (min, max) = self.reach(mapping);
+        if min.x.min(min.y) < -FAR || max.x.max(max.y) > FAR {
             let near = self.near(mapping);
-            return near.cover_near(style, mapping, clip, mask);
+            return near.cover_near(mapping, clip, mask);
         }
-        self.cover_near(style, mapping, clip, mask)
+        self.cover_near(mapping, clip, mask)
+    }
+
+    /// The corners of an area in pixels that has all of the path in it.
+    fn reach(&self, mapping: Transform) -> (Vector, Vector) {
+        let mut min = Vector::new(f32::MAX, f32::MAX);
+        let mut max = Vector::new(f32::MIN, f32::MIN);
+        // A curve stays between its ends and the points that pull it. A smaller area may
+        // do, but to find it takes as long as to draw.
+        let mut see = |points: &[Vector]| {
+            for &point in points {
+                let point = mapping.transform_point(point);
+                min = Vector::new(min.x.min(point.x), min.y.min(point.y));
+                max = Vector::new(max.x.max(point.x), max.y.max(point.y));
+            }
+        };
+        for command in &self.commands {
+            match *command {
+                Command::MoveTo(to) | Command::LineTo(to) => see(&[to]),
+                Command::QuadTo(one, to) => see(&[one, to]),
+                Command::CurveTo(one, two, to) => see(&[one, two, to]),
+                Command::Close => {}
+            }
+        }
+        if min.x > max.x {
+            return (Vector::ZERO, Vector::ZERO);
+        }
+        (min, max)
     }
 
     /// The same path with all points close enough to be counted.
@@ -172,28 +191,143 @@ impl Path {
         }
     }
 
-    fn cover_near(
-        &self,
-        style: Style,
-        mapping: Transform,
-        clip: PxRect,
-        mask: &mut Vec<u8>,
-    ) -> PxRect {
-        let bounds = zeno::bounds(&self.commands, style, Some(mapping));
-        let (min, max) = (bounds.min.floor(), bounds.max.ceil());
-        let area = PxRect::new(min.x as i32, min.y as i32, max.x as i32, max.y as i32);
-        let area = area.intersect(clip);
+    fn cover_near(&self, mapping: Transform, clip: PxRect, mask: &mut Vec<u8>) -> PxRect {
+        let (min, max) = self.reach(mapping);
+        let area = pixels(min, max, 0.0).intersect(clip);
         mask.clear();
         mask.resize(area.width() * area.height(), 0);
         if !area.is_empty() {
             Mask::new(&self.commands)
-                .style(style)
                 .transform(Some(mapping))
                 .offset((-area.x0 as f32, -area.y0 as f32))
                 .size(area.width() as u32, area.height() as u32)
                 .render_into(mask, None);
         }
         area
+    }
+
+    /// The same as [`cover`](Self::cover) for what a round pen draws that follows the
+    /// path. It is `width` pixels wide.
+    pub(crate) fn trace(
+        &self,
+        width: f32,
+        mapping: Transform,
+        clip: PxRect,
+        mask: &mut Vec<u8>,
+    ) -> PxRect {
+        let (min, max) = self.reach(mapping);
+        let area = pixels(min, max, width / 2.0 + 1.0).intersect(clip);
+        mask.clear();
+        mask.resize(area.width() * area.height(), 0);
+        if area.is_empty() || self.commands.is_empty() {
+            return area;
+        }
+        let mut pen = Pen { width, area, mask };
+        let (mut start, mut at) = (Vector::ZERO, Vector::ZERO);
+        for command in &self.commands {
+            match *command {
+                Command::MoveTo(to) => {
+                    at = mapping.transform_point(to);
+                    start = at;
+                }
+                Command::LineTo(to) => {
+                    let to = mapping.transform_point(to);
+                    pen.line(at, to);
+                    at = to;
+                }
+                Command::QuadTo(one, to) => {
+                    let [one, to] = [one, to].map(|point| mapping.transform_point(point));
+                    let pulled = |end: Vector| end + (one - end) * (2.0 / 3.0);
+                    pen.curve([at, pulled(at), pulled(to), to]);
+                    at = to;
+                }
+                Command::CurveTo(one, two, to) => {
+                    let [one, two, to] = [one, two, to].map(|point| mapping.transform_point(point));
+                    pen.curve([at, one, two, to]);
+                    at = to;
+                }
+                Command::Close => {
+                    pen.line(at, start);
+                    at = start;
+                }
+            }
+        }
+        area
+    }
+}
+
+/// The pixels between two corners, and those that are `around` further out.
+fn pixels(min: Vector, max: Vector, around: f32) -> PxRect {
+    let around = Vector::new(around, around);
+    let (min, max) = ((min - around).floor(), (max + around).ceil());
+    PxRect::new(min.x as i32, min.y as i32, max.x as i32, max.y as i32)
+}
+
+/// A round pen. What it covers of a pixel follows from how far away its line is, so
+/// lines that meet need nothing between them.
+struct Pen<'a> {
+    width: f32,
+    area: PxRect,
+    mask: &'a mut [u8],
+}
+
+impl Pen<'_> {
+    /// Draws a curve as lines that are nowhere further from it than can be seen.
+    fn curve(&mut self, [from, one, two, to]: [Vector; 4]) {
+        const CLOSE: f32 = 0.1;
+        let bent = |a: Vector, b: Vector, c: Vector| (a - b * 2.0 + c).length();
+        let bent = bent(from, one, two).max(bent(one, two, to));
+        let parts = (bent * 0.75 / CLOSE).sqrt().ceil().clamp(1.0, 200.0);
+        let mut at = from;
+        for part in 1..=parts as u32 {
+            let t = part as f32 / parts;
+            let left = 1.0 - t;
+            let ends = from * (left * left * left) + to * (t * t * t);
+            let next = ends + one * (3.0 * left * left * t) + two * (3.0 * left * t * t);
+            self.line(at, next);
+            at = next;
+        }
+    }
+
+    fn line(&mut self, from: Vector, to: Vector) {
+        let reach = self.width / 2.0 + 0.5;
+        let min = Vector::new(from.x.min(to.x), from.y.min(to.y));
+        let max = Vector::new(from.x.max(to.x), from.y.max(to.y));
+        let near = pixels(min, max, reach).intersect(self.area);
+        if near.is_empty() {
+            return;
+        }
+        let way = to - from;
+        let length = way.length();
+        let along = way * (1.0 / (length * length).max(1e-12));
+        // Where a steep line is in a row, only the pixels beside it matter. The round ends
+        // are no further from it.
+        let steep = way.y.abs() > 0.01 * length;
+        let aside = reach * length / way.y.abs();
+        // A thin line covers no pixel completely.
+        let (most, columns) = (self.width.min(1.0), self.area.width());
+        for y in near.y0..near.y1 {
+            let down = y as f32 + 0.5 - from.y;
+            let (mut start, mut end) = (near.x0, near.x1);
+            if steep {
+                let middle = from.x + down * way.x / way.y;
+                start = start.max((middle - aside).floor() as i32);
+                end = end.min((middle + aside).ceil() as i32);
+            }
+            if start >= end {
+                continue;
+            }
+            let row = (y - self.area.y0) as usize * columns;
+            let column = |x: i32| row + (x - self.area.x0) as usize;
+            let covers = &mut self.mask[column(start)..column(end)];
+            for (x, covered) in (start..end).zip(covers) {
+                let across = x as f32 + 0.5 - from.x;
+                let part = (across * along.x + down * along.y).clamp(0.0, 1.0);
+                let (x, y) = (across - way.x * part, down - way.y * part);
+                let share = (reach - (x * x + y * y).sqrt()).clamp(0.0, most);
+                *covered = (*covered).max((share * 255.0 + 0.5) as u8);
+            }
+        }
     }
 }
 
@@ -227,15 +361,105 @@ impl Stencil {
 mod tests {
     use super::*;
 
+    const SAME: Transform = Transform::IDENTITY;
+
+    fn sum(mask: &[u8]) -> f32 {
+        mask.iter().map(|&c| f32::from(c) / 255.0).sum()
+    }
+
     /// Covered area in pixels.
-    fn area(path: &Path, style: Style, clip: PxRect) -> (PxRect, f32) {
+    fn area(path: &Path, clip: PxRect) -> (PxRect, f32) {
         let mut mask = vec![9; 3];
-        let place = path.cover(style, Transform::IDENTITY, clip, &mut mask);
+        let place = path.cover(SAME, clip, &mut mask);
         assert_eq!(mask.len(), place.width() * place.height());
-        (place, mask.iter().map(|&c| f32::from(c) / 255.0).sum())
+        (place, sum(&mask))
+    }
+
+    /// The same for a line of some width.
+    fn drawn(path: &Path, width: f32, clip: PxRect) -> (PxRect, Vec<u8>) {
+        let mut mask = vec![9; 3];
+        let place = path.trace(width, SAME, clip, &mut mask);
+        assert_eq!(mask.len(), place.width() * place.height());
+        (place, mask)
     }
 
     const PAGE: PxRect = PxRect::new(0, 0, 100, 100);
+
+    fn swing() -> Path {
+        let mut path = Path::new();
+        path.move_to(Point::new(20.0, 70.0))
+            .curve_to(
+                Point::new(25.0, 5.0),
+                Point::new(60.0, 95.0),
+                Point::new(70.0, 30.0),
+            )
+            .line_to(Point::new(40.0, 32.0));
+        path
+    }
+
+    #[test]
+    fn nothing_is_cut_off() {
+        let path = swing();
+        let mut all = vec![0; 100 * 100];
+        Mask::new(&path.commands)
+            .size(100, 100)
+            .render_into(&mut all, None);
+        assert_eq!(area(&path, PAGE).1, sum(&all));
+        assert_eq!(area(&Path::new(), PAGE).0, PxRect::default());
+    }
+
+    #[test]
+    fn a_line_covers_its_length_and_its_round_ends() {
+        for (x, y) in [(70.0, 20.0), (20.0, 65.0), (63.0, 58.5), (20.0, 20.0)] {
+            for width in [0.6, 1.5, 4.0, 9.0] {
+                let (from, to) = (Point::new(20.0, 20.0), Point::new(x, y));
+                let mut path = Path::new();
+                path.move_to(from).line_to(to);
+                let wanted = from.distance(to) * width + width * width * 0.785;
+                let covered = sum(&drawn(&path, width, PAGE).1);
+                let off = (covered - wanted).abs();
+                assert!(off < 0.6 + wanted * 0.03, "{covered} for {wanted}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ring_is_as_long_as_its_circle() {
+        let mut path = Path::new();
+        path.arc(Point::new(50.0, 50.0), 30.0, 0.0, 1.0);
+        let (place, mask) = drawn(&path, 5.0, PAGE);
+        let wanted = std::f32::consts::TAU * 30.0 * 5.0;
+        assert!((sum(&mask) - wanted).abs() < wanted * 0.01);
+        let middle =
+            |x: i32| mask[(50 - place.y0) as usize * place.width() + (x - place.x0) as usize];
+        assert_eq!((middle(20), middle(50), middle(79)), (255, 0, 255));
+    }
+
+    #[test]
+    fn a_part_of_a_line_looks_like_it_does_in_the_whole() {
+        let path = swing();
+        let (place, whole) = drawn(&path, 3.0, PAGE);
+        for clip in [
+            PxRect::new(0, 0, 50, 100),
+            PxRect::new(33, 41, 64, 47),
+            PxRect::new(69, 0, 70, 100),
+        ] {
+            let (part, mask) = drawn(&path, 3.0, clip);
+            assert_eq!(part, place.intersect(clip));
+            for (row, y) in mask.chunks_exact(part.width()).zip(part.y0..) {
+                let start = (y - place.y0) as usize * place.width() + (part.x0 - place.x0) as usize;
+                assert_eq!(row, &whole[start..start + part.width()], "row {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_closed_line_goes_back_to_its_start() {
+        let (_, mask) = drawn(&triangle(), 2.0, PAGE);
+        let wanted = 2.0 * (40.0 + 40.0 + 40.0 * 2.0_f32.sqrt());
+        // The lines share a few pixels where they meet.
+        assert!((sum(&mask) - wanted).abs() < 8.0, "{} {wanted}", sum(&mask));
+    }
 
     #[test]
     fn impossible_points_are_harmless() {
@@ -244,9 +468,10 @@ mod tests {
             path.smooth_through(&[Point::new(0.0, 5.0), Point::new(9.0, far)])
                 .line_to(Point::new(far, far))
                 .close();
-            area(&path, Style::default(), PAGE);
-            area(&path, Style::Stroke(zeno::Stroke::new(2.0)), PAGE);
+            area(&path, PAGE);
+            drawn(&path, 2.0, PAGE);
         }
+        assert!(drawn(&Path::new(), 2.0, PAGE).1.iter().all(|&c| c == 0));
     }
 
     #[test]
@@ -257,7 +482,7 @@ mod tests {
             .line_to(Point::new(30.0, 9e4))
             .line_to(Point::new(10.0, 9e4))
             .close();
-        let (_, covered) = area(&path, Style::default(), PAGE);
+        let (_, covered) = area(&path, PAGE);
         assert!((covered - 2000.0).abs() < 1.0, "{covered}");
     }
 
@@ -272,7 +497,7 @@ mod tests {
 
     #[test]
     fn fills_the_inside() {
-        let (place, covered) = area(&triangle(), Style::default(), PAGE);
+        let (place, covered) = area(&triangle(), PAGE);
         assert_eq!(place, PxRect::new(10, 10, 50, 50));
         assert!((covered - 800.0).abs() < 4.0, "{covered}");
     }
@@ -280,19 +505,19 @@ mod tests {
     #[test]
     fn only_covers_what_the_clip_shows() {
         let clip = PxRect::new(0, 0, 20, 20);
-        let (place, covered) = area(&triangle(), Style::default(), clip);
+        let (place, covered) = area(&triangle(), clip);
         assert_eq!(place, PxRect::new(10, 10, 20, 20));
         assert!((covered - 100.0).abs() < 1.0, "{covered}");
         let elsewhere = PxRect::new(60, 60, 90, 90);
-        assert!(area(&triangle(), Style::default(), elsewhere).0.is_empty());
-        assert!(area(&Path::new(), Style::default(), PAGE).0.is_empty());
+        assert!(area(&triangle(), elsewhere).0.is_empty());
+        assert!(area(&Path::new(), PAGE).0.is_empty());
     }
 
     #[test]
     fn a_full_arc_is_a_circle() {
         let mut path = Path::new();
         path.arc(Point::new(50.0, 50.0), 30.0, 0.0, 1.0);
-        let (_, covered) = area(&path, Style::default(), PAGE);
+        let (_, covered) = area(&path, PAGE);
         // Curves become short lines, which cost up to a tenth of a pixel in radius.
         assert!((covered - 2827.4).abs() < 18.0, "{covered}");
     }
@@ -303,7 +528,7 @@ mod tests {
         path.move_to(Point::new(50.0, 50.0))
             .arc(Point::new(50.0, 50.0), 30.0, 0.0, 0.25)
             .close();
-        let (place, covered) = area(&path, Style::default(), PAGE);
+        let (place, covered) = area(&path, PAGE);
         assert_eq!(place, PxRect::new(50, 20, 80, 50));
         assert!((covered - 706.9).abs() < 4.0, "{covered}");
     }
