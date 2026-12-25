@@ -20,7 +20,9 @@ curl -fsSL https://raw.githubusercontent.com/Leeevai/oriel/main/packaging/instal
 ```
 
 [The script](../packaging/install.sh) downloads the latest release, compares its checksum,
-copies `Oriel.app` into your applications and starts it. Run it again to update.
+copies `Oriel.app` into your applications and starts it. It also makes [the command
+`oriel`](command-line.md#where-it-is) for the terminal, and says where that is. Run it again
+to update.
 
 ### By hand
 
@@ -48,7 +50,8 @@ else stays as it was, also what you copied.
 ### Remove it
 
 Switch *Open at login* off in the settings, click on *Quit* below, and move Oriel to the
-trash. Your notes and settings are in `~/Library/Application Support/Oriel`.
+trash. Your notes and settings are in `~/Library/Application Support/Oriel`. The command
+`oriel` is a small file of its own, which `which oriel` finds. Delete it, too.
 
 ## Linux
 

@@ -28,10 +28,21 @@ What cannot be done changes nothing. The command then says why on the error outp
 
 ## Where it is
 
-- **macOS:** inside of the application. Give it a short name once:
+- **macOS:** the installer makes the command and says where it is: in a folder that your
+  shell knows already, such as the one of Homebrew, or else in `~/.local/bin`. It never
+  needs an administrator, and another program of that name stays. If you have dragged Oriel
+  into *Applications* yourself, make a link once:
 
   ```bash
-  sudo ln -s /Applications/Oriel.app/Contents/MacOS/oriel /usr/local/bin/oriel
+  mkdir -p ~/.local/bin
+  ln -s /Applications/Oriel.app/Contents/MacOS/oriel ~/.local/bin/oriel
+  ```
+
+  The shell of a new Mac does not look into that folder. After this, every new terminal
+  does:
+
+  ```bash
+  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
   ```
 
 - **Linux:** `/usr/bin/oriel` from the package, `~/.local/bin/oriel` from the archive.

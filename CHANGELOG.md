@@ -139,6 +139,8 @@ Versioning](https://semver.org/).
   while you type, and what is wrong with `31 Feb`.
 - Counters understand `Trip 2/14/2027`, in the order that your system has, `Trip tomorrow`
   and `Trip next Friday`.
+- On a Mac, installing Oriel with one command also makes `oriel` a command for the terminal,
+  without an administrator, and says where it is. Another program of that name stays.
 
 ### Fixed
 

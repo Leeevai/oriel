@@ -3,7 +3,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/Leeevai/oriel/main/packaging/install.sh | sh
 #
-# On macOS it goes into /Applications, on Linux below ~/.local. Nothing here needs root.
+# On macOS it goes into /Applications, with a command `oriel` where the shell finds it, and
+# on Linux below ~/.local. Nothing here needs root.
 # ORIEL_FROM names another place that has the files of a release.
 set -eu
 
@@ -40,6 +41,63 @@ else
     echo "$sum" | shasum -a 256 -c - > /dev/null || fail "$file is not what it should be"
 fi
 
+# Whether a file is a way to Oriel: a link to it, or what `add_command` writes.
+leads_to_oriel() {
+    case "$(readlink "$1" || true)" in
+    */Oriel.app/Contents/MacOS/oriel) return 0 ;;
+    esac
+    grep -qs '/Oriel.app/Contents/MacOS/oriel" "\$@"$' "$1"
+}
+
+# Whether the shell looks for programs in a folder.
+is_searched() {
+    case ":$PATH:" in
+    *":$1:"* | *":$1/:"*) return 0 ;;
+    esac
+    return 1
+}
+
+# Has terminals know `oriel`, the program in $1, and says where that is. Versions up to
+# 0.2.2 do not find everything when a link leads to them, so this is a script.
+add_command() {
+    place="$(command -v oriel || true)"
+    if [ -z "$place" ]; then
+        place="$HOME/.local/bin/oriel"
+        for folder in "$HOME/.local/bin" "$HOME/bin" /opt/homebrew/bin /usr/local/bin; do
+            if is_searched "$folder" && [ -w "$folder" ]; then
+                place="$folder/oriel"
+                break
+            fi
+        done
+    fi
+    if [ -e "$place" ] || [ -L "$place" ]; then
+        if ! leads_to_oriel "$place"; then
+            echo "$place is something else, and stays. The command for Oriel is $1"
+            return
+        fi
+    fi
+    folder="${place%/*}"
+    printf '#!/bin/sh\n# From the installer of Oriel.\nexec "%s" "$@"\n' "$1" > "$work/oriel"
+    chmod 755 "$work/oriel"
+    # Where only an administrator can write, a link that is there already does as well.
+    if ! { mkdir -p "$folder" && mv -f "$work/oriel" "$place"; } 2> /dev/null &&
+        [ ! -x "$place" ]; then
+        echo "Nothing can be put into $folder. The command for Oriel is $1"
+        return
+    fi
+    if is_searched "$folder"; then
+        echo "In a terminal, the command is oriel. It is in $folder."
+        return
+    fi
+    echo "The command for a terminal is $place."
+    echo "To have it found as oriel in every new one, run this once:"
+    case "${SHELL##*/}" in
+    fish) echo "    fish_add_path $folder" ;;
+    bash) echo "    echo 'export PATH=\"$folder:\$PATH\"' >> ~/.bash_profile" ;;
+    *) echo "    echo 'export PATH=\"$folder:\$PATH\"' >> ~/.zprofile" ;;
+    esac
+}
+
 if [ "$(uname -s)" = Linux ]; then
     tar -xzf "$file"
     "./${file%.tar.gz}/install.sh"
@@ -67,3 +125,4 @@ fi
 ditto image/Oriel.app "$app"
 open "$app"
 echo "Oriel is in $folder. Point at the top of your screen."
+add_command "$app/Contents/MacOS/oriel"
