@@ -191,7 +191,6 @@ mod tests {
             cpu: CpuSample {
                 total: 42.0,
                 per_core: vec![90.0, 10.0, 20.0, 5.0],
-                ..CpuSample::default()
             },
             ..StatsSnapshot::default()
         };
@@ -200,7 +199,6 @@ mod tests {
             mount: "/".into(),
             total: 1000,
             available: 400,
-            ..DiskInfo::default()
         });
         snapshot.top_processes = vec![process(1, 20.0), process(2, 10.0)];
         state.history.push(&snapshot);

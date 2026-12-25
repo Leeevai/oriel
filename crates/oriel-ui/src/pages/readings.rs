@@ -77,11 +77,11 @@ pub(crate) fn read(metric: Metric, state: &State, look: &Look) -> Option<Reading
             None => waiting(),
         },
         Metric::Network => match stats {
-            Some(stats) => (format!("↓ {}", format::rate(stats.network.rx_bps)), None),
+            Some(stats) => (format!("↓ {}", format::rate(stats.network.incoming)), None),
             None => (waiting().0, None),
         },
         Metric::Gpu => match stats {
-            Some(stats) => percent(stats.gpus.iter().find_map(|gpu| gpu.utilization)?),
+            Some(stats) => percent(stats.gpus.first()?.utilization),
             None => waiting(),
         },
         Metric::Battery => percent(state.battery.as_ref()?.percent),
@@ -204,13 +204,8 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::Memory => of(memory.used, memory.total),
         Metric::Swap => of(memory.swap_used, memory.swap_total),
         Metric::Disk => free(main_disk(&stats.disks)?),
-        Metric::Network => format!("↑ {}", format::rate(stats.network.tx_bps)),
-        Metric::Gpu => stats
-            .gpus
-            .iter()
-            .find(|gpu| gpu.utilization.is_some())?
-            .name
-            .clone(),
+        Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing)),
+        Metric::Gpu => stats.gpus.first()?.name.clone(),
         Metric::Temperature => String::from("Hottest part"),
         Metric::Battery => return None,
     })
@@ -544,7 +539,7 @@ mod tests {
     fn long_units_go_below_the_number_in_a_ring() {
         let (mut state, look) = (state(), look());
         let mut stats = StatsSnapshot::default();
-        stats.network.rx_bps = 5.7 * 1024.0;
+        stats.network.incoming = 5.7 * 1024.0;
         state.stats = Some(stats);
         let network = read(Metric::Network, &state, &look).unwrap();
         assert_eq!(in_ring(&network), ("↓5.7".into(), "KB/s".into()));

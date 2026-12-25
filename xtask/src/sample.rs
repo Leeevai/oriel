@@ -10,8 +10,8 @@ use oriel_core::{
     notes::Note,
     settings::Settings,
     stats::{
-        BatteryInfo, BatteryState, CpuSample, DiskInfo, GpuSample, MemorySample, NetworkSample,
-        ProcessInfo, StatsSnapshot,
+        BatteryInfo, BatteryState, CpuSample, DiskInfo, Flow, GpuSample, MemorySample, ProcessInfo,
+        StatsSnapshot,
     },
 };
 use oriel_draw::{
@@ -263,7 +263,6 @@ fn measurement(step: f64) -> StatsSnapshot {
         cpu: CpuSample {
             total: 8.0 + 34.0 * mix(0.31, 1.7),
             per_core: (0..8).map(cores).collect(),
-            ..CpuSample::default()
         },
         memory: MemorySample {
             used: (15.2e9 + 1.8e9 * wave(0.09, 0.0)) as u64,
@@ -272,21 +271,19 @@ fn measurement(step: f64) -> StatsSnapshot {
             swap_used: GB / 2,
             swap_total: 2 * GB,
         },
-        network: NetworkSample {
-            rx_bps: 2.6e6 * wave(0.4, 0.3) * wave(1.9, 0.0),
-            tx_bps: 0.4e6 * wave(0.7, 0.0),
-            ..NetworkSample::default()
+        network: Flow {
+            incoming: 2.6e6 * wave(0.4, 0.3) * wave(1.9, 0.0),
+            outgoing: 0.4e6 * wave(0.7, 0.0),
         },
         disks: vec![DiskInfo {
             name: "Macintosh HD".into(),
             mount: "/".into(),
             total: 995_000_000_000,
             available: 425_000_000_000,
-            ..DiskInfo::default()
         }],
         gpus: vec![GpuSample {
             name: "Apple M4".into(),
-            utilization: Some(6.0 + 30.0 * mix(0.17, 0.9)),
+            utilization: 6.0 + 30.0 * mix(0.17, 0.9),
             ..GpuSample::default()
         }],
         top_processes: [
@@ -311,7 +308,6 @@ fn measurement(step: f64) -> StatsSnapshot {
         load_average: [1.9, 2.2, 2.0],
         uptime: 3 * 86_400 + 5 * 3600,
         process_count: 412,
-        ..StatsSnapshot::default()
     }
 }
 

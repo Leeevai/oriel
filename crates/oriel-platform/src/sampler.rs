@@ -2,15 +2,15 @@
 
 use crate::{Message, Proxy, Wanted, gpu, heat::Heat, processes::Processes};
 use oriel_core::stats::{
-    BatteryInfo, BatteryState, CpuSample, DiskInfo, MemorySample, NetworkSample, StatsSnapshot,
+    BatteryInfo, BatteryState, CpuSample, DiskInfo, Flow, MemorySample, StatsSnapshot,
 };
 use starship_battery::State;
 use std::{
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
-use sysinfo::{CpuRefreshKind, DiskKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
+use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
 
 /// How often the battery is read, in seconds.
 const BATTERY_EVERY: f64 = 30.0;
@@ -175,10 +175,6 @@ struct Meter {
     ticks: u32,
 }
 
-fn cpu_kind() -> CpuRefreshKind {
-    CpuRefreshKind::nothing().with_usage().with_frequency()
-}
-
 /// Volumes that are the system's own business.
 fn hidden_mount(mount: &str) -> bool {
     const HIDDEN: &[&str] = &[
@@ -194,16 +190,10 @@ fn hidden_mount(mount: &str) -> bool {
     HIDDEN.iter().any(|prefix| mount.starts_with(prefix))
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis() as u64)
-}
-
 impl Meter {
     fn new(wanted: Wanted) -> Option<Self> {
         let refresh = RefreshKind::nothing()
-            .with_cpu(cpu_kind())
+            .with_cpu(CpuRefreshKind::nothing().with_usage())
             .with_memory(MemoryRefreshKind::everything());
         let mut meter = Self {
             system: System::new_with_specifics(refresh).ok()?,
@@ -229,13 +219,12 @@ impl Meter {
 
     fn measure(&mut self, wanted: Wanted) -> StatsSnapshot {
         self.ticks = self.ticks.wrapping_add(1);
-        self.system.refresh_cpu_specifics(cpu_kind());
+        self.system.refresh_cpu_usage();
         self.system.refresh_memory();
         let cpus = self.system.cpus();
         let cpu = CpuSample {
             total: self.system.global_cpu_usage(),
             per_core: cpus.iter().map(sysinfo::Cpu::usage).collect(),
-            frequency_mhz: cpus.first().map_or(0, sysinfo::Cpu::frequency),
         };
         let memory = MemorySample {
             used: self.system.used_memory(),
@@ -259,14 +248,6 @@ impl Meter {
                 mount: disk.mount_point().to_string_lossy().into_owned(),
                 total: disk.total_space(),
                 available: disk.available_space(),
-                removable: disk.is_removable(),
-                kind: match disk.kind() {
-                    DiskKind::SSD => "SSD",
-                    DiskKind::HDD => "HDD",
-                    _ => "",
-                }
-                .to_string(),
-                file_system: disk.file_system().to_string_lossy().into_owned(),
             })
             .collect();
         let heat = self.heat.as_mut();
@@ -277,12 +258,10 @@ impl Meter {
             (0, Vec::new())
         };
         StatsSnapshot {
-            timestamp: unix_now(),
             cpu,
             memory,
             network,
             disks,
-            battery: None,
             gpus: if wanted.gpu { gpu::read() } else { Vec::new() },
             temperature,
             load_average: System::load_average()
@@ -295,24 +274,18 @@ impl Meter {
 
     /// Bytes per second since the last measurement, over every interface but
     /// the loopback.
-    fn network(&mut self) -> NetworkSample {
+    fn network(&mut self) -> Flow {
         self.networks.refresh(true);
         let elapsed = self.network_read.elapsed().as_secs_f64().max(0.001);
         self.network_read = Instant::now();
-        let mut sample = NetworkSample::default();
-        let (mut received, mut sent) = (0, 0);
+        let mut flow = Flow::default();
         for (name, data) in &self.networks {
-            if name.to_string_lossy().starts_with("lo") {
-                continue;
+            if !name.to_string_lossy().starts_with("lo") {
+                flow.incoming += data.received() as f64 / elapsed;
+                flow.outgoing += data.transmitted() as f64 / elapsed;
             }
-            received += data.received();
-            sent += data.transmitted();
-            sample.rx_total += data.total_received();
-            sample.tx_total += data.total_transmitted();
         }
-        sample.rx_bps = received as f64 / elapsed;
-        sample.tx_bps = sent as f64 / elapsed;
-        sample
+        flow
     }
 }
 
@@ -364,10 +337,7 @@ impl Cells {
             time_to_empty: seconds(battery.time_to_empty()),
             health: Some(battery.state_of_health().value * 100.0),
             cycles: battery.cycle_count(),
-            temperature: battery.temperature().map(|kelvin| kelvin.value - 273.15),
             power: Some(battery.energy_rate().value),
-            vendor: battery.vendor().map(str::to_string),
-            model: battery.model().map(str::to_string),
         })
     }
 }

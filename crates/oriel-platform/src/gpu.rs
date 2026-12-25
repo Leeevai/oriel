@@ -52,9 +52,8 @@ mod system {
         let name = property::<CFString>(entry, "model");
         Some(GpuSample {
             name: name.map_or_else(String::new, |name| name.to_string()),
-            utilization: Some(number("Device Utilization %")? as f32),
+            utilization: number("Device Utilization %")? as f32,
             memory_used: number("In use system memory").map(|bytes| bytes as u64),
-            memory_total: None,
         })
     }
 
@@ -104,9 +103,8 @@ mod system {
         };
         Some(GpuSample {
             name: vendor.into(),
-            utilization: Some(number("gpu_busy_percent")? as f32),
+            utilization: number("gpu_busy_percent")? as f32,
             memory_used: number("mem_info_vram_used"),
-            memory_total: number("mem_info_vram_total"),
         })
     }
 
@@ -133,7 +131,7 @@ mod system {
             fs::remove_dir_all(&folder).ok();
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].name, "AMD");
-            assert_eq!(found[0].utilization, Some(37.0));
+            assert_eq!(found[0].utilization, 37.0);
             assert_eq!(found[0].memory_used, None);
         }
     }
@@ -155,8 +153,7 @@ mod tests {
     #[test]
     fn what_is_read_makes_sense() {
         for gpu in read() {
-            let busy = gpu.utilization.expect("others are left out");
-            assert!((0.0..=100.0).contains(&busy), "{gpu:?}");
+            assert!((0.0..=100.0).contains(&gpu.utilization), "{gpu:?}");
         }
     }
 }

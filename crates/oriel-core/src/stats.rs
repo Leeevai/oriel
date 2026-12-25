@@ -1,11 +1,9 @@
-//! System statistics: samples, snapshots and short histories.
+//! What is measured about the computer, and a short history of it.
 
 use std::collections::VecDeque;
 
-use serde::{Deserialize, Serialize};
-
 /// A fixed-capacity buffer that keeps the newest values, oldest first.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RingBuffer<T> {
     items: VecDeque<T>,
     capacity: usize,
@@ -26,10 +24,6 @@ impl<T> RingBuffer<T> {
             self.items.pop_front();
         }
         self.items.push_back(value);
-    }
-
-    pub fn latest(&self) -> Option<&T> {
-        self.items.back()
     }
 
     pub fn len(&self) -> usize {
@@ -68,17 +62,6 @@ impl<T: Clone> RingBuffer<T> {
     }
 }
 
-/// Bytes per second between two counter readings.
-///
-/// A counter that went backwards (interface reset) or a non-positive
-/// interval yields `0.0`.
-pub fn rate(previous: u64, current: u64, elapsed_seconds: f64) -> f64 {
-    if elapsed_seconds <= 0.0 || current < previous {
-        return 0.0;
-    }
-    (current - previous) as f64 / elapsed_seconds
-}
-
 /// Percentage of `part` in `whole`, `0.0` when `whole` is zero.
 pub fn percent_of(part: u64, whole: u64) -> f32 {
     if whole == 0 {
@@ -88,19 +71,15 @@ pub fn percent_of(part: u64, whole: u64) -> f32 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct CpuSample {
     /// Overall usage in percent.
     pub total: f32,
     /// Usage per logical core in percent.
     pub per_core: Vec<f32>,
-    /// Current frequency in MHz, `0` when unknown.
-    pub frequency_mhz: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct MemorySample {
     pub used: u64,
     pub total: u64,
@@ -119,27 +98,19 @@ impl MemorySample {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct NetworkSample {
-    /// Bytes received per second across all interfaces.
-    pub rx_bps: f64,
-    /// Bytes sent per second across all interfaces.
-    pub tx_bps: f64,
-    pub rx_total: u64,
-    pub tx_total: u64,
+/// Bytes that come in, and bytes that go out.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Flow {
+    pub incoming: f64,
+    pub outgoing: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DiskInfo {
     pub name: String,
     pub mount: String,
     pub total: u64,
     pub available: u64,
-    pub removable: bool,
-    pub kind: String,
-    pub file_system: String,
 }
 
 impl DiskInfo {
@@ -152,8 +123,7 @@ impl DiskInfo {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BatteryState {
     #[default]
     Unknown,
@@ -163,8 +133,7 @@ pub enum BatteryState {
     Empty,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct BatteryInfo {
     /// Charge in percent.
     pub percent: f32,
@@ -176,16 +145,11 @@ pub struct BatteryInfo {
     /// Health in percent of design capacity.
     pub health: Option<f32>,
     pub cycles: Option<u32>,
-    /// Temperature in degrees Celsius.
-    pub temperature: Option<f32>,
     /// Power draw or charge rate in watts.
     pub power: Option<f32>,
-    pub vendor: Option<String>,
-    pub model: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProcessInfo {
     pub pid: u32,
     pub name: String,
@@ -193,44 +157,22 @@ pub struct ProcessInfo {
     pub cpu: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct GpuSample {
     pub name: String,
-    /// Utilization in percent, when the platform reports it.
-    pub utilization: Option<f32>,
+    /// Utilization in percent.
+    pub utilization: f32,
     pub memory_used: Option<u64>,
-    pub memory_total: Option<u64>,
-}
-
-/// Static facts about the machine, gathered once.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct SystemInfo {
-    pub hostname: String,
-    pub os: String,
-    pub os_version: String,
-    pub kernel: String,
-    pub arch: String,
-    pub cpu_name: String,
-    pub physical_cores: usize,
-    pub logical_cores: usize,
-    pub total_memory: u64,
-    /// Unix seconds at which the machine booted.
-    pub boot_time: u64,
 }
 
 /// One reading of everything the stats panel shows.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct StatsSnapshot {
-    /// Unix milliseconds when the snapshot was taken.
-    pub timestamp: u64,
     pub cpu: CpuSample,
     pub memory: MemorySample,
-    pub network: NetworkSample,
+    /// Per second, through all networks.
+    pub network: Flow,
     pub disks: Vec<DiskInfo>,
-    pub battery: Option<BatteryInfo>,
     pub gpus: Vec<GpuSample>,
     /// Of the hottest part of the processor, in degrees Celsius.
     pub temperature: Option<f32>,
@@ -243,7 +185,7 @@ pub struct StatsSnapshot {
 }
 
 /// Recent values of the headline numbers, for sparklines.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StatsHistory {
     cpu: RingBuffer<f32>,
     memory: RingBuffer<f32>,
@@ -252,9 +194,8 @@ pub struct StatsHistory {
     gpu: RingBuffer<f32>,
 }
 
-/// The history as plain vectors, oldest first, for the frontend.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// The history as plain vectors, oldest first.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct HistoryView {
     pub cpu: Vec<f32>,
     pub memory: Vec<f32>,
@@ -277,14 +218,10 @@ impl StatsHistory {
     pub fn push(&mut self, snapshot: &StatsSnapshot) {
         self.cpu.push(snapshot.cpu.total);
         self.memory.push(snapshot.memory.percent());
-        self.net_rx.push(snapshot.network.rx_bps as f32);
-        self.net_tx.push(snapshot.network.tx_bps as f32);
-        let gpu = snapshot
-            .gpus
-            .iter()
-            .filter_map(|g| g.utilization)
-            .fold(0.0f32, f32::max);
-        self.gpu.push(gpu);
+        self.net_rx.push(snapshot.network.incoming as f32);
+        self.net_tx.push(snapshot.network.outgoing as f32);
+        let gpu = snapshot.gpus.first();
+        self.gpu.push(gpu.map_or(0.0, |gpu| gpu.utilization));
     }
 
     pub fn set_points(&mut self, points: usize) {
@@ -340,7 +277,6 @@ mod tests {
             buffer.push(value);
         }
         assert_eq!(buffer.to_vec(), vec![3, 4, 5]);
-        assert_eq!(buffer.latest(), Some(&5));
         assert_eq!(buffer.len(), 3);
         assert_eq!(buffer.capacity(), 3);
     }
@@ -358,14 +294,6 @@ mod tests {
         assert_eq!(buffer.to_vec(), vec![5]);
         buffer.clear();
         assert!(buffer.is_empty());
-    }
-
-    #[test]
-    fn rate_handles_resets_and_bad_intervals() {
-        assert_eq!(rate(1000, 3000, 2.0), 1000.0);
-        assert_eq!(rate(3000, 1000, 2.0), 0.0);
-        assert_eq!(rate(1000, 3000, 0.0), 0.0);
-        assert_eq!(rate(1000, 3000, -1.0), 0.0);
     }
 
     #[test]
@@ -409,21 +337,14 @@ mod tests {
                 total: 2,
                 ..Default::default()
             },
-            network: NetworkSample {
-                rx_bps: 100.0,
-                tx_bps: 50.0,
-                ..Default::default()
+            network: Flow {
+                incoming: 100.0,
+                outgoing: 50.0,
             },
-            gpus: vec![
-                GpuSample {
-                    utilization: Some(30.0),
-                    ..Default::default()
-                },
-                GpuSample {
-                    utilization: None,
-                    ..Default::default()
-                },
-            ],
+            gpus: vec![GpuSample {
+                utilization: 30.0,
+                ..Default::default()
+            }],
             ..Default::default()
         };
         history.push(&snapshot);
@@ -447,15 +368,5 @@ mod tests {
     #[test]
     fn default_history_has_a_minute_of_points() {
         assert_eq!(StatsHistory::default().points(), 60);
-    }
-
-    #[test]
-    fn battery_state_serializes_lowercase() {
-        assert_eq!(
-            serde_json::to_string(&BatteryState::Discharging).unwrap(),
-            "\"discharging\""
-        );
-        let snapshot: StatsSnapshot = serde_json::from_str("{}").unwrap();
-        assert_eq!(snapshot, StatsSnapshot::default());
     }
 }

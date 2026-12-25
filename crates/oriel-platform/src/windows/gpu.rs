@@ -70,9 +70,8 @@ impl Query {
                     .entry(processor)
                     .or_insert_with(|| name(processor))
                     .clone(),
-                utilization: Some(percent),
+                utilization: percent,
                 memory_used: None,
-                memory_total: None,
             })
             .collect()
     }
