@@ -8,7 +8,6 @@
 
 #![warn(missing_docs)]
 
-#[cfg_attr(windows, allow(dead_code))]
 mod clock;
 mod gpu;
 #[cfg(target_os = "linux")]

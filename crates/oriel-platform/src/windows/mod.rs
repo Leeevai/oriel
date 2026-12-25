@@ -1,5 +1,6 @@
 //! Windows: a program that is only in its one window.
 
+mod frames;
 mod screens;
 mod surface;
 mod window;
@@ -27,6 +28,10 @@ use windows::Win32::{
     },
 };
 
+/// What is to happen within this many seconds waits for the next frame. The
+/// timers of the system are not any more exact than this.
+const SOON: f64 = 0.02;
+
 /// Runs the program until its window is closed.
 pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {
     // Sizes are in the pixels of each screen. The system stretches nothing.
@@ -52,6 +57,7 @@ pub(crate) struct WinHost {
     /// Which pixels of all screens together each of them has.
     places: Vec<RECT>,
     window: window::Window,
+    frames: frames::Frames,
     /// Where the window is: the display, and the area on it.
     placed: Option<(usize, Rect)>,
     proxy: Proxy,
@@ -77,6 +83,7 @@ impl WinHost {
             clock: Clock::new(),
             displays,
             places,
+            frames: frames::Frames::new(window.handle()),
             window,
             placed: None,
             proxy,
@@ -92,6 +99,14 @@ impl WinHost {
 }
 
 impl Runtime {
+    /// The screen is about to show another frame.
+    fn frame(&mut self) {
+        if let Some(ahead) = self.host.frames.take() {
+            self.host.clock.step(ahead);
+            self.wake();
+        }
+    }
+
     /// Looks at the screens again, and tells the program if they changed.
     fn find_screens(&mut self) {
         let (displays, places) = screens::find();
@@ -145,9 +160,12 @@ impl Host for WinHost {
     }
 
     fn wake_at(&mut self, time: Option<f64>) {
+        let soon = time.is_some_and(|time| time - self.clock.now() < SOON);
+        self.clock.run(soon);
+        self.frames.run(soon);
         match time {
-            Some(time) => self.window.set_timer(time - self.clock.elapsed()),
-            None => self.window.stop_timer(),
+            Some(time) if !soon => self.window.set_timer(time - self.clock.elapsed()),
+            _ => self.window.stop_timer(),
         }
     }
 

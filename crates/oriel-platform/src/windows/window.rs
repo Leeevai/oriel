@@ -22,6 +22,8 @@ use windows::{
 
 /// Another thread sent something.
 pub(crate) const DELIVER: u32 = WM_APP;
+/// The screen is about to show another frame.
+pub(crate) const FRAME: u32 = WM_APP + 1;
 /// The timer for what happens later.
 const LATER: usize = 1;
 
@@ -132,6 +134,7 @@ unsafe extern "system" fn answer(
 ) -> LRESULT {
     match message {
         DELIVER => with(Runtime::deliver),
+        FRAME => with(Runtime::frame),
         WM_TIMER => with(|runtime| {
             // It would come again and again.
             runtime.host.window.stop_timer();
