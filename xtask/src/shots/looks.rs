@@ -93,6 +93,7 @@ pub(super) const LIMITED: &[&str] = &[
     "clipboard-preview-picture",
     "clipboard-preview-files",
     "clipboard-preview-color",
+    "clipboard-glimpse",
 ];
 
 pub(super) const LOOKS: &[Shot] = &[
@@ -481,6 +482,12 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("clipboard-preview-color", 400.0, CLIPBOARD)
         .with(|state| copied(state, ClipContent::plain("#ff8a5c")))
         .then(preview),
+    Shot::new("clipboard-glimpse", 300.0, CLIPBOARD)
+        .with(|state| copied(state, ClipContent::plain(LETTER)))
+        .then(|shell, state, now| {
+            move_to(shell, state, (240.0, 89.0), now);
+            move_to(shell, state, (240.0, 90.0), now);
+        }),
     Shot::new("clipboard-contrast", 300.0, CLIPBOARD).with(|state| {
         light(state);
         contrast(state);

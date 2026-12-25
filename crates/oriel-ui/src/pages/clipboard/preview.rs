@@ -22,6 +22,11 @@ const EDGE: f32 = 12.0;
 const FILE: f32 = 24.0;
 /// Height of a colour.
 const SWATCH: f32 = 84.0;
+/// How long the pointer rests on a row until more of it is shown, in seconds.
+const REST: f64 = 0.8;
+/// The most that is shown then, and the least that is worth it.
+const GLIMPSE: f32 = 150.0;
+const LEAST_GLIMPSE: f32 = 50.0;
 /// How high a picture is that is read. There is no room for more.
 const MOST: f32 = 560.0;
 /// From how many bytes on nobody wants to know the number of characters.
@@ -38,6 +43,10 @@ pub(crate) struct Preview {
     sheet: Sheet,
     /// How high it would like to be.
     height: f32,
+    /// The entry that the pointer rests on, and its row, in this pass.
+    rests: Option<(u64, Rect)>,
+    /// The entry of which more is shown because of that, and where.
+    glimpse: Option<(u64, Rect)>,
     /// What is said about a text, for which one that is, and where.
     about: Option<(u64, Region, [String; 2])>,
 }
@@ -54,7 +63,7 @@ impl Preview {
 
     /// Whether something of it can still be seen.
     pub fn is_there(&self) -> bool {
-        self.open || self.seen
+        self.open || self.seen || self.glimpse.is_some()
     }
 
     /// How high it would like to be, while it is open.
@@ -69,6 +78,20 @@ impl Preview {
 
     pub fn close(&mut self) {
         self.open = false;
+    }
+
+    /// Notices that the pointer is on a row, which may not say everything.
+    pub fn rest(&mut self, ui: &mut Ui, entry: &ClipEntry, row: Rect) {
+        let on_it = ui.memory.hot.is_some_and(|(hot, _)| hot == row_id(entry));
+        let due = ui.memory.hot_since + REST;
+        if !on_it || ui.covered || !due.is_finite() {
+            return;
+        }
+        if ui.now() < due {
+            ui.redraw_at(due, row);
+        } else {
+            self.rests = Some((entry.id, row));
+        }
     }
 }
 
@@ -160,7 +183,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, entry: &ClipEntry, state: &State, pa
     head.cut_left(8.0);
     about(ui, head, entry, state, &mut panel.local.preview);
     let body = body(area);
-    let height = content(ui, body, entry, state, panel);
+    let height = content(ui, body, entry, state, panel, true);
     panel.local.preview.height = HEAD + height + EDGE;
 }
 
@@ -257,7 +280,14 @@ fn read(ui: &Ui, entry: &ClipEntry, state: &State, panel: &mut Panel, side: f32)
 }
 
 /// Shows what was copied. Returns how high all of it is.
-fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry, state: &State, panel: &mut Panel) -> f32 {
+fn content(
+    ui: &mut Ui,
+    area: Rect,
+    entry: &ClipEntry,
+    state: &State,
+    panel: &mut Panel,
+    scrolls: bool,
+) -> f32 {
     match (&entry.content, entry.kind) {
         (_, Kind::Color(color)) => {
             swatch(ui, area, color);
@@ -272,7 +302,11 @@ fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry, state: &State, panel: &mu
                 width: area.w,
             };
             let sheet = &mut panel.local.preview.sheet;
-            sheet.show(ui, area, writing);
+            if scrolls {
+                sheet.show(ui, area, writing);
+            } else {
+                sheet.glance(ui, area, writing);
+            }
             sheet.height()
         }
         (
@@ -296,9 +330,13 @@ fn content(ui: &mut Ui, area: Rect, entry: &ClipEntry, state: &State, panel: &mu
             read(ui, entry, state, panel, 0.0);
             let height = paths.len() as f32 * FILE;
             let sizes = peek(entry, state).map_or(&[][..], |peek| &peek.sizes);
-            ui.scroll("clip-files", area, height, |ui, full| {
-                list(ui, full, paths, sizes, state.region());
-            });
+            if scrolls {
+                ui.scroll("clip-files", area, height, |ui, full| {
+                    list(ui, full, paths, sizes, state.region());
+                });
+            } else {
+                ui.clipped(area, |ui| list(ui, area, paths, sizes, state.region()));
+            }
             height
         }
     }
@@ -412,6 +450,75 @@ fn file(ui: &mut Ui, mut row: Rect, path: &str, size: Option<String>) {
     let folder = folder.strip_suffix(name.as_str()).unwrap_or_default();
     if row.w > 60.0 && !folder.is_empty() {
         ui.text(row, folder, &look.dim(11.0));
+    }
+}
+
+/// Shows more of the entry that the pointer rests on, beside its row. It goes as soon as
+/// the pointer does.
+pub(super) fn glimpse(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let rests = panel.local.preview.rests.take();
+    let entry = |id| state.clips.get(id);
+    if let Some((id, row)) = rests
+        && let Some(entry) = entry(id)
+    {
+        let (above, below) = (row.y - area.y, area.bottom() - row.bottom());
+        let room = above.max(below).min(GLIMPSE) - 4.0;
+        if room >= LEAST_GLIMPSE {
+            let inside = Rect::new(area.x, area.y, area.w - 2.0 * EDGE, room - 2.0 * EDGE);
+            let wanted = height_of(ui, inside, entry, panel) + 2.0 * EDGE;
+            let height = wanted.min(room);
+            // Below is where it does not cover what was read before.
+            let y = if below >= height + 4.0 {
+                row.bottom() + 2.0
+            } else {
+                row.y - 2.0 - height
+            };
+            panel.local.preview.glimpse = Some((id, Rect::new(area.x, y, area.w, height)));
+        }
+    }
+    let Some((id, place)) = panel.local.preview.glimpse else {
+        return;
+    };
+    let there = if rests.is_some() { 1.0 } else { 0.0 };
+    let seen = place.inset(-16.0);
+    let shown = ui.ease_from(Id::new("clip-glimpse"), 0.0, there, 0.12, seen);
+    let entry = entry(id).filter(|_| shown > 0.0 || rests.is_some());
+    let Some(entry) = entry else {
+        panel.local.preview.glimpse = None;
+        ui.redraw(seen);
+        return;
+    };
+    if !ui.is_painting() {
+        return;
+    }
+    let look = ui.look;
+    ui.faded(shown, |ui| {
+        let shape = Shape::Rounded(place, 11.0.into());
+        ui.canvas.shadow(shape, 8.0, Color::BLACK.faded(0.45));
+        ui.canvas.fill(shape, look.background.mix(look.text, 0.13));
+        ui.canvas.outline(shape, 0.5, look.line);
+        content(ui, place.inset(EDGE), entry, state, panel, false);
+    });
+}
+
+/// How high the content is, at most as far as there is room for it.
+fn height_of(ui: &mut Ui, room: Rect, entry: &ClipEntry, panel: &mut Panel) -> f32 {
+    match (&entry.content, entry.kind) {
+        (_, Kind::Color(_)) => SWATCH,
+        (ClipContent::Text { text, .. }, _) => {
+            let style = ui.look.text(12.5).lines(0);
+            let writing = Writing {
+                text: trimmed(text),
+                digest: entry.digest,
+                style: &style,
+                width: room.w,
+            };
+            panel.local.preview.sheet.reach(ui, writing, room.h)
+        }
+        (ClipContent::Image { width, height, .. }, _) => {
+            fit(Size::new(*width as f32, *height as f32), room.size()).h
+        }
+        (ClipContent::Files { paths }, _) => paths.len() as f32 * FILE,
     }
 }
 

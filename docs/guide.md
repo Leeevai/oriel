@@ -101,6 +101,7 @@ opens this page from anywhere, on other systems <kbd>Win</kbd><kbd>Alt</kbd><kbd
 - <kbd>Space</kbd> shows all of what is chosen: long texts with their lines, pictures,
   colours, and files with their sizes. The arrow keys go on to the next entry, and
   <kbd>Space</kbd> or <kbd>Esc</kbd> closes it. *Preview* after a right-click does the same.
+- Rest the pointer on an entry to see more of one that does not fit into its row.
 - Pin what you need often. Pinned things stay when you clear the history.
 - *Undo* brings back what you deleted, for eight seconds. After that, or when Oriel quits, it
   is gone from the disk too.

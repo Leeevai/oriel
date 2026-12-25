@@ -70,6 +70,11 @@ impl Choice {
         self.row.is_some() && !self.by_pointer
     }
 
+    /// Whether a row that is lit is so because of the pointer.
+    fn leads(&self, lit: bool) -> bool {
+        lit && self.by_pointer
+    }
+
     /// The row that is lit. While somebody writes in the search field, that is the first
     /// one, which Enter takes.
     fn lit(&self, ui: &Ui) -> Option<usize> {
@@ -131,6 +136,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
         press_keys(ui, area, &entries, panel);
         list_or_preview(ui, area, &entries, state, panel);
     }
+    preview::glimpse(ui, area, state, panel);
     regrets(ui, area, state, panel);
 }
 
@@ -650,7 +656,26 @@ fn draw_row(
         ui.later(|ui| meta(ui, &mut inside, entry, state));
     }
     content(ui, inside, entry);
+    if response.hovered && panel.local.clip_choice.leads(lit) && !says_all(ui, inside, entry) {
+        panel.local.preview.rest(ui, entry, row);
+    }
     asked
+}
+
+/// Whether there is nothing more to know than what is in a row.
+fn says_all(ui: &mut Ui, area: Rect, entry: &ClipEntry) -> bool {
+    let line = match &entry.content {
+        _ if matches!(entry.kind, Kind::Color(_)) => return true,
+        ClipContent::Image { .. } => return false,
+        // With so much, there is no need to go through all of it.
+        ClipContent::Text { text, .. } if text.len() > 4 * PREVIEW => return false,
+        ClipContent::Text { text, .. } if text.trim().contains('\n') => return false,
+        ClipContent::Text { text, .. } => text.trim().to_owned(),
+        ClipContent::Files { paths } if paths.len() > 2 => return false,
+        ClipContent::Files { .. } => preview(entry),
+    };
+    let style = ui.look.text(12.5);
+    ui.canvas.measure(&line, &style, f32::MAX).w <= area.w
 }
 
 /// What the second button offers for an entry.
@@ -1274,6 +1299,31 @@ mod tests {
         state.clips.remove(second);
         bench.paint(|ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(shown(&panel), third);
+    }
+
+    #[test]
+    fn a_pointer_that_rests_sees_more_of_what_does_not_fit() {
+        let (state, mut panel) = with_clips(&["short", "one\ntwo\nthree"]);
+        let mut bench = Bench::new(500, 230);
+        let mut rest = |panel: &mut Panel, row: usize| {
+            for x in [200.0, 201.0] {
+                let at = Point::new(x, first_row_middle() + row as f32 * ROW);
+                bench.send(Event::Moved(at), |ui| draw(ui, AREA, &state, panel));
+            }
+            let mut seen = Vec::new();
+            for _ in 0..3 {
+                bench.paint(|ui| draw(ui, AREA, &state, panel));
+                seen.push(panel.local.preview.is_there());
+                bench.now += 1.0;
+            }
+            seen
+        };
+        assert_eq!(rest(&mut panel, 0), [false, true, true]);
+        assert_eq!(
+            rest(&mut panel, 1),
+            [true, false, false],
+            "it says everything"
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! A text of any length, of which only what can be seen is laid out.
 
 use crate::{Id, Ui};
-use oriel_draw::{Paragraph, Point, Rect, TextStyle};
+use oriel_draw::{Edges, Paragraph, Point, Rect, TextStyle};
 use std::ops::Range;
 
 /// How much is laid out at once, in bytes.
@@ -155,6 +155,20 @@ impl Sheet {
             let top = area.y - full.y;
             self.seen = top + area.h;
             self.draw(ui, writing, Point::new(full.x, full.y), top..top + area.h);
+        });
+    }
+
+    /// Shows the beginning of the text.
+    pub fn glance(&mut self, ui: &mut Ui, area: Rect, writing: Writing) {
+        let height = self.reach(ui, writing, area.h + 1.0);
+        ui.clipped(area, |ui| {
+            let bottom = (height - area.h).clamp(0.0, 12.0);
+            let edges = Edges {
+                bottom,
+                ..Edges::default()
+            };
+            ui.canvas.fade_edges(area, edges);
+            self.draw(ui, writing, Point::new(area.x, area.y), 0.0..area.h);
         });
     }
 

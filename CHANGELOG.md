@@ -105,6 +105,8 @@ Versioning](https://semver.org/).
 - A preview in the clipboard history. <kbd>Space</kbd> shows all of an entry: a text with its
   lines, a picture, a colour or the files, with the size, the app and the time. The arrow keys
   go on to the next one.
+- An entry in the clipboard history that does not fit into its row shows more of itself when
+  the pointer rests on it.
 
 ### Fixed
 
