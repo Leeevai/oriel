@@ -93,6 +93,37 @@ impl Picture {
         }
         Self::new(small)
     }
+
+    /// The colour that stands out most. A picture without real colours, such as
+    /// a black and white photo, has none.
+    pub fn accent(&self) -> Option<Color> {
+        const HUES: usize = 24;
+        let small = self.filling(48, 48);
+        let mut sums = [[0.0_f32; 4]; HUES];
+        for &pixel in small.pixels() {
+            let color = pixel::unpack(pixel);
+            let [r, g, b] = [color.r, color.g, color.b].map(f32::from);
+            let spread = (r.max(g).max(b) - r.min(g).min(b)) / 255.0;
+            // Vivid pixels count far more than pale and dark ones.
+            let weight = spread * spread * f32::from(color.a) / 255.0;
+            let hue = (color.to_hsl()[0] / 360.0 * HUES as f32) as usize % HUES;
+            for (sum, value) in sums[hue].iter_mut().zip([r, g, b, 1.0]) {
+                *sum += value * weight;
+            }
+        }
+        // A colour is often spread over two or three neighbouring hues.
+        let around = |i: usize| {
+            let parts = [sums[(i + HUES - 1) % HUES], sums[i], sums[(i + 1) % HUES]];
+            [0, 1, 2, 3].map(|c| parts[0][c] + parts[1][c] + parts[2][c])
+        };
+        let best = (0..HUES).map(around).max_by(|a, b| a[3].total_cmp(&b[3]))?;
+        let total = best[3];
+        if total < 0.004 * small.pixels().len() as f32 {
+            return None;
+        }
+        let [r, g, b] = [best[0], best[1], best[2]].map(|sum| (sum / total).round() as u8);
+        Some(Color::rgb(r, g, b))
+    }
 }
 
 impl fmt::Debug for Picture {
@@ -228,5 +259,23 @@ mod tests {
             reds.windows(2).all(|pair| pair[0] - pair[1] < 60),
             "{reds:?}"
         );
+    }
+
+    #[test]
+    fn finds_the_colour_that_stands_out() {
+        // Mostly grey, with a little vivid orange.
+        let mut pixels = vec![0xFF60_6060; 100 * 100];
+        pixels[..1200].fill(0xFFFF_7A00);
+        let color = Picture::new(Pixmap::from_pixels(100, 100, pixels))
+            .accent()
+            .unwrap();
+        let [hue, saturation, _] = color.to_hsl();
+        assert!((20.0..40.0).contains(&hue) && saturation > 0.8, "{color:?}");
+    }
+
+    #[test]
+    fn a_grey_picture_has_no_accent() {
+        assert_eq!(plain(10, 10, 0xFF80_8080).accent(), None);
+        assert_eq!(plain(10, 10, 0).accent(), None);
     }
 }
