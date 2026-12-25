@@ -14,6 +14,8 @@ pub struct Cache {
     pub(crate) cover: Vec<u8>,
     /// The same for a second shape.
     pub(crate) cut: Vec<u8>,
+    /// Spare memory for the pixels of a row.
+    pub(crate) row: Vec<u32>,
 }
 
 impl Cache {

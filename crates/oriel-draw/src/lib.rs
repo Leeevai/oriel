@@ -21,6 +21,6 @@ pub use cache::Cache;
 pub use canvas::Canvas;
 pub use color::Color;
 pub use geom::{Point, PxRect, Rect, Size};
-pub use paint::Paint;
+pub use paint::{Paint, Ramp};
 pub use pixmap::Pixmap;
 pub use shape::{Radii, Shape};

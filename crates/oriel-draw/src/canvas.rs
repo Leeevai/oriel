@@ -2,7 +2,7 @@
 
 use crate::{
     Cache, Color, Paint, Pixmap, Point, PxRect, Radii, Rect, Shape,
-    paint::Shader,
+    paint::{Mapping, Shader},
     pixel,
     shape::{Corner, Shadow, Silhouette},
 };
@@ -219,7 +219,13 @@ impl<'a> Canvas<'a> {
     }
 
     fn shader(&self, paint: impl Into<Paint>) -> Shader {
-        Shader::new(paint.into())
+        Shader::new(
+            paint.into(),
+            Mapping {
+                scale: self.scale,
+                shift: self.state.shift,
+            },
+        )
     }
 
     /// A corner of `radius` pixels that reaches no further than `limit`.
@@ -297,8 +303,14 @@ impl<'a> Canvas<'a> {
         let opacity = (opacity * 255.0).round() as u32;
         let cover = cover.part((from - x) as usize..(to - x) as usize);
         let target = &mut self.target.row_mut(y as usize)[from as usize..to as usize];
-        let Shader::Solid(pixel) = shader;
-        blend_solid(target, pixel::scale(*pixel, opacity), cover);
+        if let Shader::Solid(pixel) = shader {
+            blend_solid(target, pixel::scale(*pixel, opacity), cover);
+        } else {
+            let row = &mut self.cache.row;
+            row.resize(target.len(), 0);
+            shader.row(from, y, row);
+            blend_row(target, row, opacity, cover);
+        }
     }
 }
 
@@ -312,6 +324,24 @@ fn blend_solid(target: &mut [u32], pixel: u32, cover: Cover) {
             for (below, &cover) in target.iter_mut().zip(mask) {
                 if cover != 0 {
                     *below = pixel::over(*below, pixel::scale(pixel, u32::from(cover)));
+                }
+            }
+        }
+    }
+}
+
+fn blend_row(target: &mut [u32], row: &[u32], opacity: u32, cover: Cover) {
+    match cover {
+        Cover::Full(_) => {
+            for (below, &pixel) in target.iter_mut().zip(row) {
+                *below = pixel::over(*below, pixel::scale(pixel, opacity));
+            }
+        }
+        Cover::Mask(mask) => {
+            for ((below, &pixel), &cover) in target.iter_mut().zip(row).zip(mask) {
+                if cover != 0 {
+                    let pixel = pixel::scale(pixel::scale(pixel, opacity), u32::from(cover));
+                    *below = pixel::over(*below, pixel);
                 }
             }
         }
@@ -480,5 +510,19 @@ mod tests {
             "fades out"
         );
         assert_eq!(strength(5), strength(14));
+    }
+
+    #[test]
+    fn gradients_move_with_what_they_fill() {
+        let area = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let paint = || Paint::horizontal(area, &[Color::BLACK, Color::WHITE]);
+        let map = draw(1.0, |canvas| {
+            canvas.rect(area, paint());
+            canvas.shift(0.0, 10.0);
+            canvas.rect(area, paint());
+        });
+        assert!(map.row(0)[..10].is_sorted() && map.row(0)[1] < map.row(0)[8]);
+        let grey = |x: usize, y: usize| map.row(y)[x] & 0xFF;
+        assert!((0..10).all(|x| grey(x, 2).abs_diff(grey(x, 12)) <= 2));
     }
 }

@@ -1,12 +1,113 @@
 //! What shapes are filled with.
 
-use crate::{Color, pixel};
+use crate::{Color, Point, Rect, pixel};
+
+/// Colours along a line from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ramp {
+    stops: [(f32, Color); 8],
+    len: usize,
+}
+
+impl Ramp {
+    /// Colours at the given positions, which must not decrease.
+    ///
+    /// # Panics
+    ///
+    /// If there are no stops or more than eight.
+    pub fn new(stops: &[(f32, Color)]) -> Self {
+        assert!(
+            (1..=8).contains(&stops.len()),
+            "{} colour stops",
+            stops.len()
+        );
+        let mut ramp = Self {
+            stops: [(0.0, Color::TRANSPARENT); 8],
+            len: stops.len(),
+        };
+        ramp.stops[..stops.len()].copy_from_slice(stops);
+        ramp
+    }
+
+    /// Colours at equal distances.
+    ///
+    /// # Panics
+    ///
+    /// If there are no colours or more than eight.
+    pub fn even(colors: &[Color]) -> Self {
+        let last = (colors.len().max(2) - 1) as f32;
+        let mut stops = [(0.0, Color::TRANSPARENT); 8];
+        for (i, (stop, &color)) in stops.iter_mut().zip(colors).enumerate() {
+            *stop = (i as f32 / last, color);
+        }
+        assert!((1..=8).contains(&colors.len()), "{} colours", colors.len());
+        Self {
+            stops,
+            len: colors.len(),
+        }
+    }
+
+    /// The colour at `t`, as premultiplied alpha, red, green and blue.
+    fn at(&self, t: f32) -> [f32; 4] {
+        let premultiplied = |color: Color| {
+            let alpha = f32::from(color.a) / 255.0;
+            let [r, g, b] = [color.r, color.g, color.b].map(|c| f32::from(c) * alpha);
+            [f32::from(color.a), r, g, b]
+        };
+        let stops = &self.stops[..self.len];
+        let next = stops.partition_point(|&(at, _)| at <= t);
+        if next == 0 || next == stops.len() {
+            return premultiplied(stops[next.saturating_sub(1)].1);
+        }
+        let ((start, from), (end, to)) = (stops[next - 1], stops[next]);
+        let (from, to) = (premultiplied(from), premultiplied(to));
+        let mix = (t - start) / (end - start);
+        std::array::from_fn(|i| from[i] + (to[i] - from[i]) * mix)
+    }
+
+    fn table(&self) -> Box<[u32; 256]> {
+        Box::new(std::array::from_fn(|i| {
+            u32::from_be_bytes(self.at(i as f32 / 255.0).map(|c| c.round() as u8))
+        }))
+    }
+}
 
 /// What a shape is filled with.
 #[derive(Clone, Debug)]
 pub enum Paint {
     /// One colour.
     Solid(Color),
+    /// A gradient along the line between two points.
+    Linear {
+        /// Where the ramp starts.
+        from: Point,
+        /// Where it ends.
+        to: Point,
+        /// Its colours.
+        ramp: Ramp,
+    },
+}
+
+impl Paint {
+    /// A gradient from the top of `area` to its bottom.
+    pub fn vertical(area: Rect, colors: &[Color]) -> Self {
+        let from = Point::new(area.x, area.y);
+        Self::Linear {
+            from,
+            to: Point::new(area.x, area.bottom()),
+            ramp: Ramp::even(colors),
+        }
+    }
+
+    /// A gradient from the left of `area` to its right.
+    pub fn horizontal(area: Rect, colors: &[Color]) -> Self {
+        let from = Point::new(area.x, area.y);
+        Self::Linear {
+            from,
+            to: Point::new(area.right(), area.y),
+            ramp: Ramp::even(colors),
+        }
+    }
 }
 
 impl From<Color> for Paint {
@@ -15,15 +116,115 @@ impl From<Color> for Paint {
     }
 }
 
+/// How logical units map to device pixels.
+#[derive(Clone, Copy)]
+pub(crate) struct Mapping {
+    pub scale: f32,
+    pub shift: Point,
+}
+
+impl Mapping {
+    /// The logical position of the middle of a device pixel.
+    fn middle(self, x: i32, y: i32) -> Point {
+        Point::new(
+            (x as f32 + 0.5) / self.scale - self.shift.x,
+            (y as f32 + 0.5) / self.scale - self.shift.y,
+        )
+    }
+}
+
 /// A paint ready to produce rows of pixels.
 pub(crate) enum Shader {
     Solid(u32),
+    Linear {
+        table: Box<[u32; 256]>,
+        start: f32,
+        across: f32,
+        down: f32,
+    },
 }
 
 impl Shader {
-    pub fn new(paint: Paint) -> Self {
+    pub fn new(paint: Paint, mapping: Mapping) -> Self {
         match paint {
             Paint::Solid(color) => Self::Solid(pixel::pack(color)),
+            Paint::Linear { from, to, ramp } => {
+                let (dx, dy) = (to.x - from.x, to.y - from.y);
+                let length = (dx * dx + dy * dy).max(f32::EPSILON);
+                let origin = mapping.middle(0, 0);
+                Self::Linear {
+                    table: ramp.table(),
+                    start: ((origin.x - from.x) * dx + (origin.y - from.y) * dy) / length,
+                    across: dx / length / mapping.scale,
+                    down: dy / length / mapping.scale,
+                }
+            }
         }
+    }
+
+    /// Writes the pixels of row `y` that start at column `x`.
+    pub fn row(&self, x: i32, y: i32, out: &mut [u32]) {
+        match self {
+            Self::Solid(pixel) => out.fill(*pixel),
+            Self::Linear {
+                table,
+                start,
+                across,
+                down,
+            } => {
+                let start = start + y as f32 * down + x as f32 * across;
+                for (i, out) in out.iter_mut().enumerate() {
+                    *out = table[(start + i as f32 * across).mul_add(255.0, 0.5) as u8 as usize];
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FLAT: Mapping = Mapping {
+        scale: 1.0,
+        shift: Point::new(0.0, 0.0),
+    };
+
+    fn row(paint: Paint, y: i32, len: usize) -> Vec<u32> {
+        let mut out = vec![0; len];
+        Shader::new(paint, FLAT).row(0, y, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_ramp_reaches_its_colours() {
+        let ramp = Ramp::even(&[Color::BLACK, Color::WHITE, Color::TRANSPARENT]);
+        assert_eq!(ramp.at(-1.0), [255.0, 0.0, 0.0, 0.0]);
+        assert_eq!(ramp.at(0.5), [255.0; 4]);
+        assert_eq!(ramp.at(0.75), [127.5; 4]);
+        assert_eq!(ramp.at(2.0), [0.0; 4]);
+        assert_eq!(Ramp::new(&[(0.5, Color::WHITE)]).at(0.1), [255.0; 4]);
+    }
+
+    #[test]
+    fn a_horizontal_gradient_runs_from_left_to_right() {
+        let area = Rect::new(0.0, 0.0, 100.0, 10.0);
+        let pixels = row(
+            Paint::horizontal(area, &[Color::BLACK, Color::WHITE]),
+            3,
+            100,
+        );
+        assert!(pixels.iter().all(|p| p >> 24 == 255));
+        assert!(pixels[0] & 0xFF < 6);
+        assert!((120..136).contains(&(pixels[50] & 0xFF)));
+        assert!(pixels[99] & 0xFF > 249);
+    }
+
+    #[test]
+    fn a_vertical_gradient_has_even_rows() {
+        let area = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let paint = Paint::vertical(area, &[Color::BLACK, Color::WHITE]);
+        let greys: Vec<_> = row(paint, 50, 8).iter().map(|p| p & 0xFF).collect();
+        assert!(greys.iter().all(|g| (125..=133).contains(g)), "{greys:?}");
     }
 }
