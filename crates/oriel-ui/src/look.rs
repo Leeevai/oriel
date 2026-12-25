@@ -97,6 +97,15 @@ impl Look {
         }
     }
 
+    /// A colour from somewhere else, light or dark enough to be seen here.
+    pub fn visible(&self, color: Color) -> Color {
+        if self.text == Color::WHITE {
+            color.with_lightness(0.5, 1.0)
+        } else {
+            color.with_lightness(0.0, 0.55)
+        }
+    }
+
     /// The style of normal text.
     pub fn text(&self, size: f32) -> TextStyle {
         TextStyle::new(size * self.type_scale, self.text)

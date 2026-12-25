@@ -308,15 +308,10 @@ fn dots(ui: &mut Ui, cell: Rect, events: &[&Event], opacity: f32) {
 
 /// The colour of an event, light or dark enough to be seen.
 fn color_of(ui: &Ui, event: &Event) -> Color {
-    let Some([r, g, b]) = event.color else {
-        return ui.look.accent;
-    };
-    let color = Color::rgb(r, g, b);
-    if ui.look.text == Color::WHITE {
-        color.with_lightness(0.5, 1.0)
-    } else {
-        color.with_lightness(0.0, 0.55)
-    }
+    let look = ui.look;
+    event
+        .color
+        .map_or(look.accent, |[r, g, b]| look.visible(Color::rgb(r, g, b)))
 }
 
 /// One line of the list.
