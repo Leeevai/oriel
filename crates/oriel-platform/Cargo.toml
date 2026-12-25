@@ -17,11 +17,13 @@ starship-battery = { workspace = true }
 sysinfo = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { workspace = true }
 md5 = { workspace = true }
 resvg = { workspace = true }
 rustix = { workspace = true }
 x11rb = { workspace = true }
 xkbcommon-dl = { workspace = true }
+zbus = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }

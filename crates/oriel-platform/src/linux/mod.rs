@@ -3,6 +3,7 @@
 // Nothing uses this before all of it is there.
 #![allow(dead_code)]
 
+mod bus;
 mod clipboard;
 mod desktop;
 mod dragged;

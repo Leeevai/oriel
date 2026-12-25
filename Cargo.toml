@@ -22,6 +22,7 @@ block2 = "0.6"
 chrono = { version = "0.4", default-features = false }
 cosmic-text = "0.19"
 dispatch2 = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 global-hotkey = "0.11"
 md5 = "0.8"
 objc2 = "0.6"
@@ -49,6 +50,7 @@ sysinfo = { version = "0.40", default-features = false, features = ["component",
 unicode-segmentation = "1"
 x11rb = { version = "0.14", features = ["allow-unsafe-code", "cursor", "dl-libxcb", "dri3", "extra-traits", "present", "randr", "render", "resource_manager", "shape", "shm", "xfixes", "xinput", "xkb"] }
 xkbcommon-dl = { version = "0.4", features = ["x11"] }
+zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"] }
 zeno = "0.3"
 
 [profile.release]
