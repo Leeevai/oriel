@@ -4,10 +4,18 @@ use crate::{Action, Event, Id, Key, Pointer, State, Ui, View, panel::Panel, widg
 use oriel_core::{keys::Chord, settings::OpenOn};
 use oriel_draw::{Icon, Rect};
 
-pub(super) const HEIGHT: f32 = 174.0;
 const RADIUS: f32 = 13.0;
 /// Width of a switch.
 const SWITCH: f32 = 36.0;
+
+/// Height of the page. On a narrow panel, the words need one line more.
+pub(super) fn height(state: &State) -> f32 {
+    if state.settings.panel.width < 520.0 {
+        187.0
+    } else {
+        174.0
+    }
+}
 
 pub(super) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let look = ui.look;
@@ -27,33 +35,41 @@ pub(super) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
 
     let settings = &state.settings;
     let hovers = settings.panel.open_on == OpenOn::Hover;
-    let title = if hovers {
-        "Point up here"
+    let titles = if hovers {
+        ["Point up here", "Point here"]
     } else {
-        "Click up here"
+        ["Click up here", "Click here"]
     };
     let more = "It opens, and closes when you leave.";
-    card(ui, point, Icon::CursorClick, title, more);
+    card(ui, point, Icon::CursorClick, &titles, more);
     if let Some(chord) = Chord::parse(&settings.shortcuts.toggle) {
         let inside = card(
             ui,
             keys,
             Icon::Keyboard,
-            "",
+            &[],
             "Then type to find an app or to calculate.",
         );
         ui.caps(inside, &chord);
     } else {
         let more = "Choose keys that open it in the settings.";
-        card(ui, keys, Icon::Keyboard, "Or press keys", more);
+        card(
+            ui,
+            keys,
+            Icon::Keyboard,
+            &["Or press keys", "Or keys"],
+            more,
+        );
     }
     let more = "They wait on the shelf until you need them.";
-    card(ui, files, Icon::Tray, "Drop files here", more);
+    let titles = ["Drop files here", "Drop files"];
+    card(ui, files, Icon::Tray, &titles, more);
     finish(ui, row, state, panel);
 }
 
-/// Draws a card. Returns the line beside its icon.
-fn card(ui: &mut Ui, area: Rect, icon: Icon, title: &str, more: &str) -> Rect {
+/// Draws a card with the first of its `titles` that fits. Returns the line beside its
+/// icon.
+fn card(ui: &mut Ui, area: Rect, icon: Icon, titles: &[&str], more: &str) -> Rect {
     let look = ui.look;
     ui.canvas.rounded(area, RADIUS, look.card);
     let mut inside = area.inset_xy(13.0, 11.0);
@@ -64,8 +80,10 @@ fn card(ui: &mut Ui, area: Rect, icon: Icon, title: &str, more: &str) -> Rect {
         ui.canvas.icon(mark, icon, look.icons, look.accent);
         top.cut_left(8.0);
     }
+    let style = look.bold(13.0);
+    let title = ui.fitting(titles, &style, top.w);
     if !title.is_empty() {
-        ui.text(top, title, &look.bold(13.0));
+        ui.text(top, title, &style);
     }
     inside.cut_top(7.0);
     ui.text(inside, more, &look.dim(11.5).lines(3));
@@ -122,6 +140,8 @@ mod tests {
     use oriel_core::settings::Settings;
     use oriel_draw::Size;
 
+    const HEIGHT: f32 = 174.0;
+
     /// Shows the page, and does something with it. Returns the view and what is
     /// asked for then.
     fn after(act: impl FnOnce(&mut Bench, &mut dyn FnMut(&mut Ui))) -> (View, Vec<Action>) {
@@ -134,6 +154,7 @@ mod tests {
             notch: None,
         };
         let state = State::new(Settings::default(), screen);
+        assert_eq!(height(&state), HEIGHT);
         let mut panel = Panel::new(&state);
         panel.view = View::Welcome;
         let area = Rect::new(0.0, 0.0, 504.0, HEIGHT);

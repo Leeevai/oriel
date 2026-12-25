@@ -110,7 +110,7 @@ pub(crate) fn height(view: View, state: &State, local: &Local) -> f32 {
         View::Page(Page::Counters) => counters::HEIGHT,
         View::Page(Page::Translate) => translate::HEIGHT,
         View::Settings => 290.0,
-        View::Welcome => welcome::HEIGHT,
+        View::Welcome => welcome::height(state),
     };
     let room = look::room(&state.settings.appearance);
     (height * room * state.settings.panel.height / 100.0).round()
