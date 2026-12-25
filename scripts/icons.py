@@ -35,6 +35,17 @@ text-t thermometer-simple timer translate trash tray trophy user vinyl-record wa
 wave-sine waveform wifi-high wind wrench x x-circle youtube-logo spotify-logo apple-podcasts-logo
 """.split()
 
+# These consist of lines. Phosphor puts them into a box when they are filled, or
+# leaves them thin, so they are drawn with thick lines in both styles.
+LINES = """
+arrow-clockwise arrow-counter-clockwise arrow-down arrow-right arrow-square-out arrow-up
+arrows-down-up arrows-left-right arrows-out at bluetooth broadcast check code crop
+dots-six-vertical dots-three download-simple graph hash link-simple list-checks list-dashes
+magnifying-glass minus paperclip plus power pulse repeat repeat-once resize scissors
+selection-background shuffle sliders-horizontal snowflake swap text-align-left text-t translate
+wave-sine waveform wind x
+""".split()
+
 
 def explicit(path: str) -> str:
     """Writes out what SVG allows leaving out and the path reader gets wrong.
@@ -89,7 +100,8 @@ def main() -> None:
     print("/// The name of every icon, its filled outline and its line drawing.")
     print(f"pub(crate) static DATA: [[&str; 3]; {len(names)}] = [")
     for name in names:
-        filled, lines = outline(package, name, "fill"), outline(package, name, "bold")
+        lines = outline(package, name, "bold")
+        filled = lines if name in LINES else outline(package, name, "fill")
         print(f'[\n"{name}",\n"{filled}",\n"{lines}",\n],')
     print("];")
 
