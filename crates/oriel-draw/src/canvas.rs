@@ -1,0 +1,247 @@
+//! Drawing into a [`Pixmap`].
+
+use crate::{
+    Cache, Paint, Pixmap, PxRect, Radii, Rect, Shape, paint::Shader, pixel, shape::Silhouette,
+};
+use std::{mem::take, ops::Range};
+
+/// How much of a run of pixels is covered.
+#[derive(Clone, Copy)]
+enum Cover<'c> {
+    /// All of so many pixels.
+    Full(usize),
+    /// One byte for every pixel.
+    Mask(&'c [u8]),
+}
+
+impl Cover<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Full(len) => *len,
+            Self::Mask(mask) => mask.len(),
+        }
+    }
+
+    fn part(self, range: Range<usize>) -> Self {
+        match self {
+            Self::Full(_) => Self::Full(range.len()),
+            Self::Mask(mask) => Self::Mask(&mask[range]),
+        }
+    }
+}
+
+/// Draws into a [`Pixmap`] with positions and sizes in logical units.
+pub struct Canvas<'a> {
+    target: &'a mut Pixmap,
+    cache: &'a mut Cache,
+    scale: f32,
+    clip: PxRect,
+}
+
+impl<'a> Canvas<'a> {
+    /// Starts drawing. `scale` is the number of device pixels in a logical
+    /// unit. Only pixels inside `area` are cleared and drawn, so a small change
+    /// costs little even in a large picture.
+    pub fn new(target: &'a mut Pixmap, cache: &'a mut Cache, scale: f32, area: PxRect) -> Self {
+        let clip = area.intersect(target.bounds());
+        target.clear(clip);
+        Self {
+            target,
+            cache,
+            scale,
+            clip,
+        }
+    }
+
+    /// Device pixels in a logical unit.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// The device pixels of a rectangle. Its size stays the same wherever it is,
+    /// so moving things do not flicker, and nothing gets too thin to see.
+    pub fn pixels(&self, area: Rect) -> PxRect {
+        let length = |length: f32| match (length * self.scale).round() as i32 {
+            0 if length > 0.0 => 1,
+            pixels => pixels.max(0),
+        };
+        let (x, y) = (
+            (area.x * self.scale).round() as i32,
+            (area.y * self.scale).round() as i32,
+        );
+        PxRect::new(x, y, x + length(area.w), y + length(area.h))
+    }
+
+    /// Fills a rectangle.
+    pub fn rect(&mut self, area: Rect, paint: impl Into<Paint>) {
+        let shader = self.shader(paint);
+        let area = self.pixels(area);
+        for y in area.y0..area.y1 {
+            self.blend(area.x0, y, Cover::Full(area.width()), &shader);
+        }
+    }
+
+    /// Fills a rectangle with rounded corners.
+    pub fn rounded(&mut self, area: Rect, radii: impl Into<Radii>, paint: impl Into<Paint>) {
+        self.fill(Shape::Rounded(area, radii.into()), paint);
+    }
+
+    /// Fills a shape.
+    pub fn fill(&mut self, shape: Shape, paint: impl Into<Paint>) {
+        let shader = self.shader(paint);
+        let silhouette = self.silhouette(shape);
+        self.fill_silhouette(&silhouette, &shader);
+    }
+
+    fn shader(&self, paint: impl Into<Paint>) -> Shader {
+        Shader::new(paint.into())
+    }
+
+    fn silhouette(&mut self, shape: Shape) -> Silhouette {
+        let Shape::Rounded(area, radii) = shape;
+        let body = self.pixels(area);
+        let limit = body.width().min(body.height()) as f32 / 2.0;
+        let corners = radii
+            .list()
+            .map(|radius| self.cache.corner((radius * self.scale).clamp(0.0, limit)));
+        Silhouette { body, corners }
+    }
+
+    fn fill_silhouette(&mut self, shape: &Silhouette, shader: &Shader) {
+        let bounds = shape.bounds();
+        let rows = bounds.intersect(self.clip);
+        let mut cover = take(&mut self.cache.cover);
+        cover.resize(bounds.width(), 0);
+        for y in rows.y0..rows.y1 {
+            let full = shape.row(y, &mut cover);
+            let x = |i: usize| bounds.x0 + i as i32;
+            self.blend(x(0), y, Cover::Mask(&cover[..full.start]), shader);
+            self.blend(x(full.start), y, Cover::Full(full.len()), shader);
+            self.blend(x(full.end), y, Cover::Mask(&cover[full.end..]), shader);
+        }
+        self.cache.cover = cover;
+    }
+
+    /// Every pixel goes through here. `cover` starts at `x`.
+    fn blend(&mut self, x: i32, y: i32, cover: Cover, shader: &Shader) {
+        let clip = self.clip;
+        let from = x.max(clip.x0);
+        let to = (x + cover.len() as i32).min(clip.x1);
+        if from >= to || !(clip.y0..clip.y1).contains(&y) {
+            return;
+        }
+        let cover = cover.part((from - x) as usize..(to - x) as usize);
+        let target = &mut self.target.row_mut(y as usize)[from as usize..to as usize];
+        let Shader::Solid(pixel) = shader;
+        blend_solid(target, *pixel, cover);
+    }
+}
+
+fn blend_solid(target: &mut [u32], pixel: u32, cover: Cover) {
+    match cover {
+        Cover::Full(_) if pixel >> 24 == 255 => target.fill(pixel),
+        Cover::Full(_) => target
+            .iter_mut()
+            .for_each(|below| *below = pixel::over(*below, pixel)),
+        Cover::Mask(mask) => {
+            for (below, &cover) in target.iter_mut().zip(mask) {
+                if cover != 0 {
+                    *below = pixel::over(*below, pixel::scale(pixel, u32::from(cover)));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Color;
+
+    const RED: Color = Color::rgb(255, 0, 0);
+
+    /// Draws on a transparent canvas of 20 by 20 pixels.
+    fn draw(scale: f32, draw: impl FnOnce(&mut Canvas)) -> Pixmap {
+        let mut target = Pixmap::new(20, 20);
+        let area = target.bounds();
+        draw(&mut Canvas::new(
+            &mut target,
+            &mut Cache::new(),
+            scale,
+            area,
+        ));
+        target
+    }
+
+    /// The smallest rectangle around everything that was drawn.
+    fn drawn(map: &Pixmap) -> PxRect {
+        let mut area = PxRect::default();
+        for y in 0..map.height() {
+            for (x, _) in map
+                .row(y)
+                .iter()
+                .enumerate()
+                .filter(|(_, pixel)| **pixel != 0)
+            {
+                let (x, y) = (x as i32, y as i32);
+                area = area.union(PxRect::new(x, y, x + 1, y + 1));
+            }
+        }
+        area
+    }
+
+    #[test]
+    fn units_become_pixels() {
+        let map = draw(2.0, |canvas| {
+            canvas.rect(Rect::new(1.0, 2.0, 3.0, 4.0), RED)
+        });
+        assert_eq!(drawn(&map), PxRect::new(2, 4, 8, 12));
+        assert_eq!(map.row(4)[2], 0xFFFF_0000);
+    }
+
+    #[test]
+    fn thin_lines_stay_visible() {
+        let map = draw(1.0, |canvas| {
+            canvas.rect(Rect::new(0.0, 3.0, 20.0, 0.1), RED)
+        });
+        assert_eq!(drawn(&map), PxRect::new(0, 3, 20, 4));
+    }
+
+    #[test]
+    fn nothing_is_drawn_outside() {
+        let map = draw(1.0, |canvas| {
+            canvas.rect(Rect::new(-50.0, -50.0, 500.0, 500.0), RED)
+        });
+        assert!(map.pixels().iter().all(|&pixel| pixel == 0xFFFF_0000));
+        let map = draw(1.0, |canvas| {
+            canvas.rounded(Rect::new(30.0, 0.0, 9.0, 9.0), 4.0, RED)
+        });
+        assert!(drawn(&map).is_empty());
+    }
+
+    #[test]
+    fn only_the_requested_area_is_cleared_and_drawn() {
+        let mut target = Pixmap::from_pixels(20, 20, vec![0xFF00_00FF; 400]);
+        let area = PxRect::new(5, 5, 10, 10);
+        Canvas::new(&mut target, &mut Cache::new(), 1.0, area).rounded(
+            Rect::new(0.0, 0.0, 20.0, 20.0),
+            3.0,
+            Color::rgba(255, 0, 0, 128),
+        );
+        assert_eq!(target.row(4)[5], 0xFF00_00FF);
+        assert_eq!(target.row(5)[5], 0x8080_0000);
+        assert_eq!(target.row(9)[10], 0xFF00_00FF);
+    }
+
+    #[test]
+    fn corners_are_rounded() {
+        let map = draw(1.0, |canvas| {
+            canvas.rounded(Rect::new(0.0, 0.0, 20.0, 20.0), Radii::top(8.0), RED);
+        });
+        assert_eq!((map.row(0)[0], map.row(0)[19]), (0, 0));
+        assert_eq!(
+            (map.row(19)[0], map.row(19)[19]),
+            (0xFFFF_0000, 0xFFFF_0000)
+        );
+    }
+}

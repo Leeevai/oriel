@@ -8,11 +8,19 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod cache;
+mod canvas;
 mod color;
 mod geom;
+mod paint;
 pub mod pixel;
 mod pixmap;
+mod shape;
 
+pub use cache::Cache;
+pub use canvas::Canvas;
 pub use color::Color;
 pub use geom::{Point, PxRect, Rect, Size};
+pub use paint::Paint;
 pub use pixmap::Pixmap;
+pub use shape::{Radii, Shape};
