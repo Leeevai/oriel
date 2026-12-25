@@ -49,8 +49,10 @@ impl Ui<'_> {
         } else {
             1.0
         };
-        if share >= 1.0 || !painting {
+        if share >= 1.0 {
             known.before.clear();
+        }
+        if share >= 1.0 || !painting {
             self.running_text(id, area, text, style, moves);
             return;
         }
@@ -79,7 +81,7 @@ impl Ui<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bench::Bench;
+    use crate::{Event, bench::Bench};
 
     const AREA: Rect = Rect::new(0.0, 0.0, 80.0, 20.0);
 
@@ -88,15 +90,32 @@ mod tests {
         pixels.map(|pixel| u64::from(pixel >> 24)).sum()
     }
 
+    fn write(text: &str) -> impl Fn(&mut Ui) {
+        move |ui: &mut Ui| {
+            let style = ui.look.bold(13.0);
+            ui.changing_text("title", AREA, text, &style, true);
+        }
+    }
+
+    #[test]
+    fn events_do_not_take_the_old_text_away() {
+        let halfway = |events: usize| {
+            let mut bench = Bench::new(80, 20);
+            bench.paint(write("one"));
+            bench.paint(write("two"));
+            bench.now += 0.05;
+            for _ in 0..events {
+                bench.send(Event::Left, write("two"));
+            }
+            bench.paint(write("two"));
+            bench.target
+        };
+        assert_eq!(halfway(2), halfway(0));
+    }
+
     #[test]
     fn one_text_turns_into_the_next() {
         let mut bench = Bench::new(80, 20);
-        let write = |text: &'static str| {
-            move |ui: &mut Ui| {
-                let style = ui.look.bold(13.0);
-                ui.changing_text("title", AREA, text, &style, true);
-            }
-        };
         bench.paint(write("one"));
         let one = bench.target.clone();
         assert!(bench.memory.wakes.is_empty(), "it is there at once");
