@@ -6,6 +6,11 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- *Announce the charger*, a setting for the notice that shows the charge when it comes or
+  goes.
+
 ### Fixed
 
 - On MacBooks, the stats page only says how long the battery lasts once macOS knows. Before,

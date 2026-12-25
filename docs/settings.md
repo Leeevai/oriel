@@ -75,6 +75,7 @@ Where the panel is, how large it is and when it opens.
 | **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
 | **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |
 | **Show the battery**<br>Show the charge of the battery at the top of the panel. | `panel.show_battery` | On | `on`, `off` |
+| **Announce the charger**<br>Show the charge for a moment when the charger comes or goes. | `panel.announce_power` | On | `on`, `off` |
 
 ## Player
 

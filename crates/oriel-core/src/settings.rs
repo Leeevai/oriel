@@ -867,6 +867,8 @@ settings! {
         show_clock: bool = false, "Show the time", Kind::Toggle;
         /// Show the charge of the battery at the top of the panel.
         show_battery: bool = true, "Show the battery", Kind::Toggle;
+        /// Show the charge for a moment when the charger comes or goes.
+        announce_power: bool = true, "Announce the charger", Kind::Toggle;
     }
 
     /// What is playing, whichever app it comes from.

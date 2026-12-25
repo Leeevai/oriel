@@ -31,7 +31,7 @@ shape can also be [an island](settings.md#panel) with some distance to the edge.
 
 By itself it shows the artwork of what plays, the next countdown, and how many files are on
 the shelf. Below it, notices appear for a moment: a new track, an event that begins soon, a
-countdown that is over.
+countdown that is over, or how full the battery is when the charger comes or goes.
 
 *Left when closed* and *Right when closed* in the settings add more to it: the time, the
 date, the next event, the battery, or what the processor, memory, network and disks are

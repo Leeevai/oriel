@@ -334,6 +334,7 @@ impl App {
         });
         let awake = !self.resting;
         let battery = settings.panel.show_battery
+            || settings.panel.announce_power
             || settings.stats.enabled
             || glances().any(|glance| glance == Glance::Battery);
         let wanted = Watching {
@@ -962,7 +963,7 @@ impl App {
             .tell(&self.state, News::Copied(preview), COPIED_SECONDS, now);
     }
 
-    /// Takes in what the battery says. Plugging in and out are announced.
+    /// Takes in what the battery says. Plugging in and out can be announced.
     fn power(&mut self, host: &mut dyn Host, battery: Option<BatteryInfo>) {
         let before = self.plugged_in.filter(|_| battery.is_some());
         let state = battery.as_ref().map(|battery| battery.state);
@@ -970,7 +971,7 @@ impl App {
         self.plugged_in = state.and_then(BatteryState::plugged_in).or(before);
         let flipped = before.is_some() && self.plugged_in != before;
         self.state.battery = battery;
-        if flipped {
+        if flipped && self.state.settings.panel.announce_power {
             self.shell
                 .tell(&self.state, News::Power, POWER_SECONDS, host.now());
         }
@@ -1850,39 +1851,40 @@ mod tests {
     #[test]
     fn plugging_in_and_out_is_announced() {
         let (mut app, mut host, folder) = start("charger");
-        let mut says = |state: Option<BatteryState>| {
+        let says = |app: &mut App, host: &mut Recorder, state: Option<BatteryState>| {
             // The last notice is over by now.
             for _ in 0..3 {
                 host.time += 5.0;
-                app.wake(&mut host);
+                app.wake(host);
             }
             let closed = app.shell.body(host.time).h;
             let battery = state.map(|state| BatteryInfo {
                 state,
                 ..BatteryInfo::default()
             });
-            app.message(&mut host, Message::Battery(battery));
+            app.message(host, Message::Battery(battery));
             host.time += 1.0;
-            app.wake(&mut host);
+            app.wake(host);
             app.shell.body(host.time).h > closed + 10.0
         };
-        assert!(
-            !says(Some(BatteryState::Discharging)),
-            "it begins like that"
-        );
-        assert!(!says(Some(BatteryState::Unknown)), "nobody knows");
-        assert!(says(Some(BatteryState::Waiting)));
-        for same in [
-            BatteryState::Charging,
-            BatteryState::Unknown,
-            BatteryState::Full,
+        for (state, said) in [
+            // It begins like that.
+            (Some(BatteryState::Discharging), false),
+            (Some(BatteryState::Unknown), false),
+            (Some(BatteryState::Waiting), true),
+            (Some(BatteryState::Charging), false),
+            (Some(BatteryState::Unknown), false),
+            (Some(BatteryState::Full), false),
+            (Some(BatteryState::Discharging), true),
+            // Another battery begins anew.
+            (None, false),
+            (Some(BatteryState::Charging), false),
         ] {
-            assert!(!says(Some(same)), "{same:?}");
+            assert_eq!(says(&mut app, &mut host, state), said, "{state:?}");
         }
-        assert!(says(Some(BatteryState::Discharging)));
-        // Another battery begins anew.
-        assert!(!says(None));
-        assert!(!says(Some(BatteryState::Charging)));
+        app.state.settings.panel.announce_power = false;
+        let unplugged = Some(BatteryState::Discharging);
+        assert!(!says(&mut app, &mut host, unplugged), "not wanted");
         app.message(&mut host, Message::System(SystemEvent::Power));
         assert_eq!(host.asked.last().unwrap(), "check battery");
         fs::remove_dir_all(folder).ok();
