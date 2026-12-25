@@ -8,9 +8,9 @@ Nothing in it needs root. [How to install it](install.md#linux) is on its own pa
 | Desktop | How it is shown | Tried | What to know |
 | --- | --- | --- | --- |
 | KDE Plasma | Wayland | Yes | The panel is always behind windows that fill the screen |
-| Sway | Wayland | Yes | [Shortcuts](#shortcuts) belong into its own configuration |
+| Sway and labwc | Wayland | Yes | [Shortcuts](#shortcuts) belong into their own configuration |
 | GNOME | X11 through XWayland | Yes | A click on the empty desktop does not close a panel that has the keyboard |
-| Openbox and other sessions with X11 | X11 | Yes | Shortcuts that the window manager uses itself cannot be had |
+| Openbox, i3 and other sessions with X11 | X11 | Yes | Shortcuts that the window manager uses itself cannot be had |
 | Hyprland, River, Wayfire and others with layer-shell | Wayland | No | As with Sway |
 | COSMIC | Wayland | No | The clipboard history needs `COSMIC_DATA_CONTROL_ENABLED=1` in the environment |
 
