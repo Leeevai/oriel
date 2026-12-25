@@ -55,8 +55,8 @@ pub struct Memory {
     pub(crate) shape: Pointer,
     /// The widget under the pointer, and where it can be seen.
     pub(crate) hot: Option<(Id, Rect)>,
-    /// The widget on which the button went down.
-    pub(crate) held: Option<Id>,
+    /// The widget on which the button went down, and where it can be seen.
+    pub(crate) held: Option<(Id, Rect)>,
     tweens: HashMap<Id, (Tween, u32)>,
     /// When widgets appeared.
     appeared: HashMap<Id, (f64, u32)>,
@@ -106,7 +106,8 @@ impl Memory {
 /// What the pointer does with a widget.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Response {
-    /// The pointer is on it.
+    /// The pointer is on it, and nothing outside it is on top. A widget inside
+    /// it may be, so a row stays hovered while its own buttons are.
     pub hovered: bool,
     /// The button went down on it and is still down.
     pub held: bool,
@@ -240,14 +241,19 @@ impl<'a> Ui<'a> {
     pub fn interact(&mut self, id: Id, area: Rect) -> Response {
         let seen = self.clip.intersect(area);
         let pointer = self.memory.pointer;
-        let covered = self.covered;
-        if !covered && pointer.is_some_and(|pointer| seen.contains(pointer)) {
+        let inside = !self.covered && pointer.is_some_and(|pointer| seen.contains(pointer));
+        if inside {
             self.under = Some((id, seen));
         }
+        // Another widget takes the pointer away only from outside: one that is
+        // inside this widget is part of it.
+        let foreign = |other: Option<(Id, Rect)>| {
+            other.is_some_and(|(other, place)| other != id && !seen.encloses(place))
+        };
         let hot = self.memory.hot.is_some_and(|(hot, _)| hot == id);
-        let held = self.memory.held == Some(id);
+        let held = self.memory.held.is_some_and(|(held, _)| held == id);
         let mut response = Response {
-            hovered: hot && (held || self.memory.held.is_none()),
+            hovered: inside && !foreign(self.memory.hot) && !foreign(self.memory.held),
             held,
             drag: pointer.filter(|_| held),
             ..Response::default()
@@ -261,7 +267,7 @@ impl<'a> Ui<'a> {
                 response.pressed = Some(*clicks);
                 response.drag = pointer;
                 response.held = true;
-                self.memory.held = Some(id);
+                self.memory.held = Some((id, seen));
                 self.redraw(area);
             }
             Some(Event::Pressed {
@@ -454,6 +460,32 @@ mod tests {
                 "{x}"
             );
         }
+    }
+
+    /// A button that is only there while the pointer is on the widget around it.
+    fn nested(ui: &mut Ui) -> [Response; 2] {
+        let outer = ui.interact(Id::new("outer"), LEFT);
+        let inner = if outer.hovered {
+            ui.interact(Id::new("inner"), Rect::new(20.0, 10.0, 15.0, 15.0))
+        } else {
+            Response::default()
+        };
+        [outer, inner]
+    }
+
+    #[test]
+    fn a_widget_stays_hovered_while_a_button_inside_it_is_on_top() {
+        let mut bench = Bench::new(100, 40);
+        bench.send(Event::Moved(Point::new(25.0, 15.0)), nested);
+        let hovered = bench.paint(nested).map(|response| response.hovered);
+        assert_eq!(hovered, [true, true]);
+        let [outer, inner] = bench.click(25.0, 15.0, nested);
+        assert!(inner.clicked && !outer.clicked);
+        let hovered = bench.paint(nested).map(|response| response.hovered);
+        assert_eq!(hovered, [true, true], "still there after the click");
+        bench.send(Event::Moved(Point::new(5.0, 5.0)), nested);
+        let hovered = bench.paint(nested).map(|response| response.hovered);
+        assert_eq!(hovered, [true, false], "beside the button");
     }
 
     #[test]

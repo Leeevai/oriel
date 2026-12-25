@@ -86,6 +86,14 @@ impl Rect {
         (self.x..self.right()).contains(&point.x) && (self.y..self.bottom()).contains(&point.y)
     }
 
+    /// Whether the whole of `other` is inside.
+    pub fn encloses(self, other: Self) -> bool {
+        other.x >= self.x
+            && other.y >= self.y
+            && other.right() <= self.right()
+            && other.bottom() <= self.bottom()
+    }
+
     /// The part shared with `other`, empty if they do not touch.
     pub fn intersect(self, other: Self) -> Self {
         let x = self.x.max(other.x);
@@ -304,6 +312,15 @@ impl PxRect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rectangle_encloses_what_does_not_stick_out() {
+        let outer = Rect::new(10.0, 10.0, 40.0, 20.0);
+        assert!(outer.encloses(outer));
+        assert!(outer.encloses(Rect::new(20.0, 15.0, 10.0, 10.0)));
+        assert!(!outer.encloses(Rect::new(45.0, 15.0, 10.0, 10.0)));
+        assert!(!outer.encloses(Rect::new(0.0, 0.0, 100.0, 100.0)));
+    }
 
     const BOX: Rect = Rect::new(10.0, 20.0, 30.0, 40.0);
 
