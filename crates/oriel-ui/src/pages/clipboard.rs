@@ -1,6 +1,6 @@
 //! What was copied, newest first, ready to be used again.
 
-use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
+use crate::{Action, Id, Pointer, State, Ui, panel::Panel, widgets::Field};
 use oriel_core::{clipboard::ClipContent, clipboard::ClipEntry, format};
 use oriel_draw::{Align, Icon, Rect};
 
@@ -8,8 +8,17 @@ const ROW: f32 = 34.0;
 /// How many characters of a text are shown.
 const PREVIEW: usize = 90;
 
-pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
-    let entries = state.clips.entries(state.settings.clipboard.pinned_first);
+pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
+    let top = area.cut_top(28.0);
+    area.cut_top(8.0);
+    search(ui, top, state, panel);
+    let query = panel.local.clip_search.trim().to_string();
+    let pinned_first = state.settings.clipboard.pinned_first;
+    let entries = if query.is_empty() {
+        state.clips.entries(pinned_first)
+    } else {
+        state.clips.search(&query, pinned_first)
+    };
     if entries.is_empty() {
         empty(ui, area);
         return;
@@ -23,6 +32,27 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             }
         }
     });
+}
+
+/// The field to look for something with. Enter uses the first match.
+fn search(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
+    let field = Field {
+        hint: "Search",
+        icon: Some(Icon::MagnifyingGlass),
+        ..Field::default()
+    };
+    let edited = ui.field("clip-search", area, &panel.local.clip_search, field);
+    if let Some(text) = edited.text {
+        panel.local.clip_search = text;
+        ui.redraw(area);
+    }
+    if edited.entered {
+        let query = panel.local.clip_search.trim();
+        let pinned_first = state.settings.clipboard.pinned_first;
+        if let Some(first) = state.clips.search(query, pinned_first).first() {
+            panel.actions.push(Action::UseClip(first.id));
+        }
+    }
 }
 
 fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mut Panel) {
@@ -131,7 +161,7 @@ mod tests {
     }
 
     fn first_row_middle() -> f32 {
-        ROW / 2.0
+        28.0 + 8.0 + ROW / 2.0
     }
 
     #[test]
@@ -149,5 +179,27 @@ mod tests {
     fn previews_name_what_is_inside() {
         let (state, _) = with_clips(&["  some   text  "]);
         assert_eq!(preview(state.clips.entries(true)[0]), "some text");
+    }
+
+    #[test]
+    fn typing_in_the_search_field_narrows_the_list() {
+        let (state, mut panel) = with_clips(&["apple pie", "banana split"]);
+        let mut bench = Bench::new(500, 230);
+        bench.click(100.0, 14.0, |ui| draw(ui, AREA, &state, &mut panel));
+        bench.send(crate::Event::Typed("ban".into()), |ui| {
+            draw(ui, AREA, &state, &mut panel)
+        });
+        assert_eq!(panel.local.clip_search, "ban");
+        let found = state.clips.search("ban", true);
+        assert_eq!(found.len(), 1);
+        // Enter uses the one match.
+        bench.send(
+            crate::Event::Key {
+                key: crate::Key::Enter,
+                held: crate::Modifiers::default(),
+            },
+            |ui| draw(ui, AREA, &state, &mut panel),
+        );
+        assert_eq!(panel.actions, [Action::UseClip(found[0].id)]);
     }
 }

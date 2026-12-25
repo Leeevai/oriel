@@ -13,6 +13,8 @@ use oriel_draw::Rect;
 pub(crate) struct Local {
     /// Where in the track the pointer is, while it moves the position.
     pub seeking: Option<f32>,
+    /// What is looked for in the clipboard.
+    pub clip_search: String,
 }
 
 /// Height of a page.
