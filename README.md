@@ -31,7 +31,7 @@ that, it runs hidden: there is no icon in the Dock, the taskbar or the menu bar.
   AirDrop to send them.
 - **Stats.** Processor, memory, graphics, disks, network, battery, power, temperature and
   the busiest apps, as bars, rings, graphs or numbers.
-- **Launcher.** Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> and type: apps, calculations,
+- **Launcher.** Press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>O</kbd> and type: apps, calculations,
   units, bookmarks, a search on the web.
 - **And** a calendar with a button to join calls, a mirror to look into before them, notes
   in plain text files, countdowns, a stopwatch, rounds of work and breaks, counters for

@@ -13,9 +13,9 @@ at it.
 
 ## Open, close and move around
 
-- **Open** it by pointing at the shape, or with <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> on
-  a Mac and <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd> elsewhere. A pointer that only
-  passes on its way along the menu bar does not open it.
+- **Open** it by pointing at the shape, or with <kbd>⌃</kbd><kbd>⇧</kbd><kbd>O</kbd> on a
+  Mac and <kbd>Win</kbd><kbd>Alt</kbd><kbd>O</kbd> elsewhere. A pointer that only passes on
+  its way along the menu bar does not open it.
 - **Close** it by moving away, by clicking somewhere else, or with <kbd>Esc</kbd>. It stays
   open while you type or drag something. After a shortcut, it also stays until the pointer
   has been on it.
@@ -92,8 +92,8 @@ page or an attachment in a mail has to be saved before it can go there.
 ![The clipboard history](images/clipboard.webp)
 
 Everything you copied since the computer started, without a limit. Links, colours, code,
-email addresses, pictures and files are recognized. <kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd>
-opens this page from anywhere, on other systems <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd>.
+email addresses, pictures and files are recognized. <kbd>⌃</kbd><kbd>⇧</kbd><kbd>V</kbd>
+opens this page from anywhere, on other systems <kbd>Win</kbd><kbd>Alt</kbd><kbd>V</kbd>.
 
 - Type to search, or choose one kind with the icons.
 - A click or <kbd>Enter</kbd> copies something again, with its formatting. With <kbd>⇧</kbd>
@@ -229,12 +229,12 @@ settings change that.
 ## Keys
 
 These work in every app. Change them in the settings, or add more: for every page, the
-player, and to translate what you copied.
+player, and to translate what you copied. On Linux, <kbd>Win</kbd> is called Super.
 
 | Mac | Windows and Linux | |
 | --- | --- | --- |
-| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> | <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd> | Open the panel, then type to find something |
-| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd> | <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> | Open the clipboard history |
+| <kbd>⌃</kbd><kbd>⇧</kbd><kbd>O</kbd> | <kbd>Win</kbd><kbd>Alt</kbd><kbd>O</kbd> | Open the panel, then type to find something |
+| <kbd>⌃</kbd><kbd>⇧</kbd><kbd>V</kbd> | <kbd>Win</kbd><kbd>Alt</kbd><kbd>V</kbd> | Open the clipboard history |
 
 These work while the panel has the keyboard:
 

@@ -180,10 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn the_usual_shortcuts_can_be_pressed() {
+    fn windows_does_not_have_the_usual_shortcuts() {
         let settings = Settings::default().shortcuts;
+        let other = Shortcuts::new(HWND::default());
         for keys in [settings.toggle, settings.clipboard] {
-            assert!(code_of(&keys).is_some(), "{keys}");
+            assert_eq!(other.register(&keys), Ok(()), "{keys}");
+            unsafe { UnregisterHotKey(None, 0) }.unwrap();
         }
     }
 }

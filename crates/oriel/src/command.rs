@@ -224,7 +224,7 @@ fn possible(entry: &Entry) -> String {
         Kind::Choice(options) => format!("one of {}", names(options)),
         Kind::Order(options) => format!("some of {}, with commas between them", names(options)),
         Kind::Color => "a color such as #7c9cff".into(),
-        Kind::Shortcut => "a shortcut such as Ctrl+Shift+Space".into(),
+        Kind::Shortcut => "a shortcut such as Ctrl+Shift+F5".into(),
         _ => "a text".into(),
     }
 }

@@ -10,6 +10,11 @@ Versioning](https://semver.org/).
 
 ### Changed
 
+- Other keys open the panel and the clipboard history: <kbd>⌃</kbd><kbd>⇧</kbd><kbd>O</kbd>
+  and <kbd>⌃</kbd><kbd>⇧</kbd><kbd>V</kbd> on a Mac, <kbd>Win</kbd><kbd>Alt</kbd><kbd>O</kbd>
+  and <kbd>Win</kbd><kbd>Alt</kbd><kbd>V</kbd> on Windows and Linux. The old ones took
+  *Paste without formatting* from browsers, *Paste* from terminals and *Quick Access* from
+  1Password. If you chose keys yourself, they stay.
 - Oriel runs hidden. There is no icon in the menu bar or the system tray any more, and there
   never was one in the Dock or the taskbar. *Menu bar icon* in the settings, or *Tray icon*
   on Windows and Linux, brings it back.

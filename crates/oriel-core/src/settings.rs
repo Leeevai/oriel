@@ -40,7 +40,7 @@ pub enum Kind {
     Font,
     /// The name of a screen. Empty for the main one.
     Screen,
-    /// Keys pressed together, such as `Ctrl+Shift+V`. Empty for none.
+    /// Keys pressed together, such as `Ctrl+Shift+F5`. Empty for none.
     Shortcut,
 }
 
@@ -436,6 +436,23 @@ impl Settings {
         }
         let mut settings: Self = serde_json::from_value(all).map_err(|error| error.to_string())?;
         if has_all(&file) {
+            // Nor do the shortcuts that everybody had.
+            for (keys, before, usual) in [
+                (
+                    &mut settings.shortcuts.toggle,
+                    "CmdOrCtrl+Shift+Space",
+                    TOGGLE,
+                ),
+                (
+                    &mut settings.shortcuts.clipboard,
+                    "CmdOrCtrl+Shift+V",
+                    CLIPBOARD,
+                ),
+            ] {
+                if keys == before {
+                    *keys = usual.here().into();
+                }
+            }
             // The icon was there for everybody, so that it was on says nothing.
             settings.general.tray_icon = false;
             // Version 0.1.0 had no mirror. Whoever had all of its pages gets it, too.
@@ -478,6 +495,44 @@ fn parse(text: &str) -> serde_json::Result<Value> {
 fn has_all(file: &Value) -> bool {
     // Nobody writes this one by hand, since the system decides it.
     file.pointer("/general/launch_at_login").is_some() && file.get("version").is_none()
+}
+
+/// Keys that are different on a Mac.
+#[derive(Clone, Copy)]
+struct Usual {
+    mac: &'static str,
+    other: &'static str,
+}
+
+// They work in every application, so these are keys that hardly any of them has for
+// something else. With Ctrl and Shift, that is only so on a Mac. Elsewhere, terminals paste
+// with them. Ctrl with Alt types letters there, and Alt with Shift changes the keyboard.
+const TOGGLE: Usual = Usual {
+    mac: "Ctrl+Shift+O",
+    other: "Super+Alt+O",
+};
+const CLIPBOARD: Usual = Usual {
+    mac: "Ctrl+Shift+V",
+    other: "Super+Alt+V",
+};
+
+impl Usual {
+    fn here(self) -> &'static str {
+        if cfg!(target_os = "macos") {
+            self.mac
+        } else {
+            self.other
+        }
+    }
+
+    /// The usual keys of a setting, if it has any.
+    fn of(key: &str) -> Option<Self> {
+        match key {
+            "shortcuts.toggle" => Some(TOGGLE),
+            "shortcuts.clipboard" => Some(CLIPBOARD),
+            _ => None,
+        }
+    }
 }
 
 /// Declares the options of settings that have a few.
@@ -1208,9 +1263,9 @@ settings! {
     /// Keys that work in every app.
     shortcuts: Shortcuts, "Shortcuts", "keyboard" {
         /// Open or close the panel. What you type then finds apps, or calculates.
-        toggle: String = "CmdOrCtrl+Shift+Space".into(), "Open the panel", Kind::Shortcut;
+        toggle: String = TOGGLE.here().into(), "Open the panel", Kind::Shortcut;
         /// Open the clipboard history.
-        clipboard: String = "CmdOrCtrl+Shift+V".into(), "Open the clipboard", Kind::Shortcut;
+        clipboard: String = CLIPBOARD.here().into(), "Open the clipboard", Kind::Shortcut;
         /// Open the launcher.
         launcher: String = String::new(), "Open the launcher", Kind::Shortcut;
         /// Translate what was copied last.
@@ -1289,7 +1344,7 @@ pub fn reference() -> String {
                 Kind::Screen => {
                     format!("the name of a screen, or `{WORKED_ON}` ({WORKED_ON_NAME})")
                 }
-                Kind::Shortcut => "keys such as `Ctrl+Shift+V`".into(),
+                Kind::Shortcut => "keys such as `Ctrl+Shift+F5`".into(),
             };
             let (label, help) = (entry.label, entry.help);
             let place = if entry.needs_mac() {
@@ -1297,7 +1352,11 @@ pub fn reference() -> String {
             } else {
                 ""
             };
-            let default = entry.show(&entry.default());
+            // The same file is for every system.
+            let default = match Usual::of(entry.key) {
+                Some(Usual { mac, other }) => format!("{mac} on a Mac, {other} elsewhere"),
+                None => entry.show(&entry.default()),
+            };
             text += &format!(
                 "| **{label}**<br>{help}{place} | `{}` | {default} | {values} |\n",
                 entry.key
@@ -1517,6 +1576,47 @@ mod tests {
         let mut file = serde_json::to_value(Settings::default()).unwrap();
         file["general"]["tray_icon"] = json!(true);
         assert!(!icon(&file));
+    }
+
+    #[test]
+    fn everybody_gets_the_new_shortcuts_but_those_who_chose_some() {
+        let keys = |file: &Value| {
+            let shortcuts = Settings::from_json(&file.to_string()).unwrap().shortcuts;
+            [shortcuts.toggle, shortcuts.clipboard]
+        };
+        let usual = [TOGGLE.here(), CLIPBOARD.here()];
+        assert_eq!(keys(&json!({})), usual);
+        // The first versions wrote what nobody had chosen, too.
+        let mut file = serde_json::to_value(Settings::default()).unwrap();
+        file["shortcuts"]["toggle"] = json!("CmdOrCtrl+Shift+Space");
+        file["shortcuts"]["clipboard"] = json!("CmdOrCtrl+Shift+V");
+        assert_eq!(keys(&file), usual);
+        file["shortcuts"]["toggle"] = json!("Alt+Space");
+        file["shortcuts"]["clipboard"] = json!("");
+        assert_eq!(keys(&file), ["Alt+Space", ""]);
+        // Later ones only wrote what somebody had.
+        let chosen =
+            json!({ "version": "0.2.2", "shortcuts": { "toggle": "CmdOrCtrl+Shift+Space" } });
+        assert_eq!(keys(&chosen), ["CmdOrCtrl+Shift+Space", usual[1]]);
+    }
+
+    #[test]
+    fn the_usual_shortcuts_are_written_the_way_they_are_recorded() {
+        for usual in [TOGGLE, CLIPBOARD] {
+            for keys in [usual.mac, usual.other] {
+                let chord = Chord::parse(keys).unwrap();
+                assert!(chord.works_everywhere(), "{keys}");
+            }
+            assert_eq!(
+                Chord::parse(usual.here()).unwrap().to_string(),
+                usual.here()
+            );
+        }
+        let typed = Chord::parse(TOGGLE.other).unwrap();
+        assert!(
+            !(typed.control && typed.alt),
+            "that types letters on Windows"
+        );
     }
 
     #[test]

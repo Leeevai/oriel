@@ -449,7 +449,7 @@ pub trait Host {
     /// Shows an icon in the menu bar or tray, or takes it away.
     fn show_tray(&mut self, on: bool);
     /// Registers shortcuts that work in every application, in place of the
-    /// earlier ones. Each is a request and keys like `CmdOrCtrl+Shift+Space`. The
+    /// earlier ones. Each is a request and keys like `Ctrl+Shift+F5`. The
     /// answer is the keys that cannot be had, as far as that is known.
     fn shortcuts(&mut self, wanted: &[(Request, String)]) -> Vec<String>;
     /// Starts the program when the person logs in, or stops doing so.
