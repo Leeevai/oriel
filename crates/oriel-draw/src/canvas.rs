@@ -238,7 +238,7 @@ impl<'a> Canvas<'a> {
         }
         let silhouette = self.silhouette(Shape::Rounded(area, radii.into()), 0);
         let body = silhouette.body;
-        let scaled = Rc::new(picture.filling(body.width(), body.height()));
+        let scaled = self.cache.scaled(picture, body.width(), body.height());
         self.fill_silhouette(&silhouette, &Shader::Copy(scaled, body.x0, body.y0));
     }
 
@@ -602,5 +602,17 @@ mod tests {
         assert_eq!(map.row(0)[0], 0);
         assert_eq!(map.row(10)[10], 0xFF00_FF00, "the middle of the picture");
         assert_eq!(drawn(&map), PxRect::new(0, 0, 20, 20));
+    }
+
+    #[test]
+    fn pictures_that_are_no_longer_drawn_are_dropped() {
+        let picture = Picture::new(Pixmap::from_pixels(1, 1, vec![0xFFFF_FFFF]));
+        let mut cache = Cache::new();
+        let first = cache.scaled(&picture, 5, 5);
+        assert!(Rc::ptr_eq(&first, &cache.scaled(&picture, 5, 5)));
+        for _ in 0..100 {
+            cache.end_frame();
+        }
+        assert!(!Rc::ptr_eq(&first, &cache.scaled(&picture, 5, 5)));
     }
 }

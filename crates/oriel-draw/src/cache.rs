@@ -1,7 +1,10 @@
 //! What is kept between frames.
 
-use crate::shape::Corner;
+use crate::{Picture, Pixmap, shape::Corner};
 use std::{collections::HashMap, rc::Rc};
+
+/// Pictures scaled for the screen are dropped after this many unused frames.
+const PICTURE_FRAMES: u32 = 30;
 
 /// Everything that is too expensive to make again for every frame.
 ///
@@ -10,6 +13,8 @@ use std::{collections::HashMap, rc::Rc};
 #[derive(Default)]
 pub struct Cache {
     corners: HashMap<[u32; 2], Rc<Corner>>,
+    pictures: HashMap<(u64, usize, usize), Scaled>,
+    frame: u32,
     /// Spare memory for the coverage of a row.
     pub(crate) cover: Vec<u8>,
     /// The same for a second shape.
@@ -18,6 +23,11 @@ pub struct Cache {
     pub(crate) row: Vec<u32>,
     /// Spare memory for the coverage of a path.
     pub(crate) mask: Vec<u8>,
+}
+
+struct Scaled {
+    pixels: Rc<Pixmap>,
+    used: u32,
 }
 
 impl Cache {
@@ -38,5 +48,32 @@ impl Cache {
         ];
         let make = || Rc::new(Corner::new(key[0] as f32 / 8.0, key[1] as f32 / 50.0));
         self.corners.entry(key).or_insert_with(make).clone()
+    }
+
+    /// `picture` cropped and scaled to fill `width` by `height` pixels.
+    pub(crate) fn scaled(&mut self, picture: &Picture, width: usize, height: usize) -> Rc<Pixmap> {
+        let make = || Scaled {
+            pixels: Rc::new(picture.filling(width, height)),
+            used: 0,
+        };
+        let scaled = self
+            .pictures
+            .entry((picture.id(), width, height))
+            .or_insert_with(make);
+        scaled.used = self.frame;
+        scaled.pixels.clone()
+    }
+
+    /// Call this after every frame. It drops what has not been drawn lately.
+    pub fn end_frame(&mut self) {
+        self.frame = self.frame.wrapping_add(1);
+        let frame = self.frame;
+        self.pictures
+            .retain(|_, scaled| frame.wrapping_sub(scaled.used) <= PICTURE_FRAMES);
+    }
+
+    /// Drops everything that can be made again, to give memory back.
+    pub fn trim(&mut self) {
+        *self = Self::default();
     }
 }
