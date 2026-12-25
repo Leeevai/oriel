@@ -123,11 +123,13 @@ The library is told when something changes, so nothing is asked in between. It w
 line of JSON for every change and, when the artwork is new, its bytes right after the line.
 Commands such as `next` go the other way, on its input. It ends together with Oriel.
 
-Two details matter:
+Three details matter:
 
 - After a track change, the first report can come without artwork, and a second one brings
   it. Oriel waits for that one, and never leaves the artwork of the last track there if it
   does not come.
+- One new track is six notifications or more. The library waits for 30 ms after the first
+  one, and asks once.
 - The helper has to serve the main dispatch queue with `dispatch_main`. With a plain run
   loop, no data arrived.
 

@@ -10,7 +10,7 @@
 #![cfg(target_os = "macos")]
 
 use block2::RcBlock;
-use dispatch2::DispatchQueue;
+use dispatch2::{DispatchQueue, DispatchTime};
 use objc2_core_foundation::{
     CFData, CFDate, CFDictionary, CFNumber, CFRetained, CFString, CFType,
     kCFAbsoluteTimeIntervalSince1970,
@@ -22,11 +22,17 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, BufRead, Write},
     ptr::NonNull,
-    sync::{Mutex, OnceLock, PoisonError},
+    sync::{
+        Mutex, OnceLock, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 const FRAMEWORK: &CStr = c"/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote";
 const RTLD_NOW: i32 = 2;
+/// How long to wait for more changes, since they come several at a time.
+const SETTLE: Duration = Duration::from_millis(30);
 
 unsafe extern "C" {
     fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
@@ -123,6 +129,8 @@ static FUNCTIONS: OnceLock<MediaRemote> = OnceLock::new();
 /// What the artwork that was sent last is called, and the mark of its bytes, so that it
 /// is not sent again.
 static SENT_ARTWORK: Mutex<Option<(String, u64)>> = Mutex::new(None);
+/// Whether something has changed that nobody asked about yet.
+static CHANGED: AtomicBool = AtomicBool::new(false);
 
 /// The entry point. Perl calls it with its interpreter and the subroutine, which
 /// play no part here.
@@ -151,7 +159,7 @@ pub extern "C" fn oriel_nowplaying_main(_interpreter: *mut c_void, _subroutine: 
     for name in &functions.changes {
         let block = RcBlock::new(|notification: NonNull<NSNotification>| {
             trace(|| format!("heard {}", unsafe { notification.as_ref() }.name()));
-            refresh();
+            changed();
         });
         // The observer lives as long as the process.
         let observer = unsafe {
@@ -168,6 +176,21 @@ pub extern "C" fn oriel_nowplaying_main(_interpreter: *mut c_void, _subroutine: 
     std::thread::spawn(read_commands);
     refresh();
     dispatch2::dispatch_main();
+}
+
+/// Something has changed. Asks once for everything that changes together.
+fn changed() {
+    if CHANGED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let ask = || {
+        CHANGED.store(false, Ordering::Relaxed);
+        refresh();
+    };
+    let soon = DispatchTime::try_from(SETTLE).unwrap_or(DispatchTime::NOW);
+    if DispatchQueue::main().after(soon, ask).is_err() {
+        ask();
+    }
 }
 
 /// Asks what plays and reports it.
