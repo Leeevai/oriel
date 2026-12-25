@@ -4,6 +4,7 @@
 //! boot of the computer, or one for ever. Pictures go next to it, named by
 //! what they contain, so the same picture is only kept once.
 
+use crate::files;
 use oriel_core::{
     clipboard::{ClipContent, ClipboardHistory},
     settings::Keep,
@@ -65,12 +66,8 @@ impl Store {
         let Some(file) = &self.file else {
             return Ok(());
         };
-        fs::create_dir_all(&self.folder)?;
         let text = serde_json::to_string(history).map_err(io::Error::other)?;
-        // The old file stays whole until the new one is complete.
-        let fresh = file.with_extension("json.new");
-        fs::write(&fresh, text)?;
-        fs::rename(&fresh, file)
+        files::write(file, &text)
     }
 
     /// Removes the histories kept in other ways or for other boots, and the

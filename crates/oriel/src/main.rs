@@ -2,6 +2,7 @@
 
 mod app;
 mod clips;
+mod files;
 
 use std::process::ExitCode;
 

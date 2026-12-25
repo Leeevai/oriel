@@ -1,6 +1,6 @@
 //! The program: the interface, the state it shows, and what it does for it.
 
-use crate::clips::Store;
+use crate::{clips::Store, files::Kept};
 use oriel_core::{
     clipboard::{ClipContent, ClipboardHistory, Push},
     media::{MediaCommand, NowPlaying},
@@ -13,8 +13,7 @@ use oriel_platform::{
 };
 use oriel_ui::{Action, Cover, Keyboard, News, Screen, Shell, State, View};
 use std::{
-    fs, io,
-    path::Path,
+    fs,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -50,8 +49,7 @@ pub struct App {
     /// Which display the panel is on.
     display: usize,
     folders: Folders,
-    /// When the settings are to be written, if they changed.
-    save_at: Option<f64>,
+    settings_file: Kept,
     /// Whether to say on the error output what happens.
     pub trace: bool,
     playing: NowPlaying,
@@ -76,7 +74,10 @@ pub struct App {
 
 impl App {
     pub fn new(folders: Folders) -> Self {
-        let settings = load(&folders.settings_file());
+        let settings_file = Kept::new(folders.settings_file());
+        let settings = settings_file
+            .read()
+            .map_or_else(Settings::default, |text| Settings::from_json(&text));
         // Until the window system says otherwise.
         let screen = Screen {
             size: Size {
@@ -93,7 +94,7 @@ impl App {
             pixels: Pixmap::new(0, 0),
             display: 0,
             folders,
-            save_at: None,
+            settings_file,
             trace: false,
             playing: NowPlaying::default(),
             decoded: None,
@@ -227,7 +228,7 @@ impl App {
         match action {
             Action::Set(key, value) => {
                 if self.state.settings.set(key, &value) {
-                    self.save_at = Some(host.now() + SAVE_DELAY);
+                    self.settings_file.changed(host.now() + SAVE_DELAY);
                     self.apply_setting(host, key);
                 }
             }
@@ -526,7 +527,7 @@ impl App {
     fn next_wake(&self, now: f64) -> Option<f64> {
         let wakes = [
             self.shell.next_wake(),
-            self.save_at,
+            self.settings_file.due(),
             self.clips_save_at,
             self.playing
                 .due()
@@ -536,12 +537,8 @@ impl App {
     }
 
     fn save_if_due(&mut self, now: f64) {
-        if self.save_at.is_some_and(|at| at <= now) {
-            self.save_at = None;
-            if let Err(error) = save(&self.folders.settings_file(), &self.state.settings) {
-                eprintln!("oriel: could not save the settings: {error}");
-            }
-        }
+        self.settings_file
+            .save(now, || self.state.settings.to_json());
         if self.clips_save_at.is_some_and(|at| at <= now) {
             self.clips_save_at = None;
             if let Err(error) = self.store.save(&self.state.clips) {
@@ -631,7 +628,7 @@ impl Handler for App {
         let opens = host.opens_at_login();
         if self.state.settings.general.launch_at_login != opens {
             self.state.settings.general.launch_at_login = opens;
-            self.save_at = Some(host.now() + SAVE_DELAY);
+            self.settings_file.changed(host.now() + SAVE_DELAY);
         }
         host.watch_media(self.state.settings.player.enabled, self.trace);
         self.shell.handle(&self.state, None, host.now());
@@ -703,14 +700,9 @@ impl Handler for App {
         self.flush(host);
     }
 
-    fn stop(&mut self, host: &mut dyn Host) {
-        if self.save_at.is_some() {
-            self.save_at = Some(0.0);
-        }
-        if self.clips_save_at.is_some() {
-            self.clips_save_at = Some(0.0);
-        }
-        self.save_if_due(host.now());
+    fn stop(&mut self, _host: &mut dyn Host) {
+        // Whatever waits to be written cannot wait any longer.
+        self.save_if_due(f64::INFINITY);
         // What was kept for a session goes with it, its pictures too.
         if self.state.settings.clipboard.keep == Keep::Session {
             self.store.tidy(&ClipboardHistory::new(0));
@@ -727,22 +719,6 @@ fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
             proxy.send(Message::Cover(cover));
         })
         .ok();
-}
-
-/// Reads the settings, or starts with the defaults.
-fn load(path: &Path) -> Settings {
-    match fs::read_to_string(path) {
-        Ok(text) => Settings::from_json(&text),
-        Err(_) => Settings::default(),
-    }
-}
-
-/// Writes the settings, making their folder first.
-fn save(path: &Path, settings: &Settings) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    fs::write(path, settings.to_json())
 }
 
 #[cfg(test)]
@@ -1171,19 +1147,17 @@ mod tests {
     }
 
     #[test]
-    fn settings_come_back_as_they_were_saved() {
-        let folder = std::env::temp_dir().join(format!("oriel-test-{}", std::process::id()));
-        let path = folder.join("deep/settings.json");
-        let mut settings = Settings::default();
-        settings.panel.width = 777.0;
-        save(&path, &settings).unwrap();
-        assert_eq!(load(&path).panel.width, 777.0);
-        fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(
-            load(&path),
-            Settings::default(),
-            "no file means the defaults"
-        );
+    fn settings_survive_a_restart() {
+        let (mut app, mut host, folder) = start("settings");
+        app.perform(&mut host, Action::Set("panel.width", 777.into()));
+        app.stop(&mut host);
+        let again = App::new(Folders::under(&folder));
+        assert_eq!(again.state.settings.panel.width, 777.0);
+        // A file that makes no sense gives the defaults.
+        fs::write(again.folders.settings_file(), "nonsense").unwrap();
+        let again = App::new(Folders::under(&folder));
+        assert_eq!(again.state.settings, Settings::default());
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]
@@ -1208,7 +1182,7 @@ mod tests {
                 main: false,
             },
         ];
-        let mut app = App::new(Folders::under(Path::new("/nonexistent")));
+        let mut app = App::new(Folders::under(std::path::Path::new("/nonexistent")));
         app.choose_display(&displays);
         assert_eq!(app.display, 1);
         assert_eq!(app.state.screens, ["Outside", "Built-in"]);

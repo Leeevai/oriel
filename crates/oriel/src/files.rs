@@ -1,0 +1,102 @@
+//! Files that are written a while after what they keep has changed.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+/// Writes a file, and makes its folder if there is none. What was in the file
+/// stays whole until the new text is complete.
+pub fn write(path: &Path, text: &str) -> io::Result<()> {
+    // Some people keep their settings elsewhere, with a link in this place.
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut fresh = path.clone().into_os_string();
+    fresh.push(".new");
+    fs::write(&fresh, text)?;
+    fs::rename(&fresh, path)
+}
+
+/// Something that is kept in a file of its own.
+pub struct Kept {
+    path: PathBuf,
+    /// When it is to be written, if it changed.
+    due: Option<f64>,
+}
+
+impl Kept {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, due: None }
+    }
+
+    /// What the file says, if there is one.
+    pub fn read(&self) -> Option<String> {
+        fs::read_to_string(&self.path).ok()
+    }
+
+    /// Has it written at a time. More changes until then are written with it.
+    pub fn changed(&mut self, due: f64) {
+        self.due.get_or_insert(due);
+    }
+
+    /// When it has to be written.
+    pub fn due(&self) -> Option<f64> {
+        self.due
+    }
+
+    /// Writes it if it is time to.
+    pub fn save(&mut self, now: f64, text: impl FnOnce() -> String) {
+        if self.due.take_if(|due| *due <= now).is_none() {
+            return;
+        }
+        if let Err(error) = write(&self.path, &text()) {
+            eprintln!("oriel: could not write {}: {error}", self.path.display());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let name = format!("oriel-files-{}-{name}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        fs::remove_dir_all(&folder).ok();
+        folder
+    }
+
+    #[test]
+    fn changes_are_written_together_after_a_while() {
+        let folder = folder("kept");
+        let path = folder.join("deep/kept.json");
+        let mut kept = Kept::new(path.clone());
+        assert_eq!(kept.read(), None);
+        kept.save(9.0, || unreachable!("nothing changed"));
+        kept.changed(2.0);
+        kept.changed(5.0);
+        kept.save(1.0, || unreachable!("it is too early"));
+        assert_eq!(kept.due(), Some(2.0), "the first change counts");
+        kept.save(2.0, || "one".into());
+        assert_eq!(kept.read().as_deref(), Some("one"));
+        assert_eq!(kept.due(), None);
+        let left = fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(left, 1, "nothing else is left behind");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_files_stay_links() {
+        let folder = folder("links");
+        let (real, link) = (folder.join("real"), folder.join("link"));
+        write(&real, "one").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write(&link, "two").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "two");
+        fs::remove_dir_all(folder).ok();
+    }
+}
