@@ -134,7 +134,8 @@ impl StatsSnapshot {
             Metric::Memory => Some((self.memory.percent(), None)),
             Metric::Gpu => Some((self.gpus.first()?.utilization, None)),
             Metric::Network => Some(flow(self.network)),
-            Metric::Disk | Metric::Battery | Metric::Temperature | Metric::Swap => None,
+            Metric::Temperature => Some((self.temperature?, None)),
+            Metric::Disk | Metric::Battery | Metric::Swap => None,
         }
     }
 }

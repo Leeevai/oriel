@@ -195,7 +195,13 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         Metric::Swap => of(memory.swap_used, memory.swap_total),
         Metric::Disk => free(main_disk(&stats.disks)?),
         Metric::Network => format!("↑ {}", format::rate(stats.network.outgoing)),
-        Metric::Gpu => stats.gpus.first()?.name.clone(),
+        Metric::Gpu => {
+            let gpu = stats.gpus.first()?;
+            match gpu.memory_used {
+                Some(used) => format!("{} in use", format::bytes(used)),
+                None => gpu.name.clone(),
+            }
+        }
         Metric::Temperature => String::from("Hottest part"),
         Metric::Battery => return None,
     })
@@ -371,7 +377,7 @@ mod tests {
     use crate::{Screen, Wishes, bench::Bench};
     use oriel_core::{
         settings::{Appearance, Settings},
-        stats::{BatteryInfo, CpuSample, StatsSnapshot},
+        stats::{BatteryInfo, CpuSample, GpuSample, StatsSnapshot},
     };
     use oriel_draw::Size;
 
@@ -422,6 +428,16 @@ mod tests {
             time_to_empty: Some(5400),
             ..BatteryInfo::default()
         });
+        let gpu = |memory_used| GpuSample {
+            name: "Apple M4".into(),
+            memory_used,
+            ..GpuSample::default()
+        };
+        let detail = |state: &State| read(Metric::Gpu, state, &look).unwrap().detail;
+        for (memory, text) in [(None, "Apple M4"), (Some(3 << 29), "1.5 GB in use")] {
+            state.stats.as_mut().unwrap().gpus = vec![gpu(memory)];
+            assert_eq!(detail(&state), text);
+        }
         for (metric, detail) in [
             (Metric::Cpu, "8 cores"),
             (Metric::Memory, "12 of 16 GB"),
