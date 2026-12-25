@@ -10,8 +10,11 @@ use oriel_core::{
     launcher::Uses,
     media::MediaState,
     notes::{Note, Notes},
-    settings::{Background, Gauge, Glance, Graph, Icons, Idle, Metric, SECTIONS, Shape},
+    settings::{
+        Background, Gauge, Glance, Graph, Icons, Idle, Metric, SECTIONS, Shape, Tint, Visualizer,
+    },
     stats::DiskInfo,
+    themes::THEMES,
     timers::{Command, Over, Phase, Plan},
     translate::{Answer, Problem, Question, Translated},
 };
@@ -136,6 +139,30 @@ pub(super) const LOOKS: &[Shot] = &[
     }),
     Shot::new("home-serif", 200.0, HOME).with(|state| {
         state.settings.appearance.font = "Georgia".into();
+    }),
+    Shot::new("home-theme-artwork", 200.0, HOME).with(|state| theme(state, "Artwork")),
+    Shot::new("home-theme-graphite", 200.0, HOME).with(|state| theme(state, "Graphite")),
+    Shot::new("home-theme-paper", 200.0, HOME).with(|state| theme(state, "Paper")),
+    Shot::new("home-theme-ocean", 200.0, HOME).with(|state| theme(state, "Ocean")),
+    Shot::new("home-theme-forest", 200.0, HOME).with(|state| theme(state, "Forest")),
+    Shot::new("home-theme-sunset", 200.0, HOME).with(|state| theme(state, "Sunset")),
+    Shot::new("home-theme-grape", 200.0, HOME).with(|state| theme(state, "Grape")),
+    Shot::new("home-theme-rose", 200.0, HOME).with(|state| theme(state, "Rose")),
+    Shot::new("home-theme-neon", 200.0, HOME).with(|state| theme(state, "Neon")),
+    Shot::new("home-theme-contrast", 200.0, HOME).with(|state| theme(state, "Contrast")),
+    Shot::new("home-visualizer-bars", 200.0, HOME).with(|state| {
+        state.settings.player.home_visualizer = Visualizer::Bars;
+    }),
+    Shot::new("home-visualizer-wave", 200.0, HOME).with(|state| {
+        state.settings.player.home_visualizer = Visualizer::Wave;
+        state.settings.player.visualizer_tint = Tint::Rainbow;
+    }),
+    Shot::new("home-visualizer-mirror", 200.0, HOME).with(|state| {
+        state.settings.player.home_visualizer = Visualizer::Mirror;
+        state.settings.player.visualizer_tint = Tint::Rainbow;
+    }),
+    Shot::new("home-visualizer-rings", 200.0, HOME).with(|state| {
+        state.settings.player.home_visualizer = Visualizer::Rings;
     }),
     Shot::new("home-rings", 200.0, HOME).with(|state| {
         state.settings.stats.home_style = Gauge::Rings;
@@ -586,6 +613,13 @@ fn nothing_plays(state: &mut State) {
 fn light(state: &mut State) {
     state.settings.appearance.background = Background::Solid;
     state.settings.appearance.background_color = "#f4f4f6".into();
+}
+
+/// Has everything look like one of the themes.
+fn theme(state: &mut State, name: &str) {
+    let theme = THEMES.iter().find(|theme| theme.name == name);
+    let theme = theme.expect("the theme exists");
+    theme.apply(&mut state.settings.appearance);
 }
 
 /// Puts it on the screen of a laptop, which has a notch.
