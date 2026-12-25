@@ -54,6 +54,87 @@ impl Tween {
     }
 }
 
+/// A value pulled to its target by a spring. It keeps its speed when the
+/// target changes on the way.
+#[derive(Clone, Copy, Debug)]
+pub struct Spring {
+    /// Distance from the target and speed at `start`.
+    offset: f32,
+    speed: f32,
+    target: f32,
+    start: f64,
+    /// Seconds of one swing.
+    period: f32,
+    /// 1 settles without passing the target. Less passes it and comes back.
+    damping: f32,
+}
+
+impl Spring {
+    /// A spring at rest.
+    pub fn resting(value: f32) -> Self {
+        Self {
+            offset: 0.0,
+            speed: 0.0,
+            target: value,
+            start: 0.0,
+            period: 0.0,
+            damping: 1.0,
+        }
+    }
+
+    pub fn target(&self) -> f32 {
+        self.target
+    }
+
+    /// Pulls towards `target` from now on. A period of 0 gets there at once.
+    pub fn pull(&mut self, target: f32, period: f32, damping: f32, now: f64) {
+        let (value, speed) = self.state(now);
+        let offset = value - target;
+        *self = Self {
+            offset,
+            speed,
+            target,
+            start: now,
+            period,
+            damping,
+        };
+    }
+
+    pub fn at(&self, now: f64) -> f32 {
+        self.state(now).0
+    }
+
+    /// Whether it stopped, as far as anybody can see.
+    pub fn is_done(&self, now: f64) -> bool {
+        let (value, speed) = self.state(now);
+        (value - self.target).abs() < 0.1 && speed.abs() < 2.0
+    }
+
+    /// The exact solution, so it does not matter when frames are drawn.
+    fn state(&self, now: f64) -> (f32, f32) {
+        let time = (now - self.start).max(0.0) as f32;
+        if self.period <= 0.0 {
+            return (self.target, 0.0);
+        }
+        let omega = std::f32::consts::TAU / self.period;
+        let (offset, speed) = (self.offset, self.speed);
+        let decay = (-self.damping * omega * time).exp();
+        if self.damping >= 1.0 {
+            let slope = speed + omega * offset;
+            let value = (offset + slope * time) * decay;
+            (self.target + value, slope * decay - omega * value)
+        } else {
+            let swing = omega * (1.0 - self.damping * self.damping).sqrt();
+            let pull = self.damping * omega;
+            let side = (speed + pull * offset) / swing;
+            let (sin, cos) = (swing * time).sin_cos();
+            let value = (offset * cos + side * sin) * decay;
+            let turn = swing * (side * cos - offset * sin) * decay;
+            (self.target + value, turn - pull * value)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,5 +168,50 @@ mod tests {
         tween.go(1.0, 0.0, 4.0);
         assert_eq!(tween.at(4.0), 1.0);
         assert!(tween.is_done(4.0));
+    }
+
+    #[test]
+    fn springs_reach_their_target() {
+        for damping in [1.0, 0.7] {
+            let mut spring = Spring::resting(100.0);
+            spring.pull(500.0, 0.4, damping, 1.0);
+            assert_eq!(spring.at(1.0), 100.0);
+            assert!(!spring.is_done(1.05));
+            assert!(spring.is_done(2.5), "{damping}: {}", spring.at(2.5));
+        }
+    }
+
+    #[test]
+    fn only_loose_springs_pass_their_target() {
+        let furthest = |damping: f32| {
+            let mut spring = Spring::resting(0.0);
+            spring.pull(100.0, 0.4, damping, 0.0);
+            (0..100)
+                .map(|i| spring.at(f64::from(i) * 0.01))
+                .fold(0.0, f32::max)
+        };
+        assert!(furthest(1.0) <= 100.0);
+        assert!((101.0..110.0).contains(&furthest(0.7)), "{}", furthest(0.7));
+    }
+
+    #[test]
+    fn a_spring_keeps_its_speed_when_it_turns() {
+        for damping in [1.0, 0.7] {
+            let mut spring = Spring::resting(0.0);
+            spring.pull(100.0, 0.5, damping, 0.0);
+            let (before, after) = (spring.at(0.099), spring.at(0.1));
+            spring.pull(20.0, 0.5, damping, 0.1);
+            assert!((spring.at(0.1) - after).abs() < 1e-3);
+            let step = spring.at(0.101) - spring.at(0.1);
+            assert!((step - (after - before)).abs() < 0.05, "{damping}: {step}");
+        }
+    }
+
+    #[test]
+    fn a_spring_without_a_period_jumps() {
+        let mut spring = Spring::resting(0.0);
+        spring.pull(7.0, 0.0, 1.0, 3.0);
+        assert_eq!(spring.at(3.0), 7.0);
+        assert!(spring.is_done(3.0));
     }
 }
