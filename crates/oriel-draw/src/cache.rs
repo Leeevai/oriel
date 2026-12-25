@@ -72,10 +72,16 @@ impl Cache {
         let frame = self.frame;
         self.pictures
             .retain(|_, scaled| frame.wrapping_sub(scaled.used) <= PICTURE_FRAMES);
+        self.fonts.end_frame();
     }
 
     /// Drops everything that can be made again, to give memory back.
     pub fn trim(&mut self) {
-        *self = Self::default();
+        let mut fonts = std::mem::take(&mut self.fonts);
+        fonts.trim();
+        *self = Self {
+            fonts,
+            ..Self::default()
+        };
     }
 }

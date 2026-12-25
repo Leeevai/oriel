@@ -6,11 +6,20 @@ use cosmic_text::{
     FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun, Metrics, Shaping, SwashCache,
     SwashContent, SwashImage, Weight, Wrap, fontdb,
 };
-use std::{borrow::Cow, collections::HashMap, rc::Rc, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    rc::Rc,
+    sync::Arc,
+};
 
 /// Inter with Latin, Greek and Cyrillic letters, from regular to bold.
 static INTER: &[u8] = include_bytes!("../assets/Inter.ttf");
 const INTER_NAME: &str = "Inter Variable";
+
+/// Layouts are dropped after this many frames in which they were not used.
+const LAYOUT_FRAMES: u32 = 60;
 
 /// Where text goes when its area is wider.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -225,6 +234,13 @@ pub struct Fonts {
     system: FontSystem,
     scaler: SwashCache,
     glyphs: HashMap<CacheKey, Option<Rc<Glyph>>>,
+    layouts: HashMap<u64, Kept>,
+    frame: u32,
+}
+
+struct Kept {
+    layout: Rc<Layout>,
+    used: u32,
 }
 
 impl Default for Fonts {
@@ -236,6 +252,8 @@ impl Default for Fonts {
             system: FontSystem::new_with_locale_and_db("en-US".into(), fonts),
             scaler: SwashCache::new(),
             glyphs: HashMap::new(),
+            layouts: HashMap::new(),
+            frame: 0,
         }
     }
 }
@@ -250,14 +268,62 @@ impl Fonts {
         style: &TextStyle,
         width: f32,
         scale: f32,
-    ) -> Layout {
+    ) -> Rc<Layout> {
         // Most text fits, and shaped without a limit it does not depend on it.
-        let whole = self.lay_out(text, style, None, scale);
+        let whole = self.kept(text, style, None, scale);
         let fits = whole.width <= width * scale + 0.5;
         if fits && (style.lines == 0 || whole.lines.len() <= style.lines) {
             return whole;
         }
-        self.lay_out(text, style, Some(width * scale), scale)
+        self.kept(text, style, Some((width * scale).round()), scale)
+    }
+
+    /// Lays out text unless that was done in one of the last frames.
+    fn kept(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        limit: Option<f32>,
+        scale: f32,
+    ) -> Rc<Layout> {
+        let mut hasher = DefaultHasher::new();
+        let numbers = [style.size, style.leading, scale, limit.unwrap_or(-1.0)];
+        (
+            text,
+            numbers.map(f32::to_bits),
+            style.weight,
+            style.digits,
+            style.lines,
+        )
+            .hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some(kept) = self.layouts.get_mut(&key) {
+            kept.used = self.frame;
+            return kept.layout.clone();
+        }
+        let layout = Rc::new(self.lay_out(text, style, limit, scale));
+        self.layouts.insert(
+            key,
+            Kept {
+                layout: layout.clone(),
+                used: self.frame,
+            },
+        );
+        layout
+    }
+
+    /// Call this after every frame.
+    pub(crate) fn end_frame(&mut self) {
+        self.frame = self.frame.wrapping_add(1);
+        let frame = self.frame;
+        self.layouts
+            .retain(|_, kept| frame.wrapping_sub(kept.used) <= LAYOUT_FRAMES);
+    }
+
+    /// Drops all layouts and drawn glyphs.
+    pub(crate) fn trim(&mut self) {
+        self.layouts = HashMap::new();
+        self.glyphs = HashMap::new();
     }
 
     fn lay_out(&mut self, text: &str, style: &TextStyle, limit: Option<f32>, scale: f32) -> Layout {
@@ -389,5 +455,26 @@ mod tests {
             assert_eq!(layout.lines[1].spots[0].x, 0.0, "at {width}");
             assert!(layout.width <= width as f32 + 0.5, "at {width}");
         }
+    }
+
+    #[test]
+    fn layouts_are_kept_while_they_are_used() {
+        let mut fonts = Fonts::default();
+        let first = fonts.layout("kept", &STYLE, 100.0, 1.0);
+        assert!(Rc::ptr_eq(
+            &first,
+            &fonts.layout("kept", &STYLE, 300.0, 1.0)
+        ));
+        assert!(!Rc::ptr_eq(
+            &first,
+            &fonts.layout("kept", &STYLE.weight(700), 100.0, 1.0)
+        ));
+        for _ in 0..=LAYOUT_FRAMES {
+            fonts.end_frame();
+        }
+        assert!(!Rc::ptr_eq(
+            &first,
+            &fonts.layout("kept", &STYLE, 100.0, 1.0)
+        ));
     }
 }
