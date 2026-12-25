@@ -566,6 +566,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oriel-nowplaying"
+version = "0.1.0"
+dependencies = [
+ "dispatch2",
+ "serde_json",
+]
+
+[[package]]
 name = "oriel-platform"
 version = "0.1.0"
 dependencies = [

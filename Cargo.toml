@@ -4,6 +4,7 @@ members = [
     "crates/oriel-core",
     "crates/oriel",
     "crates/oriel-draw",
+    "crates/oriel-nowplaying",
     "crates/oriel-platform",
     "crates/oriel-ui",
     "xtask",

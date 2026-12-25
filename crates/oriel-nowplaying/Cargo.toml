@@ -1,0 +1,15 @@
+[package]
+name = "oriel-nowplaying"
+description = "Reads what plays on macOS, from inside a program the system trusts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { workspace = true }
+serde_json = { workspace = true }
