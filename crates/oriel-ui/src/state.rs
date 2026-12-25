@@ -38,6 +38,8 @@ pub struct State {
     pub shelf: Shelf,
     /// What the files on the shelf look like, by their paths.
     pub pictures: HashMap<String, Picture>,
+    /// The names of all screens.
+    pub screens: Vec<String>,
 }
 
 impl State {
@@ -58,6 +60,7 @@ impl State {
             battery: None,
             stats: None,
             measured: f64::NEG_INFINITY,
+            screens: Vec::new(),
         }
     }
 

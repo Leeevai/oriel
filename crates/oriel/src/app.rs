@@ -130,6 +130,7 @@ impl App {
             .or_else(|| displays.iter().position(|d| d.main))
             .unwrap_or(0);
         self.display = index;
+        self.state.screens = displays.iter().map(|d| d.name.clone()).collect();
         if let Some(display) = displays.get(index) {
             self.state.screen = display.screen;
         }
@@ -1172,6 +1173,7 @@ mod tests {
         let mut app = App::new(Folders::under(Path::new("/nonexistent")));
         app.choose_display(&displays);
         assert_eq!(app.display, 1);
+        assert_eq!(app.state.screens, ["Outside", "Built-in"]);
         app.state.settings.panel.screen = "Outside".into();
         app.choose_display(&displays);
         assert_eq!(app.display, 0);

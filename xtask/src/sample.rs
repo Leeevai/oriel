@@ -29,6 +29,7 @@ pub fn state(settings: Settings, scale: f32) -> State {
             notch: None,
         },
     );
+    state.screens = vec!["Built-in Display".into(), "Studio Display".into()];
     // A Tuesday, at 14:32:08.
     state.set_time(1_796_740_328_000, 0);
     state.media = MediaState {
