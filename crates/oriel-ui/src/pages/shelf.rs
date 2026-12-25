@@ -94,12 +94,23 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
 }
 
 /// What can be done with everything on the shelf.
-fn buttons(ui: &mut Ui, area: Rect, _state: &State, panel: &mut Panel) {
+fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let mut rows = area.centered(area.w, 64.0).rows(2, 8.0);
     let (share, clear) = (rows.next().unwrap(), rows.next().unwrap());
-    let _ = share;
+    if ui.button("share-shelf", share, share_name(), Tone::Accent) {
+        panel.actions.push(Action::Share(state.shelf.paths()));
+    }
     if ui.button("clear-shelf", clear, "Clear", Tone::Plain) {
         panel.actions.push(Action::ClearShelf);
+    }
+}
+
+/// What sharing is called here.
+fn share_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "AirDrop"
+    } else {
+        "Share"
     }
 }
 
@@ -235,5 +246,21 @@ mod tests {
         send(crate::Event::Moved(Point::new(60.0, 55.0)), &mut panel);
         send(crate::Event::Moved(Point::new(80.0, 55.0)), &mut panel);
         assert_eq!(panel.actions, [Action::Drag(vec!["/tmp/a.txt".into()])]);
+    }
+
+    #[test]
+    fn sharing_sends_every_path() {
+        let (state, mut panel) = with_files(&["a.txt", "b.txt"]);
+        let mut bench = Bench::new(500, 110);
+        bench.click(500.0 - 46.0, 55.0 - 18.0, |ui| {
+            draw(ui, AREA, &state, &mut panel)
+        });
+        assert_eq!(
+            panel.actions,
+            [Action::Share(vec![
+                "/tmp/a.txt".into(),
+                "/tmp/b.txt".into()
+            ])]
+        );
     }
 }

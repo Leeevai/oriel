@@ -35,4 +35,6 @@ pub enum Action {
     ClearShelf,
     /// Start dragging files to another application.
     Drag(Vec<String>),
+    /// Share files the way the system does, such as by AirDrop.
+    Share(Vec<String>),
 }
