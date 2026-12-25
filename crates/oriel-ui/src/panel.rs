@@ -1,7 +1,7 @@
 //! Everything that is drawn: the shape, its header and its pages.
 
 use crate::{
-    Action, Place, Presence, State, Ui, View, backdrop, header,
+    Action, Event, Place, Presence, State, Ui, View, backdrop, header,
     motion::{FRAME, Spring, Tween},
     pages,
 };
@@ -11,6 +11,9 @@ use oriel_draw::{Rect, Size};
 /// Space around the open panel for its shadow.
 const MARGIN: f32 = 30.0;
 
+/// How far two fingers have to move to turn a page.
+const SWIPE: f32 = 50.0;
+
 pub(crate) struct Panel {
     pub place: Place,
     pub presence: Presence,
@@ -18,6 +21,8 @@ pub(crate) struct Panel {
     pub view: View,
     /// Where the page comes from when it changes: 1 is right, -1 is left.
     turn: Tween,
+    /// How far a swipe went, and when it last moved.
+    swiped: (f32, f64),
     width: Spring,
     height: Spring,
     /// 1 while the panel is open, 0 while it is closed.
@@ -35,6 +40,7 @@ impl Panel {
             actions: Vec::new(),
             view: View::default(),
             turn: Tween::default(),
+            swiped: (0.0, 0.0),
             width: Spring::resting(place.idle.w),
             height: Spring::resting(place.idle.h),
             shown: Tween::default(),
@@ -171,6 +177,8 @@ impl Panel {
             pages::draw(ui, area, self.view, state, self)
         });
         ui.canvas.restore(saved);
+        // Pages come first: they may scroll sideways themselves.
+        self.swipe(ui, state);
     }
 
     /// Goes to another page.
@@ -187,5 +195,35 @@ impl Panel {
         self.turn = Tween::resting(side);
         self.turn.go(0.0, 0.24 * ui.look.pace, ui.now());
         ui.redraw_everything();
+    }
+
+    /// Goes to the next page with two fingers.
+    fn swipe(&mut self, ui: &mut Ui, state: &State) {
+        let Some(Event::Scrolled {
+            dx,
+            dy,
+            exact: true,
+        }) = ui.event
+        else {
+            return;
+        };
+        if !state.settings.panel.swipe {
+            return;
+        }
+        // One swipe turns one page, however long it goes on.
+        let (so_far, last) = self.swiped;
+        let so_far = if ui.now() - last > 0.2 { 0.0 } else { so_far };
+        let now_at = if dx.abs() > dy.abs() {
+            so_far + dx
+        } else {
+            so_far
+        };
+        self.swiped = (now_at, ui.now());
+        if so_far.abs() < SWIPE && now_at.abs() >= SWIPE {
+            let step = if now_at < 0.0 { 1 } else { -1 };
+            if let Some(view) = self.view.neighbour(state, step, false) {
+                self.turn_to(ui, state, view);
+            }
+        }
     }
 }

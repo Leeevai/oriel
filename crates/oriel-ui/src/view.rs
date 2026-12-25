@@ -54,6 +54,18 @@ impl View {
         let all = Self::all(state);
         all.iter().position(|view| *view == self).unwrap_or(0)
     }
+
+    /// The one that is `step` further. At the ends, there is none or it goes round.
+    pub fn neighbour(self, state: &State, step: isize, round: bool) -> Option<Self> {
+        let all = Self::all(state);
+        let to = self.place(state) as isize + step;
+        let to = if round {
+            to.rem_euclid(all.len() as isize)
+        } else {
+            to
+        };
+        usize::try_from(to).ok().and_then(|to| all.get(to).copied())
+    }
 }
 
 #[cfg(test)]
@@ -89,5 +101,19 @@ mod tests {
             View::Settings,
         ];
         assert_eq!(View::all(&state), expected);
+    }
+
+    #[test]
+    fn neighbours_end_or_go_round() {
+        let state = state(|settings| settings.panel.pages = vec![Page::Home, Page::Stats]);
+        let home = View::Page(Page::Home);
+        assert_eq!(
+            home.neighbour(&state, 1, false),
+            Some(View::Page(Page::Stats))
+        );
+        assert_eq!(home.neighbour(&state, -1, false), None);
+        assert_eq!(home.neighbour(&state, -1, true), Some(View::Settings));
+        assert_eq!(View::Settings.neighbour(&state, 1, false), None);
+        assert_eq!(View::Settings.neighbour(&state, 1, true), Some(home));
     }
 }
