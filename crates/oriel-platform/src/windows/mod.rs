@@ -8,6 +8,7 @@ mod drop;
 mod events;
 mod files;
 mod frames;
+mod login;
 mod media;
 mod pictures;
 mod preferences;
@@ -485,12 +486,12 @@ impl Host for WinHost {
 
     fn shortcuts(&mut self, _wanted: &[(Request, String)]) {}
 
-    fn open_at_login(&mut self, _on: bool) -> Result<(), String> {
-        Err("this does not work yet".into())
+    fn open_at_login(&mut self, on: bool) -> Result<(), String> {
+        login::set(login::NAME, on)
     }
 
     fn opens_at_login(&self) -> bool {
-        false
+        login::is_on(login::NAME)
     }
 
     fn watch_clicks(&mut self, on: bool) {

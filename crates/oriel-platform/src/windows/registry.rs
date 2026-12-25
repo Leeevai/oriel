@@ -2,9 +2,13 @@
 
 use super::screens;
 use windows::{
-    Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ,
-        RRF_RT_REG_SZ, RegCreateKeyExW, RegGetValueW, RegSetKeyValueW,
+    Win32::{
+        Foundation::ERROR_FILE_NOT_FOUND,
+        System::Registry::{
+            HKEY, HKEY_CURRENT_USER, KEY_READ, REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ,
+            RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegCreateKeyExW, RegDeleteKeyValueW, RegGetValueW,
+            RegSetKeyValueW,
+        },
     },
     core::{HSTRING, Owned, PCWSTR, Result},
 };
@@ -40,6 +44,11 @@ pub(crate) fn text(folder: PCWSTR, name: PCWSTR) -> Option<String> {
     Some(screens::text(&units))
 }
 
+/// Reads bytes.
+pub(crate) fn bytes(folder: PCWSTR, name: PCWSTR) -> Option<Vec<u8>> {
+    value(folder, name, RRF_RT_REG_BINARY)
+}
+
 fn value(folder: PCWSTR, name: PCWSTR, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
     let read = |to: Option<*mut u8>, length: &mut u32| {
         let to = to.map(|to| to.cast());
@@ -63,6 +72,14 @@ pub(crate) fn set_text(folder: PCWSTR, name: PCWSTR, text: &str) -> Result<()> {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, folder, name, REG_SZ.0, from, length) }.ok()
 }
 
+/// Removes something, if it is there.
+pub(crate) fn remove(folder: PCWSTR, name: PCWSTR) -> Result<()> {
+    match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, folder, name) } {
+        ERROR_FILE_NOT_FOUND => Ok(()),
+        done => done.ok(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,12 +94,17 @@ mod tests {
             set_text(folder, w!("Name"), written).unwrap();
             assert_eq!(text(folder, w!("Name")).as_deref(), Some(written));
         }
-        // What is there stays.
+        assert_eq!(bytes(folder, w!("Name")), None, "this is text");
+        // What is there stays, unless it is removed.
         make_for_now(folder).unwrap();
         assert!(text(folder, w!("Name")).is_some());
+        for _ in 0..2 {
+            remove(folder, w!("Name")).unwrap();
+            assert_eq!(text(folder, w!("Name")), None);
+        }
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, folder) }
             .ok()
             .unwrap();
-        assert_eq!(text(folder, w!("Name")), None);
+        remove(folder, w!("Name")).unwrap();
     }
 }
