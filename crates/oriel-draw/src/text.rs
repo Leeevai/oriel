@@ -4,7 +4,7 @@ use crate::{Color, Picture, Pixmap, Point, Rect, Size, pixel};
 use cosmic_text::{
     Align as Edge, Attrs, AttrsList, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize,
     EllipsizeHeightLimit, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun,
-    Metrics, Shaping, SwashCache, SwashContent, SwashImage, Weight, Wrap, fontdb,
+    Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight, Wrap, fontdb,
     skrifa::{FontRef, MetadataProvider as _, Tag},
 };
 use std::{
@@ -13,6 +13,7 @@ use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash as _, Hasher as _},
     ops::{Range, RangeInclusive},
+    path::PathBuf,
     rc::Rc,
     sync::Arc,
     thread::{self, JoinHandle},
@@ -21,6 +22,41 @@ use std::{
 /// Inter with Latin, Greek and Cyrillic letters, from regular to bold.
 static INTER: &[u8] = include_bytes!("../assets/Inter.ttf");
 const INTER_NAME: &str = "Inter Variable";
+
+/// Fonts whose letters are all equally wide, the best ones first.
+const CODE: &[&str] = &[
+    ".SF NS Mono",
+    "Menlo",
+    "Cascadia Mono",
+    "Consolas",
+    "Adwaita Mono",
+    "Noto Sans Mono",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Courier New",
+];
+/// Where the systems have them. One file is found and read in no time, while all fonts
+/// take a while.
+const CODE_FILES: &[&str] = if cfg!(target_os = "macos") {
+    &[
+        "/System/Library/Fonts/SFNSMono.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
+    ]
+} else if cfg!(windows) {
+    &["CascadiaMono.ttf", "consola.ttf"]
+} else {
+    &[
+        "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
+    ]
+};
+/// How large code is beside other text, so that both look alike.
+const CODE_SIZE: f32 = 0.92;
 
 /// Layouts are dropped after this many frames in which they were not used.
 const LAYOUT_FRAMES: u32 = 60;
@@ -107,6 +143,17 @@ impl TextStyle {
     pub const fn lines(self, lines: usize) -> Self {
         Self { lines, ..self }
     }
+}
+
+/// How the letters of a part of a text differ from the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Face {
+    /// Whether they are heavier.
+    pub bold: bool,
+    /// Whether they lean to the right.
+    pub italic: bool,
+    /// Whether they are all equally wide, as in code.
+    pub code: bool,
 }
 
 /// Text as positioned glyphs, in device pixels.
@@ -245,11 +292,39 @@ pub struct Fonts {
     layouts: HashMap<u64, Kept>,
     frame: u32,
     installed: Installed,
-    family: Option<String>,
-    /// The weights that the family comes in.
-    weights: Vec<RangeInclusive<u16>>,
+    /// The family that is used instead of Inter.
+    family: Option<Chosen>,
+    /// The one for code, once there was some.
+    code: Option<Chosen>,
     /// Counts how often other fonts were to be used.
     version: u32,
+}
+
+/// A family of fonts that is used.
+#[derive(Default)]
+struct Chosen {
+    name: String,
+    /// The weights that it comes in.
+    weights: Vec<RangeInclusive<u16>>,
+}
+
+impl Chosen {
+    fn new(fonts: &fontdb::Database, name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            weights: weights(fonts, name),
+        }
+    }
+
+    /// The weight closest to `wanted` that it comes in. For any other, it would not be
+    /// used at all.
+    fn weight(&self, wanted: u16) -> Weight {
+        let closest = self.weights.iter().map(|range| {
+            let weight = wanted.clamp(*range.start(), *range.end());
+            (weight.abs_diff(wanted), Reverse(weight))
+        });
+        Weight(closest.min().map_or(wanted, |(_, Reverse(weight))| weight))
+    }
 }
 
 struct Kept {
@@ -292,6 +367,27 @@ fn weights(fonts: &fontdb::Database, family: &str) -> Vec<RangeInclusive<u16>> {
     faces.map(range).collect()
 }
 
+/// The first of the fonts for code that is there, or any other one.
+fn code_family(fonts: &fontdb::Database) -> Option<String> {
+    let names = |face: &fontdb::FaceInfo| Some(face.families.first()?.0.clone());
+    let is_there = |name: &&&str| {
+        let mut faces = fonts.faces().flat_map(|face| &face.families);
+        faces.any(|(known, _)| known == **name)
+    };
+    let known = CODE.iter().find(is_there).map(|name| (*name).to_owned());
+    known.or_else(|| fonts.faces().find(|face| face.monospaced).and_then(names))
+}
+
+/// A file with a font for code.
+fn code_file() -> Option<PathBuf> {
+    let folder = std::env::var_os("WINDIR").filter(|_| cfg!(windows));
+    let folder = folder.map_or(PathBuf::new(), |windows| {
+        PathBuf::from(windows).join("Fonts")
+    });
+    let mut files = CODE_FILES.iter().map(|file| folder.join(file));
+    files.find(|file| file.is_file())
+}
+
 fn font_system(fonts: fontdb::Database) -> FontSystem {
     // The language decides which of the shared Chinese, Japanese and Korean
     // characters are drawn.
@@ -309,7 +405,7 @@ impl Default for Fonts {
             frame: 0,
             installed: Installed::Unused,
             family: None,
-            weights: Vec::new(),
+            code: None,
             version: 0,
         }
     }
@@ -319,8 +415,8 @@ impl Fonts {
     /// Draws text in the installed font family of that name, or in Inter.
     pub fn set_family(&mut self, name: Option<&str>) {
         let name = name.map(str::trim).filter(|name| !name.is_empty());
-        if self.family.as_deref() != name {
-            self.family = name.map(str::to_owned);
+        if self.family.as_ref().map(|family| &*family.name) != name {
+            self.family = name.map(|name| Chosen::new(self.system.db(), name));
             if name.is_some() {
                 self.load_installed();
             }
@@ -335,20 +431,31 @@ impl Fonts {
 
     /// Takes in that there are other fonts to use.
     fn change(&mut self) {
-        let family = self.family.as_deref();
-        self.weights = family.map_or(Vec::new(), |family| weights(self.system.db(), family));
+        if let Some(family) = &mut self.family {
+            *family = Chosen::new(self.system.db(), &family.name);
+        }
+        self.code = None;
         self.version = self.version.wrapping_add(1);
         self.layouts.clear();
     }
 
-    /// The weight closest to `wanted` that the family comes in. For any other, it
-    /// would not be used at all.
-    fn weight(&self, wanted: u16) -> Weight {
-        let closest = self.weights.iter().map(|range| {
-            let weight = wanted.clamp(*range.start(), *range.end());
-            (weight.abs_diff(wanted), Reverse(weight))
-        });
-        Weight(closest.min().map_or(wanted, |(_, Reverse(weight))| weight))
+    /// Finds a font for code, if nobody needed one yet.
+    fn find_code(&mut self) {
+        if self.code.is_some() {
+            return;
+        }
+        let mut name = code_family(self.system.db());
+        if name.is_none() && matches!(self.installed, Installed::Unused) {
+            if let Some(file) = code_file() {
+                _ = self.system.db_mut().load_font_file(file);
+            } else {
+                self.load_installed();
+            }
+            name = code_family(self.system.db());
+        }
+        // Until there is one, it looks like other text.
+        let name = name.as_deref().unwrap_or(INTER_NAME);
+        self.code = Some(Chosen::new(self.system.db(), name));
     }
 
     /// The names of all installed font families but Inter, which is always there.
@@ -495,17 +602,22 @@ impl Fonts {
         layout
     }
 
-    /// Shapes text, with the parts in `bold` in that weight. A part is on one line.
+    /// Shapes text, with `faces` for some parts of it, from the first to the last. A
+    /// part is on one line.
     fn shape(
         &mut self,
         text: &str,
-        bold: &[Range<usize>],
+        faces: &[(Range<usize>, Face)],
         style: &TextStyle,
         limit: Option<f32>,
         scale: f32,
     ) -> Buffer {
+        if faces.iter().any(|(_, face)| face.code) {
+            self.find_code();
+        }
         let size = style.size * scale;
-        let mut buffer = Buffer::new_empty(Metrics::new(size, (size * style.leading).round()));
+        let row = (size * style.leading).round();
+        let mut buffer = Buffer::new_empty(Metrics::new(size, row));
         let last_line = EllipsizeHeightLimit::Lines(style.lines);
         match (limit, style.lines) {
             (None, _) => buffer.set_wrap(Wrap::None),
@@ -526,10 +638,14 @@ impl Fonts {
             features.enable(FeatureTag::new(b"tnum"));
             features.enable(FeatureTag::new(b"lnum"));
         }
-        let family = Family::Name(self.family.as_deref().unwrap_or(INTER_NAME));
+        let inter = Chosen {
+            name: INTER_NAME.into(),
+            ..Chosen::default()
+        };
+        let family = self.family.as_ref().unwrap_or(&inter);
         let attrs = Attrs::new()
-            .family(family)
-            .weight(self.weight(style.weight))
+            .family(Family::Name(&family.name))
+            .weight(family.weight(style.weight))
             .font_features(features);
         buffer.set_text(
             &tidy(text, style.lines),
@@ -537,16 +653,31 @@ impl Fonts {
             Shaping::Advanced,
             Some(Edge::Left),
         );
-        let heavy = attrs.clone().weight(self.weight(600));
         let starts = starts(&buffer);
-        for part in bold {
-            let index = starts.partition_point(|start| *start <= part.start);
-            let Some(index) = index.checked_sub(1) else {
-                continue;
-            };
-            let (line, start) = (&mut buffer.lines[index], starts[index]);
+        let mut faces = faces.iter().peekable();
+        for (line, start) in buffer.lines.iter_mut().zip(starts) {
+            let end = start + line.text().len();
             let mut list = AttrsList::new(&attrs);
-            list.add_span(part.start - start..part.end - start, &heavy);
+            if faces.peek().is_some_and(|(part, _)| part.end <= end) {
+                // Without a span of their own, letters look like those before them in a word.
+                list.add_span(0..end - start, &attrs);
+            }
+            while let Some((part, face)) = faces.next_if(|(part, _)| part.end <= end) {
+                let mut own = attrs.clone();
+                let mut family = family;
+                if let Some(code) = self.code.as_ref().filter(|_| face.code) {
+                    family = code;
+                    own = own.metrics(Metrics::new(size * CODE_SIZE, row));
+                }
+                let weight = if face.bold { 600 } else { style.weight };
+                own = own
+                    .family(Family::Name(&family.name))
+                    .weight(family.weight(weight));
+                if face.italic {
+                    own = own.style(Style::Italic);
+                }
+                list.add_span(part.start - start..part.end - start, &own);
+            }
             line.set_attrs_list(list);
         }
         buffer.shape_until_scroll(&mut self.system, false);
@@ -675,14 +806,15 @@ impl Block {
 }
 
 impl Paragraph {
-    /// Lays out `text`, wrapped at `width` if there is one. The parts in `bold`
-    /// are, and must not go on over the end of a line. `signs` are what the items of
+    /// Lays out `text`, wrapped at `width` if there is one. The parts that have
+    /// `faces` come one after the other, and none of them goes on over the end of a
+    /// line. `signs` are what the items of
     /// lists begin with, from the start of their line. The words of an item stay
     /// beside its sign when they are wrapped.
     pub fn new(
         fonts: &mut Fonts,
         text: &str,
-        bold: &[Range<usize>],
+        faces: &[(Range<usize>, Face)],
         signs: &[Range<usize>],
         style: &TextStyle,
         width: Option<f32>,
@@ -691,12 +823,12 @@ impl Paragraph {
         let limit = width.map(|width| width * scale);
         let style = style.lines(0);
         let mut shape = |part: Range<usize>, limit: Option<f32>| {
-            let inside = |bold: &&Range<usize>| part.start <= bold.start && bold.end <= part.end;
-            let bold = bold.iter().filter(inside);
-            let bold: Vec<_> = bold
-                .map(|bold| bold.start - part.start..bold.end - part.start)
-                .collect();
-            let buffer = fonts.shape(&text[part.clone()], &bold, &style, limit, scale);
+            let inside = |(range, face): &(Range<usize>, Face)| {
+                let within = part.start <= range.start && range.end <= part.end;
+                within.then(|| (range.start - part.start..range.end - part.start, *face))
+            };
+            let faces: Vec<_> = faces.iter().filter_map(inside).collect();
+            let buffer = fonts.shape(&text[part.clone()], &faces, &style, limit, scale);
             let starts = starts(&buffer).iter().map(|at| part.start + at).collect();
             (buffer, starts)
         };
@@ -946,17 +1078,19 @@ mod tests {
 
     #[test]
     fn a_family_is_asked_for_a_weight_that_it_has() {
-        let mut fonts = Fonts::default();
-        assert_eq!(fonts.weight(620), Weight(620), "Inter has all of them");
         // As in Georgia, and as in a font with an axis.
-        fonts.weights = vec![400..=400, 700..=700];
-        let weights = [300, 400, 500, 550, 600, 900].map(|weight| fonts.weight(weight).0);
+        let family = |weights: &[RangeInclusive<u16>]| Chosen {
+            weights: weights.to_vec(),
+            ..Chosen::default()
+        };
+        let two = family(&[400..=400, 700..=700]);
+        let weights = [300, 400, 500, 550, 600, 900].map(|weight| two.weight(weight).0);
         assert_eq!(weights, [400, 400, 400, 700, 700, 700]);
-        fonts.weights = vec![300..=800, 950..=950];
-        let weights = [200, 620, 820, 900].map(|weight| fonts.weight(weight).0);
+        let many = family(&[300..=800, 950..=950]);
+        let weights = [200, 620, 820, 900].map(|weight| many.weight(weight).0);
         assert_eq!(weights, [300, 620, 800, 950]);
-        let inter = super::weights(&database(false), INTER_NAME);
-        assert_eq!(inter.first(), Some(&(400..=700)));
+        let inter = Chosen::new(&database(false), INTER_NAME);
+        assert_eq!(inter.weights.first(), Some(&(400..=700)));
     }
 
     #[test]
@@ -1027,19 +1161,89 @@ mod tests {
     }
 
     #[test]
-    fn parts_can_be_bold() {
+    fn parts_have_their_own_face() {
         let text = "normal\nthe heading\nnormal";
         let mut fonts = Fonts::default();
-        let mut width = |bold: &[Range<usize>]| {
-            let paragraph = Paragraph::new(&mut fonts, text, bold, &[], &STYLE, None, 2.0);
+        let mut width = |faces: &[(Range<usize>, Face)]| {
+            let paragraph = Paragraph::new(&mut fonts, text, faces, &[], &STYLE, None, 2.0);
             let ends = [6, 18, 25].map(|end| paragraph.cursor(end).x);
             assert_eq!(paragraph.offset_at(Point::new(500.0, 14.0)), 18);
-            ends
+            assert_eq!(paragraph.size().h, 3.0 * paragraph.cursor(0).h);
+            (ends, paragraph)
         };
-        let heading = 11..18;
-        let (plain, bold) = (width(&[]), width(std::slice::from_ref(&heading)));
-        assert_eq!((plain[0], plain[2]), (bold[0], bold[2]));
-        assert!(plain[1] < bold[1], "{plain:?} {bold:?}");
+        let (bold, italic) = (
+            Face {
+                bold: true,
+                ..Face::default()
+            },
+            Face {
+                italic: true,
+                ..Face::default()
+            },
+        );
+        let (plain, _) = width(&[]);
+        let (heavy, _) = width(&[(11..18, bold)]);
+        assert_eq!((plain[0], plain[2]), (heavy[0], heavy[2]));
+        assert!(plain[1] < heavy[1], "{plain:?} {heavy:?}");
+        let (both, paragraph) = width(&[(7..10, italic), (11..18, bold), (19..25, bold)]);
+        assert_eq!(both[..2], heavy[..2], "it only leans to the side");
+        assert!(both[2] > plain[2]);
+        let rows: Vec<_> = paragraph.rows().collect();
+        let leans = rows[1].spots().map(|(at, spot)| (at, spot.flags));
+        for (at, flags) in leans {
+            assert_eq!(flags.contains(CacheKeyFlags::FAKE_ITALIC), at < 10);
+        }
+    }
+
+    #[test]
+    fn a_face_ends_in_the_middle_of_a_word() {
+        let bold = Face {
+            bold: true,
+            ..Face::default()
+        };
+        let mut fonts = Fonts::default();
+        let mut width = |faces: &[(Range<usize>, Face)]| {
+            let paragraph = Paragraph::new(&mut fonts, "WWWW", faces, &[], &STYLE, None, 2.0);
+            [0, 2, 4].map(|at| paragraph.cursor(at).x)
+        };
+        let (plain, half) = (width(&[]), width(&[(0..2, bold)]));
+        assert!(half[1] > plain[1], "{plain:?} {half:?}");
+        assert!((half[2] - half[1] - (plain[2] - plain[1])).abs() < 0.01);
+    }
+
+    #[test]
+    fn letters_of_code_are_equally_wide() {
+        let code = Face {
+            code: true,
+            ..Face::default()
+        };
+        let mut fonts = Fonts::default();
+        let mut widths = || {
+            let text = "ill WWW\nill WWW";
+            let faces = [(8..15, code)];
+            let paragraph = Paragraph::new(&mut fonts, text, &faces, &[], &STYLE, None, 2.0);
+            assert_eq!(
+                paragraph.cursor(8).y,
+                paragraph.cursor(0).h,
+                "as high as others"
+            );
+            while fonts.is_loading() {
+                thread::yield_now();
+                fonts.end_frame();
+            }
+            let place = |at: usize| paragraph.cursor(at).x;
+            assert!(place(3) < 0.5 * (place(7) - place(4)), "other text is not");
+            (place(11), place(15) - place(12))
+        };
+        // Where no file is known, all fonts are looked through first.
+        widths();
+        let (narrow, wide) = widths();
+        let name = &fonts.code.as_ref().unwrap().name;
+        let known = cfg!(any(target_os = "macos", windows)) || name != INTER_NAME;
+        assert!(
+            !known || (narrow - wide).abs() < 0.1,
+            "{narrow} {wide}, {name}"
+        );
     }
 
     #[test]

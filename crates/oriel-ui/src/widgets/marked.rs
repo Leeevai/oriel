@@ -2,7 +2,7 @@
 
 use crate::{Id, Ui, spoken::FAR};
 use oriel_core::marks::{self, Kind, Part};
-use oriel_draw::{Color, Fonts, Paragraph, Point, Rect, TextStyle};
+use oriel_draw::{Color, Face, Fonts, Paragraph, Point, Rect, TextStyle};
 use std::{borrow::Cow, ops::Range};
 
 /// How much is laid out above and below what can be seen, at the least. The Tab key
@@ -109,13 +109,17 @@ impl Style {
             Vec::new()
         };
         let headings = parts.iter().filter(|part| part.kind == Kind::Heading);
-        let bold: Vec<_> = headings.map(|part| part.range.clone()).collect();
+        let bold = Face {
+            bold: true,
+            ..Face::default()
+        };
+        let faces: Vec<_> = headings.map(|part| (part.range.clone(), bold)).collect();
         let line = match parts.first() {
             Some(part) if !typed => with_equal_box(line, part),
             _ => Cow::Borrowed(line),
         };
         let (style, width) = (&self.text, self.width);
-        let paragraph = Paragraph::new(fonts, &line, &bold, &signs, style, width, self.scale);
+        let paragraph = Paragraph::new(fonts, &line, &faces, &signs, style, width, self.scale);
         let place = |part: &Part| match part.kind {
             Kind::Sign | Kind::Heading => Vec::new(),
             _ => paragraph.marks(part.range.clone()),
