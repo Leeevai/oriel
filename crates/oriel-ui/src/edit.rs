@@ -25,7 +25,20 @@ pub struct Editor {
     cursor: usize,
     /// The other end of the selection. The same as the cursor if there is none.
     anchor: usize,
+    past: Vec<Change>,
+    future: Vec<Change>,
 }
+
+/// Something that was replaced.
+#[derive(Debug)]
+struct Change {
+    at: usize,
+    removed: String,
+    added: String,
+}
+
+/// Changes to remember for undoing.
+const REMEMBERED: usize = 500;
 
 impl Editor {
     /// An editor with the cursor at the end of `text`.
@@ -35,7 +48,11 @@ impl Editor {
 
     /// An editor with everything between two positions selected.
     pub fn selecting(anchor: usize, cursor: usize) -> Self {
-        Self { cursor, anchor }
+        Self {
+            cursor,
+            anchor,
+            ..Self::default()
+        }
     }
 
     pub fn cursor(&self) -> usize {
@@ -99,6 +116,12 @@ impl Editor {
     }
 
     fn replace(&mut self, text: &mut String, range: Range<usize>, new: &str) {
+        let removed = text[range.clone()].to_owned();
+        self.remember(Change {
+            at: range.start,
+            removed,
+            added: new.to_owned(),
+        });
         text.replace_range(range.clone(), new);
         self.place(range.start + new.len(), false);
     }
@@ -117,6 +140,46 @@ impl Editor {
     /// Selects the line at a position.
     pub fn select_line(&mut self, text: &str, at: usize) {
         self.select(target(text, at, Motion::LineStart)..target(text, at, Motion::LineEnd));
+    }
+
+    /// Takes back the last change. Returns whether there was one.
+    pub fn undo(&mut self, text: &mut String) -> bool {
+        let Some(change) = self.past.pop() else {
+            return false;
+        };
+        text.replace_range(change.at..change.at + change.added.len(), &change.removed);
+        self.select(change.at..change.at + change.removed.len());
+        self.future.push(change);
+        true
+    }
+
+    /// Makes a change again that was taken back.
+    pub fn redo(&mut self, text: &mut String) -> bool {
+        let Some(change) = self.future.pop() else {
+            return false;
+        };
+        text.replace_range(change.at..change.at + change.removed.len(), &change.added);
+        self.place(change.at + change.added.len(), false);
+        self.past.push(change);
+        true
+    }
+
+    fn remember(&mut self, change: Change) {
+        self.future.clear();
+        // Letters typed one after another are taken back together, word by word.
+        if let Some(last) = self.past.last_mut() {
+            let follows = last.at + last.added.len() == change.at && change.removed.is_empty();
+            let letter = change.added.chars().count() == 1 && !change.added.contains('\n');
+            let new_word = last.added.ends_with(' ') && change.added != " ";
+            if follows && letter && !new_word && !last.added.is_empty() {
+                last.added += &change.added;
+                return;
+            }
+        }
+        if self.past.len() == REMEMBERED {
+            self.past.remove(0);
+        }
+        self.past.push(change);
     }
 }
 
@@ -249,5 +312,37 @@ mod tests {
         assert_eq!(after("|", word(0)), "|");
         let line = |at| move |editor: &mut Editor, text: &mut String| editor.select_line(text, at);
         assert_eq!(after("|one\ntwo\nthree", line(5)), "one\n[two|\nthree");
+    }
+
+    #[test]
+    fn typing_is_taken_back_word_by_word() {
+        let mut editor = Editor::default();
+        let mut text = String::new();
+        for letter in ["h", "i", " ", "y", "o", "u"] {
+            editor.insert(&mut text, letter);
+        }
+        assert!(editor.undo(&mut text));
+        assert_eq!(text, "hi ");
+        assert!(editor.undo(&mut text));
+        assert_eq!(text, "");
+        assert!(!editor.undo(&mut text));
+        assert!(editor.redo(&mut text) && editor.redo(&mut text));
+        assert_eq!(show(&editor, &text), "hi you|");
+        assert!(!editor.redo(&mut text));
+    }
+
+    #[test]
+    fn undoing_brings_a_selection_back() {
+        let mut editor = Editor::selecting(1, 5);
+        let mut text = String::from("hello");
+        editor.insert(&mut text, "i");
+        assert_eq!(text, "hi");
+        editor.undo(&mut text);
+        assert_eq!(show(&editor, &text), "h[ello|");
+        editor.insert(&mut text, "!");
+        assert!(
+            !editor.redo(&mut text),
+            "a new change ends what can be done again"
+        );
     }
 }
