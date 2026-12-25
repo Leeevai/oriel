@@ -5,6 +5,7 @@ mod events;
 mod keys;
 mod login;
 mod media;
+mod pictures;
 mod power;
 mod present;
 mod screens;
@@ -427,6 +428,10 @@ impl Host for MacHost {
 
     fn open(&mut self, path: &str) {
         share::open(path);
+    }
+
+    fn picture_of(&mut self, path: &str, side: usize) {
+        pictures::ask(path, side, self.proxy());
     }
 
     fn share(&mut self, paths: &[String]) {

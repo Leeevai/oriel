@@ -25,6 +25,8 @@ const SAVE_DELAY: f64 = 1.0;
 const CLIPS_SAVE_DELAY: f64 = 5.0;
 /// The longest side artwork is kept at, in pixels.
 const ARTWORK_SIDE: usize = 512;
+/// The longest side of the pictures of files, in pixels.
+const FILE_SIDE: usize = 128;
 /// How long a change of power is announced, in seconds.
 const POWER_SECONDS: f64 = 2.0;
 /// How long a copy is announced, in seconds.
@@ -260,13 +262,15 @@ impl App {
                     self.clips_changed(host);
                 }
             }
-            Action::Shelve(paths) => self.shelve(&paths),
+            Action::Shelve(paths) => self.shelve(host, &paths),
             Action::Open(path) => host.open(&path),
             Action::Unshelve(id) => {
                 self.state.shelf.remove(id);
+                self.shelf_changed();
             }
             Action::ClearShelf => {
                 self.state.shelf.clear();
+                self.shelf_changed();
             }
             Action::Share(paths) => host.share(&paths),
             Action::Drag(paths) => host.drag(&paths),
@@ -476,13 +480,25 @@ impl App {
     }
 
     /// Puts files on the shelf, with what the file system says about them.
-    fn shelve(&mut self, paths: &[String]) {
+    fn shelve(&mut self, host: &mut dyn Host, paths: &[String]) {
         for path in paths {
             let found = fs::metadata(path).ok();
             let size = found.as_ref().map_or(0, fs::Metadata::len);
             let is_dir = found.is_some_and(|found| found.is_dir());
-            self.state.shelf.add(path, size, is_dir, self.state.unix);
+            let added = self.state.shelf.add(path, size, is_dir, self.state.unix);
+            if added.is_some() {
+                host.picture_of(path, FILE_SIDE);
+            }
         }
+        self.shelf_changed();
+    }
+
+    /// Lets go of the pictures of files that are no longer on the shelf.
+    fn shelf_changed(&mut self) {
+        let items = self.state.shelf.items();
+        self.state
+            .pictures
+            .retain(|path, _| items.iter().any(|item| item.path == *path));
     }
 
     /// When something has to happen next.
@@ -620,6 +636,17 @@ impl Handler for App {
                 }
                 self.state.cover = cover;
             }
+            Message::FilePicture { path, picture } => {
+                let on_shelf = self
+                    .state
+                    .shelf
+                    .items()
+                    .iter()
+                    .any(|item| item.path == path);
+                if let Some(picture) = picture.filter(|_| on_shelf) {
+                    self.state.pictures.insert(path, picture);
+                }
+            }
             Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
@@ -699,7 +726,7 @@ fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oriel_draw::{PxRect, Rect};
+    use oriel_draw::{Picture, PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
     use std::path::PathBuf;
 
@@ -795,6 +822,10 @@ mod tests {
 
         fn open(&mut self, path: &str) {
             self.asked.push(format!("open {path}"));
+        }
+
+        fn picture_of(&mut self, path: &str, side: usize) {
+            self.asked.push(format!("picture {path} {side}"));
         }
 
         fn share(&mut self, paths: &[String]) {
@@ -940,6 +971,32 @@ mod tests {
         app.perform(&mut host, Action::UseClip(id));
         assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
         assert!(!app.shell.is_open());
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn files_have_a_picture_while_they_are_on_the_shelf() {
+        let (mut app, mut host, folder) = start("pictures");
+        app.perform(&mut host, Action::Shelve(vec!["/a.png".into()]));
+        app.perform(&mut host, Action::Shelve(vec!["/a.png".into()]));
+        let asked = host
+            .asked
+            .iter()
+            .filter(|asked| *asked == "picture /a.png 128");
+        assert_eq!(asked.count(), 1, "it was already there the second time");
+        let picture = || Some(Picture::new(Pixmap::new(1, 1)));
+        for path in ["/a.png", "/b.png"] {
+            let (path, picture) = (path.into(), picture());
+            app.message(&mut host, Message::FilePicture { path, picture });
+        }
+        assert_eq!(
+            app.state.pictures.len(),
+            1,
+            "one of them is not on the shelf"
+        );
+        let id = app.state.shelf.items()[0].id;
+        app.perform(&mut host, Action::Unshelve(id));
+        assert!(app.state.pictures.is_empty());
         fs::remove_dir_all(&folder).ok();
     }
 

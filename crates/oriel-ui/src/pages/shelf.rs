@@ -3,7 +3,7 @@
 use super::files;
 use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
 use oriel_core::{format, shelf::ShelfItem};
-use oriel_draw::{Align, Icon, Rect, Shape};
+use oriel_draw::{Align, Icon, Picture, Rect, Shape};
 
 /// Width of the place to send files from.
 const SEND: f32 = 104.0;
@@ -125,13 +125,13 @@ fn shelf_zone(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
                 // The others close the gap when one is taken off.
                 let id = Id::new(("shelf-place", item.id));
                 let x = whole.x + ui.ease_from(id, left, left, 0.22, whole);
-                draw_tile(ui, Rect { x, ..tile }, item, panel);
+                draw_tile(ui, Rect { x, ..tile }, item, state, panel);
             }
         }
     });
 }
 
-fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
+fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, state: &State, panel: &mut Panel) {
     let look = ui.look;
     let id = Id::new(("shelf", item.id));
     let response = ui.tile(id, tile, 10.0);
@@ -153,8 +153,12 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
     let mut inside = tile.inset_xy(5.0, 0.0).centered(tile.w - 10.0, 90.0);
     let size = PICTURE * (1.0 - 0.06 * ui.pressed(id, &response, tile));
     let mark = inside.cut_top(56.0).centered(size, size);
-    ui.canvas
-        .icon(mark.inset(5.0), icon(item), look.icons, look.text);
+    match state.pictures.get(&item.path) {
+        Some(picture) => ui.canvas.picture(fitted(mark, picture), 4.0, picture),
+        None => ui
+            .canvas
+            .icon(mark.inset(5.0), icon(item), look.icons, look.text),
+    }
     inside.cut_top(3.0);
     let style = look.text(11.0).align(Align::Center);
     let name = ui.shortened(&item.name, &style, inside.w);
@@ -173,6 +177,16 @@ fn draw_tile(ui: &mut Ui, tile: Rect, item: &ShelfItem, panel: &mut Panel) {
             panel.actions.push(Action::Unshelve(item.id));
         }
     }
+}
+
+/// The largest place in the middle of `area` that has the shape of a picture.
+fn fitted(area: Rect, picture: &Picture) -> Rect {
+    let (w, h) = (
+        picture.pixels().width() as f32,
+        picture.pixels().height() as f32,
+    );
+    let scale = (area.w / w.max(1.0)).min(area.h / h.max(1.0));
+    area.centered(w * scale, h * scale)
 }
 
 /// What sharing is called here.
@@ -294,6 +308,13 @@ mod tests {
         send(at(60.0), &mut panel);
         send(at(80.0), &mut panel);
         assert_eq!(panel.actions, [Action::Drag(vec!["/tmp/a.txt".into()])]);
+    }
+
+    #[test]
+    fn pictures_keep_their_shape() {
+        let picture = Picture::new(oriel_draw::Pixmap::new(200, 100));
+        let place = fitted(Rect::new(10.0, 10.0, 40.0, 40.0), &picture);
+        assert_eq!(place, Rect::new(10.0, 20.0, 40.0, 20.0));
     }
 
     #[test]

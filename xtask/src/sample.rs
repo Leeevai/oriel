@@ -9,7 +9,7 @@ use oriel_core::{
         ProcessInfo, StatsSnapshot, Temperature,
     },
 };
-use oriel_draw::{Cache, Canvas, Color, Paint, Path, Pixmap, Point, Rect, Size};
+use oriel_draw::{Cache, Canvas, Color, Paint, Path, Picture, Pixmap, Point, Rect, Size};
 use oriel_ui::{Cover, Screen, State};
 use std::sync::Arc;
 
@@ -89,6 +89,10 @@ pub fn state(settings: Settings, scale: f32) -> State {
             state.unix,
         );
     }
+    let photo = Picture::new(cover());
+    state
+        .pictures
+        .insert("/Users/sam/Desktop/Night Swim.jpg".into(), photo);
     state
 }
 

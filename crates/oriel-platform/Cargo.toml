@@ -26,3 +26,4 @@ objc2-core-graphics = { workspace = true }
 objc2-foundation = { workspace = true }
 objc2-io-surface = { workspace = true }
 objc2-quartz-core = { workspace = true }
+objc2-quick-look-thumbnailing = { workspace = true }

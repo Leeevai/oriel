@@ -11,7 +11,7 @@ use oriel_core::{
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
 };
 use oriel_draw::{Color, Picture};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 /// Everything that is known about the computer. The interface only reads it.
 pub struct State {
@@ -34,6 +34,8 @@ pub struct State {
     pub history: StatsHistory,
     pub clips: ClipboardHistory,
     pub shelf: Shelf,
+    /// What the files on the shelf look like, by their paths.
+    pub pictures: HashMap<String, Picture>,
 }
 
 impl State {
@@ -42,6 +44,7 @@ impl State {
             history: StatsHistory::new(settings.stats.history as usize),
             clips: ClipboardHistory::new(settings.clipboard.limit as usize),
             shelf: Shelf::new(settings.shelf.limit as usize),
+            pictures: HashMap::new(),
             settings,
             screen,
             unix: 0,

@@ -30,6 +30,7 @@ objc2-core-graphics = "0.3"
 objc2-foundation = "0.3"
 objc2-io-surface = "0.3"
 objc2-quartz-core = "0.3"
+objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "objc2-core-graphics", "QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 oriel-core = { path = "crates/oriel-core" }
 oriel-draw = { path = "crates/oriel-draw" }

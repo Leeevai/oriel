@@ -23,7 +23,7 @@ use oriel_core::{
     media::{MediaCommand, MediaState},
     stats::{BatteryInfo, StatsSnapshot},
 };
-use oriel_draw::{Pixmap, PxRect, Rect};
+use oriel_draw::{Picture, Pixmap, PxRect, Rect};
 use oriel_ui::Cover;
 use std::sync::Arc;
 
@@ -116,6 +116,13 @@ pub enum Message {
     },
     /// Artwork was decoded, or could not be.
     Cover(Option<Arc<Cover>>),
+    /// The picture of a file that was asked for, if there is one.
+    FilePicture {
+        /// The file.
+        path: String,
+        /// What it looks like.
+        picture: Option<Picture>,
+    },
     /// Something the program sends itself.
     Note(String),
     /// Something was copied.
@@ -223,6 +230,9 @@ pub trait Host {
     fn paste(&mut self) -> Option<String>;
     /// Opens a file with the application for it.
     fn open(&mut self, path: &str);
+    /// Asks what a file looks like in a file manager. The answer is a
+    /// [`Message::FilePicture`], at most `side` pixels wide and high.
+    fn picture_of(&mut self, path: &str, side: usize);
     /// Offers files to other people, the way the system does.
     fn share(&mut self, paths: &[String]);
     /// Starts dragging files out of the window, while a button is held.
