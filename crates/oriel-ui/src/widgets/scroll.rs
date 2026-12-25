@@ -188,8 +188,17 @@ impl Ui<'_> {
     /// Scrolls so far that everything between two positions can be seen. They
     /// are measured from the top of the content.
     pub fn scroll_to(&mut self, id: impl Hash, area: Rect, from: f32, to: f32) {
-        let scroll = self.memory.scrolls.entry(Id::new(id)).or_default();
-        scroll.target = scroll.target.min(from).max(to - area.h);
+        self.scroll_into(Id::new(id), area, area.h, from, to);
+    }
+
+    /// The same for content that goes from left to right.
+    pub fn scroll_across_to(&mut self, id: impl Hash, area: Rect, from: f32, to: f32) {
+        self.scroll_into(Id::new(id), area, area.w, from, to);
+    }
+
+    fn scroll_into(&mut self, id: Id, area: Rect, room: f32, from: f32, to: f32) {
+        let scroll = self.memory.scrolls.entry(id).or_default();
+        scroll.target = scroll.target.min(from).max(to - room);
         self.redraw(area);
     }
 }
