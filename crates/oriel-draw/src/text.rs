@@ -12,6 +12,7 @@ use std::{
     hash::{DefaultHasher, Hash as _, Hasher as _},
     rc::Rc,
     sync::Arc,
+    thread::{self, JoinHandle},
 };
 
 /// Inter with Latin, Greek and Cyrillic letters, from regular to bold.
@@ -236,6 +237,7 @@ pub struct Fonts {
     glyphs: HashMap<CacheKey, Option<Rc<Glyph>>>,
     layouts: HashMap<u64, Kept>,
     frame: u32,
+    installed: Installed,
 }
 
 struct Kept {
@@ -243,22 +245,71 @@ struct Kept {
     used: u32,
 }
 
+/// The fonts of the system. Looking through all of them takes time and memory,
+/// and most people never need more than Inter.
+enum Installed {
+    Unused,
+    Loading(JoinHandle<fontdb::Database>),
+    Ready,
+}
+
+fn database(with_installed: bool) -> fontdb::Database {
+    let mut fonts = fontdb::Database::new();
+    fonts.load_font_source(fontdb::Source::Binary(Arc::new(INTER)));
+    if with_installed {
+        fonts.load_system_fonts();
+    }
+    fonts.set_sans_serif_family(INTER_NAME);
+    fonts
+}
+
+fn font_system(fonts: fontdb::Database) -> FontSystem {
+    // The language decides which of the shared Chinese, Japanese and Korean
+    // characters are drawn.
+    let language = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
+    FontSystem::new_with_locale_and_db(language, fonts)
+}
+
 impl Default for Fonts {
     fn default() -> Self {
-        let mut fonts = fontdb::Database::new();
-        fonts.load_font_source(fontdb::Source::Binary(Arc::new(INTER)));
-        fonts.set_sans_serif_family(INTER_NAME);
         Self {
-            system: FontSystem::new_with_locale_and_db("en-US".into(), fonts),
+            system: font_system(database(false)),
             scaler: SwashCache::new(),
             glyphs: HashMap::new(),
             layouts: HashMap::new(),
             frame: 0,
+            installed: Installed::Unused,
         }
     }
 }
 
 impl Fonts {
+    /// Whether installed fonts are still being loaded. Text may look different
+    /// once they are, so draw again a little later.
+    pub fn is_loading(&self) -> bool {
+        matches!(self.installed, Installed::Loading(_))
+    }
+
+    fn load_installed(&mut self) {
+        if matches!(self.installed, Installed::Unused) {
+            self.installed = Installed::Loading(thread::spawn(|| database(true)));
+        }
+    }
+
+    fn finish_loading(&mut self) {
+        match std::mem::replace(&mut self.installed, Installed::Unused) {
+            Installed::Loading(loading) if loading.is_finished() => {
+                if let Ok(fonts) = loading.join() {
+                    self.system = font_system(fonts);
+                    self.scaler = SwashCache::new();
+                    self.trim();
+                }
+                self.installed = Installed::Ready;
+            }
+            unchanged => self.installed = unchanged,
+        }
+    }
+
     /// Splits text into positioned glyphs. Text that does not fit in `width` is
     /// wrapped, or cut off with an ellipsis after its last line. `scale` is the
     /// number of device pixels in a logical unit.
@@ -318,6 +369,7 @@ impl Fonts {
         let frame = self.frame;
         self.layouts
             .retain(|_, kept| frame.wrapping_sub(kept.used) <= LAYOUT_FRAMES);
+        self.finish_loading();
     }
 
     /// Drops all layouts and drawn glyphs.
@@ -343,6 +395,10 @@ impl Fonts {
             layout.width = layout.width.max(line.width);
             layout.height = run.line_top + run.line_height;
             layout.lines.push(line);
+        }
+        let missing = |line: &Line| line.spots.iter().any(|spot| spot.glyph == 0);
+        if layout.lines.iter().any(missing) {
+            self.load_installed();
         }
         layout
     }
@@ -476,5 +532,23 @@ mod tests {
             &first,
             &fonts.layout("kept", &STYLE, 100.0, 1.0)
         ));
+    }
+
+    #[test]
+    fn other_fonts_are_only_loaded_when_needed() {
+        let mut fonts = Fonts::default();
+        fonts.layout("Grüße, Привет, Γειά", &STYLE, 500.0, 1.0);
+        assert!(!fonts.is_loading());
+        fonts.layout("夜に駆ける", &STYLE, 500.0, 1.0);
+        assert!(fonts.is_loading());
+        while fonts.is_loading() {
+            thread::yield_now();
+            fonts.end_frame();
+        }
+        assert!(matches!(fonts.installed, Installed::Ready));
+        assert_eq!(
+            fonts.layout("still here", &STYLE, 500.0, 1.0).lines.len(),
+            1
+        );
     }
 }
