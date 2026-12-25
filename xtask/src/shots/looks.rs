@@ -690,6 +690,10 @@ pub(super) const LOOKS: &[Shot] = &[
         click(shell, state, (400.0, 49.0), Button::Primary, now);
         shell.handle(state, Some(Event::Typed("Pasta 9 min".into())), now);
     }),
+    Shot::new("timers-unclear", 240.0, TIMERS).then(|shell, state, now| {
+        click(shell, state, (400.0, 49.0), Button::Primary, now);
+        shell.handle(state, Some(Event::Typed("Lunch at 25:00".into())), now);
+    }),
     Shot::new("timers-one", 240.0, TIMERS).with(|state| {
         count(state, &[("Tea", 240, 61)]);
     }),

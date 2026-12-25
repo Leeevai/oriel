@@ -171,6 +171,15 @@ Countdowns with a name, a stopwatch with laps, and work in rounds with breaks. W
 can be seen beside the closed shape. A countdown that is over comes first, then the one that
 ends next, and what is paused comes last.
 
+Type how long it takes or until when, and what it is for. While you type, the field says how
+it reads that:
+
+| Type | To get |
+| --- | --- |
+| `Tea 4 min`, `4:30`, `1 h 20`, `half an hour`, `2 days` | So long |
+| `25` | Minutes |
+| `Lunch at 12:30`, `until 3pm`, `tomorrow at 9` | Until then |
+
 ### Counters
 
 ![Counters](images/counters.webp)

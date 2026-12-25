@@ -16,6 +16,7 @@ pub mod launcher;
 pub mod marks;
 pub mod media;
 pub mod notes;
+pub mod numbers;
 pub mod paths;
 pub mod region;
 pub mod settings;
@@ -26,6 +27,7 @@ pub mod themes;
 pub mod timers;
 pub mod translate;
 pub mod units;
+pub mod when;
 
 /// The crate version, used by the app to report what it is running.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

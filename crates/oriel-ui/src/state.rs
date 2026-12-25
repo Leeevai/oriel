@@ -7,7 +7,7 @@ use jiff::{
     tz::Offset,
 };
 use oriel_core::{
-    calendar::{Access, Agenda},
+    calendar::{self, Access, Agenda},
     clipboard::{ClipEntry, ClipboardHistory},
     counters::Counters,
     format,
@@ -19,8 +19,9 @@ use oriel_core::{
     shelf::Shelf,
     sound::Sound,
     stats::{BatteryInfo, StatsHistory, StatsSnapshot},
-    timers::Timers,
+    timers::{self, Timers},
     translate::Translation,
+    when::{End, Here, Wanted},
 };
 use oriel_draw::{Color, Picture};
 use std::{collections::HashMap, sync::Arc};
@@ -235,12 +236,71 @@ impl State {
 
     /// What clocks show at some time here.
     pub fn clock_at(&self, time: DateTime) -> String {
-        let twelve = match self.settings.general.clock {
+        format::clock(time.hour(), time.minute(), self.here().twelve_hours)
+    }
+
+    /// What tells how to read the times, dates and numbers that somebody types.
+    pub fn here(&self) -> Here {
+        let twelve_hours = match self.settings.general.clock {
             Clock::Auto => self.twelve_hours,
             Clock::Twelve => true,
             Clock::TwentyFour => false,
         };
-        format::clock(time.hour(), time.minute(), twelve)
+        Here {
+            time: self.time,
+            twelve_hours,
+            region: self.region(),
+        }
+    }
+
+    /// When some milliseconds have passed: `15:05`, or `Fri 15:05` if that is not before
+    /// the next morning.
+    pub fn until(&self, milliseconds: u64) -> String {
+        const NIGHT: u64 = 12 * 3_600_000;
+        let clock = self.clock_in(milliseconds);
+        let after = SignedDuration::from_millis(milliseconds as i64);
+        let day = self.time.saturating_add(after).date();
+        match (day - self.time.date()).get_days() {
+            0 => clock,
+            1 if milliseconds < NIGHT => clock,
+            1..7 => format!("{} {clock}", &calendar::day_name(day.weekday())[..3]),
+            _ => {
+                let month = &calendar::month_name(day.month())[..3];
+                self.region().day(day.day(), month)
+            }
+        }
+    }
+
+    /// What a countdown that somebody typed comes to: how long it takes, and until when.
+    pub fn promise(&self, end: End) -> [String; 2] {
+        let left = end.length(self.time);
+        // Until a time of the day, seconds only confuse.
+        let shown = match end {
+            End::At(_) if left > 60_000 => left.div_ceil(60_000) * 60_000,
+            _ => left,
+        };
+        let until = match end {
+            End::At(time) if time <= self.time => self.clock_at(time),
+            _ => self.until(left),
+        };
+        [format::length(shown), format!("until {until}")]
+    }
+
+    /// How long it takes until clocks show the next minute, in seconds.
+    pub fn next_minute(&self) -> f64 {
+        let passed = f64::from(self.time.second()) + f64::from(self.time.millisecond()) / 1000.0;
+        60.0 - passed
+    }
+
+    /// What starts a countdown that somebody typed. Without a name, one until some time is
+    /// called after that.
+    pub fn count_down(&self, wanted: Wanted) -> timers::Command {
+        let Wanted { mut name, end } = wanted;
+        if let (true, End::At(time)) = (name.is_empty(), end) {
+            name = self.clock_at(time);
+        }
+        let length = end.length(self.time);
+        timers::Command::Add { name, length }
     }
 
     /// Sets the time. `offset` is how far clocks here are ahead of UTC, in seconds.
@@ -287,6 +347,7 @@ impl From<Picture> for Cover {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oriel_core::when;
     use oriel_draw::Size;
 
     #[test]
@@ -327,6 +388,34 @@ mod tests {
             let number = state.region().number("1234.5");
             assert_eq!(number.replace('\u{202f}', " "), *label);
         }
+    }
+
+    #[test]
+    fn countdowns_say_when_they_end() {
+        let screen = Screen {
+            size: Size { w: 100.0, h: 100.0 },
+            scale: 1.0,
+            notch: None,
+        };
+        let mut state = State::new(Settings::default(), screen);
+        // A Tuesday, at 14:32:08.
+        state.set_time(1_796_740_328_000, 0);
+        let promise = |text: &str| {
+            let wanted = when::read(text, state.here()).unwrap();
+            state.promise(wanted.end).join(", ")
+        };
+        assert_eq!(promise("14:30"), "14 min 30 s, until 14:46");
+        assert_eq!(promise("at 15:00"), "28 min, until 15:00");
+        assert_eq!(promise("at 1:00"), "10 h 28 min, until 1:00");
+        assert_eq!(promise("1 day"), "24 h, until Wed 14:32");
+        assert_eq!(promise("at 14:00"), "23 h 28 min, until Wed 14:00");
+        assert_eq!(promise("2 weeks"), "14 d, until 22 Dec");
+        let start = |text: &str| state.count_down(when::read(text, state.here()).unwrap());
+        let (name, length) = ("15:00".into(), 28 * 60_000 - 8000);
+        let expected = timers::Command::Add { name, length };
+        assert_eq!(start("until 15:00"), expected);
+        let (name, length) = (String::new(), 60_000);
+        assert_eq!(start("1 min"), timers::Command::Add { name, length });
     }
 
     #[test]

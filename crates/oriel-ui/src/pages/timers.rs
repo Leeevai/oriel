@@ -1,16 +1,13 @@
 //! Countdowns, a stopwatch, and work in rounds.
 
-use crate::{
-    Action, Id, State, Ui,
-    motion::FRAME,
-    panel::Panel,
-    widgets::{Field, Tone},
-};
+use super::entry::Entry;
+use crate::{Action, Id, State, Ui, motion::FRAME, panel::Panel, widgets::Tone};
 use oriel_core::{
     format,
-    timers::{self, Command, Countdown, Phase, Plan},
+    timers::{Command, Countdown, Phase, Plan},
+    when::{self, End, Wanted},
 };
-use oriel_draw::{Align, Color, Icon, Rect, Shape};
+use oriel_draw::{Align, Color, Icon, Rect, Shape, TextStyle};
 use std::f32::consts::PI;
 
 pub(crate) const HEIGHT: f32 = 168.0;
@@ -77,73 +74,84 @@ impl Shown {
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let whole = area;
-    let mut top = area.cut_top(26.0);
+    let top = area.cut_top(26.0);
     area.cut_top(10.0);
     let mode = panel.local.timers;
-    let names = MODES.map(|(_, name)| name);
-    let place = top.cut_left((top.w * 0.54).clamp(238.0, 280.0 * ui.look.room));
-    let chosen = ui.named("What to do", "", |ui| {
-        ui.segments("timers", place, &names, mode as usize)
-    });
-    if let Some(chosen) = chosen {
-        panel.local.timers = MODES[chosen].0;
-        ui.redraw_everything();
-    }
-    top.cut_left(GAP);
     let shown = ui.ease_from(Id::new(("timers", mode)), 0.0, 1.0, APPEAR, whole);
+    let width = (top.w * 0.54).clamp(238.0, 280.0 * ui.look.room);
+    match mode {
+        Mode::Countdowns => entry(ui, top, (width, shown), state, panel),
+        _ => modes(ui, Rect { w: width, ..top }, panel),
+    }
     ui.faded(shown, |ui| match mode {
-        Mode::Countdowns => {
-            entry(ui, top, panel);
-            countdowns(ui, area, state, panel);
-        }
+        Mode::Countdowns => countdowns(ui, area, state, panel),
         Mode::Stopwatch => stopwatch(ui, area, state, panel),
         Mode::Rounds => rounds(ui, area, state, panel),
     });
 }
 
-/// The field to type a countdown into.
-fn entry(ui: &mut Ui, area: Rect, panel: &mut Panel) {
-    let look = ui.look;
-    let read = timers::read(&panel.local.timer_text);
-    let field = Field {
-        hint: "Tea 4 min",
-        icon: Some(Icon::Plus),
-        ..Field::default()
-    };
-    let text = &panel.local.timer_text;
-    let edited = ui.named("New countdown", "Such as Tea 4 min", |ui| {
-        ui.field(FIELD, area, text, field)
+/// What the page can show.
+fn modes(ui: &mut Ui, area: Rect, panel: &mut Panel) {
+    let (names, mode) = (MODES.map(|(_, name)| name), panel.local.timers as usize);
+    let chosen = ui.named("What to do", "", |ui| {
+        ui.segments("timers", area, &names, mode)
     });
-    if let Some(text) = edited.text {
+    if let Some(chosen) = chosen {
+        panel.local.timers = MODES[chosen].0;
+        ui.redraw_everything();
+    }
+}
+
+/// The field to type a countdown into, beside what the page can show.
+fn entry(ui: &mut Ui, top: Rect, (width, shown): (f32, f32), state: &State, panel: &mut Panel) {
+    let entry = Entry {
+        id: FIELD,
+        icon: Icon::Plus,
+        hints: &["Tea 4 min, or lunch at 12:30", "Tea 4 min"],
+        name: "New countdown",
+        verb: "Start",
+    };
+    let text = panel.local.timer_text.clone();
+    let row = entry.share(ui, top, width, &text);
+    row.beside(ui, |ui, place| modes(ui, place, panel));
+    let read = when::read(&text, state.here());
+    let reading = read.as_ref().map_err(|missing| *missing).map(|wanted| {
+        let [length, until] = state.promise(wanted.end);
+        let both = format!("{length}, {until}");
+        let short = match wanted.end {
+            End::After(_) => length,
+            End::At(_) => until,
+        };
+        vec![both, short]
+    });
+    let reading = (!text.trim().is_empty()).then_some(reading);
+    if reading.is_some() {
+        // The end moves on with every minute.
+        ui.redraw_at(ui.now() + state.next_minute(), top);
+    }
+    let typed = ui.faded(shown, |ui| entry.show(ui, &row, &text, reading));
+    if let Some(text) = typed.text {
         panel.local.timer_text = text;
-        ui.redraw(area);
     }
-    // What is typed is said back the way it was understood.
-    let mut end = area.inset_xy(3.0, 3.0);
-    let mut start = edited.entered;
-    match &read {
-        Some((_, length)) => {
-            let label = format!("Start {}", format::length(*length));
-            let place = end.cut_right(ui.button_width(&label).min(end.w * 0.6));
-            start |= ui.button("timer-start", place, &label, Tone::Accent);
-        }
-        None if !panel.local.timer_text.is_empty() && area.w > 150.0 => {
-            let style = look.dim(10.5).align(Align::Right);
-            ui.text(end.inset_xy(6.0, 0.0), "How long?", &style);
-        }
-        None => {}
-    }
-    if let Some((name, length)) = read.filter(|_| start) {
-        let command = Command::Add { name, length };
-        panel.actions.push(Action::Timer(command));
+    if let Ok(wanted) = read
+        && typed.done
+    {
+        panel.actions.push(Action::Timer(state.count_down(wanted)));
         panel.local.timer_text.clear();
+        ui.redraw_everything();
     }
 }
 
 /// The countdowns that start with a click, as the settings have them.
 fn quick(state: &State) -> impl Iterator<Item = (String, u64)> {
     let texts = state.settings.timers.quick.iter();
-    texts.filter_map(|text| timers::read(text))
+    texts.filter_map(|text| match when::read(text, state.here()) {
+        Ok(Wanted {
+            name,
+            end: End::After(length),
+        }) => Some((name, length)),
+        _ => None,
+    })
 }
 
 fn countdowns(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
@@ -316,9 +324,11 @@ fn dial(ui: &mut Ui, area: Rect, (left, length): (u64, u64), running: bool, colo
     let share = left as f32 / length.max(1) as f32;
     ui.ring(area, thickness, share, color);
     let text = remaining(left);
-    // Hours need more room than minutes.
-    let size = area.w * if text.len() > 5 { 0.18 } else { 0.24 };
-    let style = look.bold(size).digits().align(Align::Center);
+    let style = look.bold(area.w * 0.24).digits().align(Align::Center);
+    // Hours need more room than minutes, and nothing may touch the ring.
+    let width = ui.canvas.measure(&text, &style, f32::MAX).w;
+    let size = style.size * (area.w * 0.74 / width).min(1.0);
+    let style = TextStyle { size, ..style };
     ui.text(area, &text, &style);
     if running {
         ui.redraw_at(ui.now() + next_second(left), area.inset(area.w * 0.2));
@@ -349,7 +359,11 @@ fn bell(ui: &mut Ui, id: Id, area: Rect) {
 
 /// What is left, in full seconds. It is only zero at the very end.
 pub(crate) fn remaining(left: u64) -> String {
-    format::duration(left.div_ceil(1000) as f64)
+    let seconds = left.div_ceil(1000);
+    if seconds >= 100 * 3600 {
+        return format!("{} d {} h", seconds / 86_400, seconds % 86_400 / 3600);
+    }
+    format::duration(seconds as f64)
 }
 
 /// How long it takes until [`remaining`] says something else, in seconds.
@@ -365,6 +379,9 @@ fn amount(ui: &mut Ui, area: Rect, length: u64, size: f32) {
         seconds if seconds < 60 => (seconds.to_string(), "s"),
         seconds if seconds < 3600 && seconds % 60 == 0 => ((seconds / 60).to_string(), "min"),
         seconds if seconds < 3600 => (format::duration(seconds as f64), "min"),
+        seconds if seconds > 86_400 && seconds % 86_400 == 0 => {
+            ((seconds / 86_400).to_string(), "d")
+        }
         seconds if seconds % 3600 == 0 => ((seconds / 3600).to_string(), "h"),
         seconds => (
             format!("{}:{:02}", seconds / 3600, seconds % 3600 / 60),
@@ -550,7 +567,7 @@ fn laps(ui: &mut Ui, area: Rect, state: &State) {
                 _ if times.len() > 1 && Some(time) == worst => bad,
                 _ => look.text,
             };
-            let style = oriel_draw::TextStyle {
+            let style = TextStyle {
                 color,
                 ..look.text(12.0).digits()
             };
@@ -763,6 +780,53 @@ mod tests {
         };
         assert_eq!(obey(&mut state, &mut panel), [tea]);
         assert_eq!(panel.local.timer_text, "");
+    }
+
+    #[test]
+    fn what_cannot_be_read_does_not_start() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 168);
+        let mut page = |ui: &mut Ui| draw(ui, AREA, &state, &mut panel);
+        bench.click(400.0, 13.0, &mut page);
+        bench.send(Event::Typed("Tea at 25:00".into()), &mut page);
+        let held = Modifiers::default();
+        let key = Key::Enter;
+        bench.send(Event::Key { key, held }, &mut page);
+        // Where the button would be
+        bench.click(480.0, 13.0, &mut page);
+        assert!(panel.actions.is_empty());
+        assert_eq!(panel.local.timer_text, "Tea at 25:00");
+    }
+
+    #[test]
+    fn the_field_grows_over_the_tabs_while_somebody_types() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 168);
+        let rest = |bench: &mut Bench, panel: &mut Panel| {
+            for _ in 0..10 {
+                bench.paint(|ui| draw(ui, AREA, &state, panel));
+                bench.now += 0.1;
+            }
+        };
+        bench.click(400.0, 13.0, |ui| draw(ui, AREA, &state, &mut panel));
+        let text = Event::Typed("Tea 4".into());
+        bench.send(text, |ui| draw(ui, AREA, &state, &mut panel));
+        rest(&mut bench, &mut panel);
+        // The stopwatch would be here.
+        bench.click(130.0, 13.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.local.timers, Mode::Countdowns);
+        // A click somewhere else brings the tabs back, and leaves the text.
+        bench.click(250.0, 100.0, |ui| draw(ui, AREA, &state, &mut panel));
+        rest(&mut bench, &mut panel);
+        bench.click(130.0, 13.0, |ui| draw(ui, AREA, &state, &mut panel));
+        assert_eq!(panel.local.timers, Mode::Stopwatch);
+        assert_eq!(panel.local.timer_text, "Tea 4");
+    }
+
+    #[test]
+    fn a_long_time_is_shown_in_days() {
+        assert_eq!(remaining(99 * 3_600_000), "99:00:00");
+        assert_eq!(remaining(100 * 3_600_000), "4 d 4 h");
     }
 
     #[test]

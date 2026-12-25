@@ -4,6 +4,7 @@ mod about;
 mod calendar;
 mod clipboard;
 mod counters;
+mod entry;
 mod files;
 pub(crate) mod home;
 pub(crate) mod idle;

@@ -23,6 +23,7 @@ use oriel_core::{
     sound::{self, Sound},
     stats::{BatteryInfo, BatteryState, LowBattery},
     timers::Plan,
+    when,
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
@@ -978,9 +979,15 @@ impl App {
                 }
                 self.shelve(host, &paths);
             }
-            Command::Timer(name, length) => {
-                let start = oriel_core::timers::Command::Add { name, length };
+            Command::Timer(text) => {
+                let wanted = when::read(&text, self.state.here()).map_err(|missing| {
+                    format!("{missing} (try `tea 4 min`, `1:30` or `lunch at 12:30`)")
+                })?;
+                // It may be something else than what was meant.
+                let promise = self.state.promise(wanted.end).join(", ");
+                let start = self.state.count_down(wanted);
                 self.perform(host, Action::Timer(start));
+                return Ok(promise);
             }
             Command::Translate(text) if text.is_empty() => self.asked(host, Request::Translate),
             Command::Translate(text) => {
@@ -2124,7 +2131,9 @@ mod tests {
         );
         ask(&mut app, "toggle").unwrap();
         assert!(!app.shell.is_open());
-        ask(&mut app, "timer tea 4 min").unwrap();
+        let said = ask(&mut app, "timer tea 4 min").unwrap();
+        assert!(said.starts_with("4 min, until "), "{said}");
+        assert!(ask(&mut app, "timer soon").unwrap_err().contains("4 min"));
         assert_eq!(app.state.timers.countdowns[0].name, "tea");
         assert!(ask(&mut app, "set stats.interval 3").is_ok());
         assert_eq!(app.state.settings.stats.interval, 3.0);

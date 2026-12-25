@@ -12,7 +12,7 @@ Oriel that runs, so scripts, other programs and the shortcuts of your desktop ca
 | `oriel play`, `pause`, `play-pause` | Go on with what plays, or stop it |
 | `oriel next`, `previous` | Go to another track |
 | `oriel add FILE...` | Put files on the shelf |
-| `oriel timer TEXT` | Start a countdown, such as `oriel timer tea 4 min` |
+| `oriel timer TEXT` | Start a countdown, such as `oriel timer tea 4 min`, and say when it ends |
 | `oriel translate [TEXT]` | Translate a text, or what was copied last |
 | `oriel get [KEY]` | Say what a [setting](settings.md) is, or what all of them are |
 | `oriel set KEY VALUE` | Change a setting |

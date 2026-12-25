@@ -35,6 +35,8 @@ pub struct Field<'a> {
     pub unclear: bool,
     /// Size of the text.
     pub size: f32,
+    /// How much of its right end is for something else.
+    pub end: f32,
 }
 
 impl Default for Field<'_> {
@@ -49,6 +51,7 @@ impl Default for Field<'_> {
             bare: false,
             unclear: false,
             size: 12.5,
+            end: 0.0,
         }
     }
 }
@@ -226,6 +229,7 @@ impl Ui<'_> {
             self.canvas.outline(shape, 1.0, color.faded(0.8));
         }
         let mut inside = area.inset_xy(10.0, if field.lines { 8.0 } else { 0.0 });
+        inside.w = (inside.w - field.end).max(0.0);
         if let Some(icon) = field.icon {
             let place = inside.cut_left(15.0).centered(14.0, 14.0);
             self.canvas.icon(place, icon, look.icons, look.dim);

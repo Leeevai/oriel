@@ -403,94 +403,6 @@ impl Timers {
     }
 }
 
-/// The longest countdown.
-const LONGEST: f64 = 100.0 * 3600.0;
-
-/// Reads what people type for a countdown: a length, and what it is for, in any
-/// order. `tea 4 min`, `1h 20m`, `4:30` and `25` are all fine.
-pub fn read(text: &str) -> Option<(String, u64)> {
-    read_as(text, true)
-}
-
-/// Reads a countdown like [`read`], but only where the length has a unit. There
-/// it cannot be mistaken for something else.
-pub fn read_exact(text: &str) -> Option<(String, u64)> {
-    read_as(text, false)
-}
-
-fn read_as(text: &str, minutes: bool) -> Option<(String, u64)> {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let (mut seconds, mut names, mut at) = (0.0, Vec::new(), 0);
-    while let Some(word) = words.get(at) {
-        at += 1;
-        let next = words.get(at).and_then(|word| unit(word));
-        if let Some(length) = compact(word) {
-            seconds += length;
-        } else if let (Some(count), Some(unit)) = (number(word), next) {
-            seconds += count * unit;
-            at += 1;
-        } else {
-            names.push(*word);
-        }
-    }
-    if seconds == 0.0 && minutes {
-        // A number alone counts minutes.
-        let at = names.iter().rposition(|word| number(word).is_some())?;
-        seconds = number(names.remove(at))? * 60.0;
-    }
-    let fits = (1.0..=LONGEST).contains(&seconds);
-    fits.then(|| (names.join(" "), (seconds * 1000.0).round() as u64))
-}
-
-/// A length in one word, such as `1h20m`, `1h20`, `90s` or `4:30`, in seconds.
-fn compact(word: &str) -> Option<f64> {
-    if word.contains(':') {
-        let parts: Option<Vec<f64>> = word
-            .split(':')
-            .map(|part| part.parse::<u32>().ok().map(f64::from))
-            .collect();
-        return match parts?.as_slice() {
-            [minutes, seconds] => Some(minutes * 60.0 + seconds),
-            [hours, minutes, seconds] => Some(hours * 3600.0 + minutes * 60.0 + seconds),
-            _ => None,
-        };
-    }
-    let (mut rest, mut seconds, mut last) = (word, 0.0, None);
-    while !rest.is_empty() {
-        let end = rest.find(|c: char| c.is_alphabetic()).unwrap_or(rest.len());
-        let (count, after) = rest.split_at(end);
-        let end = after
-            .find(|c: char| !c.is_alphabetic())
-            .unwrap_or(after.len());
-        let (name, after) = after.split_at(end);
-        let scale = match (name, last) {
-            // What follows `1h` counts minutes, and what follows `1m` seconds.
-            ("", Some(last)) => last / 60.0,
-            _ => unit(name)?,
-        };
-        seconds += number(count)? * scale;
-        (rest, last) = (after, Some(scale));
-    }
-    last.map(|_| seconds)
-}
-
-/// A number without a sign. Some people write a comma in it.
-fn number(word: &str) -> Option<f64> {
-    let plain = word.chars().all(|c| c.is_ascii_digit() || ".,".contains(c));
-    let number = plain.then(|| word.replace(',', ".").parse().ok()).flatten();
-    number.filter(|number| *number > 0.0)
-}
-
-/// How many seconds a unit has.
-fn unit(name: &str) -> Option<f64> {
-    match name.to_lowercase().as_str() {
-        "s" | "sec" | "secs" | "second" | "seconds" => Some(1.0),
-        "m" | "min" | "mins" | "minute" | "minutes" => Some(60.0),
-        "h" | "hr" | "hrs" | "hour" | "hours" => Some(3600.0),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,6 +422,11 @@ mod tests {
         timers.obey(Command::Add { name, length }, 1000, &PLAN);
         let id = timers.countdowns[0].id;
         (timers, id)
+    }
+
+    #[test]
+    fn a_plan_comes_from_the_settings() {
+        assert_eq!(Plan::new(&settings::Timers::default()).work, 25 * MINUTE);
     }
 
     #[test]
@@ -669,52 +586,6 @@ mod tests {
         let left = timers.nearest(1000 + 5 * MINUTE, &PLAN).unwrap();
         assert_eq!((left.time, left.length), (20 * MINUTE, 25 * MINUTE));
         assert_eq!(left.share(), 0.8);
-    }
-
-    #[test]
-    fn lengths_are_read_the_way_people_type_them() {
-        for (text, name, seconds) in [
-            ("25", "", 25 * 60),
-            ("5 min", "", 5 * 60),
-            ("90s", "", 90),
-            ("1h20", "", 80 * 60),
-            ("1h 20m", "", 80 * 60),
-            ("1.5 hours", "", 90 * 60),
-            ("1,5h", "", 90 * 60),
-            ("4:30", "", 270),
-            ("1:00:05", "", 3605),
-            ("tea 4 min", "tea", 240),
-            ("10m Call Sam", "Call Sam", 600),
-            ("Laundry 2 45", "Laundry 2", 45 * 60),
-            ("Laundry 2 45m", "Laundry 2", 45 * 60),
-        ] {
-            assert_eq!(read(text), Some((name.into(), seconds * 1000)), "{text}");
-        }
-    }
-
-    #[test]
-    fn some_places_need_a_length_with_a_unit() {
-        for text in ["iphone 17", "25", "tea", "", "2 many cooks"] {
-            assert_eq!(read_exact(text), None, "{text}");
-        }
-        assert_eq!(read_exact("tea 4 min"), Some(("tea".into(), 240_000)));
-        assert_eq!(read_exact("4:30"), Some((String::new(), 270_000)));
-    }
-
-    #[test]
-    fn quick_countdowns_can_be_read() {
-        let settings = settings::Timers::default();
-        assert!(settings.quick.iter().all(|text| read(text).is_some()));
-        assert_eq!(Plan::new(&settings).work, 25 * MINUTE);
-    }
-
-    #[test]
-    fn what_has_no_length_is_not_read() {
-        for text in [
-            "", "tea", "0", "0 min", "-5", "5x", "1:2:3:4", "nan", "inf h", "101h", "m",
-        ] {
-            assert_eq!(read(text), None, "{text}");
-        }
     }
 
     #[test]

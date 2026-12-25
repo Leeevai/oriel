@@ -6,7 +6,8 @@ use crate::{
     region::Region,
     settings::{self, Engine, Page},
     themes::Theme,
-    timers, units,
+    units,
+    when::{self, Wanted},
 };
 use serde::{Deserialize, Serialize};
 use std::{cmp::Reverse, collections::HashMap, net::Ipv4Addr};
@@ -45,8 +46,8 @@ pub enum Hit {
     },
     /// An amount in another unit.
     Converted { shown: String, plain: String },
-    /// A countdown to start, with its length in milliseconds.
-    Countdown { name: String, length: u64 },
+    /// A countdown to start.
+    Countdown(Wanted),
     /// A bookmark.
     Bookmark { name: String, link: String },
     /// A link that was typed.
@@ -72,10 +73,10 @@ pub struct Choice<'a> {
     pub uses: &'a Uses,
     pub settings: &'a settings::Launcher,
     pub pages: &'a [Page],
-    /// How numbers are written.
-    pub region: Region,
     /// The time in milliseconds since 1970.
     pub now: u64,
+    /// The same for people, and how they write.
+    pub here: when::Here,
 }
 
 impl Choice<'_> {
@@ -87,8 +88,8 @@ impl Choice<'_> {
         }
         let mut hits = Vec::new();
         if self.settings.calculate {
-            hits.extend(results(text, self.region));
-            hits.extend(converted(text, self.region));
+            hits.extend(results(text, self.here.region));
+            hits.extend(converted(text, self.here.region));
         }
         // A keyword before some words searches on the website of a bookmark.
         let marks: Vec<Bookmark> = self.bookmarks().collect();
@@ -116,8 +117,11 @@ impl Choice<'_> {
             hits.push(Hit::Mail(text.trim_start_matches("mailto:").into()));
         }
         hits.extend(self.names(text, &marks));
-        if let Some((name, length)) = timers::read_exact(text) {
-            hits.push(Hit::Countdown { name, length });
+        let is_converted = hits.iter().any(|hit| matches!(hit, Hit::Converted { .. }));
+        // `1 h in min` is no countdown with the name `in min`, but `5 m` can be both.
+        let countdown = when::read_exact(text, self.here);
+        if let Some(wanted) = countdown.filter(|wanted| !is_converted || wanted.name.is_empty()) {
+            hits.push(Hit::Countdown(wanted));
             translate = None;
         }
         hits.truncate(MOST - 2);
@@ -416,8 +420,8 @@ mod tests {
             uses: &uses,
             settings: &settings,
             pages: &[Page::Home, Page::Timers, Page::Translate],
-            region: Region::USUAL,
             now: 100 * DAY,
+            here: when::Here::default(),
         };
         let words = |hit: Hit| match hit {
             Hit::App(index) => apps[index].name.clone(),
@@ -427,7 +431,7 @@ mod tests {
             Hit::Hide | Hit::Quit => format!("{hit:?}"),
             Hit::Result { plain, .. } => format!("= {plain}"),
             Hit::Converted { shown, .. } => format!("= {shown}"),
-            Hit::Countdown { name, length } => format!("{length} ms {name}"),
+            Hit::Countdown(wanted) => format!("{:?} {}", wanted.end, wanted.name),
             Hit::Bookmark { link, .. } | Hit::Link(link) => link,
             Hit::Mail(address) => format!("mail to {address}"),
             Hit::Search { site, link, .. } => format!("{site}: {link}"),
@@ -461,8 +465,8 @@ mod tests {
             uses: &Uses::default(),
             settings: &settings::Launcher::default(),
             pages: &[],
-            region: Region::USUAL,
             now: 0,
+            here: when::Here::default(),
         };
         let expected = [Hit::App(0), Hit::Settings("")];
         for text in ["sett", "settings"] {
@@ -486,7 +490,7 @@ mod tests {
     fn results_come_before_everything_else() {
         assert_eq!(plain("1,200 * 3"), ["= 3600"]);
         assert_eq!(plain("10 km in mi"), ["= 6.21 mi"]);
-        assert_eq!(plain("4 min tea"), ["240000 ms tea"]);
+        assert_eq!(plain("4 min tea"), ["After(240000) tea"]);
         assert!(plain("iphone 17").is_empty(), "that is no countdown");
         let off = found("2 + 2", |settings, _| {
             settings.engine = Engine::None;
@@ -510,6 +514,18 @@ mod tests {
             plain: "1609,344".into(),
         };
         assert_eq!(converted("1 mi in m", german), Some(expected));
+    }
+
+    #[test]
+    fn a_countdown_is_not_a_conversion() {
+        assert_eq!(plain("1 h in min"), ["= 60 min"]);
+        assert_eq!(plain("90 min in h"), ["= 1.5 h"]);
+        assert_eq!(plain("5 m"), ["= 16.4 ft", "After(300000) "]);
+        assert_eq!(plain("timer 5"), ["After(300000) "]);
+        assert_eq!(plain("half an hour"), ["After(1800000) "]);
+        let until = ["At(0000-01-01T15:00:00) call"];
+        assert_eq!(plain("call at 15:00"), until);
+        assert_eq!(plain("call at 3pm"), until);
     }
 
     #[test]
@@ -566,7 +582,8 @@ mod tests {
         assert_eq!(plain("guten Morgen"), ["translate guten Morgen"]);
         assert_eq!(plain("Translate  Hallo")[0], "translate Hallo");
         assert_eq!(plain("translate")[0], "page Translate");
-        assert_eq!(plain("tea 4 min"), ["240000 ms tea"], "nobody means that");
+        let countdown = ["After(240000) tea"];
+        assert_eq!(plain("tea 4 min"), countdown, "nobody means that");
     }
 
     #[test]
@@ -604,8 +621,8 @@ mod tests {
             uses: &uses,
             settings: &settings,
             pages: &[],
-            region: Region::USUAL,
             now: 50 * DAY,
+            here: when::Here::default(),
         };
         assert_eq!(choice.often(8), [3, 2, 1]);
         assert_eq!(choice.often(2), [3, 2]);

@@ -45,7 +45,11 @@ pub fn days(seconds: u64) -> String {
 /// An exact length of time, such as `1 min 30 s`. It is given in milliseconds.
 pub fn length(milliseconds: u64) -> String {
     let seconds = milliseconds.div_ceil(1000);
+    // People say 24 h and 36 h, but nobody says 168 h.
+    let days = Some(seconds / 86_400).filter(|days| *days > 1).unwrap_or(0);
+    let seconds = seconds - days * 86_400;
     let parts = [
+        (days, "d"),
         (seconds / 3600, "h"),
         (seconds % 3600 / 60, "min"),
         (seconds % 60, "s"),
@@ -188,6 +192,9 @@ mod tests {
         assert_eq!(length(300_000), "5 min");
         assert_eq!(length(3_600_000), "1 h");
         assert_eq!(length(4_805_000), "1 h 20 min 5 s");
+        assert_eq!(length(86_400_000), "24 h");
+        assert_eq!(length(7 * 86_400_000), "7 d");
+        assert_eq!(length(2 * 86_400_000 + 4 * 3_600_000), "2 d 4 h");
     }
 
     #[test]

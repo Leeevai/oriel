@@ -107,6 +107,11 @@ Versioning](https://semver.org/).
   go on to the next one.
 - An entry in the clipboard history that does not fit into its row shows more of itself when
   the pointer rests on it.
+- Countdowns can end at a time of the day: `lunch at 12:30`, `until 3pm` or `tomorrow at 9`.
+  They also understand `half an hour`, `2 days`, `1½ h` and the units of other languages,
+  such as `5 Minuten`.
+- While you type a countdown, the field says how long it takes and until when. The launcher
+  does so too, and `oriel timer` when it has started one.
 
 ### Fixed
 
@@ -125,6 +130,10 @@ Versioning](https://semver.org/).
   one. The two lines of a note there do not touch any more when the text is large.
 - On a narrow panel, the two texts of a translation are one below the other. Before, the
   names of the languages ran into the button between them.
+- `4 min 30` is a countdown of four and a half minutes. Before, it took only four, and was
+  called *30*. `1 day` took a minute, `meeting at 15:00` ended after 15 of them, and `set
+  timer 5 minutes` was called *set timer*.
+- The launcher does not take `1 h in min` for a countdown any more.
 - Opening Oriel once more on a Mac opens the panel, as it does elsewhere. Before, nothing
   happened.
 - The panel opens when the pointer rests on it, and no longer when it only passes. Before,

@@ -5,7 +5,6 @@ use oriel_core::{
     media::MediaCommand,
     settings::{self, Entry, Kind, Page, Settings},
     themes::{THEMES, Theme},
-    timers,
 };
 use oriel_platform::{Folders, Request};
 use oriel_ui::View;
@@ -55,8 +54,8 @@ pub enum Command {
     Ask(Request),
     /// Puts files on the shelf.
     Add(Vec<String>),
-    /// Starts a countdown: what it is for, and how long it takes in milliseconds.
-    Timer(String, u64),
+    /// Starts a countdown. Only the Oriel that runs knows how to read the text here.
+    Timer(String),
     Translate(String),
     /// Says what settings are.
     Get(Vec<&'static Entry>),
@@ -96,12 +95,7 @@ impl Command {
             ("next", []) => Self::Ask(Request::Media(MediaCommand::Next)),
             ("previous", []) => Self::Ask(Request::Media(MediaCommand::Previous)),
             ("add", [_, ..]) => Self::Add(rest.iter().map(|&path| path.into()).collect()),
-            ("timer", [_, ..]) => {
-                let read = timers::read(&rest.join(" "));
-                let hint = "say how long it takes, such as `4 min` or `1:30`";
-                let (name, length) = read.ok_or(hint)?;
-                Self::Timer(name, length)
-            }
+            ("timer", [_, ..]) => Self::Timer(rest.join(" ")),
             ("translate", _) => Self::Translate(rest.join(" ")),
             ("get", []) => Self::Get(settings::entries().collect()),
             ("get", [key]) => Self::Get(vec![entry(key)?]),
@@ -303,7 +297,7 @@ mod tests {
         assert_eq!(read("show settings"), page(View::Settings));
         let next = Request::Media(MediaCommand::Next);
         assert_eq!(read("next"), Ok(Command::Ask(next)));
-        let tea = Command::Timer("green tea".into(), 240_000);
+        let tea = Command::Timer("green tea 4 min".into());
         assert_eq!(read("timer green tea 4 min"), Ok(tea));
         assert_eq!(read("translate"), Ok(Command::Translate(String::new())));
         let set = |key, value| Ok(Command::Set(key, value));
@@ -329,7 +323,6 @@ mod tests {
         assert!(said("toggle twice").contains("oriel help"));
         assert!(said("show nothing").contains("home, shelf, clipboard"));
         assert!(said("theme gray").contains("Midnight, Artwork"));
-        assert!(said("timer soon").contains("4 min"));
         assert!(said("get no.such").contains("no.such"));
         assert!(said("set clipboard.keep long").contains("session, boot, forever"));
         assert!(said("set clipboard.enabled maybe").contains("on or off"));

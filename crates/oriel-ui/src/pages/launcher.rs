@@ -3,12 +3,10 @@
 use super::{Local, files, nothing, settings as setting};
 use crate::{Action, Event, Id, Key, State, Ui, View, panel::Panel, widgets::Field};
 use oriel_core::{
-    format,
     kind::link_parts,
     launcher::{App, Choice, Hit},
     region::Region,
     settings::{self, Page},
-    timers,
 };
 use oriel_draw::{Align, Icon, Rect, Size, TextStyle};
 use std::{rc::Rc, sync::Arc};
@@ -133,8 +131,8 @@ fn choice(state: &State) -> Choice<'_> {
         uses: &state.uses,
         settings: &state.settings.launcher,
         pages: &state.settings.panel.pages,
-        region: state.region(),
         now: state.unix,
+        here: state.here(),
     }
 }
 
@@ -154,7 +152,7 @@ fn find(state: &State, panel: &mut Panel) -> Rc<[Hit]> {
         let mut hits = choice(state).find(text);
         let views = View::all(state);
         hits.retain(|hit| match hit {
-            Hit::Countdown { .. } => state.settings.timers.enabled,
+            Hit::Countdown(_) => state.settings.timers.enabled,
             Hit::Page(page) => *page != Page::Launcher && views.contains(&View::Page(*page)),
             Hit::Translate(_) => views.contains(&View::Page(Page::Translate)),
             _ => true,
@@ -228,9 +226,8 @@ fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
             panel.actions.push(Action::Close);
             panel.actions.push(Action::Copy(plain.clone()));
         }
-        Hit::Countdown { name, length } => {
-            let (name, length) = (name.clone(), *length);
-            let add = timers::Command::Add { name, length };
+        Hit::Countdown(wanted) => {
+            let add = state.count_down(wanted.clone());
             panel.actions.push(Action::Timer(add));
             let timers = View::Page(Page::Timers);
             if View::all(state).contains(&timers) {
@@ -256,7 +253,9 @@ fn open(ui: &mut Ui, hit: &Hit, state: &State, panel: &mut Panel) {
     ui.redraw_everything();
 }
 
-fn hit_id((_, title, note, verb): &(Icon, String, String, &str)) -> Id {
+fn hit_id((icon, title, note, verb): &(Icon, String, String, &str)) -> Id {
+    // The end of a countdown moves on with every minute.
+    let note = if *icon == Icon::Timer { "" } else { note };
     Id::new(("hit", verb, title, note))
 }
 
@@ -294,12 +293,11 @@ fn words(hit: &Hit, state: &State) -> (Icon, String, String, &'static str) {
         Hit::Converted { shown, .. } => {
             (Icon::ArrowsLeftRight, shown.clone(), String::new(), "Copy")
         }
-        Hit::Countdown { name, length } => {
-            let length = format::length(*length);
-            let (title, note) = if name.is_empty() {
-                (length, "Countdown".into())
-            } else {
-                (name.clone(), length)
+        Hit::Countdown(wanted) => {
+            let [length, until] = state.promise(wanted.end);
+            let (title, note) = match wanted.name.as_str() {
+                "" => (length, until),
+                name => (name.into(), format!("{length}, {until}")),
             };
             (Icon::Timer, title, note, "Start")
         }
@@ -352,6 +350,9 @@ fn draw_hit(
     }
     if response.clicked {
         open(ui, hit, state, panel);
+    }
+    if matches!(hit, Hit::Countdown(_)) {
+        ui.redraw_at(ui.now() + state.next_minute(), row);
     }
     let app = match hit {
         Hit::App(index) => state.apps.get(*index),
@@ -679,7 +680,7 @@ impl Grid {
 mod tests {
     use super::*;
     use crate::{Modifiers, Screen, bench::Bench};
-    use oriel_core::settings::Settings;
+    use oriel_core::{settings::Settings, timers::Command};
 
     const AREA: Rect = Rect::new(0.0, 0.0, 504.0, 236.0);
 
@@ -885,7 +886,7 @@ mod tests {
         desk.press(Key::Enter);
         assert_eq!(desk.panel.view, View::Page(Page::Timers));
         let (name, length) = ("tea".into(), 240_000);
-        let add = Action::Timer(timers::Command::Add { name, length });
+        let add = Action::Timer(Command::Add { name, length });
         assert_eq!(desk.panel.actions, [add]);
     }
 
