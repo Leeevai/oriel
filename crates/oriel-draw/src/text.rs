@@ -1,6 +1,6 @@
 //! Fonts, and turning text into lines of glyphs.
 
-use crate::{Color, Picture, Pixmap, Point, Rect, pixel};
+use crate::{Color, Picture, Pixmap, Point, Rect, Size, pixel};
 use cosmic_text::{
     Align as Edge, Attrs, AttrsList, Buffer, CacheKey, CacheKeyFlags, Cursor, Ellipsize,
     EllipsizeHeightLimit, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, LayoutRun,
@@ -398,6 +398,13 @@ impl Fonts {
     /// Splits text into positioned glyphs. Text that does not fit in `width` is
     /// wrapped, or cut off with an ellipsis after its last line. `scale` is the
     /// number of device pixels in a logical unit.
+    /// The size of `text` when it may be at most `width` wide. `scale` is the number
+    /// of pixels for each unit.
+    pub fn measure(&mut self, text: &str, style: &TextStyle, width: f32, scale: f32) -> Size {
+        let layout = self.layout(text, style, width, scale);
+        Size::new(layout.width / scale, layout.height / scale)
+    }
+
     pub(crate) fn layout(
         &mut self,
         text: &str,

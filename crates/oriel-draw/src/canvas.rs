@@ -452,8 +452,7 @@ impl<'a> Canvas<'a> {
 
     /// The size of `text` when it may be at most `width` wide.
     pub fn measure(&mut self, text: &str, style: &TextStyle, width: f32) -> Size {
-        let layout = self.cache.fonts.layout(text, style, width, self.scale);
-        Size::new(layout.width / self.scale, layout.height / self.scale)
+        self.cache.fonts.measure(text, style, width, self.scale)
     }
 
     /// Draws text that was laid out for editing, starting at `origin`. `color` says
