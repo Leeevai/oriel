@@ -1,9 +1,11 @@
 //! Wayland, in sessions that have a place for panels, piece by piece.
 
 mod buffers;
+mod panel;
 mod screens;
 
 use super::desktop::News;
+use panel::Panel;
 use screens::Screens;
 use std::io::ErrorKind;
 use wayland_client::{
@@ -44,6 +46,7 @@ struct State {
     news: Vec<News>,
     globals: Globals,
     screens: Screens,
+    panel: Panel,
 }
 
 /// What the compositor can do.
@@ -107,6 +110,13 @@ fn hear<S: 'static>(
     }
     let all = queue.dispatch_pending(state);
     all.map(drop).map_err(|error| gone(&error))
+}
+
+impl State {
+    /// Whether a surface is the panel.
+    fn is_panel(&self, surface: &WlSurface) -> bool {
+        self.panel.surface().is_some_and(|own| own == surface)
+    }
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
