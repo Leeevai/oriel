@@ -1,8 +1,8 @@
 //! What is playing, with a few numbers beside it.
 
 use crate::{Action, Id, Pointer, State, Ui, cover, panel::Panel};
-use oriel_core::media::MediaCommand;
-use oriel_draw::{Align, Icon, IconStyle, Rect};
+use oriel_core::{format, media::MediaCommand, settings::EndTime};
+use oriel_draw::{Align, Icon, IconStyle, Paint, Rect};
 
 pub(crate) const HEIGHT: f32 = 112.0;
 
@@ -50,6 +50,7 @@ fn player(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     ui.text(row, title, &title_style);
     ui.text(area.cut_top(18.0), artist, &artist_style);
     buttons(ui, area.cut_bottom(32.0), state, panel);
+    position(ui, area.centered(area.w, 16.0), state);
 }
 
 /// Previous, play or pause, and next.
@@ -80,6 +81,59 @@ fn buttons(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         if response.clicked {
             panel.actions.push(Action::Media(command));
         }
+    }
+}
+
+/// Where in the track it is.
+fn position(ui: &mut Ui, area: Rect, state: &State) {
+    let media = &state.media;
+    let (Some(duration), Some(elapsed)) = (
+        media.duration.filter(|length| *length > 0.0),
+        media.elapsed_at(state.unix),
+    ) else {
+        return;
+    };
+    let style = ui.look.dim(10.5).digits();
+    let long = duration >= 3600.0;
+    let side = ui
+        .canvas
+        .measure(if long { "−0:00:00" } else { "−00:00" }, &style, area.w)
+        .w
+        + 6.0;
+    let mut bar = area;
+    let (left, right) = (bar.cut_left(side), bar.cut_right(side));
+    ui.text(left, &format::duration(elapsed), &style);
+    let end = match state.settings.player.end_time {
+        EndTime::Remaining => format!("−{}", format::duration(duration - elapsed.floor())),
+        EndTime::Total => format::duration(duration),
+    };
+    ui.text(right, &end, &style.align(Align::Right));
+    let share = (elapsed / duration).clamp(0.0, 1.0) as f32;
+    progress(ui, bar.centered(bar.w, 5.0), share, state);
+    if media.playing {
+        // Paint again when the number of seconds changes.
+        let rate = if media.rate > 0.0 { media.rate } else { 1.0 };
+        ui.redraw_at(ui.now() + (1.0 - elapsed.fract()) / rate + 0.005, area);
+    }
+}
+
+/// Draws how much of the track has been played.
+fn progress(ui: &mut Ui, area: Rect, share: f32, state: &State) {
+    let track = ui.look.text.faded(0.18);
+    let colors = ui.look.tint(state.settings.player.progress_tint);
+    let paint = |area: Rect| -> Paint {
+        match colors.as_slice() {
+            [color] => (*color).into(),
+            colors => Paint::horizontal(area, colors),
+        }
+    };
+    ui.canvas.rounded(area, area.h / 2.0, track);
+    if share > 0.0 {
+        let played = Rect {
+            w: (area.w * share).max(area.h),
+            ..area
+        };
+        ui.canvas.rounded(played, area.h / 2.0, paint(area));
     }
 }
 

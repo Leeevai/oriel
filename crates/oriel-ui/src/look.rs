@@ -1,6 +1,6 @@
 //! Colours, sizes and speeds, worked out from the settings.
 
-use oriel_core::settings::{self, Appearance, Icons, Motion};
+use oriel_core::settings::{self, Appearance, Icons, Motion, Tint};
 use oriel_draw::{Color, IconStyle, TextStyle};
 
 /// How everything on the panel looks.
@@ -76,6 +76,18 @@ impl Look {
                 0.0
             },
             smoothing: appearance.corner_smoothing / 100.0,
+        }
+    }
+
+    /// The colours that a setting asks for, from left to right.
+    pub fn tint(&self, tint: Tint) -> Vec<Color> {
+        match tint {
+            Tint::Accent => vec![self.accent],
+            Tint::Text => vec![self.text],
+            Tint::Rainbow => {
+                let hue = |i: u8| Color::from_hsl(f32::from(i) / 7.0, 0.9, 0.64);
+                (0..7).map(hue).collect()
+            }
         }
     }
 
