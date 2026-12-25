@@ -10,6 +10,10 @@ use oriel_core::{
 use oriel_draw::{Align, Icon, IconStyle, Paint, Path, Point, Rect};
 
 pub(crate) const HEIGHT: f32 = 112.0;
+/// The least width of the player beside its artwork.
+const PLAYER: f32 = 110.0;
+/// The least width of the position between the times.
+const BAR: f32 = 60.0;
 
 pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let mut rest = area;
@@ -35,13 +39,18 @@ pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     }
     let metrics = &state.settings.stats.home;
     if state.settings.stats.enabled && !metrics.is_empty() {
-        let width = if state.settings.player.enabled {
-            116.0
+        let (width, gap) = if !state.settings.player.enabled {
+            (rest.w, 0.0)
+        } else if rest.w > 300.0 {
+            (116.0, 20.0)
         } else {
-            rest.w
+            (92.0, 14.0)
         };
-        readings::column(ui, rest.cut_right(width), metrics, state);
-        rest.cut_right(20.0);
+        // The player comes first where there is no room for both.
+        if !state.settings.player.enabled || rest.w - width - gap >= PLAYER {
+            readings::column(ui, rest.cut_right(width), metrics, state);
+            rest.cut_right(gap);
+        }
     }
     if state.settings.player.enabled && rest.w > 60.0 {
         player(ui, rest.centered(rest.w, HEIGHT), state, panel);
@@ -153,13 +162,16 @@ fn position(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         .w
         + 6.0;
     let mut bar = area;
-    let (left, right) = (bar.cut_left(side), bar.cut_right(side));
-    ui.text(left, &format::duration(elapsed), &style);
-    let end = match state.settings.player.end_time {
-        EndTime::Remaining => format!("−{}", format::duration(duration - elapsed.floor())),
-        EndTime::Total => format::duration(duration),
-    };
-    ui.text(right, &end, &style.align(Align::Right));
+    // In a narrow panel the position says enough.
+    if area.w - 2.0 * side >= BAR {
+        let (left, right) = (bar.cut_left(side), bar.cut_right(side));
+        ui.text(left, &format::duration(elapsed), &style);
+        let end = match state.settings.player.end_time {
+            EndTime::Remaining => format!("−{}", format::duration(duration - elapsed.floor())),
+            EndTime::Total => format::duration(duration),
+        };
+        ui.text(right, &end, &style.align(Align::Right));
+    }
     let share = (elapsed / duration).clamp(0.0, 1.0) as f32;
     let id = Id::new("position");
     let response = ui.interact(id, bar);
@@ -315,6 +327,21 @@ mod tests {
         }
         bench.click(50.0, 50.0, |ui| draw(ui, AREA, &state, &mut panel));
         assert_eq!(panel.actions, [Action::ShowPlayer]);
+    }
+
+    #[test]
+    fn a_narrow_panel_leaves_out_what_does_not_fit() {
+        let (state, mut panel) = playing();
+        for (width, numbers) in [(500.0, true), (364.0, true), (330.0, false)] {
+            let mut bench = Bench::new(500, 112);
+            let area = Rect { w: width, ..AREA };
+            bench.paint(|ui| draw(ui, area, &state, &mut panel));
+            // The first of the numbers is at the right, above the player.
+            let corner = width as usize - 30..width as usize;
+            let row = |y: usize| &bench.target.row(y)[corner.clone()];
+            let seen = (12..30).any(|y| row(y).iter().any(|pixel| *pixel != 0));
+            assert_eq!(seen, numbers, "{width}");
+        }
     }
 
     #[test]
