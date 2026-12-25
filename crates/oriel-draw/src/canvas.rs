@@ -279,8 +279,11 @@ impl<'a> Canvas<'a> {
     /// Draws a soft shadow around a shape. It reaches `blur` away and leaves
     /// out what the shape itself covers.
     pub fn shadow(&mut self, shape: Shape, blur: f32, color: Color) {
-        let shader = self.shader(color);
         let silhouette = self.silhouette(shape, 0);
+        if color.a == 0 || silhouette.hides(self.state.clip) {
+            return;
+        }
+        let shader = self.shader(color);
         let blur = blur * self.scale;
         let mut body = silhouette.body;
         if matches!(shape, Shape::Notch { .. }) {

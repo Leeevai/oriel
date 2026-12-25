@@ -230,6 +230,17 @@ impl Silhouette {
         start.min(full.end)..full.end
     }
 
+    /// Whether all pixels of an area are fully covered. It may also say no when they are.
+    pub fn hides(&self, area: PxRect) -> bool {
+        let [_, _, right, bottom] = self.past.map(|past| i32::from(past > 0));
+        area.is_empty()
+            || (area.x0 > self.body.x0
+                && area.x1 <= self.body.x1 - right
+                && area.y1 <= self.body.y1 - bottom
+                && self.is_straight(area.y0 - 1)
+                && self.is_straight(area.y1 - 1))
+    }
+
     /// Whether a row has nothing to do with the corners.
     fn is_straight(&self, y: i32) -> bool {
         let [top_left, top_right, bottom_right, bottom_left] = &self.corners;
@@ -432,6 +443,33 @@ mod tests {
         assert!(top.iter().eq(top.iter().rev()));
         assert!(top[6..14].iter().all(|&c| c == 255));
         assert_eq!(shape.row(10, &mut top), 0..20);
+    }
+
+    #[test]
+    fn an_area_away_from_the_corners_is_hidden() {
+        for past in [[0; 4], [90; 4]] {
+            let shape = Silhouette {
+                past,
+                ..rounded(30, 40, 6.0)
+            };
+            let mut hidden = 0;
+            for (x0, y0) in [(0, 0), (1, 7), (3, 12), (10, 1), (20, 30), (28, 20)] {
+                for (width, height) in [(1, 1), (9, 9), (20, 10), (60, 60)] {
+                    let area = PxRect::new(x0, y0, x0 + width, y0 + height);
+                    if !shape.hides(area) {
+                        continue;
+                    }
+                    hidden += 1;
+                    let mut cover = vec![0; shape.bounds().width()];
+                    for y in area.y0..area.y1 {
+                        shape.row(y, &mut cover);
+                        let row = &cover[area.x0 as usize..area.x1 as usize];
+                        assert!(row.iter().all(|&c| c == 255), "{area:?} {past:?}");
+                    }
+                }
+            }
+            assert!(hidden > 5, "{hidden}");
+        }
     }
 
     #[test]
