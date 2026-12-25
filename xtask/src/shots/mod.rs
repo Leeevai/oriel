@@ -90,18 +90,34 @@ pub fn looks(folder: &Path, name: &str) -> io::Result<()> {
     draw(shots.filter(|shot| shot.name.starts_with(name)), folder)
 }
 
-fn draw(shots: impl Iterator<Item = &'static Shot>, folder: &Path) -> io::Result<()> {
+/// Draws every page with settings at their limits, also to look for mistakes.
+pub fn limits(folder: &Path, name: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    for shot in shots {
-        let path = folder.join(format!("{}.png", shot.name));
-        fs::write(path, picture(shot).to_png())?;
+    for (limit, change) in looks::LIMITS {
+        for shot in SHOTS {
+            let file = format!("{limit}-{}", shot.name);
+            if file.starts_with(name) {
+                let picture = picture(shot, change);
+                fs::write(folder.join(file + ".png"), picture.to_png())?;
+            }
+        }
     }
     Ok(())
 }
 
-fn picture(shot: &Shot) -> Pixmap {
+fn draw(shots: impl Iterator<Item = &'static Shot>, folder: &Path) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
+    for shot in shots {
+        let path = folder.join(format!("{}.png", shot.name));
+        fs::write(path, picture(shot, |_| {}).to_png())?;
+    }
+    Ok(())
+}
+
+fn picture(shot: &Shot, more: impl Fn(&mut Settings)) -> Pixmap {
     let mut state = sample::state(Settings::default(), shot.scale);
     (shot.change)(&mut state);
+    more(&mut state.settings);
     let mut shell = Shell::new(&state);
     if shot.view.is_some() {
         shell.open(&state, shot.view, true, 0.0);
@@ -122,9 +138,11 @@ fn picture(shot: &Shot) -> Pixmap {
     (shot.act)(&mut shell, &state, now);
     rest(&mut shell, &mut now);
     let window = shell.window(&state, now);
+    // Large panels and large text need more of the screen.
+    let (place, text) = (&state.settings.panel, state.settings.appearance.font_size);
     let size = Size {
-        w: 660.0,
-        h: shot.height,
+        w: place.width.max(540.0) + 120.0,
+        h: shot.height * (place.height / 100.0).max(1.0) * (text / 100.0).max(1.0),
     };
     on_wallpaper(panel, window, size, &state.screen)
 }

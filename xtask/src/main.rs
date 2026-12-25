@@ -20,6 +20,8 @@ cargo xtask NAME
   looks [DIR] [NAME]
                  draw the panel in many situations, to look for mistakes,
                  or only in those with a name that starts like this
+  limits [DIR] [NAME]
+                 draw every page with settings at their limits
   film [DIR]     draw every movement as a strip of frames
   frames         time every frame of every movement; run it with --release
   pacing         play every movement in a window, to see how evenly frames come
@@ -32,13 +34,14 @@ fn main() -> ExitCode {
             let folder = env::args().nth(2).map(PathBuf::from);
             shots::all(&folder.unwrap_or_else(|| root().join("docs/images")))
         }
-        Some("looks") => {
+        Some(task @ ("looks" | "limits")) => {
             let folder = env::args().nth(2).map(PathBuf::from);
+            let folder = folder.unwrap_or_else(|| root().join("target/looks"));
             let name = env::args().nth(3).unwrap_or_default();
-            shots::looks(
-                &folder.unwrap_or_else(|| root().join("target/looks")),
-                &name,
-            )
+            match task {
+                "looks" => shots::looks(&folder, &name),
+                _ => shots::limits(&folder, &name),
+            }
         }
         Some("film") => {
             let folder = env::args().nth(2).map(PathBuf::from);

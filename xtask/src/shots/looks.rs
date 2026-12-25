@@ -11,7 +11,8 @@ use oriel_core::{
     media::MediaState,
     notes::{Note, Notes},
     settings::{
-        Background, Gauge, Glance, Graph, Icons, Idle, Metric, SECTIONS, Shape, Tint, Visualizer,
+        Background, Gauge, Glance, Graph, Icons, Idle, Metric, SECTIONS, Settings, Shape, Tint,
+        Visualizer,
     },
     stats::DiskInfo,
     themes::THEMES,
@@ -20,6 +21,37 @@ use oriel_core::{
 };
 use oriel_draw::{Point, Rect};
 use oriel_ui::{Button, Event, Key, Modifiers, News, Shell, State};
+
+type Change = fn(&mut Settings);
+
+/// Settings at their limits.
+pub(super) const LIMITS: &[(&str, Change)] = &[
+    ("small", |settings| {
+        settings.panel.width = 400.0;
+        settings.panel.height = 80.0;
+        settings.appearance.font_size = 140.0;
+        settings.appearance.padding = 32.0;
+    }),
+    ("large", |settings| {
+        settings.panel.width = 900.0;
+        settings.panel.height = 180.0;
+        settings.appearance.font_size = 80.0;
+        settings.appearance.padding = 8.0;
+    }),
+    ("loud", |settings| settings.appearance.font_size = 140.0),
+    ("square", |settings| {
+        let look = &mut settings.appearance;
+        (look.corner_radius, look.corner_smoothing, look.flare) = (0.0, 0.0, 0.0);
+        (look.border, look.shadow, look.padding) = (100.0, 0.0, 8.0);
+    }),
+    ("round", |settings| {
+        let look = &mut settings.appearance;
+        (look.corner_radius, look.corner_smoothing, look.flare) = (48.0, 100.0, 28.0);
+        (look.opacity, look.shadow, look.glow) = (30.0, 100.0, 100.0);
+        settings.panel.idle_height = 60.0;
+        settings.panel.idle_width = 400.0;
+    }),
+];
 
 pub(super) const LOOKS: &[Shot] = &[
     Shot::new("closed-idle", 60.0, None).with(nothing_plays),
