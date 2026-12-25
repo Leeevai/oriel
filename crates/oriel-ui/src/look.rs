@@ -91,7 +91,7 @@ impl Look {
             Tint::Accent => vec![self.accent],
             Tint::Text => vec![self.text],
             Tint::Rainbow => {
-                let hue = |i: u8| Color::from_hsl(f32::from(i) / 7.0, 0.9, 0.64);
+                let hue = |step: u8| Color::from_hsl(f32::from(step) * 50.0, 0.9, 0.64);
                 (0..7).map(hue).collect()
             }
         }
@@ -136,6 +136,21 @@ mod tests {
             look.fill_strong.a
         };
         assert!(alpha("#f4f4f0") < alpha("#000000"));
+    }
+
+    #[test]
+    fn a_rainbow_has_colours_from_all_around() {
+        let look = Look::new(&Appearance::default(), None, false);
+        let hues: Vec<f32> = look
+            .tint(Tint::Rainbow)
+            .iter()
+            .map(|color| color.to_hsl()[0])
+            .collect();
+        assert!(
+            hues.windows(2).all(|two| two[1] - two[0] > 40.0),
+            "{hues:?}"
+        );
+        assert!(*hues.last().unwrap() > 290.0, "{hues:?}");
     }
 
     #[test]
