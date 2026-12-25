@@ -15,6 +15,15 @@ type Shot = (&'static str, f32, Option<View>, fn(&mut Settings));
 const SHOTS: &[Shot] = &[
     ("closed", 60.0, None, |_| {}),
     ("home", 200.0, Some(View::Page(Page::Home)), |_| {}),
+    (
+        "clipboard",
+        300.0,
+        Some(View::Page(Page::Clipboard)),
+        |_| {},
+    ),
+    ("shelf", 200.0, Some(View::Page(Page::Shelf)), |_| {}),
+    ("stats", 280.0, Some(View::Page(Page::Stats)), |_| {}),
+    ("settings", 360.0, Some(View::Settings), |_| {}),
 ];
 
 /// Draws all pictures into a folder.

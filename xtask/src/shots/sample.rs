@@ -1,11 +1,12 @@
 //! A computer that does not exist, to have something to show.
 
 use oriel_core::{
+    clipboard::ClipContent,
     media::MediaState,
     settings::Settings,
     stats::{
         BatteryInfo, BatteryState, CpuSample, DiskInfo, GpuSample, MemorySample, NetworkSample,
-        StatsSnapshot, Temperature,
+        ProcessInfo, StatsSnapshot, Temperature,
     },
 };
 use oriel_draw::{Cache, Canvas, Color, Paint, Path, Pixmap, Point, Rect, Size};
@@ -57,6 +58,36 @@ pub fn state(settings: Settings, scale: f32) -> State {
         state.history.push(&stats);
         state.stats = Some(stats);
     }
+    let copied = [
+        ("Meet at the pier at six, bring the lanterns", "Messages", 3),
+        ("https://example.org/tide-tables/2026", "Safari", 12),
+        ("fn flare(radius: f32) -> Path", "Zed", 40),
+        ("Low Tide Club — Night Swim (2024)", "Music", 95),
+        ("The quick brown fox jumps over the lazy dog", "Notes", 130),
+        ("+1 555 0100", "Contacts", 400),
+    ];
+    for (text, app, minutes_ago) in copied.iter().rev() {
+        let content = ClipContent::Text {
+            text: (*text).to_string(),
+        };
+        let then = state.unix - minutes_ago * 60_000;
+        state.clips.push(content, Some((*app).to_string()), then);
+    }
+    let pinned = state.clips.entries(false)[1].id;
+    state.clips.set_pinned(pinned, true);
+    for (name, size, is_dir) in [
+        ("Night Swim.jpg", 2_418_000, false),
+        ("tide-tables.pdf", 318_000, false),
+        ("Lanterns", 0, true),
+        ("notes.md", 4_200, false),
+    ] {
+        state.shelf.add(
+            &format!("/Users/sam/Desktop/{name}"),
+            size,
+            is_dir,
+            state.unix,
+        );
+    }
     state
 }
 
@@ -94,6 +125,21 @@ fn measurement(step: f64) -> StatsSnapshot {
             utilization: Some(6.0 + 30.0 * mix(0.17, 0.9)),
             ..GpuSample::default()
         }],
+        top_processes: [
+            ("Safari", 14.2),
+            ("Music", 6.1),
+            ("Zed", 3.8),
+            ("Finder", 0.9),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(index, (name, cpu))| ProcessInfo {
+            pid: 100 + index as u32,
+            name: (*name).to_string(),
+            cpu: *cpu,
+            memory: (300 - 60 * index as u64) << 20,
+        })
+        .collect(),
         temperatures: vec![Temperature {
             label: "CPU".into(),
             celsius: 51.0,
