@@ -13,6 +13,10 @@ const LOOKS: [u64; 4] = [200, 500, 1200, 3000];
 /// How long a player may have no title, in milliseconds. Some have none for a
 /// moment between two tracks.
 const GAP: u64 = 500;
+/// How often in a row a player that does not answer is asked again, and how long
+/// after the last time, in milliseconds.
+const TRIES: u32 = 5;
+const AGAIN: u64 = 1000;
 /// How far the position can be from where it was expected, in seconds, before it
 /// is told again.
 const DRIFT: f64 = 0.5;
@@ -56,8 +60,10 @@ pub(super) struct Story {
     moved: Option<(f64, u64)>,
     /// When this track began to be told.
     since: u64,
-    /// When a player was heard last.
+    /// When a player was asked last.
     heard: u64,
+    /// How often in a row it did not answer.
+    silent: u32,
     /// Since when it has no title.
     blank: Option<u64>,
 }
@@ -82,11 +88,18 @@ impl Story {
     /// not answer. Returns what is worth telling.
     pub fn hear(&mut self, seen: Option<Seen>, now: u64) -> Option<Told> {
         self.heard = now;
-        let Seen {
+        let Some(Seen {
             mut state,
             timeline,
             artwork,
-        } = seen?;
+        }) = seen
+        else {
+            self.silent += 1;
+            // Whether it still has no title, nobody knows.
+            self.blank = None;
+            return None;
+        };
+        self.silent = 0;
         let same_player = state.app_id == self.told.app_id;
         if !state.has_content() && self.told.has_content() && same_player {
             let since = *self.blank.get_or_insert(now);
@@ -164,12 +177,15 @@ impl Story {
 
     /// When to look again, even if nobody says anything.
     pub fn due(&self) -> Option<u64> {
+        // It may only have been busy.
+        let again = (1..=TRIES).contains(&self.silent);
+        let again = again.then_some(self.heard + AGAIN);
         let gap = self.blank.map(|since| since + GAP);
         let next = |look: &u64| self.since + look;
         let look = LOOKS.iter().map(next).find(|look| *look > self.heard);
         // Without a title, there is nothing to look for.
         let look = look.filter(|_| self.told.has_content() && self.artwork.is_none());
-        gap.into_iter().chain(look).min()
+        again.into_iter().chain(gap).chain(look).min()
     }
 }
 
@@ -392,6 +408,25 @@ mod tests {
         assert_eq!(story.hear(seen(&nothing, at(0, now), b""), now), None);
         let told = story.hear(seen(&nothing, at(0, now), b""), now + GAP);
         assert!(!told.unwrap().0.has_content());
+        assert_eq!(story.due(), None);
+    }
+
+    #[test]
+    fn a_player_that_does_not_answer_is_asked_again_but_not_for_ever() {
+        let mut story = begun(&track("One", "Somebody", "First"));
+        // It has just ended a track.
+        let (nothing, mut now) = (track("", "", ""), START + 1000);
+        assert_eq!(story.hear(seen(&nothing, at(0, now), b""), now), None);
+        for _ in 0..=TRIES {
+            let due = story.due().unwrap();
+            assert!(due > now, "it would be asked without a pause");
+            now = due;
+            assert_eq!(story.hear(None, now), None);
+        }
+        assert_eq!(story.due(), None, "it hangs");
+        let next = track("Two", "Somebody", "First");
+        let told = story.hear(seen(&next, at(0, now), b"new"), now);
+        assert_eq!(told.unwrap().0.title, "Two");
         assert_eq!(story.due(), None);
     }
 
