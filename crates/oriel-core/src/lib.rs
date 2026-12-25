@@ -5,6 +5,7 @@
 //! around it, so that all of it can be unit tested on any machine.
 
 pub mod format;
+pub mod media;
 pub mod paths;
 
 /// The crate version, used by the app to report what it is running.
