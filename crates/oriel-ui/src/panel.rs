@@ -12,6 +12,12 @@ use crate::{
 use oriel_core::settings::{Motion, Page};
 use oriel_draw::{Rect, Size};
 
+/// Slow at both ends, from 0 to 1.
+fn smooth(share: f32) -> f32 {
+    let share = share.clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
 /// Space around the open panel for its shadow.
 const MARGIN: f32 = 30.0;
 
@@ -190,8 +196,10 @@ impl Panel {
                     news::draw(ui, body, state, self);
                 });
             }
-            if shown > 0.0 && (paints || open) {
-                ui.faded(shown, |ui| self.draw_open(ui, state));
+            // The rest comes once there is enough room for it.
+            let room = smooth((self.grown(state, body) - 0.3) / 0.6);
+            if shown * room > 0.0 && (paints || open) {
+                ui.faded(shown * room, |ui| self.draw_open(ui, state, body));
             }
             if let Some(place) = carried.filter(|_| paints) {
                 cover::carry(ui, place, state, &self.covers);
@@ -207,31 +215,44 @@ impl Panel {
             return None;
         }
         let from = closed::artwork(body, state, &self.place)?;
-        let (_, page) = self.areas(state);
-        let (least, most) = (closed::size(state, &self.place).w, self.open_size(state).w);
-        let share = (body.w - least) / (most - least).max(1.0);
-        Some(from.mix(pages::home::artwork(page), share.clamp(0.0, 1.0)))
+        let (_, page) = self.areas(state, body);
+        let to = pages::home::artwork(page);
+        Some(from.mix(to, smooth(self.grown(state, body))))
     }
 
-    /// The row at the top of the open panel, and the page below it.
-    fn areas(&self, state: &State) -> (Rect, Rect) {
+    /// How far the shape has grown from closed to open, from 0 to 1.
+    fn grown(&self, state: &State, body: Rect) -> f32 {
+        let (least, most) = (closed::size(state, &self.place).w, self.open_size(state).w);
+        if (most - least).abs() < 1.0 {
+            return 1.0;
+        }
+        ((body.w - least) / (most - least)).clamp(0.0, 1.0)
+    }
+
+    /// The row at the top of the open panel, and the page below it. Both are as
+    /// wide as the shape is now, so that everything moves along with its edges.
+    /// They are as high as they will be.
+    fn areas(&self, state: &State, body: Rect) -> (Rect, Rect) {
         let padding = state.settings.appearance.padding;
-        let open = self.place.body(self.open_size(state));
+        let open = Rect {
+            h: self.open_size(state).h,
+            ..body
+        };
         let mut area = open.inset_xy(padding, 0.0);
         let row = area.cut_top(self.header_height());
         area.cut_bottom(padding);
         (row, area)
     }
 
-    /// The header and the page, already where they are once the shape is open.
-    fn draw_open(&mut self, ui: &mut Ui, state: &State) {
+    /// The header and the page.
+    fn draw_open(&mut self, ui: &mut Ui, state: &State, body: Rect) {
         let open = self.place.body(self.open_size(state));
-        let (row, _) = self.areas(state);
+        let (row, _) = self.areas(state, body);
         if let Some(view) = header::draw(ui, row, self.place.notch, state, self.view) {
             self.turn_to(ui, state, view);
         }
         self.press_keys(ui, state);
-        let (_, area) = self.areas(state);
+        let (_, area) = self.areas(state, body);
         // The old page leaves to one side while the new one comes from the other.
         let turn = self.turn.at(ui.now());
         if !self.turn.is_done(ui.now()) {
