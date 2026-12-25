@@ -1,0 +1,55 @@
+name: Release
+
+# A tag such as v1.2.3 builds and publishes a release. Started by hand, this only builds.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            run: packaging/macos/bundle.sh
+          - os: ubuntu-22.04
+            run: packaging/linux/package.sh
+          - os: ubuntu-22.04-arm
+            run: packaging/linux/package.sh
+          - os: windows-latest
+            run: packaging/windows/package.ps1
+          - os: windows-11-arm
+            run: packaging/windows/package.ps1
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: target/dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * | tee ../SHA256SUMS && mv ../SHA256SUMS .
+      # What the changelog says about this version.
+      - run: awk -v version="${GITHUB_REF_NAME#v}" '/^## /{on = index($0, "[" version "]")} on && !/^## /' CHANGELOG.md | tee notes.md
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Oriel ${GITHUB_REF_NAME#v}" --notes-file notes.md
