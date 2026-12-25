@@ -187,9 +187,12 @@ pub(crate) fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
             ui.canvas.rounded(body, 4.5, color);
         },
     );
-    // Parts of the number are on the charge and parts are not.
+    // Parts of the number are on the charge and parts are not. It fits into the
+    // battery, however large other text is.
     let text = format!("{:.0}", info.percent);
-    let style = look.bold(10.0).align(Align::Center);
+    let style = TextStyle::new(10.0, look.text)
+        .weight(600)
+        .align(Align::Center);
     let on = TextStyle {
         color: color.readable(),
         ..style
