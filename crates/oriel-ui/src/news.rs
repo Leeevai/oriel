@@ -95,6 +95,7 @@ pub(crate) fn draw(ui: &mut Ui, body: Rect, state: &State, panel: &mut Panel) {
             let percent = format!("{:.0}%", battery.percent);
             let (icon, title) = match battery.state {
                 BatteryState::Charging => ((Icon::BatteryCharging, look.good), "Charging"),
+                BatteryState::Waiting => ((Icon::BatteryCharging, look.good), "Plugged in"),
                 BatteryState::Full => ((Icon::BatteryFull, look.good), "Charged"),
                 _ if battery.percent <= 20.0 => ((Icon::BatteryLow, look.bad), "On battery"),
                 _ => ((Icon::BatteryMedium, look.text), "On battery"),

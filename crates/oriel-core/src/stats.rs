@@ -69,8 +69,21 @@ pub enum BatteryState {
     Unknown,
     Charging,
     Discharging,
+    /// Plugged in, but not charging: to last for more years, or because that only begins.
+    Waiting,
     Full,
     Empty,
+}
+
+impl BatteryState {
+    /// Whether the computer is plugged in, if the battery says so.
+    pub fn plugged_in(self) -> Option<bool> {
+        match self {
+            Self::Charging | Self::Waiting | Self::Full => Some(true),
+            Self::Discharging | Self::Empty => Some(false),
+            Self::Unknown => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]

@@ -141,8 +141,8 @@ pub(crate) fn read<'a>(metric: Metric, state: &'a State, look: &Look) -> Option<
     let share = share.map(|share: f32| share.clamp(0.0, 1.0));
     let alarming = match (metric, share) {
         (Metric::Battery, Some(share)) => {
-            let charging = state.battery.as_ref().map(|battery| battery.state);
-            share < 0.2 && charging != Some(BatteryState::Charging)
+            let battery = state.battery.as_ref();
+            share < 0.2 && battery.and_then(|it| it.state.plugged_in()) != Some(true)
         }
         // Batteries are worn out when they hold so little.
         (Metric::Health, Some(share)) => share < 0.8,
@@ -215,6 +215,7 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
         let left = |time: Option<u64>| time.map(format::span);
         return Some(match battery.state {
             BatteryState::Full => String::from("Full"),
+            BatteryState::Waiting => String::from("Plugged in"),
             BatteryState::Charging => match left(battery.time_to_full) {
                 Some(left) => format!("Full in {left}"),
                 None => String::from("Charging"),
@@ -630,11 +631,14 @@ mod tests {
             read(Metric::Battery, &state, &look).unwrap().color,
             look.bad
         );
-        state.battery = Some(battery(12.0, BatteryState::Charging));
-        assert_eq!(
-            read(Metric::Battery, &state, &look).unwrap().color,
-            look.good
-        );
+        for (plugged_in, words) in [
+            (BatteryState::Charging, "Charging"),
+            (BatteryState::Waiting, "Plugged in"),
+        ] {
+            state.battery = Some(battery(12.0, plugged_in));
+            let reading = read(Metric::Battery, &state, &look).unwrap();
+            assert_eq!((reading.color, &*reading.detail), (look.good, words));
+        }
     }
 
     #[test]

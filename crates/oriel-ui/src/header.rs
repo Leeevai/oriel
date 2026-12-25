@@ -1,7 +1,7 @@
 //! The row at the top of the open panel.
 
 use crate::{Id, State, Ui, View};
-use oriel_core::stats::{BatteryInfo, BatteryState};
+use oriel_core::stats::BatteryInfo;
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 
 /// Width of an icon with the space around it.
@@ -167,8 +167,7 @@ pub(crate) fn battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
     let cap = body.cut_right(3.0);
     ui.canvas.rounded(cap.centered(2.0, 5.0), 1.0, look.dim);
     body.w -= 0.5;
-    let charging = matches!(info.state, BatteryState::Charging | BatteryState::Full);
-    let color = if charging {
+    let color = if info.state.plugged_in() == Some(true) {
         look.good
     } else if info.percent < 20.0 {
         look.bad

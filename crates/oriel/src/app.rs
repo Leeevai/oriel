@@ -108,8 +108,8 @@ pub struct App {
     pub line: Option<Line>,
     playing: NowPlaying<Arc<Cover>>,
     watching: Watching,
-    /// Whether the battery was charging, once that is known.
-    charging: Option<bool>,
+    /// Whether the computer is plugged in, once its battery has said so.
+    plugged_in: Option<bool>,
     /// Where the clipboard history is kept.
     store: Store,
     /// When the clipboard history is to be written, if it changed.
@@ -194,7 +194,7 @@ impl App {
             line: None,
             playing: NowPlaying::default(),
             watching: Watching::default(),
-            charging: None,
+            plugged_in: None,
             store: Store::nowhere(),
             clips_save_at: None,
             copies: VecDeque::new(),
@@ -963,11 +963,11 @@ impl App {
 
     /// Takes in what the battery says. Plugging in and out are announced.
     fn power(&mut self, host: &mut dyn Host, battery: Option<BatteryInfo>) {
-        let charging = battery
-            .as_ref()
-            .map(|battery| matches!(battery.state, BatteryState::Charging | BatteryState::Full));
-        let flipped = matches!((self.charging, charging), (Some(was), Some(is)) if was != is);
-        self.charging = charging;
+        let before = self.plugged_in.filter(|_| battery.is_some());
+        let state = battery.as_ref().map(|battery| battery.state);
+        // While it does not say, nothing has changed.
+        self.plugged_in = state.and_then(BatteryState::plugged_in).or(before);
+        let flipped = before.is_some() && self.plugged_in != before;
         self.state.battery = battery;
         if flipped {
             self.shell
@@ -1839,6 +1839,45 @@ mod tests {
         host.in_step = false;
         app.message(&mut host, Message::Battery(None));
         assert_eq!(host.frames, before + 2, "nothing else would paint it");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn plugging_in_and_out_is_announced() {
+        let (mut app, mut host, folder) = start("charger");
+        let mut says = |state: Option<BatteryState>| {
+            // The last notice is over by now.
+            for _ in 0..3 {
+                host.time += 5.0;
+                app.wake(&mut host);
+            }
+            let closed = app.shell.body(host.time).h;
+            let battery = state.map(|state| BatteryInfo {
+                state,
+                ..BatteryInfo::default()
+            });
+            app.message(&mut host, Message::Battery(battery));
+            host.time += 1.0;
+            app.wake(&mut host);
+            app.shell.body(host.time).h > closed + 10.0
+        };
+        assert!(
+            !says(Some(BatteryState::Discharging)),
+            "it begins like that"
+        );
+        assert!(!says(Some(BatteryState::Unknown)), "nobody knows");
+        assert!(says(Some(BatteryState::Waiting)));
+        for same in [
+            BatteryState::Charging,
+            BatteryState::Unknown,
+            BatteryState::Full,
+        ] {
+            assert!(!says(Some(same)), "{same:?}");
+        }
+        assert!(says(Some(BatteryState::Discharging)));
+        // Another battery begins anew.
+        assert!(!says(None));
+        assert!(!says(Some(BatteryState::Charging)));
         fs::remove_dir_all(folder).ok();
     }
 

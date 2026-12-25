@@ -10,6 +10,8 @@ Versioning](https://semver.org/).
 
 - On MacBooks, the time that the battery lasts is left out while macOS works it out. Before,
   it was 1092 hours for some minutes after the charger came or went.
+- A battery that is plugged in and stops at 80% to last for more years is not called full or
+  charged any more, but plugged in.
 
 ## [0.2.2] - 2026-12-25
 
