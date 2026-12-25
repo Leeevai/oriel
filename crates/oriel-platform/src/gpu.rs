@@ -9,58 +9,24 @@ pub(crate) fn read() -> Vec<GpuSample> {
     system::read()
 }
 
-/// The registry of the system has an entry for each of them.
 #[cfg(target_os = "macos")]
 mod system {
     use super::GpuSample;
-    use objc2_core_foundation::{
-        CFDictionary, CFNumber, CFRetained, CFString, CFType, ConcreteType,
-    };
-    use objc2_io_kit::{
-        IOIteratorNext, IOObjectRelease, IORegistryEntryCreateCFProperty,
-        IOServiceGetMatchingServices, IOServiceMatching, io_object_t, kIOMainPortDefault,
-    };
+    use crate::macos::registry::{self, Part};
 
     pub(super) fn read() -> Vec<GpuSample> {
-        let mut found = Vec::new();
-        let mut all = 0;
-        let kind = unsafe { IOServiceMatching(c"IOAccelerator".as_ptr()) };
-        let kind = kind.map(|kind| unsafe { CFRetained::cast_unchecked::<CFDictionary>(kind) });
-        if unsafe { IOServiceGetMatchingServices(kIOMainPortDefault, kind, &raw mut all) } != 0 {
-            return found;
-        }
-        loop {
-            let entry = IOIteratorNext(all);
-            if entry == 0 {
-                break;
-            }
-            found.extend(sample(entry));
-            IOObjectRelease(entry);
-        }
-        IOObjectRelease(all);
-        found
+        let all = registry::parts(c"IOAccelerator");
+        all.iter().filter_map(sample).collect()
     }
 
-    fn sample(entry: io_object_t) -> Option<GpuSample> {
-        let numbers: CFRetained<CFDictionary> = property(entry, "PerformanceStatistics")?;
-        // The names of all properties are strings.
-        let numbers = unsafe { numbers.cast_unchecked::<CFString, CFType>() };
-        let number = |name: &'static str| {
-            let value = numbers.get(&CFString::from_static_str(name))?;
-            value.downcast_ref::<CFNumber>()?.as_f64()
-        };
-        let name = property::<CFString>(entry, "model");
+    fn sample(gpu: &Part) -> Option<GpuSample> {
+        let numbers = gpu.numbers("PerformanceStatistics")?;
+        let memory = numbers.get("In use system memory");
         Some(GpuSample {
-            name: name.map_or_else(String::new, |name| name.to_string()),
-            utilization: number("Device Utilization %")? as f32,
-            memory_used: number("In use system memory").map(|bytes| bytes as u64),
+            name: gpu.text("model").unwrap_or_default(),
+            utilization: numbers.get("Device Utilization %")? as f32,
+            memory_used: memory.map(|bytes| bytes as u64),
         })
-    }
-
-    fn property<T: ConcreteType>(entry: io_object_t, name: &'static str) -> Option<CFRetained<T>> {
-        let name = CFString::from_static_str(name);
-        let value = unsafe { IORegistryEntryCreateCFProperty(entry, Some(&name), None, 0) };
-        value?.downcast().ok()
     }
 }
 

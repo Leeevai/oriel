@@ -11,6 +11,7 @@ mod media;
 mod pictures;
 mod power;
 mod present;
+pub(crate) mod registry;
 mod screens;
 mod share;
 mod tray;
