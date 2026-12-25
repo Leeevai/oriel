@@ -2,16 +2,19 @@
 
 use super::with;
 use crate::Message;
+use block2::RcBlock;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSApplication, NSSharingService, NSSharingServiceDelegate, NSSharingServiceNameSendViaAirDrop,
-    NSWorkspace,
+    NSApplication, NSRunningApplication, NSSharingService, NSSharingServiceDelegate,
+    NSSharingServiceNameSendViaAirDrop, NSWorkspace, NSWorkspaceOpenConfiguration,
 };
-use objc2_foundation::{NSArray, NSFileManager, NSObject, NSObjectProtocol, NSString, NSURL};
+use objc2_foundation::{
+    NSArray, NSError, NSFileManager, NSObject, NSObjectProtocol, NSString, NSURL,
+};
 use std::cell::RefCell;
 
 thread_local! {
@@ -49,15 +52,38 @@ fn url(path: &str) -> Retained<NSURL> {
     NSURL::fileURLWithPath(&NSString::from_str(path))
 }
 
-/// Opens a file with the application for it.
+/// Opens a file with the application for it, or an application.
 pub(crate) fn open(path: &str) {
-    NSWorkspace::sharedWorkspace().openURL(&url(path));
+    start(&url(path), path.ends_with(".app"));
 }
 
 /// Opens a link with the application for it.
 pub(crate) fn open_link(link: &str) {
     if let Some(link) = NSURL::URLWithString(&NSString::from_str(link)) {
-        NSWorkspace::sharedWorkspace().openURL(&link);
+        start(&link, false);
+    }
+}
+
+/// Has something opened. That goes on by itself, since the panel closes meanwhile and
+/// would stand still until an application has started.
+fn start(what: &NSURL, is_app: bool) {
+    let name = what.absoluteString().map(|name| name.to_string());
+    let done = RcBlock::new(move |_: *mut NSRunningApplication, error: *mut NSError| {
+        if let Some(error) = unsafe { error.as_ref() } {
+            let name = name.as_deref().unwrap_or_default();
+            eprintln!(
+                "oriel: cannot open {name}: {}",
+                error.localizedDescription()
+            );
+        }
+    });
+    let workspace = NSWorkspace::sharedWorkspace();
+    let how = NSWorkspaceOpenConfiguration::configuration();
+    how.setAddsToRecentItems(true);
+    if is_app {
+        workspace.openApplicationAtURL_configuration_completionHandler(what, &how, Some(&done));
+    } else {
+        workspace.openURL_configuration_completionHandler(what, &how, Some(&done));
     }
 }
 
