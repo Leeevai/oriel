@@ -3,15 +3,18 @@
 use oriel_core::settings::Settings;
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{Display, Event, Folders, Handler, Host, Message};
-use oriel_ui::{Action, Screen, Shell, State};
+use oriel_ui::{Action, Cover, Screen, Shell, State};
 use std::{
     fs, io,
     path::Path,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 /// How long changes to the settings wait before they are written, in seconds.
 const SAVE_DELAY: f64 = 1.0;
+/// The longest side artwork is kept at, in pixels.
+const ARTWORK_SIDE: usize = 512;
 
 pub struct App {
     state: State,
@@ -136,7 +139,14 @@ impl Handler for App {
 
     fn message(&mut self, host: &mut dyn Host, message: Message) {
         match message {
-            Message::Media { state, .. } => self.state.media = state,
+            Message::Media { state, artwork } => {
+                self.state.media = state;
+                match artwork {
+                    Some(bytes) => decode(bytes, host.proxy()),
+                    None => self.state.cover = None,
+                }
+            }
+            Message::Cover(cover) => self.state.cover = cover,
             Message::Note(_) => {}
         }
         self.shell.handle(&self.state, None, host.now());
@@ -161,6 +171,17 @@ impl Handler for App {
             self.save_if_due(host.now());
         }
     }
+}
+
+/// Decodes artwork on another thread, and sends the cover back.
+fn decode(bytes: Arc<[u8]>, proxy: oriel_platform::Proxy) {
+    std::thread::Builder::new()
+        .name("artwork".into())
+        .spawn(move || {
+            let cover = Cover::new(&bytes, ARTWORK_SIDE).map(Arc::new);
+            proxy.send(Message::Cover(cover));
+        })
+        .ok();
 }
 
 /// Reads the settings, or starts with the defaults.

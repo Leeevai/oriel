@@ -17,6 +17,7 @@ pub use paths::Folders;
 
 use oriel_core::media::{MediaCommand, MediaState};
 use oriel_draw::{Pixmap, PxRect, Rect};
+use oriel_ui::Cover;
 use std::sync::Arc;
 
 /// A screen, as the system describes it.
@@ -51,6 +52,8 @@ pub enum Message {
         /// Its artwork, as the player sent it.
         artwork: Option<Arc<[u8]>>,
     },
+    /// Artwork was decoded, or could not be.
+    Cover(Option<Arc<Cover>>),
     /// Something the program sends itself.
     Note(String),
 }
