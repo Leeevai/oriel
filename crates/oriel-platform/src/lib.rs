@@ -14,7 +14,6 @@ mod gpu;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg_attr(windows, allow(dead_code))]
 mod menu;
 mod paths;
 #[cfg(any(target_os = "macos", windows))]

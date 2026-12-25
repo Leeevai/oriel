@@ -1,7 +1,7 @@
 //! The one window. It is above all others, and a click does not give it the
 //! keyboard.
 
-use super::{drag, drop, events, surface::Surface};
+use super::{drag, drop, events, surface::Surface, tray};
 use crate::runtime::{Runtime, with};
 use oriel_draw::{Pixmap, PxRect};
 use oriel_ui::{Button, Event, Keyboard, Pointer};
@@ -25,14 +25,15 @@ use windows::{
                 },
                 RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices,
             },
+            Shell::NIN_SELECT,
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetMessagePos,
                 GetMessageTime, HTCLIENT, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, KillTimer,
                 LoadCursorW, MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW,
                 SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SetCoalescableTimer, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow,
-                WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLIPBOARDUPDATE, WM_CLOSE, WM_DESTROY,
-                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_IME_COMPOSITION,
+                WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLIPBOARDUPDATE, WM_CLOSE, WM_CONTEXTMENU,
+                WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_IME_COMPOSITION,
                 WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_INPUT,
                 WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
                 WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
@@ -51,6 +52,10 @@ pub(crate) const DELIVER: u32 = WM_APP;
 pub(crate) const FRAME: u32 = WM_APP + 1;
 /// Files are to be dragged out of the window.
 pub(crate) const DRAG: u32 = WM_APP + 2;
+/// Something happened to the icon in the taskbar.
+pub(crate) const TRAY: u32 = WM_APP + 3;
+/// The icon was chosen with the keyboard. The system has no name for it here.
+const KEY_SELECT: u32 = NIN_SELECT + 1;
 /// The timer for what happens later.
 const LATER: usize = 1;
 /// What mice are called among all devices that people use: a page and a number.
@@ -288,6 +293,11 @@ unsafe extern "system" fn answer(
         DELIVER => with(Runtime::deliver),
         FRAME => with(Runtime::frame),
         DRAG => drag::run(window),
+        TRAY => match lparam.0 as u32 & 0xFFFF {
+            NIN_SELECT | KEY_SELECT => with(Runtime::picked),
+            WM_CONTEXTMENU => tray::show_menu(window, halves(wparam.0 as u32)),
+            _ => {}
+        },
         WM_TIMER => with(|runtime| {
             // It would come again and again.
             runtime.host.window.stop_timer();
@@ -350,18 +360,21 @@ unsafe extern "system" fn answer(
         }
         WM_CLIPBOARDUPDATE => with(|runtime| runtime.host.clipboard.read()),
         WM_CLOSE => {
-            with(|runtime| runtime.handler.stop(&mut runtime.host));
+            with(Runtime::end);
             unsafe { DestroyWindow(window) }.ok();
         }
         // The person logs off, unless that was called off. There may be no time
         // for anything after this.
-        WM_ENDSESSION if wparam.0 != 0 => {
-            with(|runtime| runtime.handler.stop(&mut runtime.host));
-        }
+        WM_ENDSESSION if wparam.0 != 0 => with(Runtime::end),
         WM_DESTROY => {
             drop::forbid(window);
             unsafe { PostQuitMessage(0) };
         }
+        _ if message == tray::new_taskbar() => with(|runtime| {
+            if let Some(tray) = &runtime.host.tray {
+                tray.show();
+            }
+        }),
         _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
     LRESULT(0)

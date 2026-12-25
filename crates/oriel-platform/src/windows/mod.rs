@@ -18,6 +18,7 @@ mod screens;
 mod session;
 mod share;
 mod surface;
+mod tray;
 mod window;
 
 use crate::{
@@ -55,6 +56,9 @@ use windows::{
 /// timers of the system are not any more exact than this.
 const SOON: f64 = 0.02;
 
+/// How long a click on the icon in the taskbar can take, in seconds. When it is
+/// pressed, that is a click next to the panel, which closes.
+const CLICK: f64 = 0.6;
 /// For how many seconds what the system said about preferences is good.
 const FRESH: f64 = 30.0;
 
@@ -100,6 +104,12 @@ pub(crate) struct WinHost {
     pictures: pictures::Pictures,
     share: share::Share,
     media: Option<media::Media>,
+    tray: Option<tray::Tray>,
+    /// Whether clicks elsewhere are reported, as long as the panel is open.
+    watching: bool,
+    /// When the icon in the taskbar was used last, or a click next to the panel
+    /// closed it.
+    toggled: f64,
     /// The thread that measures, once something is to be measured.
     sampler: Option<Sampler>,
 }
@@ -131,6 +141,9 @@ impl WinHost {
             pictures: pictures::Pictures::new(proxy.clone()),
             share: share::Share::new(handle),
             media: None,
+            tray: None,
+            watching: false,
+            toggled: f64::MIN,
             proxy,
             inbox,
             pointer: Pointer::Arrow,
@@ -157,6 +170,18 @@ impl WinHost {
             (at.x - place.left) as f32 / scale,
             (at.y - place.top) as f32 / scale,
         ))
+    }
+
+    /// The scale of the main display, where the taskbar is.
+    fn main_scale(&self) -> f32 {
+        self.displays.first().map_or(1.0, |main| main.screen.scale)
+    }
+
+    fn fit_tray(&mut self) {
+        let scale = self.main_scale();
+        if let Some(tray) = &mut self.tray {
+            tray.fit(scale);
+        }
     }
 
     /// Input methods show what else they can write just below the panel.
@@ -190,12 +215,14 @@ impl Runtime {
         self.host.displays = displays;
         self.host.places = places;
         self.host.placed = None;
+        self.host.fit_tray();
         self.handler.displays_changed(&mut self.host);
     }
 
     /// The person changed how the system is set up.
     fn set_up(&mut self) {
         self.host.preferences.set(None);
+        self.host.fit_tray();
         self.wake();
     }
 
@@ -260,8 +287,29 @@ impl Runtime {
     fn pressed_anywhere(&mut self, at: POINT) {
         let at = self.host.locate(at);
         if !at.is_some_and(|at| self.host.body.contains(at)) {
+            let was_open = self.host.watching;
             self.event(Event::PressedOutside);
+            if was_open && !self.host.watching {
+                self.host.toggled = self.host.now();
+            }
         }
+    }
+
+    /// The icon in the taskbar was clicked.
+    fn picked(&mut self) {
+        let now = self.host.now();
+        // The panel should not open again when this click has just closed it.
+        if now - self.host.toggled > CLICK {
+            self.host.toggled = now;
+            self.message(Message::Asked(Request::Toggle));
+        }
+    }
+
+    /// The program ends.
+    fn end(&mut self) {
+        self.handler.stop(&mut self.host);
+        // It would stay until the pointer comes near.
+        self.host.tray = None;
     }
 
     fn key(&mut self, code: u16, held: Modifiers) {
@@ -482,7 +530,13 @@ impl Host for WinHost {
         let _ = unsafe { PlaySoundW(sound, None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
     }
 
-    fn show_tray(&mut self, _on: bool) {}
+    fn show_tray(&mut self, on: bool) {
+        if !on {
+            self.tray = None;
+        } else if self.tray.is_none() {
+            self.tray = Some(tray::Tray::new(self.window.handle(), self.main_scale()));
+        }
+    }
 
     fn shortcuts(&mut self, _wanted: &[(Request, String)]) {}
 
@@ -495,6 +549,7 @@ impl Host for WinHost {
     }
 
     fn watch_clicks(&mut self, on: bool) {
+        self.watching = on;
         self.window.watch_mice(on);
         if on {
             // It opens. Others may have come above it since.

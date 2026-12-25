@@ -6,8 +6,8 @@ use windows::{
         Foundation::ERROR_FILE_NOT_FOUND,
         System::Registry::{
             HKEY, HKEY_CURRENT_USER, KEY_READ, REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ,
-            RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegCreateKeyExW, RegDeleteKeyValueW, RegGetValueW,
-            RegSetKeyValueW,
+            RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCreateKeyExW,
+            RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
         },
     },
     core::{HSTRING, Owned, PCWSTR, Result},
@@ -47,6 +47,12 @@ pub(crate) fn text(folder: PCWSTR, name: PCWSTR) -> Option<String> {
 /// Reads bytes.
 pub(crate) fn bytes(folder: PCWSTR, name: PCWSTR) -> Option<Vec<u8>> {
     value(folder, name, RRF_RT_REG_BINARY)
+}
+
+/// Reads a number.
+pub(crate) fn number(folder: PCWSTR, name: PCWSTR) -> Option<u32> {
+    let bytes = value(folder, name, RRF_RT_REG_DWORD)?;
+    Some(u32::from_le_bytes(bytes.try_into().ok()?))
 }
 
 fn value(folder: PCWSTR, name: PCWSTR, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
