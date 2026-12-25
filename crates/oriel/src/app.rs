@@ -1121,11 +1121,11 @@ impl App {
         }
     }
 
-    /// Takes in what became of the camera.
-    fn see(&mut self, sight: Sight) {
+    /// Takes in what became of the camera. Returns whether that is only a new picture.
+    fn see(&mut self, sight: Sight) -> bool {
         if self.watching.lens.is_none() {
             // It was turned off since.
-            return;
+            return true;
         }
         let shows = matches!(self.state.camera, Camera::On(_));
         if self.trace && !(shows && matches!(sight, Sight::Picture(_))) {
@@ -1144,11 +1144,13 @@ impl App {
                 if let Some(picture) = film.take() {
                     self.state.camera = Camera::On(picture);
                 }
+                return shows;
             }
             Sight::Denied => self.state.camera = Camera::Denied,
             Sight::Missing => self.state.camera = Camera::Missing,
             Sight::Broken => self.state.camera = Camera::Broken,
         }
+        false
     }
 
     fn save_notes(&mut self, now: f64) {
@@ -1362,7 +1364,14 @@ impl Handler for App {
                     self.look_ahead();
                 }
             }
-            Message::Camera(sight) => self.see(sight),
+            Message::Camera(sight) => {
+                if self.see(sight) {
+                    // This happens many times a second, and nothing else is different.
+                    self.shell.refresh(&self.state, host.now());
+                    self.flush(host);
+                    return;
+                }
+            }
             Message::Note(_) => {}
             Message::Stats(snapshot) => {
                 self.state.history.push(&snapshot);
@@ -2041,6 +2050,18 @@ mod tests {
         assert_eq!(last_of_camera(&host), "camera Front on");
         app.message(&mut host, Message::System(SystemEvent::Resting));
         assert_eq!(last_of_camera(&host), "camera off");
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn the_next_picture_of_the_camera_is_all_that_is_painted() {
+        let (mut app, mut host, folder) = before_the_mirror("mirror-film", true);
+        app.message(&mut host, a_sight());
+        rest(&mut app, &mut host);
+        app.message(&mut host, a_sight());
+        let (width, height) = app.shell.glass();
+        assert!(host.changed > width * height / 2);
+        assert!(host.changed <= (width + 12) * (height + 12));
         fs::remove_dir_all(folder).ok();
     }
 

@@ -91,15 +91,28 @@ impl Shell {
         );
         self.panel.aim(state, self.look.pace, now);
         let used = self.update(state, event, now);
-        while std::mem::take(&mut self.memory.again) {
-            self.update(state, None, now);
-        }
+        self.settle(state, now);
         // Escape closes what is on top first, and the panel last.
         if escape && !used && self.is_open() {
             self.close(state, now);
         }
         // A page may have changed how high it is.
         self.panel.aim(state, self.look.pace, now);
+    }
+
+    /// Takes in a change that the open page notices by itself. Then, only what is
+    /// different is painted again, which is worth it for what changes all the time.
+    pub fn refresh(&mut self, state: &State, now: f64) {
+        self.sync(state, now);
+        self.update(state, None, now);
+        self.settle(state, now);
+    }
+
+    /// Goes on for as long as what changed changes something else.
+    fn settle(&mut self, state: &State, now: f64) {
+        while std::mem::take(&mut self.memory.again) {
+            self.update(state, None, now);
+        }
     }
 
     /// How large the pictures of the camera have to be, in pixels.
