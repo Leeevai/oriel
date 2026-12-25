@@ -171,7 +171,10 @@ mod tests {
         let with = state(|settings| settings.appearance.shadow = 80.0);
         assert!(at(&with, 100, 82) >> 24 > 40, "just below it");
         assert_eq!(at(&with, 2, 138) >> 24, 0, "but not everywhere");
-        let without = state(|settings| settings.appearance.shadow = 0.0);
+        let without = state(|settings| {
+            settings.appearance.shadow = 0.0;
+            settings.appearance.background = Background::Solid;
+        });
         assert_eq!(at(&without, 100, 82), 0);
         assert_eq!(at(&without, 100, 40), 0xFF00_0000);
     }
