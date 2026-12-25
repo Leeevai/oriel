@@ -45,24 +45,36 @@ pub struct State {
     fade: Option<Fade>,
 }
 
+/// Distances from the edges of an area over which drawing fades out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[allow(missing_docs)]
+pub struct Edges {
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
 /// Edges at which drawing fades out, with lengths in pixels.
 #[derive(Clone, Copy, Debug)]
 struct Fade {
     area: PxRect,
-    across: i32,
-    down: i32,
+    across: (i32, i32),
+    down: (i32, i32),
 }
 
 impl Fade {
-    /// How visible a pixel between `from` and `to` is when both ends fade out
-    /// over `length` pixels.
-    fn at(at: i32, from: i32, to: i32, length: i32) -> u32 {
-        let distance = (at - from + 1).min(to - at).clamp(0, length);
-        if length == 0 {
-            255
-        } else {
-            (distance * 255 / length) as u32
-        }
+    /// How visible a pixel between `from` and `to` is when the ends fade out
+    /// over the two lengths.
+    fn at(at: i32, from: i32, to: i32, (start, end): (i32, i32)) -> u32 {
+        let share = |distance: i32, length: i32| {
+            if distance >= length {
+                255
+            } else {
+                (distance.max(0) * 255 / length) as u32
+            }
+        };
+        share(at - from + 1, start).min(share(to - at, end))
     }
 }
 
@@ -153,15 +165,13 @@ impl<'a> Canvas<'a> {
         self.state.opacity > 0.0 && !self.pixels(area).intersect(self.state.clip).is_empty()
     }
 
-    /// Fades out everything near the edges of `area` from now on: over a
-    /// distance of `across` at its sides, and of `down` at its top and bottom.
-    pub fn fade_edges(&mut self, area: Rect, across: f32, down: f32) {
+    /// Fades out everything near the edges of `area` from now on.
+    pub fn fade_edges(&mut self, area: Rect, edges: Edges) {
         let length = |distance: f32| (distance * self.scale).round() as i32;
-        let (across, down) = (length(across), length(down));
         self.state.fade = Some(Fade {
             area: self.pixels(area),
-            across,
-            down,
+            across: (length(edges.left), length(edges.right)),
+            down: (length(edges.top), length(edges.bottom)),
         });
     }
 
@@ -842,7 +852,12 @@ mod tests {
     fn edges_can_fade_out() {
         let area = Rect::new(0.0, 0.0, 20.0, 20.0);
         let map = draw(1.0, |canvas| {
-            canvas.fade_edges(area, 5.0, 0.0);
+            let edges = Edges {
+                left: 5.0,
+                right: 5.0,
+                ..Edges::default()
+            };
+            canvas.fade_edges(area, edges);
             canvas.rect(area, RED);
         });
         let row: Vec<_> = map.row(0).iter().map(|pixel| pixel >> 24).collect();
