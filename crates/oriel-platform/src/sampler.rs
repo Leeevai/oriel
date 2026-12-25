@@ -325,7 +325,9 @@ impl Meter {
 
     /// How many processes there are, and the busiest of them.
     fn processes(&mut self) -> (usize, Vec<ProcessInfo>) {
+        // Without that, Linux would list every thread as a process of its own.
         let kind = ProcessRefreshKind::nothing()
+            .without_tasks()
             .with_cpu()
             .with_memory()
             .with_exe(UpdateKind::OnlyIfNotSet);
@@ -416,5 +418,24 @@ mod tests {
         assert!(!hidden_mount("/"));
         assert!(!hidden_mount("/Volumes/Backup"));
         assert!(!hidden_mount("/home"));
+    }
+
+    #[test]
+    fn threads_are_not_processes() {
+        let wanted = Wanted {
+            interval: 1.0,
+            processes: true,
+            temperature: false,
+            gpu: false,
+        };
+        let mut meter = Meter::new(wanted).expect("something can be measured");
+        let (stop, waits) = channel::<()>();
+        let other = thread::spawn(move || waits.recv().ok());
+        let (count, busiest) = meter.processes();
+        assert!(count > 0 && busiest.len() <= BUSIEST);
+        let mut all = meter.system.processes().values();
+        assert!(all.all(|process| process.thread_kind().is_none()));
+        drop(stop);
+        other.join().unwrap();
     }
 }
