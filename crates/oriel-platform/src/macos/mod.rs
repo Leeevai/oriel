@@ -110,6 +110,14 @@ define_class!(
         fn will_terminate(&self, _notification: &objc2_foundation::NSNotification) {
             with(|runtime| runtime.handler.stop(&mut runtime.host));
         }
+
+        #[unsafe(method(applicationDidChangeScreenParameters:))]
+        fn screens_changed(&self, _notification: &objc2_foundation::NSNotification) {
+            with(|runtime| {
+                runtime.host.displays = screens::displays(runtime.host.mtm);
+                runtime.handler.displays_changed(&mut runtime.host);
+            });
+        }
     }
 );
 
