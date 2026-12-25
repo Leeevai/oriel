@@ -10,7 +10,7 @@ use oriel_core::{
     launcher::Uses,
     media::MediaState,
     notes::{Note, Notes},
-    settings::{Background, Gauge, Graph, Icons, Metric, SECTIONS, Shape},
+    settings::{Background, Gauge, Graph, Icons, Idle, Metric, SECTIONS, Shape},
     stats::DiskInfo,
     timers::{Command, Over, Phase, Plan},
     translate::{Answer, Problem, Question, Translated},
@@ -73,6 +73,31 @@ pub(super) const LOOKS: &[Shot] = &[
     }),
     Shot::new("home-1x", 200.0, HOME).scaled(1.0),
     Shot::new("home-idle", 200.0, HOME).with(nothing_plays),
+    Shot::new("home-idle-calm", 200.0, HOME).with(|state| {
+        nothing_plays(state);
+        state.agenda = Agenda::default();
+    }),
+    Shot::new("home-idle-hands", 200.0, HOME).with(|state| {
+        nothing_plays(state);
+        state.settings.player.idle = Idle::Hands;
+    }),
+    Shot::new("home-idle-hands-light", 200.0, HOME).with(|state| {
+        nothing_plays(state);
+        light(state);
+        state.settings.player.idle = Idle::Hands;
+    }),
+    Shot::new("home-idle-narrow", 200.0, HOME).with(|state| {
+        nothing_plays(state);
+        narrow(state);
+    }),
+    Shot::new("home-idle-alone", 200.0, HOME).with(|state| {
+        nothing_plays(state);
+        state.settings.stats.home.clear();
+    }),
+    Shot::new("home-idle-player", 200.0, HOME).with(|state| {
+        nothing_plays(state);
+        state.settings.player.idle = Idle::Player;
+    }),
     Shot::new("home-scripts", 200.0, HOME).with(|state| {
         state.media.title = "夜に駆ける 🌙".into();
         state.media.artist = "فيروز".into();
