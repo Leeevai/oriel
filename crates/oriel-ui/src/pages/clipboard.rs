@@ -341,7 +341,8 @@ fn things_to_do(entry: &ClipEntry) -> Vec<(Icon, &'static str, Action)> {
             list.push((Icon::ArrowSquareOut, "Open the link", link));
         }
         (ClipContent::Text { text }, Kind::Email) => {
-            let link = Action::OpenLink(format!("mailto:{}", text.trim()));
+            let address = text.trim().trim_start_matches("mailto:");
+            let link = Action::OpenLink(format!("mailto:{address}"));
             list.push((Icon::EnvelopeSimple, "Write an email", link));
         }
         (ClipContent::Image { path, .. }, _) => {
@@ -602,13 +603,17 @@ mod tests {
         };
         assert_eq!(with_scheme("ftp://a.org"), "ftp://a.org");
         assert_eq!(with_scheme("a.org:80/b"), "https://a.org:80/b");
-        let (state, _) = with_clips(&["www.example.org/a", "some words"]);
+        let copied = ["some words", "www.example.org/a", "mailto:sam@example.org"];
+        let (state, _) = with_clips(&copied);
+        // The last thing that was copied comes first.
         let entries = state.clips.entries(true);
-        assert_eq!(labels(entries[1]), ["Copy", "Pin", "Forget"]);
-        assert_eq!(
-            things_to_do(entries[0])[1].2,
-            Action::OpenLink("https://www.example.org/a".into())
-        );
+        assert_eq!(labels(entries[2]), ["Copy", "Pin", "Forget"]);
+        for (entry, link) in [
+            (entries[1], "https://www.example.org/a"),
+            (entries[0], "mailto:sam@example.org"),
+        ] {
+            assert_eq!(things_to_do(entry)[1].2, Action::OpenLink(link.into()));
+        }
         let files = ClipEntry {
             content: ClipContent::Files {
                 paths: vec!["/a/one.txt".into(), "/b/two.txt".into()],
