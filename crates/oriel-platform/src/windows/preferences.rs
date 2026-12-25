@@ -1,8 +1,8 @@
 //! How the person set up the system.
 
 use super::screens;
-use crate::{Preferences, offset_at};
-use chrono::{Utc, Weekday};
+use crate::{Preferences, zone};
+use chrono::Weekday;
 use windows::{
     Win32::{
         Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_SSHORTTIME},
@@ -22,7 +22,7 @@ pub(crate) fn read() -> Preferences {
     let first_day = locale(LOCALE_IFIRSTDAYOFWEEK).parse::<u8>().ok();
     let first_day = first_day.and_then(|day| Weekday::try_from(day).ok());
     Preferences {
-        offset: offset_at(Utc::now().naive_utc()),
+        offset: zone::offset_at(zone::utc()),
         twelve_hours: has_twelve_hours(&locale(LOCALE_SSHORTTIME)),
         first_day: first_day.unwrap_or(Weekday::Mon),
         reduce_motion: !animates(),

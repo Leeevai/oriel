@@ -1,7 +1,7 @@
 //! Opening, showing, deleting and sending files.
 
 use super::{entries, formats};
-use chrono::Local;
+use crate::zone;
 use std::{
     env, fs, io,
     os::unix::{
@@ -161,7 +161,7 @@ fn move_to_trash(path: &Path, home: &Path, user: u32) -> io::Result<()> {
     let note = format!(
         "[Trash Info]\nPath={}\nDeletionDate={}\n",
         link.trim_start_matches("file://"),
-        Local::now().format("%Y-%m-%dT%H:%M:%S"),
+        zone::now().format("%Y-%m-%dT%H:%M:%S"),
     );
     let mut number = 1;
     loop {

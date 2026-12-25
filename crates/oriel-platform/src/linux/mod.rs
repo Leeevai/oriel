@@ -22,10 +22,10 @@ mod x11;
 
 use crate::{
     Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
-    clock::Clock, sampler::Sampler,
+    clock::Clock, sampler::Sampler, zone,
 };
 use bus::{Bus, Order};
-use chrono::{Local, NaiveDate, Offset};
+use chrono::NaiveDate;
 use clipboard::{Clipboard, Keeper};
 use desktop::{Desktop, News};
 use mail::{Inbox, mailbox};
@@ -194,7 +194,7 @@ impl Host for LinuxHost {
     fn preferences(&self) -> Preferences {
         let desktop = self.bus.taste();
         Preferences {
-            offset: Local::now().offset().fix().local_minus_utc(),
+            offset: zone::offset_at(zone::utc()),
             twelve_hours: desktop.twelve_hours.unwrap_or(self.locale.twelve_hours),
             first_day: self.locale.first_day,
             reduce_motion: desktop.reduce_motion,
