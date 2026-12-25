@@ -838,7 +838,7 @@ fn type_in(shell: &mut Shell, state: &State, text: &str, now: f64) {
 }
 
 /// Shows one section of the settings.
-fn section(shell: &mut Shell, state: &State, id: &str, now: f64) {
+pub(super) fn section(shell: &mut Shell, state: &State, id: &str, now: f64) {
     let index = SECTIONS.iter().position(|section| section.id == id);
     let index = index.expect("the section exists");
     let mut y = 84.0 + 28.0 * index as f32;

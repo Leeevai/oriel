@@ -78,7 +78,8 @@ const SHOTS: &[Shot] = &[
     Shot::new("translate", 280.0, TRANSLATE)
         .with(|state| looks::translated(state, "de", "en", looks::ENGLISH))
         .then(|shell, state, now| looks::write(shell, state, looks::GERMAN, now)),
-    Shot::new("settings", 360.0, SETTINGS),
+    Shot::new("settings", 360.0, SETTINGS)
+        .then(|shell, state, now| looks::section(shell, state, "appearance", now)),
 ];
 
 /// Draws the pictures of the documentation into a folder.
