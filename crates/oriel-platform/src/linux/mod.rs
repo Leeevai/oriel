@@ -17,6 +17,7 @@ mod login;
 mod mail;
 mod memory;
 mod pictures;
+mod wayland;
 mod x11;
 
 /// What the desktop knows this program as, which is also the name of its file
