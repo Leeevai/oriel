@@ -10,3 +10,4 @@ rust-version.workspace = true
 [dependencies]
 oriel-core = { workspace = true }
 oriel-draw = { workspace = true }
+unicode-segmentation = { workspace = true }
