@@ -28,6 +28,8 @@ pub(crate) struct Panel {
     pub place: Place,
     pub presence: Presence,
     pub actions: Vec<Action>,
+    /// Whether it was opened with the keyboard, and has it until it closes.
+    pub listens: bool,
     pub view: View,
     /// Where the page comes from when it changes: 1 is right, -1 is left.
     turn: Tween,
@@ -59,6 +61,7 @@ impl Panel {
             place,
             presence: Presence::default(),
             actions: Vec::new(),
+            listens: false,
             view: View::default(),
             turn: Tween::default(),
             leaving: View::default(),

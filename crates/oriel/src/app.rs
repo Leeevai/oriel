@@ -356,11 +356,13 @@ impl App {
                     self.shell.close(&self.state, now);
                 } else {
                     self.shell.open(&self.state, None, true, now);
+                    self.shell.listen(&self.state, now);
                 }
             }
             Request::Show(view) => {
                 self.hidden = false;
                 self.shell.open(&self.state, Some(view), true, now);
+                self.shell.listen(&self.state, now);
             }
             Request::Hide => {
                 self.hidden = !self.hidden;

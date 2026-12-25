@@ -143,9 +143,18 @@ impl Shell {
         self.handle(state, None, now);
     }
 
+    /// Lets the open panel have the keyboard until it closes.
+    pub fn listen(&mut self, state: &State, now: f64) {
+        if self.is_open() {
+            self.panel.listens = true;
+            self.handle(state, None, now);
+        }
+    }
+
     /// Closes the panel.
     pub fn close(&mut self, state: &State, now: f64) {
         self.memory.close_all();
+        self.panel.listens = false;
         self.panel.presence.close();
         self.handle(state, None, now);
     }
@@ -186,9 +195,9 @@ impl Shell {
         memory.held.is_some() || memory.menu.is_some() || memory.editing.is_some()
     }
 
-    /// Whether a text field is waiting for the keyboard.
+    /// Whether the panel, or a text field on it, is waiting for the keyboard.
     pub fn wants_keys(&self) -> bool {
-        self.memory.editing.is_some()
+        self.memory.editing.is_some() || self.panel.listens
     }
 
     /// The shape the pointer should have.
@@ -307,6 +316,7 @@ impl Shell {
         if self.panel.presence.tick(now) {
             self.memory.dirty_all();
         }
+        self.panel.listens &= self.is_open();
         self.panel.aim(state, self.look.pace, now);
     }
 
@@ -440,6 +450,24 @@ mod tests {
             None,
             "nothing happens while it is closed"
         );
+    }
+
+    #[test]
+    fn a_panel_opened_with_the_keyboard_has_it_until_it_closes() {
+        let mut desk = Desk::new(Settings::default());
+        desk.shell.listen(&desk.state, desk.now);
+        assert!(!desk.shell.wants_keys(), "it is closed");
+        desk.point(500.0, 10.0);
+        desk.wait(2.0);
+        assert!(!desk.shell.wants_keys(), "the pointer opened it");
+        desk.shell.listen(&desk.state, desk.now);
+        assert!(desk.shell.wants_keys());
+        desk.point(20.0, 500.0);
+        desk.wait(2.0);
+        assert!(!desk.shell.wants_keys());
+        desk.point(500.0, 10.0);
+        desk.wait(2.0);
+        assert!(desk.shell.is_open() && !desk.shell.wants_keys());
     }
 
     #[test]
