@@ -19,4 +19,8 @@ pub enum Action {
     Tap,
     /// Put a clipboard entry back on the clipboard.
     UseClip(u64),
+    /// Keep an entry at the top, or stop doing so.
+    PinClip(u64, bool),
+    /// Take an entry out of the history.
+    ForgetClip(u64),
 }

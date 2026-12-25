@@ -72,7 +72,28 @@ fn draw_row(ui: &mut Ui, row: Rect, entry: &ClipEntry, state: &State, panel: &mu
         look.icons,
         look.dim,
     );
-    meta(ui, &mut inside, entry, state);
+    if response.hovered {
+        let buttons = inside.cut_right(56.0);
+        let (pin, forget) = (buttons.cut_left_of(26.0), buttons.cut_right_of(26.0));
+        let pinned = entry.pinned;
+        let pin_icon = if pinned {
+            Icon::PushPinSlash
+        } else {
+            Icon::PushPin
+        };
+        let pin_response = ui.icon_button(id.part("pin"), pin, pin_icon, 14.0, pinned);
+        ui.tip(&pin_response, pin, if pinned { "Unpin" } else { "Pin" });
+        if pin_response.clicked {
+            panel.actions.push(Action::PinClip(entry.id, !pinned));
+        }
+        let forget_response = ui.icon_button(id.part("forget"), forget, Icon::Trash, 14.0, false);
+        ui.tip(&forget_response, forget, "Forget");
+        if forget_response.clicked {
+            panel.actions.push(Action::ForgetClip(entry.id));
+        }
+    } else {
+        meta(ui, &mut inside, entry, state);
+    }
     ui.text(inside, &preview(entry), &look.text(12.5));
 }
 
@@ -127,6 +148,21 @@ fn empty(ui: &mut Ui, area: Rect) {
     let (top, bottom) = (rows.next().unwrap(), rows.next().unwrap());
     ui.text(top, title, &look.bold(14.0).align(Align::Center));
     ui.text(bottom, hint, &look.dim(12.0).align(Align::Center));
+}
+
+trait Cut {
+    fn cut_left_of(&self, w: f32) -> Rect;
+    fn cut_right_of(&self, w: f32) -> Rect;
+}
+
+impl Cut for Rect {
+    fn cut_left_of(&self, w: f32) -> Rect {
+        Rect::new(self.x, self.y, w, self.h)
+    }
+
+    fn cut_right_of(&self, w: f32) -> Rect {
+        Rect::new(self.right() - w, self.y, w, self.h)
+    }
 }
 
 #[cfg(test)]
@@ -201,5 +237,23 @@ mod tests {
             |ui| draw(ui, AREA, &state, &mut panel),
         );
         assert_eq!(panel.actions, [Action::UseClip(found[0].id)]);
+    }
+
+    #[test]
+    fn the_buttons_pin_and_forget() {
+        let (state, mut panel) = with_clips(&["one"]);
+        let mut bench = Bench::new(500, 230);
+        let id = state.clips.entries(true)[0].id;
+        let y = first_row_middle();
+        // Hovering brings the buttons; the pin is the left one of the two.
+        bench.click(500.0 - 8.0 - 8.0 - 56.0 + 13.0, y, |ui| {
+            draw(ui, AREA, &state, &mut panel)
+        });
+        assert_eq!(panel.actions, [Action::PinClip(id, true)]);
+        panel.actions.clear();
+        bench.click(500.0 - 8.0 - 8.0 - 13.0, y, |ui| {
+            draw(ui, AREA, &state, &mut panel)
+        });
+        assert_eq!(panel.actions, [Action::ForgetClip(id)]);
     }
 }

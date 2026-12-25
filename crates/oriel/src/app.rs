@@ -121,6 +121,12 @@ impl App {
             Action::UseClip(id) => {
                 self.state.clips.touch(id, self.state.unix);
             }
+            Action::PinClip(id, pinned) => {
+                self.state.clips.set_pinned(id, pinned);
+            }
+            Action::ForgetClip(id) => {
+                self.state.clips.remove(id);
+            }
             _ => {}
         }
     }
