@@ -70,12 +70,15 @@ impl Window {
         view.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
         let layer = CALayer::new();
         layer.setAnchorPoint(objc2_foundation::NSPoint::new(0.0, 0.0));
-        layer.setContentsGravity(unsafe { objc2_quartz_core::kCAGravityTopLeft });
+        // The panel hangs from the middle of the top edge. It stays there even if
+        // the window and the pixels change their size at different moments.
+        layer.setContentsGravity(unsafe { objc2_quartz_core::kCAGravityTop });
         layer.setOpaque(false);
         view.setLayer(Some(&layer));
         view.setWantsLayer(true);
         panel.setContentView(Some(&view));
         panel.makeFirstResponder(Some(&view));
+        view.watch_pointer();
         panel.orderFrontRegardless();
         Self {
             panel,
@@ -97,7 +100,6 @@ impl Window {
             .setFrame_display(NSRect::new(origin, size), false);
         self.layer
             .setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
-        self.view.watch_pointer();
     }
 
     /// Shows pixels, which are `scale` to one logical unit. Those in `changed`
@@ -207,7 +209,6 @@ define_class!(
 
 #[derive(Default)]
 struct ViewIvars {
-    tracking: RefCell<Option<Retained<NSTrackingArea>>>,
     /// The last press, which a drag has to start from.
     press: RefCell<Option<Retained<NSEvent>>>,
 }
@@ -371,12 +372,9 @@ impl View {
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 
-    /// Follows the pointer over the whole view, whichever application is in front.
+    /// Follows the pointer over the whole view, whichever application is in front
+    /// and whatever size the view has later.
     fn watch_pointer(&self) {
-        let mut slot = self.ivars().tracking.borrow_mut();
-        if let Some(old) = slot.take() {
-            self.removeTrackingArea(&old);
-        }
         let options = NSTrackingAreaOptions::MouseEnteredAndExited
             | NSTrackingAreaOptions::MouseMoved
             | NSTrackingAreaOptions::ActiveAlways
@@ -391,7 +389,6 @@ impl View {
             )
         };
         self.addTrackingArea(&area);
-        *slot = Some(area);
     }
 
     /// Where the pointer is, from the top left of the view.

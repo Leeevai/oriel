@@ -143,9 +143,10 @@ impl App {
             .hide(self.hidden || (covered && !self.shell.is_open()));
         let window = self.shell.window(&self.state, now);
         let changed = self.shell.paint(&self.state, &mut self.pixels, now);
-        host.place(self.display, window);
-        if !changed.is_empty() {
-            host.present(&self.pixels, &changed);
+        if window.is_empty() {
+            host.hide();
+        } else {
+            host.present(self.display, window, &self.pixels, &changed);
         }
         host.show_pointer(self.shell.pointer());
         host.take_keys(self.shell.wants_keys());
@@ -687,6 +688,7 @@ fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oriel_draw::{PxRect, Rect};
     use oriel_platform::{Preferences, Proxy};
     use std::path::PathBuf;
 
@@ -710,9 +712,11 @@ mod tests {
             &[]
         }
 
-        fn place(&mut self, _display: usize, _area: oriel_draw::Rect) {}
+        fn present(&mut self, _: usize, _: Rect, _: &Pixmap, _: &[PxRect]) {}
 
-        fn present(&mut self, _pixels: &Pixmap, _changed: &[oriel_draw::PxRect]) {}
+        fn hide(&mut self) {
+            self.asked.push("hide".into());
+        }
 
         fn wake_at(&mut self, _time: Option<f64>) {}
 

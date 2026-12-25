@@ -30,7 +30,7 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSDateFormatter, NSFileManager, NSLocale, NSObjectProtocol, NSTimeZone, NSTimer,
 };
-use objc2_quartz_core::CADisplayLink;
+use objc2_quartz_core::{CADisplayLink, CATransaction};
 use oriel_core::media::MediaCommand;
 use oriel_draw::{Pixmap, PxRect, Rect};
 use oriel_ui::Pointer;
@@ -265,33 +265,34 @@ impl Host for MacHost {
         &self.displays
     }
 
-    fn place(&mut self, display: usize, area: Rect) {
-        if self.placed == Some((display, area)) {
+    fn present(&mut self, display: usize, area: Rect, pixels: &Pixmap, changed: &[PxRect]) {
+        let moved = self.placed != Some((display, area));
+        if !moved && changed.is_empty() {
             return;
         }
-        // No area at all means the window is not wanted on the screen.
-        if area.is_empty() {
-            self.window.set_hidden(true);
-            self.hidden = true;
-            self.placed = Some((display, area));
-            return;
-        }
-        let Some(frame) = screens::frame(self.mtm, display) else {
+        let Some(on) = self.displays.get(display) else {
             return;
         };
-        self.window.place(frame, area);
+        CATransaction::begin();
+        // Everything moves by itself. The system would add slow fades to that.
+        CATransaction::setDisableActions(true);
+        if moved && let Some(frame) = screens::frame(self.mtm, display) {
+            self.window.place(frame, area);
+            self.placed = Some((display, area));
+        }
+        if !changed.is_empty() {
+            self.window.show(pixels, changed, on.screen.scale);
+        }
+        CATransaction::commit();
         if std::mem::take(&mut self.hidden) {
             self.window.set_hidden(false);
         }
-        self.placed = Some((display, area));
     }
 
-    fn present(&mut self, pixels: &Pixmap, changed: &[PxRect]) {
-        let scale = self
-            .placed
-            .and_then(|(display, _)| self.displays.get(display))
-            .map_or(2.0, |display| display.screen.scale);
-        self.window.show(pixels, changed, scale);
+    fn hide(&mut self) {
+        if !std::mem::replace(&mut self.hidden, true) {
+            self.window.set_hidden(true);
+        }
     }
 
     fn wake_at(&mut self, time: Option<f64>) {

@@ -179,10 +179,12 @@ pub trait Host {
     fn preferences(&self) -> Preferences;
     /// The screens, with the main one first.
     fn displays(&self) -> &[Display];
-    /// Puts the window at `area` on a display, in logical units from its top left.
-    fn place(&mut self, display: usize, area: Rect);
-    /// Shows pixels, as many as the window has. `changed` says which differ.
-    fn present(&mut self, pixels: &Pixmap, changed: &[PxRect]);
+    /// Puts the window at `area` on a display, in logical units from its top
+    /// left, and shows the pixels that belong there. `changed` says which of them
+    /// are different from the last time. All of it happens at the same moment.
+    fn present(&mut self, display: usize, area: Rect, pixels: &Pixmap, changed: &[PxRect]);
+    /// Takes the window off the screen, until something is presented again.
+    fn hide(&mut self);
     /// Asks for [`Handler::wake`] at a time, or never. The last call counts.
     fn wake_at(&mut self, time: Option<f64>);
     /// Gives the pointer a shape while it is over the window.
