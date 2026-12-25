@@ -1,7 +1,7 @@
 //! Dragging files out of the window.
 
 use super::window::DRAG;
-use crate::runtime::with;
+use crate::{Message, runtime::with};
 use oriel_ui::{Button, Event};
 use std::{cell::RefCell, ptr};
 use windows::{
@@ -9,7 +9,7 @@ use windows::{
         Foundation::{HWND, LPARAM, WPARAM},
         System::{
             Com::IDataObject,
-            Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK},
+            Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_NONE},
         },
         UI::{
             Shell::{
@@ -25,6 +25,8 @@ use windows::{
 thread_local! {
     /// What is to be dragged next.
     static NEXT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// What is on its way to another program.
+    static AWAY: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Starts dragging files, as soon as nothing else is being done: the system does
@@ -32,6 +34,11 @@ thread_local! {
 pub(crate) fn begin(window: HWND, paths: &[String]) {
     NEXT.set(paths.to_vec());
     unsafe { PostMessageW(Some(window), DRAG, WPARAM(0), LPARAM(0)) }.ok();
+}
+
+/// What is being dragged was dropped here again, so it did not go anywhere.
+pub(crate) fn came_back() {
+    AWAY.take();
 }
 
 /// Drags the files until the button comes up.
@@ -49,15 +56,20 @@ pub(crate) fn run(window: HWND) {
     };
     // The window will lose the mouse, which means nothing now.
     with(|runtime| runtime.host.mouse.held.clear());
+    AWAY.set(paths);
     // Whoever takes them may not move them away.
     let allowed = DROPEFFECT_COPY | DROPEFFECT_LINK;
-    if let Err(error) = unsafe { SHDoDragDrop(Some(window), &data, None, allowed) } {
-        eprintln!("oriel: cannot drag this: {}", error.message());
-    }
-    // The button came up somewhere else, so the window never heard of it.
-    with(|runtime| {
+    let done = unsafe { SHDoDragDrop(Some(window), &data, None, allowed) }
+        .inspect_err(|error| eprintln!("oriel: cannot drag this: {}", error.message()))
+        .unwrap_or(DROPEFFECT_NONE);
+    let files = AWAY.take();
+    with(move |runtime| {
+        // The button came up somewhere else, so the window never heard of it.
         runtime.left();
         runtime.event(Event::Released(Button::Primary));
+        if done != DROPEFFECT_NONE && !files.is_empty() {
+            runtime.message(Message::Taken(files));
+        }
     });
 }
 

@@ -154,7 +154,7 @@ impl WinHost {
             body: Rect::default(),
             clipboard: clipboard::Clipboard::new(handle, proxy.clone()),
             pictures: pictures::Pictures::new(proxy.clone()),
-            share: share::Share::new(handle),
+            share: share::Share::new(handle, proxy.clone()),
             media: None,
             tray: None,
             shortcuts: keys::Shortcuts::new(handle),

@@ -1,6 +1,6 @@
 //! Files that are dropped on the window.
 
-use super::clipboard;
+use super::{clipboard, drag};
 use crate::runtime::with;
 use oriel_ui::Event;
 use std::{cell::Cell, ptr};
@@ -135,6 +135,7 @@ impl IDropTarget_Impl for Target_Impl {
         at: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
+        drag::came_back();
         let data = data.ok()?;
         let at = POINT { x: at.x, y: at.y };
         let answer = self.over(at, effect);

@@ -2,6 +2,7 @@
 //! Devices nearby are in it too.
 
 use super::com::Com;
+use crate::{Message, Proxy};
 use std::{
     path::Path,
     sync::{Arc, Mutex, PoisonError},
@@ -26,14 +27,16 @@ pub(crate) struct Share {
     files: Arc<Mutex<Vec<String>>>,
     /// Asks for the files, once there were any.
     manager: Option<DataTransferManager>,
+    proxy: Proxy,
 }
 
 impl Share {
-    pub fn new(window: HWND) -> Self {
+    pub fn new(window: HWND, proxy: Proxy) -> Self {
         Self {
             window,
             files: Arc::default(),
             manager: None,
+            proxy,
         }
     }
 
@@ -52,10 +55,10 @@ impl Share {
         let system = factory::<DataTransferManager, IDataTransferManagerInterop>()?;
         if self.manager.is_none() {
             let manager: DataTransferManager = unsafe { system.GetForWindow(self.window) }?;
-            let files = self.files.clone();
+            let (files, proxy) = (self.files.clone(), self.proxy.clone());
             let handler = move |_: Ref<_>, asked: Ref<DataRequestedEventArgs>| {
                 let files = files.lock().unwrap_or_else(PoisonError::into_inner);
-                answer(&asked.ok()?.Request()?, files.clone())
+                answer(&asked.ok()?.Request()?, files.clone(), proxy.clone())
             };
             manager.DataRequested(&TypedEventHandler::new(handler))?;
             self.manager = Some(manager);
@@ -66,8 +69,15 @@ impl Share {
 
 /// Says what is shared. The files themselves follow a moment later, since the
 /// system has to look at each of them.
-fn answer(request: &DataRequest, files: Vec<String>) -> Result<()> {
+fn answer(request: &DataRequest, files: Vec<String>, proxy: Proxy) -> Result<()> {
     let data = request.Data()?;
+    let taken = files.clone();
+    let sent = TypedEventHandler::new(move |_, _| {
+        proxy.send(Message::Taken(taken.clone()));
+        Ok(())
+    });
+    // Old systems do not tell.
+    data.ShareCompleted(&sent).ok();
     // Without a title, nothing is shown at all.
     data.Properties()?.SetTitle(&title(&files).into())?;
     let wait = request.GetDeferral()?;
