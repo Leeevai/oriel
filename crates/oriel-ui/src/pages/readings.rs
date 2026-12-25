@@ -220,7 +220,11 @@ fn detail(metric: Metric, state: &State) -> Option<String> {
                 Some(left) => format!("Full in {left}"),
                 None => String::from("Charging"),
             },
-            _ => format!("{} left", left(battery.time_to_empty)?),
+            BatteryState::Discharging | BatteryState::Empty => match left(battery.time_to_empty) {
+                Some(left) => format!("{left} left"),
+                None => String::from("On battery"),
+            },
+            BatteryState::Unknown => return None,
         });
     }
     match metric {
@@ -626,18 +630,14 @@ mod tests {
             state,
             ..BatteryInfo::default()
         };
-        state.battery = Some(battery(12.0, BatteryState::Discharging));
-        assert_eq!(
-            read(Metric::Battery, &state, &look).unwrap().color,
-            look.bad
-        );
-        for (plugged_in, words) in [
-            (BatteryState::Charging, "Charging"),
-            (BatteryState::Waiting, "Plugged in"),
+        for (now, color, words) in [
+            (BatteryState::Discharging, look.bad, "On battery"),
+            (BatteryState::Charging, look.good, "Charging"),
+            (BatteryState::Waiting, look.good, "Plugged in"),
         ] {
-            state.battery = Some(battery(12.0, plugged_in));
+            state.battery = Some(battery(12.0, now));
             let reading = read(Metric::Battery, &state, &look).unwrap();
-            assert_eq!((reading.color, &*reading.detail), (look.good, words));
+            assert_eq!((reading.color, &*reading.detail), (color, words));
         }
     }
 
