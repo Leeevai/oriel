@@ -96,14 +96,18 @@ fn entry(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let today = state.time.date();
     let draft = &mut panel.local.counter;
     let changes = draft.id.is_some();
+    let hints = ["Water 8 glasses, or Trip 14 Feb", "Water 8 glasses"];
+    let field = Field::default();
+    // Beside it are the icon and the edges of the field.
+    let hint = ui.fitting(&hints, &look.text(field.size), area.w - 41.0);
     let field = Field {
-        hint: "Water 8 glasses, or Trip 14 Feb",
+        hint,
         icon: Some(if changes {
             Icon::PencilSimple
         } else {
             Icon::Plus
         }),
-        ..Field::default()
+        ..field
     };
     let edited = ui.field(FIELD, area, &draft.text, field);
     if let Some(text) = edited.text {
