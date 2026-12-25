@@ -1,11 +1,14 @@
 //! Everything that can be changed, section by section.
 
-use crate::{Id, Pointer, State, Ui, panel::Panel};
-use oriel_core::settings::{SECTIONS, Section};
-use oriel_draw::{Icon, Rect};
+use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
+use oriel_core::settings::{Entry, Kind, SECTIONS, Section};
+use oriel_draw::{Align, Icon, Rect};
+use serde_json::{Value, json};
 
 const SECTION_ROW: f32 = 28.0;
 const SIDE: f32 = 128.0;
+const ENTRY_ROW: f32 = 32.0;
+const TALL_ROW: f32 = 48.0;
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let side = area.cut_left(SIDE);
@@ -15,7 +18,7 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     let look = ui.look;
     ui.text(area.cut_top(16.0), section.about, &look.dim(11.0));
     area.cut_top(6.0);
-    let _ = (section, state, area);
+    entries(ui, area, section, state, panel);
 }
 
 /// The list of sections at the left.
@@ -74,6 +77,105 @@ fn icon(section: &Section) -> Icon {
     }
 }
 
+/// The settings of one section, each with the control that changes it.
+fn entries(ui: &mut Ui, area: Rect, section: &Section, state: &State, panel: &mut Panel) {
+    let height: f32 = section.entries.iter().map(row_height).sum();
+    ui.scroll(("entries", section.id), area, height, |ui, full| {
+        let mut y = full.y;
+        for entry in section.entries {
+            let row = Rect::new(full.x, y, full.w, row_height(entry));
+            y += row.h;
+            if ui.sees(row) {
+                draw_entry(ui, row, entry, state, panel);
+            }
+        }
+    });
+}
+
+fn row_height(entry: &Entry) -> f32 {
+    match entry.kind {
+        Kind::Number { .. } | Kind::Order(_) => TALL_ROW,
+        _ => ENTRY_ROW,
+    }
+}
+
+fn draw_entry(ui: &mut Ui, row: Rect, entry: &Entry, state: &State, panel: &mut Panel) {
+    let look = ui.look;
+    let id = Id::new(("setting", entry.key));
+    let mut inside = row.inset_xy(0.0, 2.0);
+    let value = state.settings.get(entry.key).unwrap_or(Value::Null);
+    let label = match entry.kind {
+        Kind::Number { .. } | Kind::Order(_) => inside.cut_top(18.0),
+        _ => inside.cut_left(inside.w * 0.5),
+    };
+    let named = ui.interact(id.part("label"), label);
+    ui.tip(&named, label, entry.help);
+    ui.text(label, entry.label, &look.text(12.5));
+    let changed = match entry.kind {
+        Kind::Toggle => {
+            let on = value.as_bool().unwrap_or(false);
+            let place = Rect::new(inside.right() - 40.0, inside.y, 40.0, inside.h);
+            ui.switch(id, place, on).map(Value::Bool)
+        }
+        Kind::Number {
+            min,
+            max,
+            step,
+            unit,
+        } => {
+            let number = value.as_f64().unwrap_or(min);
+            let shown = if step >= 1.0 {
+                format!("{number:.0}{unit}")
+            } else {
+                format!("{number}{unit}")
+            };
+            let style = look.dim(11.0).digits().align(Align::Right);
+            let width = ui.canvas.measure(&shown, &style, 100.0).w + 2.0;
+            ui.text(
+                Rect::new(label.right() - width, label.y, width, label.h),
+                &shown,
+                &style,
+            );
+            let picked = ui.slider(
+                id,
+                inside,
+                number as f32,
+                min as f32..=max as f32,
+                step as f32,
+            );
+            picked.map(|number| {
+                if step >= 1.0 {
+                    json!(f64::from(number).round() as i64)
+                } else {
+                    json!(f64::from(number))
+                }
+            })
+        }
+        Kind::Choice(options) => {
+            let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
+            let chosen = options
+                .iter()
+                .position(|(stored, _)| Some(*stored) == value.as_str())
+                .unwrap_or(0);
+            let place = Rect::new(inside.right() - 150.0, inside.y, 150.0, inside.h);
+            ui.menu(id, place, &labels, chosen)
+                .map(|index| Value::String(options[index].0.to_string()))
+        }
+        _ => {
+            let shown = match &value {
+                Value::String(text) => text.clone(),
+                Value::Array(items) => format!("{} chosen", items.len()),
+                other => other.to_string(),
+            };
+            ui.text(inside, &shown, &look.dim(12.0).align(Align::Right));
+            None
+        }
+    };
+    if let Some(value) = changed {
+        panel.actions.push(Action::Set(entry.key, value));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,5 +213,19 @@ mod tests {
             draw(ui, AREA, &state, &mut panel)
         });
         assert_eq!(panel.local.section, 2);
+    }
+
+    #[test]
+    fn a_switch_sets_the_setting() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 260);
+        // The first section's first entry is a toggle, at the right of its row.
+        assert!(matches!(SECTIONS[0].entries[0].kind, Kind::Toggle));
+        let x = 500.0 - 20.0;
+        let y = 16.0 + 6.0 + ENTRY_ROW / 2.0;
+        bench.click(x, y, |ui| draw(ui, AREA, &state, &mut panel));
+        let key = SECTIONS[0].entries[0].key;
+        let was = state.settings.get(key).unwrap().as_bool().unwrap();
+        assert_eq!(panel.actions, [Action::Set(key, Value::Bool(!was))]);
     }
 }
