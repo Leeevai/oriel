@@ -1,6 +1,6 @@
 //! What was copied, newest first, ready to be used again.
 
-use super::files;
+use super::{files, nothing};
 use crate::{
     Action, Event, Id, Key, Pointer, State, Ui,
     panel::Panel,
@@ -494,28 +494,26 @@ fn icon(entry: &ClipEntry) -> Icon {
 
 /// What is said when there is nothing to show.
 fn empty(ui: &mut Ui, area: Rect, state: &State, query: &str) {
-    let look = ui.look;
-    let (title, hint) = if !query.is_empty() {
+    let (icon, title, hint) = if !query.is_empty() {
         (
+            Icon::MagnifyingGlass,
             "Nothing like that",
             "Try other words, or look at everything.",
         )
     } else if state.settings.clipboard.enabled {
         (
+            Icon::ClipboardText,
             "Nothing copied yet",
             "What you copy shows up here, ready to be used again.",
         )
     } else {
         (
+            Icon::ClipboardText,
             "The clipboard history is off",
             "Turn it on in the settings.",
         )
     };
-    let place = area.centered(area.w, 44.0);
-    let mut rows = place.rows(2, 4.0);
-    let (top, bottom) = (rows.next().unwrap(), rows.next().unwrap());
-    ui.text(top, title, &look.bold(14.0).align(Align::Center));
-    ui.text(bottom, hint, &look.dim(12.0).align(Align::Center));
+    nothing(ui, area, icon, title, hint);
 }
 
 trait Cut {

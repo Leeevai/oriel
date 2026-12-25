@@ -1,6 +1,9 @@
 //! Every measurement on a card of its own, with its recent past.
 
-use super::readings::{self, Reading};
+use super::{
+    nothing,
+    readings::{self, Reading},
+};
 use crate::{Id, State, Ui};
 use oriel_core::{
     format,
@@ -32,9 +35,8 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State) {
         processes(ui, area.cut_right(width), stats);
         area.cut_right(GAP);
     } else if readings.is_empty() {
-        let look = ui.look;
-        let style = look.dim(13.0).align(Align::Center);
-        ui.text(area, "Nothing is measured", &style);
+        let hint = "Choose what to show in the settings.";
+        nothing(ui, area, Icon::ChartBar, "Nothing is measured", hint);
     }
     if readings.is_empty() {
         return;

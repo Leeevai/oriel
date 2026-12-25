@@ -1,6 +1,6 @@
 //! Files put aside for a moment, to be dragged, shared or opened.
 
-use super::files;
+use super::{files, nothing};
 use crate::{Action, Id, Pointer, State, Ui, panel::Panel};
 use oriel_core::{format, shelf::ShelfItem};
 use oriel_draw::{Align, Icon, Picture, Rect, Shape};
@@ -223,27 +223,13 @@ fn icon(item: &ShelfItem) -> Icon {
 }
 
 fn empty(ui: &mut Ui, area: Rect, panel: &Panel) {
-    let look = ui.look;
-    let place = area.centered(area.w, 70.0);
-    let mut rows = place.rows(3, 2.0);
-    let (mark, title, hint) = (
-        rows.next().unwrap(),
-        rows.next().unwrap(),
-        rows.next().unwrap(),
-    );
-    ui.canvas
-        .icon(mark.centered(22.0, 22.0), Icon::Tray, look.icons, look.dim);
-    let title_text = if panel.local.dropping.is_some() {
+    let title = if panel.local.dropping.is_some() {
         "Let go to keep them here"
     } else {
         "Drop files here"
     };
-    ui.text(title, title_text, &look.bold(13.5).align(Align::Center));
-    ui.text(
-        hint,
-        "They stay until you drag them out or share them.",
-        &look.dim(11.5).align(Align::Center),
-    );
+    let hint = "They stay until you drag them out or share them.";
+    nothing(ui, area, Icon::Tray, title, hint);
 }
 
 #[cfg(test)]

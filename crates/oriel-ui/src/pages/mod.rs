@@ -10,7 +10,7 @@ mod stats;
 
 use crate::{State, Ui, View, panel::Panel};
 use oriel_core::settings::Page;
-use oriel_draw::Rect;
+use oriel_draw::{Align, Icon, Rect};
 
 /// What pages remember while the panel is there.
 #[derive(Default)]
@@ -39,6 +39,18 @@ pub(crate) struct Local {
     pub dragging: bool,
     /// Which section of the settings is shown.
     pub section: usize,
+}
+
+/// What a page says when there is nothing to show.
+pub(crate) fn nothing(ui: &mut Ui, area: Rect, icon: Icon, title: &str, hint: &str) {
+    let look = ui.look;
+    let mut rows = area.centered(area.w, 66.0);
+    let mark = rows.cut_top(24.0).centered(22.0, 22.0);
+    ui.canvas.icon(mark, icon, look.icons, look.dim);
+    rows.cut_top(5.0);
+    let title_style = look.bold(13.5).align(Align::Center);
+    ui.text(rows.cut_top(19.0), title, &title_style);
+    ui.text(rows, hint, &look.dim(11.5).align(Align::Center));
 }
 
 /// Height of a page.
