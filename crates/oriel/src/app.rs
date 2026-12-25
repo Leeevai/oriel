@@ -739,13 +739,13 @@ impl App {
                 } else if self.shell.is_open() {
                     self.shell.close(&self.state, now);
                 } else {
-                    self.shell.open(&self.state, None, true, now);
+                    self.shell.open(&self.state, None, now);
                     self.shell.listen_to_launch(&self.state, now);
                 }
             }
             Request::Show(view) => {
                 self.hidden = false;
-                self.shell.open(&self.state, Some(view), true, now);
+                self.shell.open(&self.state, Some(view), now);
                 self.shell.listen(&self.state, now);
             }
             Request::Translate => {
@@ -775,7 +775,7 @@ impl App {
             // Whoever starts a second one wants to see the first.
             Command::Start { .. } | Command::Show => {
                 self.hidden = false;
-                self.shell.open(&self.state, None, true, host.now());
+                self.shell.open(&self.state, None, host.now());
                 self.shell.listen_to_launch(&self.state, host.now());
             }
             Command::Ask(request) => self.asked(host, request),
@@ -1222,7 +1222,7 @@ impl Handler for App {
         }
         if self.first {
             let hello = Some(View::Welcome);
-            self.shell.open(&self.state, hello, true, host.now());
+            self.shell.open(&self.state, hello, host.now());
             self.shell.listen(&self.state, host.now());
         }
         self.shell.handle(&self.state, None, host.now());
@@ -1980,7 +1980,7 @@ mod tests {
         let now = host.now();
         host.asked.clear();
         app.shell
-            .open(&app.state, Some(View::Page(Page::Stats)), true, now);
+            .open(&app.state, Some(View::Page(Page::Stats)), now);
         app.wake(&mut host);
         assert!(asks(&host, "stats every 2s"), "{:?}", host.asked);
         host.asked.clear();
@@ -2048,7 +2048,7 @@ mod tests {
         let id = app.state.clips.iter().next().unwrap().id;
         let now = host.now();
         app.shell
-            .open(&app.state, Some(View::Page(Page::Clipboard)), true, now);
+            .open(&app.state, Some(View::Page(Page::Clipboard)), now);
         assert!(app.shell.is_open());
         app.perform(&mut host, Action::UseClip(id));
         assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));
@@ -2271,7 +2271,7 @@ mod tests {
         let (mut app, mut host, folder) = start("rests");
         let now = host.now();
         app.shell
-            .open(&app.state, Some(View::Page(Page::Stats)), true, now);
+            .open(&app.state, Some(View::Page(Page::Stats)), now);
         app.wake(&mut host);
         host.asked.clear();
         app.message(&mut host, Message::System(SystemEvent::Resting));

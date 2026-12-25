@@ -172,14 +172,14 @@ impl Shell {
         self.panel.visits = (view != View::Welcome).then_some(chosen);
     }
 
-    /// Opens the panel, with a view that is only for this time or the usual one. If it
-    /// `stays`, the pointer has to come and go before it closes.
-    pub fn open(&mut self, state: &State, view: Option<View>, stays: bool, now: f64) {
+    /// Opens the panel, with a view that is only for this time or the usual one. The
+    /// pointer has to come and go before it closes by itself.
+    pub fn open(&mut self, state: &State, view: Option<View>, now: f64) {
         self.sync(state, now);
         if let Some(view) = view {
             self.visit(state, view, now);
         }
-        self.panel.presence.open(stays);
+        self.panel.presence.open(true);
         self.handle(state, None, now);
     }
 
@@ -190,8 +190,7 @@ impl Shell {
         // The page itself would only ask once it can be seen.
         self.panel.actions.extend(draft.asks(state));
         self.panel.local.starts_search = true;
-        let stays = !self.is_open();
-        self.open(state, Some(View::Page(Page::Translate)), stays, now);
+        self.open(state, Some(View::Page(Page::Translate)), now);
     }
 
     /// Lets the open panel have the keyboard until it closes. The cursor goes to the
@@ -533,7 +532,7 @@ mod tests {
 
         fn show(&mut self, page: Page) {
             let view = Some(View::Page(page));
-            self.shell.open(&self.state, view, true, self.now);
+            self.shell.open(&self.state, view, self.now);
         }
 
         /// Goes to a page with the keyboard, by its place in the row.
@@ -797,8 +796,7 @@ mod tests {
     #[test]
     fn the_welcome_waits_until_someone_has_seen_it() {
         let mut desk = Desk::new(Settings::default());
-        desk.shell
-            .open(&desk.state, Some(View::Welcome), true, desk.now);
+        desk.shell.open(&desk.state, Some(View::Welcome), desk.now);
         desk.point(500.0, 100.0);
         desk.point(20.0, 500.0);
         desk.wait(5.0);
@@ -826,7 +824,7 @@ mod tests {
             ..MediaState::default()
         };
         let home = View::Page(Page::Home);
-        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.shell.open(&desk.state, Some(home), desk.now);
         let version = |desk: &Desk| desk.shell.cache.fonts.version();
         let before = version(&desk);
         // It takes a few frames until the title comes into sight. The fonts may be
@@ -855,11 +853,28 @@ mod tests {
         assert_eq!(question.text, "Hallo");
         // The pages turn when it is open already.
         let home = View::Page(Page::Home);
-        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.shell.open(&desk.state, Some(home), desk.now);
         desk.wait(2.0);
         desk.shell.translate(&desk.state, "Hallo".into(), desk.now);
         assert_eq!(desk.shell.view(), View::Page(Page::Translate));
         assert!(desk.wait(0.2) > 5, "that takes some frames");
+    }
+
+    #[test]
+    fn a_text_to_translate_does_not_let_the_panel_close() {
+        let mut desk = Desk::new(Settings::default());
+        // Without a field, no cursor holds it open.
+        desk.state.translation.nobody = true;
+        desk.show(Page::Shelf);
+        desk.wait(2.0);
+        desk.shell.translate(&desk.state, "Hallo".into(), desk.now);
+        desk.shell.listen(&desk.state, desk.now);
+        desk.wait(2.0);
+        assert!(desk.shell.is_open(), "the pointer was not there yet");
+        desk.point(500.0, 10.0);
+        desk.point(20.0, 500.0);
+        desk.wait(2.0);
+        assert!(!desk.shell.is_open());
     }
 
     #[test]
@@ -887,8 +902,7 @@ mod tests {
         let mut desk = Desk::new(Settings::default());
         for typed in [false, true] {
             let clipboard = View::Page(Page::Clipboard);
-            desk.shell
-                .open(&desk.state, Some(clipboard), true, desk.now);
+            desk.shell.open(&desk.state, Some(clipboard), desk.now);
             desk.shell.listen(&desk.state, desk.now);
             if typed {
                 desk.send(Event::Typed("text".into()));
@@ -907,7 +921,7 @@ mod tests {
         let mut desk = Desk::new(Settings::default());
         let home = View::Page(Page::Home);
         let launcher = View::Page(Page::Launcher);
-        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.shell.open(&desk.state, Some(home), desk.now);
         desk.shell.listen(&desk.state, desk.now);
         desk.send(Event::Typed(" ".into()));
         assert_eq!(desk.shell.view(), home);
@@ -921,8 +935,7 @@ mod tests {
         assert_eq!(desk.shell.panel.local.launcher_text, "saf");
         // On the clipboard page, the search there takes it.
         let clipboard = View::Page(Page::Clipboard);
-        desk.shell
-            .open(&desk.state, Some(clipboard), true, desk.now);
+        desk.shell.open(&desk.state, Some(clipboard), desk.now);
         desk.shell.listen(&desk.state, desk.now);
         desk.send(Event::Typed("text".into()));
         assert_eq!(desk.shell.view(), clipboard);
@@ -930,7 +943,7 @@ mod tests {
         // Some people do not want this.
         desk.shell.close(&desk.state, desk.now);
         desk.state.settings.launcher.types = false;
-        desk.shell.open(&desk.state, Some(home), true, desk.now);
+        desk.shell.open(&desk.state, Some(home), desk.now);
         desk.shell.listen(&desk.state, desk.now);
         desk.send(Event::Typed("s".into()));
         assert_eq!(desk.shell.view(), home);
@@ -943,7 +956,7 @@ mod tests {
         for view in views.into_iter().filter(|view| *view != launcher) {
             let mut desk = Desk::new(Settings::default());
             desk.shell.panel.view = view;
-            desk.shell.open(&desk.state, None, true, desk.now);
+            desk.shell.open(&desk.state, None, desk.now);
             desk.shell.listen_to_launch(&desk.state, desk.now);
             for typed in [" ", "s", "af"] {
                 desk.send(Event::Typed(typed.into()));
@@ -954,7 +967,7 @@ mod tests {
             desk.wait(2.0);
             assert_eq!(desk.shell.view(), view, "there it is again");
             // Some letters are composed first.
-            desk.shell.open(&desk.state, None, true, desk.now);
+            desk.shell.open(&desk.state, None, desk.now);
             desk.shell.listen_to_launch(&desk.state, desk.now);
             desk.send(Event::Composing("ka".into()));
             desk.send(Event::Composing(String::new()));
@@ -1019,7 +1032,7 @@ mod tests {
         let mut desk = Desk::new(Settings::default());
         for page in [Page::Clipboard, Page::Launcher] {
             desk.shell
-                .open(&desk.state, Some(View::Page(page)), true, desk.now);
+                .open(&desk.state, Some(View::Page(page)), desk.now);
             desk.shell.listen(&desk.state, desk.now);
             desk.send(Event::Typed("text".into()));
             let local = &desk.shell.panel.local;

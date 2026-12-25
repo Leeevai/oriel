@@ -140,7 +140,7 @@ impl Desk {
     }
 
     fn open(&mut self, view: View) {
-        self.shell.open(&self.state, Some(view), true, self.now);
+        self.shell.open(&self.state, Some(view), self.now);
     }
 
     fn show(&mut self, page: Page) {

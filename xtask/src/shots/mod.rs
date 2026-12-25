@@ -127,7 +127,7 @@ fn picture(shot: &Shot, more: impl Fn(&mut Settings)) -> Pixmap {
     more(&mut state.settings);
     let mut shell = Shell::new(&state);
     if shot.view.is_some() {
-        shell.open(&state, shot.view, true, 0.0);
+        shell.open(&state, shot.view, 0.0);
     }
     let (mut panel, mut now) = (Pixmap::new(0, 0), 10.0);
     // Give everything time to come to rest, before and after.
