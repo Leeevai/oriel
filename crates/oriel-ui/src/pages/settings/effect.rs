@@ -14,8 +14,8 @@ pub(crate) fn why_idle(key: &str, state: &State) -> Option<&'static str> {
             (place.notch.is_none(), "Only on screens without a notch.")
         }
         "panel.gap" => (!place.hangs, "Only for the shape of an island."),
-        "panel.extra_width" | "panel.extra_height" => {
-            (place.notch.is_some(), "Only around the notch of a screen.")
+        "panel.extra_width" | "panel.extra_height" | "panel.icons" => {
+            (place.notch.is_some(), "Only on a screen with a notch.")
         }
         "appearance.gradient_color" => {
             let lit = state.cover.as_ref().and_then(|cover| cover.accent());
@@ -92,7 +92,7 @@ mod tests {
             state.settings.panel.shape = shape;
             all_idle("panel", &state)
         };
-        let around_notch = ["panel.extra_width", "panel.extra_height"];
+        let around_notch = ["panel.extra_width", "panel.extra_height", "panel.icons"];
         let without_notch = [
             "panel.position",
             "panel.idle_width",

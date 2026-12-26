@@ -14,7 +14,7 @@ use oriel_core::{
     notes::{Note, Notes},
     settings::{
         Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, Motion, Numbers,
-        OpenOn, Page, SECTIONS, Shape, Tint, Visualizer,
+        OpenOn, Page, PageIcons, SECTIONS, Shape, Tint, Visualizer,
     },
     sound::Sound,
     stats::DiskInfo,
@@ -335,6 +335,14 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("home-notch-pinned", 220.0, HOME).with(|state| {
         notch(state);
         state.settings.panel.pinned = vec![Page::Stats, Page::Home, Page::Mirror];
+    }),
+    Shot::new("home-notch-below", 260.0, HOME).with(|state| {
+        notch(state);
+        state.settings.panel.icons = PageIcons::Below;
+    }),
+    Shot::new("home-notch-few", 260.0, HOME).with(|state| {
+        notch(state);
+        state.settings.panel.width = 480.0;
     }),
     Shot::new("translate-notch", 280.0, TRANSLATE).with(notch),
     Shot::new("home-notch-narrow", 220.0, HOME).with(|state| {

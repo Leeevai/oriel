@@ -77,6 +77,9 @@ Versioning](https://semver.org/).
 - Pages can be pinned. They come first and always keep their icon, however little room there
   is. Click on an icon with the right button to pin or hide its page, or choose *Pinned
   pages* in the settings.
+- Beside a notch, there is room for few icons. *Page icons* in the settings puts them below
+  it, where nearly every panel has room for all of them. By itself, a panel does so when
+  fewer than six fit beside the notch.
 - Notes show more of Markdown: **bold** and *italic* words, words that are struck, `code`,
   links, quotes, and a line for `---`. Their signs stay there, but faint, and the files stay
   plain text. Quotes go on by themselves when you press <kbd>Enter</kbd>, as lists do, and

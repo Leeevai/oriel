@@ -794,6 +794,14 @@ choices! {
         Round = "round" "Round",
     }
 
+    /// Where the icons of the pages are on a screen with a notch.
+    PageIcons {
+        #[default]
+        Auto = "auto" "Automatic",
+        Beside = "beside" "Beside the notch",
+        Below = "below" "Below the notch",
+    }
+
     /// The page the panel opens with.
     FirstPage {
         #[default]
@@ -1069,6 +1077,8 @@ settings! {
         pages: Vec<Page> = Page::ALL.to_vec(), "Pages", Kind::Order(Page::OPTIONS);
         /// Pages that come first and always keep their icon. A right click on an icon pins it, too.
         pinned: Vec<Page> = Vec::new(), "Pinned pages", Kind::Order(Page::OPTIONS);
+        /// Where the icons are on a screen with a notch. There is room for more of them below it. Automatic puts them there when fewer than six fit beside it.
+        icons: PageIcons = PageIcons::default(), "Page icons", Kind::Choice(PageIcons::OPTIONS);
         /// The page the panel opens with. What a shortcut shows does not stay.
         first_page: FirstPage = FirstPage::default(),
             "Opens with", Kind::Choice(FirstPage::OPTIONS);

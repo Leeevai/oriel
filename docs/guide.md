@@ -66,6 +66,9 @@ menu of “…”.
 Click on an icon with the right button to pin its page, or to hide it. Pinned pages come
 first and always keep their icon. *Pinned pages* in the settings has their order.
 
+On a MacBook, *Page icons* puts the row below the notch, where there is room for more of
+them. A panel that is too narrow for six icons beside the notch does so by itself.
+
 ### Home
 
 ![The home page](images/home.webp)

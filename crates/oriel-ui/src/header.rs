@@ -13,7 +13,7 @@ use crate::{
 use glides::Mark;
 use oriel_core::{
     keys::Chord,
-    settings::{Page, Settings},
+    settings::{Page, PageIcons, Settings},
     stats::BatteryInfo,
 };
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
@@ -30,8 +30,10 @@ const BATTERY: f32 = 29.0;
 pub(crate) const WAITS: &str = "Something is over";
 /// Height of the row without a notch.
 const ROW: f32 = 36.0;
-/// So many icons should fit before others go into the menu.
+/// So many icons should fit before the time and the battery are shown as well.
 const ENOUGH: usize = 3;
+/// So many should fit beside a notch, or else they are below it, where there is more room.
+const MANY: usize = 6;
 
 /// What somebody chose in the row.
 #[derive(Debug, PartialEq)]
@@ -58,11 +60,16 @@ pub(crate) fn height(row: Rect, notch: Option<Rect>, state: &State) -> f32 {
 
 /// Whether there is room for the row beside a notch. If not, it is below.
 fn fits_beside(row: Rect, notch: Rect, state: &State) -> bool {
+    let enough = match state.settings.panel.icons {
+        PageIcons::Auto => MANY,
+        PageIcons::Beside => ENOUGH,
+        PageIcons::Below => return false,
+    };
     let (_, right) = sides(row, notch);
     let count = View::all(state).len() - 1;
     let ends = Ends::of(state);
     let places = Row::new(row, Some(notch), count, ends).places;
-    right.w >= ends.width() && places.len() >= ENOUGH.min(count)
+    right.w >= ends.width() && places.len() >= enough.min(count)
 }
 
 /// Draws the row around the real notch, or below it. `area` is where it is now, and `whole`
@@ -702,7 +709,7 @@ mod tests {
     #[test]
     fn a_narrow_panel_has_the_row_below_the_notch() {
         let (state, mut bench) = (state(), Bench::new(280, 80));
-        for (width, beside) in [(280.0, false), (340.0, false), (400.0, true), (900.0, true)] {
+        for (width, beside) in [(280.0, false), (400.0, false), (440.0, true), (900.0, true)] {
             let (row, notch) = across(width);
             assert_eq!(fits_beside(row, notch, &state), beside, "{width}");
             let expected = if beside { 37.0 } else { 32.0 + 37.0 };
@@ -719,6 +726,35 @@ mod tests {
         };
         assert_eq!(click(16.0), None, "that is beside the notch");
         assert_eq!(click(32.0 + 18.0), Some(View::Page(Page::Shelf)));
+    }
+
+    #[test]
+    fn people_choose_where_the_icons_are() {
+        let mut state = state();
+        state.settings.panel.pages = Page::ALL.to_vec();
+        let mut widths = |icons: PageIcons| {
+            state.settings.panel.icons = icons;
+            [300.0, 420.0, 460.0, 540.0, 900.0].map(|width| {
+                let (row, notch) = across(width);
+                let fits = fits_beside(row, notch, &state);
+                let row = Row::fitting(row, fits.then_some(notch), 11, Ends::of(&state));
+                (fits, row.places.len())
+            })
+        };
+        let auto = widths(PageIcons::Auto);
+        assert_eq!(
+            auto.map(|(fits, _)| fits),
+            [false, false, false, true, true]
+        );
+        assert!(auto.iter().all(|(_, icons)| *icons >= MANY), "{auto:?}");
+        let beside = widths(PageIcons::Beside);
+        assert_eq!(
+            beside.map(|(fits, _)| fits),
+            [false, true, true, true, true]
+        );
+        let below = widths(PageIcons::Below);
+        assert!(below.iter().all(|(fits, _)| !fits));
+        assert_eq!(below[3].1, 11, "all of them");
     }
 
     #[test]
