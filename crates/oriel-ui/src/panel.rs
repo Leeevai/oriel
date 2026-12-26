@@ -6,7 +6,7 @@ use crate::{
     Action, Event, Id, Key, Place, Presence, Stage, State, Ui, View, backdrop, closed,
     cover::{self, Covers},
     glance::Glances,
-    header,
+    header::{self, Picked},
     motion::{FRAME, Spring},
     news::{self, News},
     pages,
@@ -669,10 +669,14 @@ impl Panel {
         let (seen, notch) = (self.seen(state), self.place.notch);
         let row = |panel| self.areas(seen, state, panel).0;
         let rows = (row(body), row(open));
-        if let Some(view) = header::draw(ui, rows, notch, state, seen, &mut self.local) {
-            // Whoever clicks on the launcher wants to type.
-            self.local.starts_search = view == View::Page(Page::Launcher);
-            self.turn_to(ui, state, view);
+        match header::draw(ui, rows, notch, state, seen, &mut self.local) {
+            Some(Picked::View(view)) => {
+                // Whoever clicks on the launcher wants to type.
+                self.local.starts_search = view == View::Page(Page::Launcher);
+                self.turn_to(ui, state, view);
+            }
+            Some(Picked::Act(action)) => self.actions.push(action),
+            None => {}
         }
         self.press_keys(ui, state);
         if self.launches && ui.memory.editing.is_none() {

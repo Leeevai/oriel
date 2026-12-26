@@ -23,7 +23,7 @@ impl View {
     /// Everything that can be shown, in the order of the icons.
     pub fn all(state: &State) -> Vec<Self> {
         let settings = &state.settings;
-        let shown = settings.panel.pages.iter().filter(|page| match page {
+        let is_on = |page: &Page| match page {
             Page::Home => true,
             Page::Shelf => settings.shelf.enabled,
             Page::Clipboard => settings.clipboard.enabled,
@@ -35,9 +35,18 @@ impl View {
             Page::Counters => settings.counters.enabled,
             Page::Translate => settings.translate.enabled,
             Page::Mirror => settings.mirror.enabled,
-        });
-        let pages = shown.map(|page| Self::Page(*page));
-        pages.chain([Self::Settings]).collect()
+        };
+        let (pages, pinned) = (&settings.panel.pages, &settings.panel.pinned);
+        let first = pinned.iter().filter(|page| pages.contains(page));
+        let others = pages.iter().filter(|page| !pinned.contains(page));
+        let shown = first.chain(others).filter(|page| is_on(page));
+        let views = shown.map(|page| Self::Page(*page));
+        views.chain([Self::Settings]).collect()
+    }
+
+    /// Whether it is a page that somebody pinned.
+    pub fn is_pinned(self, state: &State) -> bool {
+        matches!(self, Self::Page(page) if state.settings.panel.pinned.contains(&page))
     }
 
     pub fn icon(self) -> Icon {
@@ -130,6 +139,21 @@ mod tests {
             View::Settings,
         ];
         assert_eq!(View::all(&state), expected);
+    }
+
+    #[test]
+    fn pinned_pages_come_first() {
+        let state = state(|settings| {
+            settings.panel.pages = vec![Page::Home, Page::Shelf, Page::Notes, Page::Stats];
+            // The timers have no icon, so there is nothing to pin.
+            settings.panel.pinned = vec![Page::Stats, Page::Timers, Page::Shelf];
+        });
+        let expected = [Page::Stats, Page::Shelf, Page::Home, Page::Notes].map(View::Page);
+        assert_eq!(View::all(&state)[..4], expected);
+        assert_eq!(View::first(&state), expected[0]);
+        let pinned = expected.map(|view| view.is_pinned(&state));
+        assert_eq!(pinned, [true, true, false, false]);
+        assert!(!View::Settings.is_pinned(&state));
     }
 
     #[test]

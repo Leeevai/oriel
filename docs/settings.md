@@ -102,6 +102,7 @@ Where the panel is, how large it is and when it opens.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Pages**<br>The pages of the panel, in the order of their icons. | `panel.pages` | Home, Shelf, Clipboard, Launcher, Calendar, Notes, Stats, Timers, Counters, Translate, Mirror | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters), `translate` (Translate), `mirror` (Mirror) |
+| **Pinned pages**<br>Pages that come first and always keep their icon. A right click on an icon pins it, too. | `panel.pinned` | None | any of `home` (Home), `shelf` (Shelf), `clipboard` (Clipboard), `launcher` (Launcher), `calendar` (Calendar), `notes` (Notes), `stats` (Stats), `timers` (Timers), `counters` (Counters), `translate` (Translate), `mirror` (Mirror) |
 | **Opens with**<br>The page the panel opens with. What a shortcut shows does not stay. | `panel.first_page` | The last one | `last` (The last one), `first` (The first one) |
 | **Swipe between pages**<br>Swipe sideways to go to the next page. | `panel.swipe` | On | `on`, `off` |
 | **Show the time**<br>Show the time at the top of the panel. | `panel.show_clock` | Off | `on`, `off` |

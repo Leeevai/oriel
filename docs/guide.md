@@ -63,6 +63,9 @@ You decide which pages there are, and in which order: *Pages* in the settings of
 Where there is no room for all of their icons, such as beside a notch, the others are in the
 menu of “…”.
 
+Click on an icon with the right button to pin its page, or to hide it. Pinned pages come
+first and always keep their icon. *Pinned pages* in the settings has their order.
+
 ### Home
 
 ![The home page](images/home.webp)

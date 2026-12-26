@@ -5,13 +5,19 @@ mod glides;
 pub(crate) use glides::Glides;
 
 use crate::{
-    Id, State, Ui, View,
+    Action, Id, State, Ui, View,
     pages::{self, Local},
     spoken::Kind,
+    ui::Response,
 };
 use glides::Mark;
-use oriel_core::{keys::Chord, settings::Settings, stats::BatteryInfo};
+use oriel_core::{
+    keys::Chord,
+    settings::{Page, Settings},
+    stats::BatteryInfo,
+};
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
+use serde_json::json;
 
 /// Width of an icon with the space around it.
 const TAB: f32 = 32.0;
@@ -26,6 +32,15 @@ pub(crate) const WAITS: &str = "Something is over";
 const ROW: f32 = 36.0;
 /// So many icons should fit before others go into the menu.
 const ENOUGH: usize = 3;
+
+/// What somebody chose in the row.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Picked {
+    /// Show this.
+    View(View),
+    /// Do this.
+    Act(Action),
+}
 
 /// The height of all of it. `row` is as wide as it will be, and may be of any height.
 pub(crate) fn height(row: Rect, notch: Option<Rect>, state: &State) -> f32 {
@@ -51,7 +66,7 @@ fn fits_beside(row: Rect, notch: Rect, state: &State) -> bool {
 }
 
 /// Draws the row around the real notch, or below it. `area` is where it is now, and `whole`
-/// where it will be once the panel is open. Returns what to show instead of `current`.
+/// where it will be once the panel is open. Shows that the panel is at `current`.
 pub(crate) fn draw(
     ui: &mut Ui,
     (mut area, mut whole): (Rect, Rect),
@@ -59,7 +74,7 @@ pub(crate) fn draw(
     state: &State,
     current: View,
     local: &mut Local,
-) -> Option<View> {
+) -> Option<Picked> {
     let beside = notch.filter(|notch| fits_beside(whole, *notch, state));
     if let Some(notch) = notch.filter(|_| beside.is_none()) {
         area.cut_top(notch.h);
@@ -93,7 +108,8 @@ pub(crate) fn draw(
         let left = 60.0 - f64::from(state.time.second());
         ui.redraw_at(ui.now() + left, area);
     }
-    let (shown, hidden) = split(others, row.places.len(), current);
+    let pinned = others.iter().filter(|view| view.is_pinned(state)).count();
+    let (shown, hidden) = split(others, pinned, row.places.len(), current);
     let chosen = hidden.iter().position(|view| *view == current);
     let mut marks: Vec<Mark> = shown.into_iter().map(Some).collect();
     if !hidden.is_empty() {
@@ -124,15 +140,20 @@ pub(crate) fn draw(
         let mut draw = |ui: &mut Ui| {
             let Some(view) = *mark else {
                 if let Some(at) = more(ui, *place, state, &hidden, chosen) {
-                    picked = Some(hidden.get(at).copied().unwrap_or(*settings));
-                    if at >= hidden.len() {
-                        pages::settings::show(local, "panel.pages");
-                    }
+                    let view = hidden.get(at).copied();
+                    picked = Some(view.map_or_else(|| choose(local), Picked::View));
                 }
                 return;
             };
-            if tab(ui, *place, view, current) {
-                picked = Some(view);
+            let response = tab(ui, *place, view, current);
+            if response.clicked {
+                picked = Some(Picked::View(view));
+            }
+            if let View::Page(page) = view
+                && let Some(action) =
+                    ui.actions(id(view), *place, &response, || things_to_do(page, state))
+            {
+                picked = Some(action.map_or_else(|| choose(local), Picked::Act));
             }
             dot(ui, *place, id(view), view.calls(state));
         };
@@ -148,13 +169,10 @@ pub(crate) fn draw(
         ui.canvas
             .rounded(corner.centered(PILL.0, PILL.1), 9.0, color);
     }
-    if tab(ui, corner, *settings, current) {
+    if tab(ui, corner, *settings, current).clicked {
         // The same icon leads back.
-        picked = Some(if current == *settings {
-            views[0]
-        } else {
-            *settings
-        });
+        let back = current == *settings;
+        picked = Some(Picked::View(if back { views[0] } else { *settings }));
     }
     if state.versions.newer.is_some() {
         let id = Id::new(("tab", settings));
@@ -330,9 +348,43 @@ fn more(
     ui.picked(id)
 }
 
+/// Leads to the settings that say which pages there are.
+fn choose(local: &mut Local) -> Picked {
+    pages::settings::show(local, "panel.pages");
+    Picked::View(View::Settings)
+}
+
+/// What the second button offers for the icon of a page. Without an action, it leads to
+/// the choice of pages.
+fn things_to_do(page: Page, state: &State) -> Vec<(Icon, &'static str, Option<Action>)> {
+    let panel = &state.settings.panel;
+    let is_other = |other: &Page| *other != page;
+    let mut pinned: Vec<_> = panel.pinned.iter().copied().filter(is_other).collect();
+    let (icon, label) = if pinned.len() < panel.pinned.len() {
+        (Icon::PushPinSlash, "Unpin")
+    } else {
+        pinned.push(page);
+        (Icon::PushPin, "Pin")
+    };
+    let mut things = vec![(
+        icon,
+        label,
+        Some(Action::Set("panel.pinned", json!(pinned))),
+    )];
+    // The last one stays, besides the settings.
+    if View::all(state).len() > 2 {
+        let others: Vec<_> = panel.pages.iter().copied().filter(is_other).collect();
+        let hide = Action::Set("panel.pages", json!(others));
+        things.push((Icon::EyeSlash, "Hide", Some(hide)));
+    }
+    things.push((Icon::SlidersHorizontal, "Choose pages…", None));
+    things
+}
+
 /// The pages that have an icon in a row with so many places, and those in the menu. The
-/// open one always has an icon: the last one, if it would be in the menu.
-fn split(pages: &[View], places: usize, current: View) -> (Vec<View>, Vec<View>) {
+/// open one always has an icon: the last one, if it would be in the menu. Only the first
+/// ones, which are `pinned`, do not make way for it.
+fn split(pages: &[View], pinned: usize, places: usize, current: View) -> (Vec<View>, Vec<View>) {
     if pages.len() <= places {
         return (pages.to_vec(), Vec::new());
     }
@@ -340,7 +392,8 @@ fn split(pages: &[View], places: usize, current: View) -> (Vec<View>, Vec<View>)
     let (shown, hidden) = pages.split_at(places.saturating_sub(1));
     let (mut shown, mut hidden) = (shown.to_vec(), hidden.to_vec());
     let open = hidden.iter().position(|view| *view == current);
-    if let Some((last, open)) = shown.last_mut().zip(open) {
+    let last = shown.iter_mut().skip(pinned).last();
+    if let Some((last, open)) = last.zip(open) {
         hidden.remove(open);
         hidden.insert(0, std::mem::replace(last, current));
     }
@@ -435,14 +488,14 @@ pub(crate) fn id(view: View) -> Id {
     Id::new(("tab", view))
 }
 
-/// Draws the icon of a view. Returns whether it was clicked.
-fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> bool {
+/// Draws the icon of a view.
+fn tab(ui: &mut Ui, area: Rect, view: View, current: View) -> Response {
     let place = area.centered(area.w, 26.0);
     let response = ui.icon_button(("tab", view), place, view.icon(), 16.0, view == current);
     ui.tip(&response, place, view.name());
     let open = Some(view == current);
     ui.about(id(view), |part| (part.kind, part.on) = (Kind::Tab, open));
-    response.clicked
+    response
 }
 
 /// What there is to say about a battery.
@@ -527,10 +580,7 @@ fn draw_battery(ui: &mut Ui, area: Rect, info: &BatteryInfo) {
 mod tests {
     use super::*;
     use crate::{Event, Key, Modifiers, Screen, bench::Bench};
-    use oriel_core::{
-        settings::Page,
-        timers::{Command, Plan},
-    };
+    use oriel_core::timers::{Command, Plan};
     use oriel_draw::Size;
 
     const AREA: Rect = Rect::new(20.0, 0.0, 400.0, 36.0);
@@ -558,7 +608,21 @@ mod tests {
         state: &State,
         current: View,
     ) -> Option<View> {
-        draw(ui, (row, row), notch, state, current, &mut Local::default())
+        view(draw(
+            ui,
+            (row, row),
+            notch,
+            state,
+            current,
+            &mut Local::default(),
+        ))
+    }
+
+    fn view(picked: Option<Picked>) -> Option<View> {
+        match picked? {
+            Picked::View(view) => Some(view),
+            Picked::Act(action) => panic!("{action:?}"),
+        }
     }
 
     #[test]
@@ -655,6 +719,55 @@ mod tests {
         };
         assert_eq!(click(16.0), None, "that is beside the notch");
         assert_eq!(click(32.0 + 18.0), Some(View::Page(Page::Shelf)));
+    }
+
+    #[test]
+    fn the_second_button_pins_and_hides_pages() {
+        let (mut state, mut bench) = (state(), Bench::new(440, 300));
+        let mut local = Local::default();
+        let mut pick = |state: &State, downs: usize| {
+            let mut page = |ui: &mut Ui| {
+                let home = View::default();
+                let picked = draw(ui, (AREA, AREA), None, state, home, &mut local);
+                ui.overlays(Rect::new(0.0, 0.0, 440.0, 300.0));
+                picked
+            };
+            // The third icon from the left.
+            bench.send(
+                Event::Moved(Point::new(AREA.x + TAB * 2.5, 18.0)),
+                &mut page,
+            );
+            let (button, held) = (crate::Button::Secondary, Modifiers::default());
+            let clicks = 1;
+            let press = Event::Pressed {
+                button,
+                clicks,
+                held,
+            };
+            bench.send(press, &mut page);
+            bench.send(Event::Released(button), &mut page);
+            for key in std::iter::repeat_n(Key::Down, downs).chain([Key::Enter]) {
+                bench.send(Event::Key { key, held }, &mut page);
+            }
+            let picked = bench.send(Event::Left, &mut page);
+            (picked, local.sought.take())
+        };
+        let set = |key, pages: &[Page]| Some(Picked::Act(Action::Set(key, json!(pages))));
+        let pinned = [Page::Clipboard];
+        assert_eq!(pick(&state, 1), (set("panel.pinned", &pinned), None));
+        let others = [Page::Home, Page::Shelf, Page::Stats];
+        assert_eq!(pick(&state, 2), (set("panel.pages", &others), None));
+        let settings = Some(Picked::View(View::Settings));
+        assert_eq!(pick(&state, 3), (settings, Some("panel.pages")));
+        // Three of them are pinned now, in this order.
+        state.settings.panel.pinned = vec![Page::Stats, Page::Home, Page::Clipboard];
+        let others = [Page::Stats, Page::Home];
+        assert_eq!(pick(&state, 1), (set("panel.pinned", &others), None));
+        // Somebody who has one page keeps it.
+        state.settings.panel.pages = vec![Page::Home];
+        let labels = things_to_do(Page::Home, &state);
+        let labels = labels.iter().map(|(_, label, _)| *label);
+        assert_eq!(labels.collect::<Vec<_>>(), ["Unpin", "Choose pages…"]);
     }
 
     #[test]
@@ -797,7 +910,7 @@ mod tests {
         let pages: Vec<_> = Page::ALL.iter().map(|page| View::Page(*page)).collect();
         for places in 2..=pages.len() {
             for current in &pages {
-                let (shown, hidden) = split(&pages, places, *current);
+                let (shown, hidden) = split(&pages, 0, places, *current);
                 assert!(shown.contains(current));
                 assert_eq!(shown.len() + usize::from(!hidden.is_empty()), places);
                 let mut all = [shown, hidden].concat();
@@ -805,12 +918,21 @@ mod tests {
                 assert_eq!(all, pages, "none is missing, and none is there twice");
             }
         }
-        let (shown, hidden) = split(&pages, 4, pages[6]);
+        let (shown, hidden) = split(&pages, 0, 4, pages[6]);
         assert_eq!(shown, [pages[0], pages[1], pages[6]]);
         assert_eq!(hidden[..3], [pages[2], pages[3], pages[4]]);
         // The settings have an icon of their own.
-        assert_eq!(split(&pages, 4, View::Settings).0, pages[..3]);
-        assert_eq!(split(&pages, 0, pages[1]).1, pages);
+        assert_eq!(split(&pages, 0, 4, View::Settings).0, pages[..3]);
+        assert_eq!(split(&pages, 0, 0, pages[1]).1, pages);
+        // Those that are pinned stay, however many there are.
+        assert_eq!(
+            split(&pages, 2, 4, pages[6]).0,
+            [pages[0], pages[1], pages[6]]
+        );
+        for pinned in 3..=pages.len() {
+            let (shown, hidden) = split(&pages, pinned, 4, pages[6]);
+            assert_eq!((&shown[..], &hidden[..]), pages.split_at(3));
+        }
     }
 
     #[test]
@@ -827,7 +949,7 @@ mod tests {
                 &mut local,
             );
             ui.overlays(Rect::new(0.0, 0.0, 440.0, 200.0));
-            picked
+            view(picked)
         };
         bench.click(15.0 + TAB * 1.5, 18.0, &mut page);
         bench.paint(&mut page);

@@ -14,7 +14,7 @@ use oriel_core::{
     notes::{Note, Notes},
     settings::{
         Background, Gauge, Glance, Graph, Icons, Idle, Metric, MirrorShape, Motion, Numbers,
-        OpenOn, SECTIONS, Shape, Tint, Visualizer,
+        OpenOn, Page, SECTIONS, Shape, Tint, Visualizer,
     },
     sound::Sound,
     stats::DiskInfo,
@@ -326,6 +326,16 @@ pub(super) const LOOKS: &[Shot] = &[
             press(shell, state, Key::Up, now);
             press(shell, state, Key::Enter, now);
         }),
+    Shot::new("home-notch-pin", 260.0, HOME)
+        .with(notch)
+        .then(|shell, state, now| {
+            // The icon of the clipboard.
+            click(shell, state, (95.0, 18.0), Button::Secondary, now);
+        }),
+    Shot::new("home-notch-pinned", 220.0, HOME).with(|state| {
+        notch(state);
+        state.settings.panel.pinned = vec![Page::Stats, Page::Home, Page::Mirror];
+    }),
     Shot::new("translate-notch", 280.0, TRANSLATE).with(notch),
     Shot::new("home-notch-narrow", 220.0, HOME).with(|state| {
         notch(state);
