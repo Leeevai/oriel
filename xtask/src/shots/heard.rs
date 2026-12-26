@@ -1,6 +1,6 @@
 //! What a screen reader finds in all the situations that there are pictures of.
 
-use super::{SHOTS, Shot, at_rest, looks};
+use super::{SHOTS, Shot, at_rest, looks, on_all_cores};
 use oriel_ui::spoken::Spoken;
 
 /// Nothing is looked at, so a few steps will do, with few pixels.
@@ -9,8 +9,9 @@ const SCALE: f32 = 0.25;
 
 /// Writes it down, for the situations whose names start like this.
 pub fn all(name: &str) {
-    for shot in shots().filter(|shot| shot.name.starts_with(name)) {
-        println!("{}\n{}", shot.name, heard(shot));
+    let shots: Vec<&Shot> = shots().filter(|shot| shot.name.starts_with(name)).collect();
+    for (shot, heard) in shots.iter().zip(on_all_cores(&shots, |shot| heard(shot))) {
+        println!("{}\n{heard}", shot.name);
     }
 }
 
@@ -55,7 +56,8 @@ mod tests {
 
     #[test]
     fn everything_has_a_name_of_its_own() {
-        let found: Vec<String> = shots().flat_map(complaints).collect();
+        let shots: Vec<&Shot> = shots().collect();
+        let found = on_all_cores(&shots, |shot| complaints(shot)).concat();
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
 }

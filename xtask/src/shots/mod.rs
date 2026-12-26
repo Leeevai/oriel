@@ -10,7 +10,13 @@ use crate::sample;
 use oriel_core::settings::{Page, Settings};
 use oriel_draw::{Cache, Canvas, Color, Paint, Picture, Pixmap, Point, Radii, Ramp, Rect, Size};
 use oriel_ui::{Screen, Shell, State, View};
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    num::NonZero,
+    path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+};
 
 const SCALE: f32 = 2.0;
 
@@ -89,7 +95,7 @@ const SHOTS: &[Shot] = &[
 
 /// Draws the pictures of the documentation into a folder.
 pub fn all(folder: &Path) -> io::Result<()> {
-    draw(SHOTS.iter(), folder)?;
+    draw(SHOTS.iter().collect(), folder)?;
     fs::write(folder.join("themes.png"), sheets::themes().to_png())?;
     let closed = sheets::closed(SHOTS);
     fs::write(folder.join("closed-shapes.png"), closed.to_png())
@@ -99,33 +105,62 @@ pub fn all(folder: &Path) -> io::Result<()> {
 /// only those that start with it.
 pub fn looks(folder: &Path, name: &str) -> io::Result<()> {
     let shots = looks::LOOKS.iter();
-    draw(shots.filter(|shot| shot.name.starts_with(name)), folder)
+    let shots = shots.filter(|shot| shot.name.starts_with(name));
+    draw(shots.collect(), folder)
 }
 
 /// Draws every page with settings at their limits, also to look for mistakes.
 pub fn limits(folder: &Path, name: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
+    let mut wanted = Vec::new();
     for (limit, change) in looks::LIMITS {
         let more = looks::LOOKS.iter();
         let more = more.filter(|shot| looks::LIMITED.contains(&shot.name));
         for shot in SHOTS.iter().chain(more) {
             let file = format!("{limit}-{}", shot.name);
             if file.starts_with(name) {
-                let picture = picture(shot, change);
-                fs::write(folder.join(file + ".png"), picture.to_png())?;
+                wanted.push((file, shot, change));
             }
         }
     }
-    Ok(())
+    let drawn = on_all_cores(&wanted, |(file, shot, change)| {
+        let path = folder.join(format!("{file}.png"));
+        fs::write(path, picture(shot, change).to_png())
+    });
+    drawn.into_iter().collect()
 }
 
-fn draw(shots: impl Iterator<Item = &'static Shot>, folder: &Path) -> io::Result<()> {
+fn draw(shots: Vec<&Shot>, folder: &Path) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    for shot in shots {
+    let drawn = on_all_cores(&shots, |shot| {
         let path = folder.join(format!("{}.png", shot.name));
-        fs::write(path, picture(shot, |_| {}).to_png())?;
-    }
-    Ok(())
+        fs::write(path, picture(shot, |_| {}).to_png())
+    });
+    drawn.into_iter().collect()
+}
+
+/// Does some work on each of these things, as many at once as the processor has cores.
+/// What comes out is in the order of the things.
+fn on_all_cores<T: Sync, R: Send>(things: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = thread::available_parallelism().map_or(1, NonZero::get);
+    let next = AtomicUsize::new(0);
+    let some = || {
+        let mut done = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(thing) = things.get(index) else {
+                return done;
+            };
+            done.push((index, work(thing)));
+        }
+    };
+    let mut done: Vec<(usize, R)> = thread::scope(|scope| {
+        let hands: Vec<_> = (0..cores).map(|_| scope.spawn(some)).collect();
+        let parts = hands.into_iter().map(|hand| hand.join());
+        parts.flat_map(|part| part.expect("it tells why")).collect()
+    });
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 /// The panel once everything on it has come to rest, what it knows and looks like, and
