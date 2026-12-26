@@ -853,7 +853,8 @@ fn control(
                 .iter()
                 .position(|option| Some(*option) == value.as_str());
             let picked = choice(ui, id, area, &names, at.unwrap_or(0))?;
-            Some(json!(options[picked]))
+            // A screen may have gone while the menu was open.
+            Some(json!(options.get(picked)?))
         }
         Kind::Shortcut => {
             let keys = value.as_str().unwrap_or_default();
@@ -1180,6 +1181,25 @@ mod tests {
         assert_eq!(name("panel").1, "Panel");
         let (icon, title, section) = name("panel.width");
         assert_eq!((icon, title, section), (Icon::AppWindow, "Width", "Panel"));
+    }
+
+    #[test]
+    fn a_screen_can_go_while_its_menu_is_open() {
+        let (mut state, _) = fresh();
+        state.screens = ["One", "Two", "Three"].map(String::from).to_vec();
+        let entry = settings::entry("panel.screen").unwrap();
+        let (id, mut bench) = (Id::new("screen"), Bench::new(500, 30));
+        let mut pick = |state: &State| {
+            bench.memory.picked = Some((Id::new(id), 4));
+            bench.send(Event::Left, |ui| {
+                let area = Rect::new(0.0, 0.0, 500.0, 30.0);
+                let row = ui.interact(Id::new("row"), area);
+                control(ui, id, area, entry, &json!(""), state, &row)
+            })
+        };
+        assert_eq!(pick(&state), Some(json!("Three")));
+        state.screens.pop();
+        assert_eq!(pick(&state), None);
     }
 
     #[test]
