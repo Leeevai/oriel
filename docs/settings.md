@@ -150,7 +150,7 @@ Everything you copy.
 | --- | --- | --- | --- |
 | **Clipboard history**<br>Remember what you copy. | `clipboard.enabled` | On | `on`, `off` |
 | **Keep**<br>How long copied things are kept. | `clipboard.keep` | Until the computer restarts | `session` (Until Oriel quits), `boot` (Until the computer restarts), `forever` (Until deleted) |
-| **Limit**<br>The most things to keep besides pinned ones. | `clipboard.limit` | No limit | 0 (no limit) to 10000 |
+| **Limit**<br>The most things to keep besides pinned ones. Older ones go once you leave the settings. | `clipboard.limit` | No limit | 0 (no limit) to 10000 |
 | **Pictures**<br>Remember copied pictures. | `clipboard.images` | On | `on`, `off` |
 | **Files**<br>Remember copied files. | `clipboard.files` | On | `on`, `off` |
 | **Skip passwords**<br>Skip what password managers mark as secret. | `clipboard.skip_secrets` | On | `on`, `off` |

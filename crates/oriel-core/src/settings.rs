@@ -82,6 +82,16 @@ pub const WORKED_ON: &str = "active";
 /// The same, for people.
 pub const WORKED_ON_NAME: &str = "Where I work";
 
+/// What 0 means where it is no limit.
+const NO_LIMIT: &str = "No limit";
+
+impl Kind {
+    /// Whether 0 is more than any other number, because it means that there is no limit.
+    pub fn is_limit(&self) -> bool {
+        matches!(self, Kind::Number { zero: NO_LIMIT, .. })
+    }
+}
+
 /// The most of something that is kept, where 0 keeps everything.
 const fn limit(max: f64, step: f64) -> Kind {
     Kind::Number {
@@ -89,7 +99,7 @@ const fn limit(max: f64, step: f64) -> Kind {
         max,
         step,
         unit: "",
-        zero: "No limit",
+        zero: NO_LIMIT,
     }
 }
 
@@ -1127,7 +1137,8 @@ settings! {
         enabled: bool = true, "Clipboard history", Kind::Toggle;
         /// How long copied things are kept.
         keep: Keep = Keep::default(), "Keep", Kind::Choice(Keep::OPTIONS);
-        /// The most things to keep besides pinned ones.
+        /// The most things to keep besides pinned ones. Older ones go once you leave the
+        /// settings.
         limit: u32 = 0, "Limit", limit(10000.0, 50.0);
         /// Remember copied pictures.
         images: bool = true, "Pictures", Kind::Toggle;

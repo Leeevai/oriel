@@ -366,6 +366,9 @@ impl App {
             host.wake_at(Some(now + ARRIVAL));
             return;
         }
+        if !self.shell.is_open() || self.shell.view() != View::Settings {
+            self.keep_to_limits(host);
+        }
         if !self.shell.is_open() {
             // Something may have changed when somebody comes back.
             self.state.unsent = None;
@@ -845,16 +848,6 @@ impl App {
                 self.store.save(&self.state.clips);
                 self.store.tidy(&self.state.clips);
             }
-            "clipboard.limit" => {
-                let limit = self.state.settings.clipboard.limit as usize;
-                self.state.clips.set_max_entries(limit);
-                self.clips_changed(host);
-            }
-            "shelf.limit" => {
-                let limit = self.state.settings.shelf.limit as usize;
-                self.state.shelf.set_max_items(limit);
-                self.shelf_changed(host.now());
-            }
             "shelf.keep" => self.shelf_file.changed(host.now() + SAVE_DELAY),
             "notes.folder" => {
                 // What was typed belongs into the folder it was typed for.
@@ -1139,6 +1132,24 @@ impl App {
                 COPIED_SECONDS,
                 host.now(),
             );
+        }
+    }
+
+    /// Lets go of what is beyond the limits, if those have changed. While somebody still
+    /// moves the slider in the settings, it may pass a number that nobody wants.
+    fn keep_to_limits(&mut self, host: &dyn Host) {
+        let settings = &self.state.settings;
+        let (clips, files) = (settings.clipboard.limit, settings.shelf.limit);
+        if self.state.clips.max_entries() != clips as usize {
+            self.state.clips.set_max_entries(clips as usize);
+            self.clips_changed(host);
+        }
+        // Nothing needs the files of those that made room.
+        let gone = self.state.clips.take_dropped();
+        self.erase(&gone);
+        if self.state.shelf.max_items() != files.max(1) as usize {
+            self.state.shelf.set_max_items(files as usize);
+            self.shelf_changed(host.now());
         }
     }
 
@@ -1638,6 +1649,7 @@ impl Handler for App {
         self.state.clips = self.store.load();
         let limit = self.state.settings.clipboard.limit as usize;
         self.state.clips.set_max_entries(limit);
+        self.state.clips.take_dropped();
         self.store.tidy(&self.state.clips);
         let timers = self.timers_file.read();
         self.state.timers = timers
@@ -3659,7 +3671,52 @@ mod tests {
         let (mut app, mut host, folder) = start("shelf-limit");
         shelve(&mut app, &mut host, &["/a", "/b", "/c"]);
         app.perform(&mut host, Action::Set("shelf.limit", 2.into()));
+        app.wake(&mut host);
         assert_eq!(app.state.shelf.paths(), ["/b", "/c"]);
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn a_limit_takes_nothing_away_while_somebody_still_chooses_it() {
+        let (mut app, mut host, folder) = start("limits");
+        for text in ["one", "two", "three"] {
+            copy(&mut app, &mut host, text, "Mail", false);
+        }
+        shelve(&mut app, &mut host, &["/a", "/b", "/c"]);
+        app.message(&mut host, Message::Asked(Request::Show(View::Settings)));
+        let left = |app: &App| (app.state.clips.len(), app.state.shelf.len());
+        for limit in [1, 2] {
+            for key in ["clipboard.limit", "shelf.limit"] {
+                app.perform(&mut host, Action::Set(key, limit.into()));
+            }
+            app.wake(&mut host);
+            assert_eq!(left(&app), (3, 3), "the slider passed {limit}");
+        }
+        let page = View::Page(Page::Clipboard);
+        app.message(&mut host, Message::Asked(Request::Show(page)));
+        assert_eq!(left(&app), (2, 2));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn what_makes_room_in_the_history_leaves_no_files() {
+        let (mut app, mut host, folder) = start("room");
+        app.perform(&mut host, Action::Set("clipboard.limit", 1.into()));
+        for word in ["one", "two"] {
+            let clip = Clip::Text(Text {
+                plain: word.into(),
+                styled: vec![("html".into(), format!("<b>{word}</b>").into_bytes())],
+            });
+            let copied = Message::Clipboard {
+                clip,
+                app: None,
+                concealed: false,
+            };
+            app.message(&mut host, copied);
+        }
+        let said = on_disk(&folder);
+        assert!(!said.contains("<b>one</b>") && said.contains("<b>two</b>"));
+        app.stop(&mut host);
         fs::remove_dir_all(&folder).ok();
     }
 

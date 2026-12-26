@@ -87,6 +87,10 @@ impl Shelf {
         self.items.is_empty()
     }
 
+    pub fn max_items(&self) -> usize {
+        self.max_items
+    }
+
     pub fn set_max_items(&mut self, max_items: usize) {
         self.max_items = max_items.max(1);
         while self.items.len() > self.max_items {

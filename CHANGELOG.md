@@ -162,6 +162,10 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- The slider for the limit of the clipboard history had *No limit* next to the smallest
+  number, so that one touch could throw nearly everything away. It is at the other end now,
+  and older copies or files on the shelf only go once you leave the settings.
+- What made room for new copies left its pictures on the disk until the next start.
 - A note that you change on another device, or in another program, is never written over any
   more. Oriel goes on from what the file says now. If both have changed, the other text
   becomes a note of its own.

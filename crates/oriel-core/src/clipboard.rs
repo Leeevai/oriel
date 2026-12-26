@@ -181,6 +181,9 @@ pub struct ClipboardHistory {
     max_entries: usize,
     #[serde(skip)]
     revision: u64,
+    /// What went because there was no more room.
+    #[serde(skip)]
+    dropped: Vec<ClipEntry>,
 }
 
 /// A number that no history has had before.
@@ -207,6 +210,7 @@ impl ClipboardHistory {
             next_id: 1,
             max_entries,
             revision: new_revision(),
+            dropped: Vec::new(),
         }
     }
 
@@ -263,7 +267,7 @@ impl ClipboardHistory {
         let mut unpinned = self.entries.iter().filter(|e| !e.pinned).count();
         while unpinned > self.max_entries {
             if let Some(index) = self.entries.iter().rposition(|e| !e.pinned) {
-                self.entries.remove(index);
+                self.dropped.extend(self.entries.remove(index));
                 unpinned -= 1;
             } else {
                 break;
@@ -276,6 +280,11 @@ impl ClipboardHistory {
         self.max_entries = max_entries;
         self.revision = new_revision();
         self.trim();
+    }
+
+    /// The entries that made room for others since the last time.
+    pub fn take_dropped(&mut self) -> Vec<ClipEntry> {
+        std::mem::take(&mut self.dropped)
     }
 
     pub fn max_entries(&self) -> usize {
@@ -535,6 +544,15 @@ mod tests {
         h.push(text("c"), None, 3);
         let previews: Vec<&str> = h.iter().map(|e| e.preview.as_str()).collect();
         assert_eq!(previews, vec!["c", "b"]);
+        h.set_max_entries(1);
+        let dropped = h.take_dropped();
+        let dropped: Vec<&str> = dropped.iter().map(|e| e.preview.as_str()).collect();
+        assert_eq!(
+            dropped,
+            vec!["a", "b"],
+            "somebody may have to clean up after them"
+        );
+        assert!(h.take_dropped().is_empty());
     }
 
     #[test]

@@ -695,8 +695,26 @@ fn control(
             line.cut_right(6.0);
             // The arrow that sets it back needs its place too.
             let place = line.cut_right((line.w - 26.0).clamp(30.0, 118.0));
+            // No limit comes after the highest one. Next to the lowest, a slip would throw
+            // nearly everything away.
+            let endless = entry.kind.is_limit();
+            let (min, max) = if endless {
+                (step, max + step)
+            } else {
+                (min, max)
+            };
+            let number = if endless && number == 0.0 {
+                max
+            } else {
+                number
+            };
             let range = min as f32..=max as f32;
             let picked = ui.slider(id, place, number as f32, range, step as f32)?;
+            let picked = if endless && f64::from(picked) >= max {
+                0.0
+            } else {
+                picked
+            };
             Some(if step >= 1.0 {
                 json!(f64::from(picked).round() as i64)
             } else {
@@ -1033,6 +1051,29 @@ mod tests {
         assert_eq!(name("panel").1, "Panel");
         let (icon, title, section) = name("panel.width");
         assert_eq!((icon, title, section), (Icon::AppWindow, "Width", "Panel"));
+    }
+
+    #[test]
+    fn a_slip_next_to_no_limit_leaves_nearly_everything() {
+        let (state, _) = fresh();
+        let entry = settings::entry("clipboard.limit").unwrap();
+        let click = |x: f32, limit: u32| {
+            let mut bench = Bench::new(500, 30);
+            let mut picked = None;
+            bench.click(x, 15.0, |ui| {
+                let mut line = Rect::new(0.0, 0.0, 500.0, 30.0);
+                let (id, value) = (Id::new("limit"), json!(limit));
+                let row = ui.interact(Id::new("row"), line);
+                let set = control(ui, id, &mut line, entry, &value, &state, &row);
+                picked = set.and_then(|set| set.as_u64()).or(picked);
+            });
+            picked
+        };
+        // The slider is 118 wide, and the number takes 54 at its right.
+        let (left, right) = (500.0 - 54.0 - 118.0, 500.0 - 54.0);
+        assert_eq!(click(right - 1.0, 500), Some(0));
+        assert!(click(right - 9.0, 0).is_some_and(|limit| limit > 9000));
+        assert_eq!(click(left + 1.0, 0), Some(50));
     }
 
     #[test]
