@@ -93,8 +93,8 @@ Versioning](https://semver.org/).
   went to.
 - VoiceOver, Narrator and Orca read everything on the panel and use it: every button,
   switch, slider and field has a name, and news such as a timer that is over are said. [The
-  guide](docs/guide.md#screen-readers) says what works. Nobody who uses no screen reader
-  pays for it.
+  guide](docs/guide.md#screen-readers) says what works. It costs people who use none next
+  to nothing.
 - The space bar picks an option from an open menu, as <kbd>Enter</kbd> does.
 - <kbd>⌘</kbd><kbd>1</kbd> to <kbd>9</kbd> and <kbd>Ctrl</kbd><kbd>Tab</kbd> lead to other
   pages from an open menu as well.

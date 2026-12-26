@@ -325,7 +325,8 @@ What does not work, or works in another way:
   screen.
 - While the panel is hidden, screen readers do not find it either.
 
-Without a screen reader, none of this is there: it takes no memory and no time.
+Without a screen reader, none of this is there, and [it costs next to
+nothing](performance.md).
 
 ## Where your things are
 
