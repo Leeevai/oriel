@@ -48,8 +48,10 @@ pub(crate) fn key(event: &NSEvent) -> Option<Event> {
         return Some(Event::Key { key, held });
     }
     if held.command || held.control {
+        // In Greek or Russian, keys have Latin letters for this, which ⌘ brings out.
+        let latin = event.charactersByApplyingModifiers(NSEventModifierFlags::Command);
         let plain = event.charactersIgnoringModifiers()?.to_string();
-        let letter = plain.chars().next()?.to_ascii_lowercase();
+        let letter = letter(latin.map(|latin| latin.to_string()).as_deref(), &plain)?;
         let key = Key::Character(letter);
         return Some(Event::Key { key, held });
     }
@@ -59,6 +61,15 @@ pub(crate) fn key(event: &NSEvent) -> Option<Event> {
         .chars()
         .all(|c| !c.is_control() && !('\u{f700}'..='\u{f8ff}').contains(&c));
     (!typed.is_empty() && shown).then_some(Event::Typed(typed))
+}
+
+/// The letter of a key that is pressed together with ⌘ or ⌃. `latin` is what it is with ⌘,
+/// and `plain` what it types.
+fn letter(latin: Option<&str>, plain: &str) -> Option<char> {
+    let latin = latin.and_then(|latin| latin.chars().next());
+    let latin = latin.filter(char::is_ascii_graphic);
+    let letter = latin.or_else(|| plain.chars().next())?;
+    Some(letter.to_ascii_lowercase())
 }
 
 /// A key press while keys are recorded: the key itself, whatever it would type.
@@ -130,6 +141,16 @@ mod tests {
             down(-3.0 * LINE, false)
         );
         assert_eq!(turned(CGScrollEventUnit::Pixel, 7), down(7.0, true));
+    }
+
+    #[test]
+    fn shortcuts_have_latin_letters_on_every_keyboard() {
+        assert_eq!(letter(Some("v"), "м"), Some('v'), "on a Russian one");
+        assert_eq!(letter(Some("v"), "V"), Some('v'), "with Shift");
+        assert_eq!(letter(Some("я"), "я"), Some('я'));
+        assert_eq!(letter(Some("\u{16}"), "v"), Some('v'));
+        assert_eq!(letter(None, "Q"), Some('q'));
+        assert_eq!(letter(Some(""), ""), None);
     }
 
     #[test]

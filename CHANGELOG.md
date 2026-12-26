@@ -168,6 +168,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a Mac with a Greek, Russian or Arabic keyboard, among others, shortcuts in the panel such
+  as <kbd>⌘</kbd><kbd>V</kbd> and <kbd>⌘</kbd><kbd>Z</kbd> work. Before, nothing happened.
 - On a Mac, the clipboard history stays until the computer restarts, as it should. Before, it
   could be gone after an update of Oriel when macOS had corrected the clock meanwhile.
 - On a Mac, Oriel also rests when the screen lights up and is still locked, and while
