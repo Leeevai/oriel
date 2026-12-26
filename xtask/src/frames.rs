@@ -71,6 +71,7 @@ pub(crate) const MOVEMENTS: &[Movement] = &[
         desk.send(Event::Key { key, held });
     }),
     movement("turn to the launcher", 0.7, |desk| {
+        desk.send(Event::Left);
         desk.show(Page::Launcher);
     }),
     movement("turn to the calendar", 0.7, |desk| {
