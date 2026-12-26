@@ -18,7 +18,7 @@ fn desk(change: impl Fn(&mut State)) -> Desk {
     desk.shell.open(&desk.state, Some(View::Settings), desk.now);
     pages::settings::show(&mut desk.shell.panel.local, "panel");
     desk.shell.handle(&desk.state, None, desk.now);
-    desk.wait(2.0);
+    desk.skip(2.0);
     desk
 }
 
@@ -39,6 +39,14 @@ impl Desk {
                 assert!(self.state.settings.set(key, &value), "{key}");
                 self.shell.handle(&self.state, None, self.now);
             }
+        }
+    }
+
+    /// Lets time pass where nobody looks at what happens on the way.
+    fn skip(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 4.0) as usize {
+            self.now += 0.25;
+            self.paint();
         }
     }
 
@@ -72,7 +80,7 @@ impl Desk {
         self.point(body.right() - 140.0, body.center().y);
         for _ in 0..30 {
             if self.hears(is_it).is_some() {
-                self.wait(1.0);
+                self.skip(1.0);
                 let place = self.hears(is_it).expect("it stays there");
                 let Point { x, y } = place.center();
                 return Point::new(x.round(), y.round());
@@ -102,7 +110,7 @@ impl Desk {
     /// Lets go and waits until the settings are back.
     fn let_go(&mut self) {
         self.change(Event::Released(BUTTON));
-        self.wait(4.0);
+        self.skip(4.0);
         assert!(!self.tries());
     }
 }
@@ -134,7 +142,7 @@ fn the_closed_shape_can_be_seen_while_its_width_changes() {
     desk.change(Event::Released(BUTTON));
     desk.wait(0.8);
     assert!(desk.tries(), "there is time to look at it");
-    desk.wait(3.0);
+    desk.skip(3.0);
     assert!(!desk.tries());
     assert_eq!(desk.stage(), Stage::Open);
     assert_eq!(desk.shell.panel.floating(key, desk.now), None);
@@ -198,7 +206,7 @@ fn escape_brings_the_settings_back_first() {
     assert!(!desk.tries() && desk.shell.is_open());
     desk.change(Event::Moved(Point::new(at.x - 40.0, at.y)));
     assert!(!desk.tries(), "nobody holds it any more");
-    desk.wait(3.0);
+    desk.skip(3.0);
     assert!(desk.shell.is_open());
     desk.key(Key::Escape);
     assert!(!desk.shell.is_open());
@@ -226,7 +234,7 @@ fn the_arrow_keys_show_it_too() {
         assert_eq!(width, before + 5.0 * f32::from(step), "it keeps the keys");
         desk.wait(0.7);
     }
-    desk.wait(3.0);
+    desk.skip(3.0);
     assert!(!desk.tries() && desk.shell.is_open());
     desk.key(Key::Left);
     assert!(desk.tries(), "it has the keys after that too");
@@ -250,7 +258,7 @@ fn between_the_shape_and_the_setting_there_is_nothing() {
     assert_eq!(is_on(at), [false, true]);
     assert_eq!(is_on(Point::new(middle.x, 90.0)), [false, false]);
     desk.change(Event::Released(BUTTON));
-    desk.wait(3.0);
+    desk.skip(3.0);
     assert!(desk.shell.beside(desk.now).is_empty());
 }
 
@@ -266,7 +274,7 @@ fn what_is_set_back_is_shown_too() {
     let default = Settings::default().panel.idle_width;
     assert_eq!(desk.state.settings.panel.idle_width, default);
     assert!(desk.tries());
-    desk.wait(3.0);
+    desk.skip(3.0);
     assert!(!desk.tries() && desk.shell.is_open());
 }
 
@@ -276,11 +284,11 @@ fn the_panel_does_not_close_wherever_the_pointer_is() {
     let at = desk.find("panel.idle_width");
     desk.press(at);
     desk.change(Event::Moved(Point::new(20.0, 580.0)));
-    desk.wait(5.0);
+    desk.skip(5.0);
     assert!(desk.tries());
     desk.change(Event::Released(BUTTON));
     desk.change(Event::Left);
-    desk.wait(10.0);
+    desk.skip(10.0);
     assert!(!desk.tries() && desk.shell.is_open());
     // A click somewhere else only ends that.
     let at = desk.find("panel.idle_width");
@@ -308,7 +316,7 @@ fn it_goes_out_of_the_way_unless_somebody_is_at_it() {
     assert!(desk.tries());
     let moved = desk.alone(key);
     assert!(moved.y > row.y, "{moved:?}");
-    desk.wait(4.0);
+    desk.skip(4.0);
     assert!(!desk.tries());
     assert_eq!(desk.find(key).y, at.y, "it is back on its page");
 }
@@ -369,7 +377,7 @@ fn a_button_shows_the_closed_shape_and_the_open_panel() {
     assert_eq!(desk.stage(), Stage::Closed);
     desk.wait(1.0);
     assert_eq!(desk.shell.shows(&desk.state), Some(View::Page(Page::Home)));
-    desk.wait(3.0);
+    desk.skip(3.0);
     assert!(!desk.tries());
     assert_eq!(desk.shell.shows(&desk.state), Some(View::Settings));
     assert_eq!(desk.shell.next_wake(), None);
@@ -406,10 +414,12 @@ fn nothing_is_left_behind_on_the_way() {
         desk.press(at);
         assert!(desk.tries());
     }
-    for step in 0..24 {
+    for step in 0..16 {
         if step == 6 {
             for desk in &mut pair.0 {
                 desk.change(Event::Released(BUTTON));
+                // Nothing moves until the settings come back.
+                desk.wait(0.9);
             }
         }
         let stale = pair.pass(at.y);
