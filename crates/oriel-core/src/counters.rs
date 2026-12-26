@@ -41,12 +41,7 @@ impl Amount {
 
     /// Writes it the way people do in a region: `10,000` or `1.5`.
     pub fn written(self, region: Region) -> String {
-        // Four digits can be read without help.
-        if self.0 < 10_000 * Self::ONE {
-            region.plain(&self.digits())
-        } else {
-            region.number(&self.digits())
-        }
+        region.short(&self.digits())
     }
 
     /// Writes it as programs do.
@@ -393,18 +388,18 @@ fn read_tally(mut words: Vec<&str>, region: Region) -> Result<(String, Tally), &
         &["monthly"],
         &["an", "hour"],
     ];
-    let mut step = cut_step(&mut words, region.decimal);
+    let mut step = cut_step(&mut words, region);
     if cut_ending(&mut words, &OTHERS) {
         return Err("Only every day, or in total");
     }
     let daily = cut_ending(&mut words, &DAILY);
     let total = !daily && cut_ending(&mut words, &TOTAL);
-    step = step.or_else(|| cut_step(&mut words, region.decimal));
+    step = step.or_else(|| cut_step(&mut words, region));
 
     let (mut last, mut at) = (None, 0);
     while at < words.len() {
         // The last number is the goal: `Room 101 cleaned 3`
-        at = match Count::read(&words, at, region.decimal) {
+        at = match Count::read(&words, at, region) {
             Some(count) => {
                 let end = count.end;
                 last = Some((at, count));
@@ -483,12 +478,12 @@ fn cut_ending(words: &mut Vec<&str>, endings: &[&[&str]]) -> bool {
 
 /// Takes the end away that says how much is added at once, such as `by 250 ml`. Returns the
 /// number and its unit.
-fn cut_step<'a>(words: &mut Vec<&'a str>, decimal: char) -> Option<(f64, &'a str)> {
+fn cut_step<'a>(words: &mut Vec<&'a str>, region: Region) -> Option<(f64, &'a str)> {
     let by = words
         .iter()
         .rposition(|word| word.eq_ignore_ascii_case("by"))
         .filter(|by| *by > 0)?;
-    let count = Count::read(words, by + 1, decimal)?;
+    let count = Count::read(words, by + 1, region)?;
     let unit = match words[count.end..] {
         [] => count.unit,
         [unit] if count.unit.is_empty() => unit,
@@ -523,11 +518,11 @@ struct Count<'a> {
 
 impl<'a> Count<'a> {
     /// Reads a number at some word: `8`, `10 000`, `10k`, `2000ml`, `50x` or `1½`.
-    fn read(words: &[&'a str], at: usize, decimal: char) -> Option<Self> {
+    fn read(words: &[&'a str], at: usize, region: Region) -> Option<Self> {
         let trim = |word: &&'a str| word.trim_end_matches([',', ';']);
         let plain: Vec<&'a str> = words.get(at..)?.iter().map(trim).collect();
         let first = *plain.first()?;
-        let known = numbers::read_words(&plain, decimal);
+        let known = numbers::read_words(&plain, region);
         let count = if let Some((used, number)) = known {
             let next = plain.get(used).copied().unwrap_or("");
             let (used, number) = match numbers::fraction(next).filter(|part| *part < 1.0) {
@@ -540,12 +535,12 @@ impl<'a> Count<'a> {
             (at + 1, number, "")
         } else {
             let word = match first.strip_prefix(['x', '×']) {
-                Some(rest) if numbers::read(rest, decimal).is_some() => rest,
+                Some(rest) if numbers::read(rest, region).is_some() => rest,
                 _ => first,
             };
             let end = word.find(|c: char| c.is_alphabetic() || c == '×' || c == '%');
             let (digits, unit) = word.split_at(end.unwrap_or(word.len()));
-            let number = numbers::read(digits, decimal)?;
+            let number = numbers::read(digits, region)?;
             match unit {
                 "k" | "K" => (at + 1, number * 1000.0, ""),
                 "" | "x" | "×" => (at + 1, number, ""),

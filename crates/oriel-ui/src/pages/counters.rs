@@ -84,6 +84,7 @@ fn summary(state: &State) -> (&'static str, String) {
 fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
     let text = panel.local.counter.text.clone();
     let changes = panel.local.counter.id.is_some();
+    let example = example(state.region());
     let entry = Entry {
         id: FIELD,
         icon: if changes {
@@ -91,12 +92,7 @@ fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
         } else {
             Icon::Plus
         },
-        hints: &[
-            "Water 8 glasses, or Trip 14 Feb",
-            "Water 8 glasses",
-            "Water 8",
-            "New",
-        ],
+        hints: &[example, "Water 8 glasses", "Water 8", "New"],
         name: if changes {
             "Change the counter"
         } else {
@@ -144,6 +140,15 @@ fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
     }
 }
 
+/// What can be typed here.
+fn example(region: Region) -> &'static str {
+    if region.month_first {
+        "Water 8 glasses, or Trip Feb 14"
+    } else {
+        "Water 8 glasses, or Trip 14 Feb"
+    }
+}
+
 /// What comes of something that was typed, in many words and in a few.
 fn promise(what: &What, state: &State) -> Vec<String> {
     let (region, today) = (state.region(), state.time.date());
@@ -161,7 +166,7 @@ fn promise(what: &What, state: &State) -> Vec<String> {
         }
         What::Tally(_) => vec!["No goal".into()],
         What::Date(date) => {
-            let left = days_left(date.days(today));
+            let left = days_left(date.days(today), region);
             match date {
                 counters::Date::Once(day) => {
                     let [long, short] = written(*day, today, region);
@@ -182,13 +187,14 @@ fn promise(what: &What, state: &State) -> Vec<String> {
 }
 
 /// When something is, seen from today.
-fn days_left(days: i32) -> String {
+fn days_left(days: i32, region: Region) -> String {
+    let count = region.short(&days.unsigned_abs().to_string());
     match days {
         0 => "today".into(),
         1 => "tomorrow".into(),
         -1 => "yesterday".into(),
-        2.. => format!("in {days} days"),
-        _ => format!("{} days ago", -days),
+        2.. => format!("in {count} days"),
+        _ => format!("{count} days ago"),
     }
 }
 
@@ -231,7 +237,7 @@ fn idea(ui: &mut Ui, place: Rect, counter: &Counter, state: &State) -> bool {
                 short,
             ]
         }
-        What::Date(date) => vec![days_left(date.days(state.time.date()))],
+        What::Date(date) => vec![days_left(date.days(state.time.date()), state.region())],
     };
     let (title, note) = (look.bold(12.5), look.dim(11.0));
     let lines = 34.0 * scale;
@@ -368,7 +374,12 @@ fn card(ui: &mut Ui, id: Id, area: Rect, counter: &Counter, state: &State, panel
         }
         What::Date(date) => {
             let today = state.time.date();
-            let end = days(ui, (middle, large), date.days(today), color);
+            let end = days(
+                ui,
+                (middle, large),
+                (date.days(today), color),
+                state.region(),
+            );
             // The picture once more, large and hardly to be seen, where nothing else is.
             let side = (area.right() - 11.0 - end - 6.0)
                 .min(area.h - 68.0)
@@ -591,7 +602,12 @@ fn controls(
 }
 
 /// Writes how many days are left, or have passed. Returns where that ends.
-fn days(ui: &mut Ui, (area, mut size): (Rect, f32), days: i32, color: Color) -> f32 {
+fn days(
+    ui: &mut Ui,
+    (area, mut size): (Rect, f32),
+    (days, color): (i32, Color),
+    region: Region,
+) -> f32 {
     let look = ui.look;
     let word = match days {
         0 => "Today",
@@ -610,7 +626,7 @@ fn days(ui: &mut Ui, (area, mut size): (Rect, f32), days: i32, color: Color) -> 
         ui.text(area, word, &style);
         return area.x + width;
     }
-    let number = days.unsigned_abs().to_string();
+    let number = region.short(&days.unsigned_abs().to_string());
     let unit = if days < 0 { "days ago" } else { "days" };
     let small = look.dim(12.5);
     let unit_width = ui.canvas.measure(unit, &small, f32::MAX).w.ceil() + 7.0;
@@ -717,7 +733,7 @@ mod tests {
     use super::*;
     use crate::{Button, Screen, bench::Bench};
     use jiff::civil::date as day;
-    use oriel_core::settings::Settings;
+    use oriel_core::settings::{Dates, Numbers, Settings};
     use oriel_draw::Size;
 
     const AREA: Rect = Rect::new(0.0, 0.0, 508.0, HEIGHT);
@@ -811,6 +827,27 @@ mod tests {
             assert_eq!(said(text)[0], long, "{text}");
         }
         assert_eq!(said("Walk 10k steps")[1], "10,000 steps a day");
+    }
+
+    #[test]
+    fn numbers_and_dates_are_as_in_the_region() {
+        let (mut state, mut panel) = with(&["Water 1.5 l", "Steps 12500", "Moved in 2 Sep 1980"]);
+        state.settings.general.numbers = Numbers::Comma;
+        state.settings.general.dates = Dates::MonthFirst;
+        let area = Rect { w: 900.0, ..AREA };
+        let mut bench = Bench::new(900, 400);
+        let spoken = bench.describe(|ui| draw(ui, area, &state, &mut panel));
+        let spoken = spoken.to_string();
+        for text in ["1,5 l", "12.500", "16.915", "Tue, September 2, 1980"] {
+            assert!(spoken.contains(text), "{text} in {spoken}");
+        }
+        assert_eq!(days_left(-16_915, state.region()), "16.915 days ago");
+        assert_eq!(example(state.region()), "Water 8 glasses, or Trip Feb 14");
+        // What is typed means the same as what is shown.
+        let read = |text: &str| counters::read(text, state.here()).unwrap().1;
+        assert_eq!(read("Steps 12.500"), read("Steps 12500"));
+        assert_eq!(read("Water 1,5 l"), read("Water 1.5 l"));
+        assert_eq!(read("Trip 2/3/2027"), read("Trip February 3, 2027"));
     }
 
     #[test]

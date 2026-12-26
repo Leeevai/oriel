@@ -64,7 +64,7 @@ pub fn read_exact(text: &str, here: Here) -> Option<Wanted> {
 
 fn read_as(text: &str, here: Here, exact: bool) -> Result<Wanted, &'static str> {
     const NOTHING: &str = "How long?";
-    let words = Words::new(text, here.region.decimal);
+    let words = Words::new(text, here.region);
     let count = words.typed.len();
     let time = (0..count).find_map(|at| Some((at, words.time(at, here, exact)?)));
     if let Some((start, (end, time))) = time {
@@ -118,11 +118,11 @@ struct Words<'a> {
     /// The same in small letters, and without what stands at the ends of words.
     plain: Vec<String>,
     /// What people put between whole numbers and parts.
-    decimal: char,
+    region: Region,
 }
 
 impl<'a> Words<'a> {
-    fn new(text: &'a str, decimal: char) -> Self {
+    fn new(text: &'a str, region: Region) -> Self {
         let mut typed = Vec::new();
         for word in text.split_whitespace() {
             let parts = match word.split_once('-') {
@@ -141,7 +141,7 @@ impl<'a> Words<'a> {
         Self {
             typed,
             plain,
-            decimal,
+            region,
         }
     }
 
@@ -191,7 +191,7 @@ impl<'a> Words<'a> {
             };
             return Some((end, seconds, 1.0));
         }
-        if let Some((seconds, unit)) = compact(self.at(at), self.decimal) {
+        if let Some((seconds, unit)) = compact(self.at(at), self.region) {
             return Some((at + 1, seconds, unit));
         }
         let (mut end, mut count) = self.count(at)?;
@@ -232,7 +232,7 @@ impl<'a> Words<'a> {
             _ => {}
         }
         let words = self.plain.get(at..)?;
-        let (used, mut count) = numbers::read_words(words, self.decimal)
+        let (used, mut count) = numbers::read_words(words, self.region)
             .or_else(|| numbers::spoken(words))
             .or_else(|| Some((1, numbers::fraction(words.first()?)?)))?;
         let mut end = at + used;
@@ -259,7 +259,7 @@ impl<'a> Words<'a> {
     fn number_alone(&self) -> Option<(usize, usize, f64)> {
         let count = self.plain.len();
         let read = |at: usize| {
-            let (used, number) = numbers::read_words(&self.plain[at..], self.decimal)?;
+            let (used, number) = numbers::read_words(&self.plain[at..], self.region)?;
             let end = at + used;
             let is_time = self.is_marked(at) || half_of_day(self.at(end)).is_some();
             (!is_time).then_some((at, end, number * MINUTE))
@@ -449,7 +449,7 @@ fn digits(word: &str) -> Option<f64> {
 fn is_count(word: &str) -> bool {
     let word = plain(word);
     ["half", "quarter"].contains(&word.as_str())
-        || numbers::read(&word, '.').is_some()
+        || numbers::read(&word, Region::USUAL).is_some()
         || numbers::spoken(&[word]).is_some()
 }
 
@@ -467,7 +467,7 @@ fn with_colons(word: &str) -> Option<(f64, f64, Option<f64>)> {
 
 /// A length in one word, such as `1h20m`, `1h20` or `90s`, in seconds, and the seconds of
 /// its last unit.
-fn compact(word: &str, decimal: char) -> Option<(f64, f64)> {
+fn compact(word: &str, region: Region) -> Option<(f64, f64)> {
     let (mut rest, mut seconds, mut last) = (word, 0.0, None);
     while !rest.is_empty() {
         let end = rest.find(char::is_alphabetic).unwrap_or(rest.len());
@@ -490,7 +490,7 @@ fn compact(word: &str, decimal: char) -> Option<(f64, f64)> {
             }
             _ => unit(name)?,
         };
-        seconds += numbers::read(count, decimal)? * unit;
+        seconds += numbers::read(count, region)? * unit;
         (rest, last) = (after, Some(unit));
     }
     last.map(|unit| (seconds, unit))

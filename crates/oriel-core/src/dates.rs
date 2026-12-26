@@ -77,8 +77,7 @@ impl Words {
             "a" | "an" => (1, 1.0),
             _ => {
                 let words = self.list.get(at..)?;
-                numbers::read_words(words, self.here.region.decimal)
-                    .or_else(|| numbers::spoken(words))?
+                numbers::read_words(words, self.here.region).or_else(|| numbers::spoken(words))?
             }
         };
         let unit = at + used;

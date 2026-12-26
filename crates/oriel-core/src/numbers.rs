@@ -1,9 +1,10 @@
 //! Numbers as people type them.
 
+use crate::region::Region;
+
 /// Reads one word as a number: `1.5`, `1,5`, `10,000`, `10.000`, `1'000`, `1,234.5` and
-/// `1.234,5` are all fine. `decimal` is the mark that people here put between whole
-/// numbers and parts. It decides what `1.234` is.
-pub fn read(word: &str, decimal: char) -> Option<f64> {
+/// `1.234,5` are all fine. The region decides what `1.234` is.
+pub fn read(word: &str, region: Region) -> Option<f64> {
     let marks: Vec<(usize, char)> = word
         .char_indices()
         .filter(|(_, c)| !c.is_ascii_digit())
@@ -17,8 +18,10 @@ pub fn read(word: &str, decimal: char) -> Option<f64> {
         '.' | ',' if marks.len() == 1 => {
             let is_group = after.len() == 3 && before.len() <= 3;
             let is_group = is_group && !before.is_empty() && !before.starts_with('0');
+            // A point can be on the keyboard where numbers have none.
+            let is_decimal = last == region.decimal || last == '.' && region.group != '.';
             // Nobody writes zeros for nothing.
-            !is_group || last == decimal && after != "000"
+            !is_group || is_decimal && after != "000"
         }
         '.' | ',' => same == 1,
         _ => false,
@@ -51,9 +54,9 @@ pub fn read(word: &str, decimal: char) -> Option<f64> {
 
 /// Reads a number at the start of some words. It can go on in the next ones, as in `10 000`
 /// or `1 234,5`. Returns how many belong to it.
-pub fn read_words(words: &[impl AsRef<str>], decimal: char) -> Option<(usize, f64)> {
+pub fn read_words(words: &[impl AsRef<str>], region: Region) -> Option<(usize, f64)> {
     let first = words.first()?.as_ref();
-    let number = read(first, decimal)?;
+    let number = read(first, region)?;
     let plain = |text: &str| text.chars().all(|c| c.is_ascii_digit());
     if !plain(first) || first.len() > 3 || first.starts_with('0') {
         return Some((1, number));
@@ -143,6 +146,8 @@ pub fn fraction(word: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
+    const ENGLISH: Region = Region::USUAL;
+
     #[test]
     fn numbers_are_read_the_way_people_write_them() {
         for (word, number) in [
@@ -164,7 +169,7 @@ mod tests {
             ("1,234,567", 1_234_567.0),
             ("1,234,567.89", 1_234_567.89),
         ] {
-            assert_eq!(read(word, '.'), Some(number), "{word}");
+            assert_eq!(read(word, ENGLISH), Some(number), "{word}");
         }
         for word in [
             "",
@@ -186,21 +191,33 @@ mod tests {
             "é",
             "½",
         ] {
-            assert_eq!(read(word, '.'), None, "{word}");
+            assert_eq!(read(word, ENGLISH), None, "{word}");
         }
     }
 
     #[test]
     fn three_digits_after_a_mark_depend_on_the_region() {
-        assert_eq!(read("1.234", ','), Some(1234.0));
-        assert_eq!(read("1,234", ','), Some(1.234));
-        assert_eq!(read("10,000", ','), Some(10_000.0));
-        assert_eq!(read("1.234,5", '.'), Some(1234.5));
+        let regions = [(".", ","), (",", "."), (",", " "), (".", "’")];
+        let regions = regions.map(|(decimal, group)| Region::new(false, decimal, group));
+        for (word, numbers) in [
+            ("1.234", [1.234, 1234.0, 1.234, 1.234]),
+            ("1,234", [1234.0, 1.234, 1.234, 1234.0]),
+            ("10,000", [10_000.0; 4]),
+            ("1.234,5", [1234.5; 4]),
+            ("1’234", [1234.0; 4]),
+        ] {
+            assert_eq!(regions.map(|region| read(word, region)), numbers.map(Some));
+            // The launcher reads them the same way.
+            if word != "10,000" {
+                let read = regions.map(|region| region.read(word).unwrap().0);
+                assert_eq!(read, numbers);
+            }
+        }
     }
 
     #[test]
     fn a_number_can_go_on_in_the_next_words() {
-        let first = |text: &str| read_words(&text.split(' ').collect::<Vec<_>>(), '.');
+        let first = |text: &str| read_words(&text.split(' ').collect::<Vec<_>>(), ENGLISH);
         assert_eq!(first("10 000 steps"), Some((2, 10_000.0)));
         assert_eq!(first("1 234 567"), Some((3, 1_234_567.0)));
         assert_eq!(first("1 234,5 kcal"), Some((2, 1234.5)));

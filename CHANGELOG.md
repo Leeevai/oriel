@@ -27,7 +27,7 @@ Versioning](https://semver.org/).
 - Numbers have the signs that your system uses. In most of Europe, a result is *1.486,31* or
   *1 486,31* now, and it is copied with that comma, too. *Numbers*, another new setting, has
   all of these. You can type them in any way. What could mean two things, such as 1.234,
-  means what it does where you live.
+  means what it does where you live. The stopwatch and the counters do the same.
 - Long pages, such as the settings and the history of the clipboard, take up to a third less
   time to draw.
 - Everything that moves takes about an eighth less work to draw, and the settings a fifth.

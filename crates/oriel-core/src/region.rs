@@ -92,6 +92,17 @@ impl Region {
         digits.replace('.', self.decimal.encode_utf8(&mut [0; 4]))
     }
 
+    /// The same with nothing between thousands up to four digits, which can be read
+    /// without help: `2000`, but `10,000`.
+    pub fn short(self, digits: &str) -> String {
+        let whole = digits.split('.').next().unwrap_or_default();
+        if whole.len() < 5 {
+            self.plain(digits)
+        } else {
+            self.number(digits)
+        }
+    }
+
     /// Reads the number that a text begins with, and says how long it is. It can be written
     /// as in any region: `1,234.5`, `1.234,5` and `1 234,5` are the same. What can mean two
     /// things, such as `1,234`, means what it does here.

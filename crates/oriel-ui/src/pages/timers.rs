@@ -4,6 +4,7 @@ use super::entry::{self, Entry, line_scale, word_button};
 use crate::{Action, Id, State, Ui, motion::FRAME, panel::Panel, widgets::Tone};
 use oriel_core::{
     format,
+    region::Region,
     timers::{Command, Countdown, Phase, Plan},
     when::{self, End, Wanted},
 };
@@ -598,7 +599,7 @@ fn stopwatch(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let mut rows = inside.centered(inside.w, time_height + gap + 28.0);
     let time = rows.cut_top(time_height);
     let seconds = format::duration((elapsed / 1000) as f64);
-    let tenth = format!(".{}", elapsed / 100 % 10);
+    let tenth = state.region().plain(&format!(".{}", elapsed / 100 % 10));
     let mut widths = |size: f32| {
         let (large, small) = (look.bold(size).digits(), look.dim(size * 0.55).digits());
         let width = ui.canvas.measure(&seconds, &large, f32::MAX).w;
@@ -649,7 +650,7 @@ fn stopwatch(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
 /// Every lap, with the one that goes on at the top.
 fn laps(ui: &mut Ui, area: Rect, edge: f32, state: &State) {
     let row_height = 21.0 * line_scale(ui);
-    let look = ui.look;
+    let (look, region) = (ui.look, state.region());
     ui.canvas.rounded(area, RADIUS, look.card);
     let stopwatch = &state.timers.stopwatch;
     let elapsed = stopwatch.watch.elapsed(state.unix);
@@ -669,7 +670,7 @@ fn laps(ui: &mut Ui, area: Rect, edge: f32, state: &State) {
         .iter()
         .chain([&current])
         .max()
-        .map(|time| precise(*time));
+        .map(|time| precise(*time, region));
     let longest = longest.unwrap_or_default();
     // The number, the sign and the time always fit beside each other.
     let needed = width(&last.to_string(), &style) + width(&longest, &style) + 2.0;
@@ -705,7 +706,7 @@ fn laps(ui: &mut Ui, area: Rect, edge: f32, state: &State) {
             let style = TextStyle { color, ..style };
             let number = (last - index).to_string();
             let said = || {
-                let said = format!("Lap {number}, {}", precise(*time));
+                let said = format!("Lap {number}, {}", precise(*time, region));
                 match mark {
                     Some(mark) => said + ", " + MARKS[mark as usize].0,
                     None => said,
@@ -713,7 +714,7 @@ fn laps(ui: &mut Ui, area: Rect, edge: f32, state: &State) {
             };
             ui.says(row, said, |ui| {
                 let place = row.cut_right(time_width);
-                ui.text(place, &precise(*time), &style.align(Align::Right));
+                ui.text(place, &precise(*time, region), &style.align(Align::Right));
                 if index == 0 && stopwatch.watch.is_running() {
                     ui.redraw_at(ui.now() + 0.1, place);
                 }
@@ -758,9 +759,9 @@ fn mark(time: u64, times: &[u64]) -> Option<Mark> {
 }
 
 /// A length with tenths of seconds, such as `1:02.3`.
-fn precise(length: u64) -> String {
+fn precise(length: u64, region: Region) -> String {
     let seconds = format::duration((length / 1000) as f64);
-    format!("{seconds}.{}", length / 100 % 10)
+    region.plain(&format!("{seconds}.{}", length / 100 % 10))
 }
 
 fn phase_name(phase: Phase) -> &'static str {
@@ -893,7 +894,7 @@ fn rounds(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
 mod tests {
     use super::*;
     use crate::{Event, Key, Modifiers, Screen, bench::Bench};
-    use oriel_core::settings::Settings;
+    use oriel_core::settings::{Numbers, Settings};
     use oriel_draw::Size;
 
     const AREA: Rect = Rect::new(0.0, 0.0, 500.0, HEIGHT);
@@ -1014,6 +1015,22 @@ mod tests {
     }
 
     #[test]
+    fn tenths_have_the_sign_of_the_region() {
+        let (mut state, mut panel) = fresh();
+        state.settings.general.numbers = Numbers::Comma;
+        panel.local.timers = Mode::Stopwatch;
+        panel.actions = vec![Action::Timer(Command::ToggleStopwatch)];
+        obey(&mut state, &mut panel);
+        state.unix += 51_900;
+        panel.actions = vec![Action::Timer(Command::Lap)];
+        obey(&mut state, &mut panel);
+        let mut bench = Bench::new(500, 168);
+        let spoken = bench.describe(|ui| draw(ui, AREA, &state, &mut panel));
+        let spoken = spoken.to_string();
+        assert!(spoken.contains("Lap 1, 0:51,9"), "{spoken}");
+    }
+
+    #[test]
     fn a_long_time_is_shown_in_days() {
         assert_eq!(remaining(99 * 3_600_000), "99:00:00");
         assert_eq!(remaining(100 * 3_600_000), "4 d 4 h");
@@ -1128,7 +1145,7 @@ mod tests {
         assert_eq!(remaining(0), "0:00");
         assert!((next_second(4001) - 0.002).abs() < 1e-9);
         assert!((next_second(4000) - 1.001).abs() < 1e-9);
-        assert_eq!(precise(62_345), "1:02.3");
+        assert_eq!(precise(62_345, Region::USUAL), "1:02.3");
     }
 
     #[test]
