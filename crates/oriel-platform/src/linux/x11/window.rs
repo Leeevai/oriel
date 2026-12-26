@@ -162,15 +162,6 @@ impl Panel {
             width: pixels.width().max(1) as u16,
             height: pixels.height().max(1) as u16,
         };
-        if self.place != Some(place) {
-            self.place = Some(place);
-            let aux = ConfigureWindowAux::new()
-                .x(i32::from(place.x))
-                .y(i32::from(place.y))
-                .width(u32::from(place.width))
-                .height(u32::from(place.height));
-            conn.configure_window(self.id, &aux).ok();
-        }
         let (left, top) = (px(body.x - area.x).max(0.0), px(body.y - area.y).max(0.0));
         let body = Rectangle {
             x: left as i16,
@@ -178,14 +169,31 @@ impl Panel {
             width: (px(body.x + body.w - area.x) - left).max(0.0) as u16,
             height: (px(body.y + body.h - area.y) - top).max(0.0) as u16,
         };
-        if self.body != Some(body) {
-            self.body = Some(body);
-            self.shape(link, shape::SK::INPUT, &[body]);
-        }
         let fresh = self.pixels.fill(link, pixels, changed);
-        if !self.composited && !fresh.is_empty() {
-            self.shape(link, shape::SK::BOUNDING, &pixels::solid(pixels));
+        let solid = (!self.composited && !fresh.is_empty()).then(|| pixels::solid(pixels));
+        let set = |how, body: Option<Rectangle>| {
+            if let Some(body) = body {
+                self.shape(link, how, shape::SK::INPUT, &[body]);
+            }
+            if let Some(solid) = &solid {
+                self.shape(link, how, shape::SK::BOUNDING, solid);
+            }
+        };
+        let moves = self.place != Some(place);
+        if moves {
+            // With only its old shape in the new place, the window would lose the
+            // pointer that rests on it for a moment.
+            set(shape::SO::UNION, Some(body));
+            let aux = ConfigureWindowAux::new()
+                .x(i32::from(place.x))
+                .y(i32::from(place.y))
+                .width(u32::from(place.width))
+                .height(u32::from(place.height));
+            conn.configure_window(self.id, &aux).ok();
         }
+        let shaped = moves || self.body != Some(body);
+        set(shape::SO::SET, shaped.then_some(body));
+        (self.place, self.body) = (Some(place), Some(body));
         if self.shown {
             self.pixels.show(link, self.id, self.context, fresh);
         } else {
@@ -199,10 +207,10 @@ impl Panel {
         }
     }
 
-    fn shape(&self, link: &Link, kind: shape::SK, areas: &[Rectangle]) {
-        let (set, order) = (shape::SO::SET, ClipOrdering::UNSORTED);
+    fn shape(&self, link: &Link, how: shape::SO, kind: shape::SK, areas: &[Rectangle]) {
+        let order = ClipOrdering::UNSORTED;
         link.conn
-            .shape_rectangles(set, kind, order, self.id, 0, 0, areas)
+            .shape_rectangles(how, kind, order, self.id, 0, 0, areas)
             .ok();
     }
 
