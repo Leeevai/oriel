@@ -4,7 +4,7 @@
 //! shown to `curl`, which fetches it, and never written down or put where other
 //! programs could see it.
 
-use crate::{files, web};
+use crate::{disk::Disk, files, web};
 use jiff::civil::Date;
 use oriel_core::calendar::{self, Event};
 use oriel_platform::{Folders, Message, Proxy, offset_at};
@@ -31,6 +31,7 @@ const GOOD: u64 = 24 * 60 * 60 * 1000;
 pub struct Feeds {
     /// Where the last answers are kept.
     folder: PathBuf,
+    disk: Disk,
     links: Vec<String>,
     /// When to read them, in milliseconds since 1970.
     due: Option<u64>,
@@ -45,9 +46,10 @@ pub struct Feeds {
 }
 
 impl Feeds {
-    pub fn new(folder: PathBuf) -> Self {
+    pub fn new(folder: PathBuf, disk: &Disk) -> Self {
         Self {
             folder,
+            disk: disk.clone(),
             links: Vec::new(),
             due: None,
             waiting: HashSet::new(),
@@ -69,7 +71,8 @@ impl Feeds {
         self.errors.retain(|link, _| links.contains(link));
         self.failures = 0;
         if links.is_empty() {
-            tidy(&self.folder, links);
+            let folder = self.folder.clone();
+            self.disk.later(move || tidy(&folder, &[]));
         }
         true
     }
@@ -340,7 +343,7 @@ mod tests {
             asked
         });
         let folder = folder("web");
-        let mut feeds = Feeds::new(folder.clone());
+        let mut feeds = Feeds::new(folder.clone(), &Disk::at_once());
         assert!(feeds.want(std::slice::from_ref(&link), 0));
         let answers = read(&mut feeds, SETTLE);
         assert_eq!(next(&answers), (false, Ok(vec!["From afar".into()])));
@@ -350,7 +353,7 @@ mod tests {
         assert_eq!(kept.len(), 1, "only what was read is left");
 
         // Without a connection, there is still what was read last.
-        let mut later = Feeds::new(folder.clone());
+        let mut later = Feeds::new(folder.clone(), &Disk::at_once());
         later.want(std::slice::from_ref(&link), 0);
         let answers = read(&mut later, SETTLE);
         assert_eq!(next(&answers), (true, Ok(vec!["From afar".into()])));
@@ -368,7 +371,7 @@ mod tests {
         fs::write(&good, file("Here")).unwrap();
         fs::write(&bad, "<html>").unwrap();
         let links = [good, bad].map(|path| path.to_string_lossy().into_owned());
-        let mut feeds = Feeds::new(folder.join("kept"));
+        let mut feeds = Feeds::new(folder.join("kept"), &Disk::at_once());
         feeds.want(&links, 0);
         let answers = read(&mut feeds, SETTLE);
         assert_eq!(next(&answers), (false, Ok(vec!["Here".into()])));
@@ -380,7 +383,7 @@ mod tests {
     #[test]
     fn links_are_read_again_after_a_while() {
         let links = ["https://a".to_string(), "https://b".to_string()];
-        let mut feeds = Feeds::new(PathBuf::from("nowhere"));
+        let mut feeds = Feeds::new(PathBuf::from("nowhere"), &Disk::at_once());
         assert!(feeds.want(&links, 500));
         assert_eq!(feeds.due(), Some(500 + SETTLE));
         assert!(!feeds.want(&links, 900), "nothing is different");
@@ -416,7 +419,7 @@ mod tests {
 
     #[test]
     fn looking_at_the_calendar_has_it_read() {
-        let mut feeds = Feeds::new(PathBuf::from("nowhere"));
+        let mut feeds = Feeds::new(PathBuf::from("nowhere"), &Disk::at_once());
         feeds.refresh(0);
         assert_eq!(feeds.due(), None, "there is nothing to read");
         feeds.want(&["https://a".into()], 0);

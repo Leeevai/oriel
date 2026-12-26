@@ -64,7 +64,7 @@ use oriel_ui::{
     spoken::{Spoken, Wish},
 };
 use serde_json::Value;
-use std::{ops::Range, sync::Arc};
+use std::{ops::Range, path::PathBuf, sync::Arc};
 
 /// A screen, as the system describes it.
 #[derive(Clone, Debug, PartialEq)]
@@ -262,8 +262,22 @@ pub enum Message {
     Newest(Result<String, Lost>),
     /// The languages that can be translated.
     Languages(Vec<&'static str>),
-    /// The notes that were found in their folder.
-    Notes(Vec<oriel_core::notes::Note>),
+    /// The notes that were found.
+    Notes {
+        /// Where that was.
+        folder: PathBuf,
+        /// What they said when they were read.
+        notes: Vec<oriel_core::notes::Note>,
+    },
+    /// Some notes could not be written.
+    NotesLost,
+    /// Everything that was typed before is in the file of a note.
+    NoteReady {
+        /// The file.
+        path: String,
+        /// Whether to show it in the file manager, and not to open it.
+        reveal: bool,
+    },
     /// Something the program sends itself.
     Note(String),
     /// Something was copied.
@@ -310,6 +324,10 @@ pub enum Message {
     /// A screen reader wants to do something with a part of the interface.
     Wished(oriel_ui::Id, Wish),
 }
+
+/// Moves a file to the trash, from where people can get it back. That may take a while, so
+/// it works on every thread.
+pub type Trash = fn(path: &str) -> Result<(), String>;
 
 /// Sends messages to the main thread from anywhere.
 #[derive(Clone)]
@@ -455,8 +473,8 @@ pub trait Host {
     fn open_link(&mut self, link: &str);
     /// Shows a file in the file manager.
     fn reveal(&mut self, path: &str);
-    /// Moves a file to the trash, from where people can get it back.
-    fn trash(&mut self, path: &str) -> Result<(), String>;
+    /// Who moves files to the trash.
+    fn trash(&self) -> Trash;
     /// Asks what a file looks like in a file manager. The answer is a
     /// [`Message::FilePicture`], at most `side` pixels wide and high.
     fn picture_of(&mut self, path: &str, side: usize);

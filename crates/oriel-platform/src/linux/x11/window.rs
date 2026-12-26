@@ -224,7 +224,9 @@ impl Panel {
 
     pub fn hide(&mut self, link: &Link) {
         if std::mem::take(&mut self.shown) {
-            link.conn.unmap_window(self.id).ok();
+            // If this is the end, nobody sends it later.
+            let sent = link.conn.unmap_window(self.id);
+            sent.and_then(|_| link.conn.flush()).ok();
         }
     }
 

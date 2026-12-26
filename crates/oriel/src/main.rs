@@ -6,6 +6,7 @@
 mod app;
 mod clips;
 mod command;
+mod disk;
 mod feeds;
 mod files;
 mod notes;

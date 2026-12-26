@@ -138,6 +138,10 @@ which sleeps while there is nothing to do, and answers with a `Message`:
   after a new one
 - the clipboard on Windows and Linux, where another program may take its time to hand
   something over
+- files: everything that Oriel writes and removes, and the notes that it reads. That happens
+  in the order of the changes, on a thread that is gone once nothing is left to do. If a
+  file changes again before its turn has come, only the last text is written. When Oriel
+  quits, it waits until everything is written, but for nothing that is only read
 - copied pictures: they are written to files there, with a small copy for the list, and
   whatever was copied after one waits for it
 - the calendar, calendar links, translations, notes, pictures of files, the list of

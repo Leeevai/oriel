@@ -1,6 +1,6 @@
 //! What can be asked for on a command line, such as `oriel toggle`.
 
-use crate::files::{self, Kept};
+use crate::files;
 use oriel_core::{
     media::MediaCommand,
     settings::{self, Entry, Kind, Page, Settings},
@@ -128,8 +128,7 @@ impl Command {
     /// Does it without an Oriel that runs, as far as that is possible.
     pub fn alone(self, folders: &Folders) -> Result<String, String> {
         let file = folders.settings_file();
-        let text = Kept::new(file.clone()).read();
-        let read = text.map_or_else(
+        let read = files::read(&file).map_or_else(
             || Ok(Settings::default()),
             |text| Settings::from_json(&text),
         );

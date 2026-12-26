@@ -55,6 +55,10 @@ pub struct Notes {
     unsaved: BTreeSet<String>,
     /// Whether the files were read.
     known: bool,
+    /// How often they are being read right now, and the files of notes for which that may
+    /// come too late, since they were changed or removed here.
+    expected: u32,
+    newer: BTreeSet<String>,
 }
 
 impl Notes {
@@ -91,24 +95,42 @@ impl Notes {
             }),
         }
         self.unsaved.insert(file.into());
+        self.touch(file);
         self.sort();
     }
 
     /// Takes a note out of the list.
     pub fn remove(&mut self, file: &str) -> Option<Note> {
         self.unsaved.remove(file);
+        self.touch(file);
         let at = self.list.iter().position(|note| note.file == file)?;
         Some(self.list.remove(at))
     }
 
-    /// Takes in what is in the files now. What was changed here and is not written
-    /// yet stays as it is.
+    /// Somebody begins to read the files, and [`Self::take_in`] gets what is in them.
+    pub fn expect_files(&mut self) {
+        self.expected += 1;
+        self.newer.extend(self.unsaved.iter().cloned());
+    }
+
+    fn touch(&mut self, file: &str) {
+        if self.expected > 0 {
+            self.newer.insert(file.into());
+        }
+    }
+
+    /// Takes in what was in the files. What was changed here since they began to be read,
+    /// or is not written yet, stays as it is.
     pub fn take_in(&mut self, files: Vec<Note>) {
-        let unsaved = &self.unsaved;
-        self.list.retain(|note| unsaved.contains(&note.file));
-        let others = files.into_iter();
+        let stays =
+            |note: &Note| self.unsaved.contains(&note.file) || self.newer.contains(&note.file);
+        self.list.retain(|note| stays(note));
         self.list
-            .extend(others.filter(|note| !unsaved.contains(&note.file)));
+            .extend(files.into_iter().filter(|note| !stays(note)));
+        self.expected = self.expected.saturating_sub(1);
+        if self.expected == 0 {
+            self.newer.clear();
+        }
         self.known = true;
         self.sort();
     }
@@ -229,6 +251,35 @@ mod tests {
         notes.keep_unsaved("a.md");
         notes.keep_unsaved("nothing.md");
         assert_eq!(notes.take_unsaved().len(), 1);
+    }
+
+    #[test]
+    fn what_changes_while_files_are_read_is_newer() {
+        let mut notes = Notes::default();
+        let old = || {
+            ["a.md", "b.md", "c.md"]
+                .map(|file| note(file, "old", 5))
+                .to_vec()
+        };
+        notes.take_in(old());
+        notes.expect_files();
+        notes.expect_files();
+        notes.write("a.md", "typed".into(), 10);
+        notes.remove("b.md");
+        assert_eq!(
+            notes.take_unsaved().len(),
+            1,
+            "it is on its way to the disk"
+        );
+        for _ in 0..2 {
+            notes.take_in(old());
+            assert_eq!(files(&notes), ["a.md", "c.md"]);
+            assert_eq!(notes.get("a.md").unwrap().text, "typed");
+        }
+        // The next time, another program may have changed it.
+        notes.take_in(old());
+        assert_eq!(files(&notes), ["a.md", "b.md", "c.md"]);
+        assert_eq!(notes.get("a.md").unwrap().text, "old");
     }
 
     #[test]

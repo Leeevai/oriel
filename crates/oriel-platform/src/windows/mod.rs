@@ -31,7 +31,7 @@ mod tray;
 mod window;
 
 use crate::{
-    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
+    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Trash, Wanted,
     clock::Clock,
     gate::Gate,
     runtime::{self, Runtime},
@@ -648,8 +648,8 @@ impl Host for WinHost {
         files::reveal(path);
     }
 
-    fn trash(&mut self, path: &str) -> Result<(), String> {
-        files::trash(path)
+    fn trash(&self) -> Trash {
+        files::trash
     }
 
     fn picture_of(&mut self, path: &str, side: usize) {

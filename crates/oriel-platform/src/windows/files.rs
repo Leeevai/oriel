@@ -51,6 +51,7 @@ pub(crate) fn reveal(path: &str) {
 /// Moves a file to the recycle bin. If that does not work where the file is, the
 /// system asks before it deletes it for good.
 pub(crate) fn trash(path: &str) -> std::result::Result<(), String> {
+    let _com = Com::start(COINIT_APARTMENTTHREADED);
     let done = || unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
         let work: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -119,7 +120,6 @@ mod tests {
 
     #[test]
     fn a_file_in_the_recycle_bin_is_gone_from_its_place() {
-        let _com = Com::start(COINIT_APARTMENTTHREADED);
         let path = std::env::temp_dir().join(format!("oriel-trash-{}.txt", std::process::id()));
         std::fs::write(&path, "text").unwrap();
         trash(path.to_str().unwrap()).unwrap();

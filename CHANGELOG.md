@@ -199,6 +199,9 @@ Versioning](https://semver.org/).
   it, and the panel trembled.
 - With a light theme on a MacBook with a notch, the clock, timers, titles and notices beside
   the notch can be read. Before, they were black on black.
+- The panel goes on while Oriel writes your settings, timers, counters and notes. Before, it
+  could stand still for a second while you pulled a slider, when the disk was slow or a virus
+  scanner looked at the file. It is also gone at once when you quit.
 - On MacBooks with a notch, the panel stays away while an app is in full screen, as the
   setting says. Before, it came back after a moment. On every Mac, it now also hides when
   two apps share the screen, and for players such as mpv that fill it in their own way.

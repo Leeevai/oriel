@@ -23,7 +23,7 @@ mod tray;
 mod window;
 
 use crate::{
-    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
+    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Trash, Wanted,
     clock::Clock,
     gate::Gate,
     reader,
@@ -562,8 +562,8 @@ impl Host for MacHost {
         share::reveal(path);
     }
 
-    fn trash(&mut self, path: &str) -> Result<(), String> {
-        share::trash(path)
+    fn trash(&self) -> Trash {
+        share::trash
     }
 
     fn picture_of(&mut self, path: &str, side: usize) {

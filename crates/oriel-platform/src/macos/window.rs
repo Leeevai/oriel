@@ -23,7 +23,7 @@ use objc2_foundation::{
     NSArray, NSObjectProtocol, NSPoint, NSPointInRect, NSRect, NSRunLoop, NSRunLoopCommonModes,
     NSSize, NSString, NSURL, ns_string,
 };
-use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer};
+use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer, CATransaction};
 use oriel_draw::{Pixmap, Point, PxRect, Rect};
 use oriel_ui::{Keyboard, Pointer};
 use std::{
@@ -185,6 +185,8 @@ impl Window {
     pub fn set_hidden(&self, hidden: bool) {
         if hidden {
             self.panel.orderOut(None);
+            // If this is the end, nobody does that later.
+            CATransaction::flush();
         } else {
             self.panel.orderFrontRegardless();
         }

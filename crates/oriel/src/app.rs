@@ -3,6 +3,7 @@
 use crate::{
     clips::Store,
     command::{self, Command},
+    disk::Disk,
     feeds::{Feeds, Times},
     files::Kept,
     notes,
@@ -39,7 +40,6 @@ use std::{
     collections::VecDeque,
     fs,
     ops::Range,
-    path::PathBuf,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -133,6 +133,8 @@ pub struct App {
     going: Option<usize>,
     work: Work,
     folders: Folders,
+    /// Who writes the files that follow.
+    disk: Disk,
     settings_file: Kept,
     /// Whether this is the first start.
     first: bool,
@@ -161,7 +163,7 @@ pub struct App {
     /// Whether a copied picture is written to files right now, on another thread.
     keeps_picture: bool,
     peeks: Peeks,
-    notes_folder: PathBuf,
+    notes_folder: notes::Folder,
     /// When notes are to be written, if some have changed.
     notes_save_at: Option<f64>,
     /// Whether the computer sleeps, its screens are dark, or it is locked.
@@ -197,7 +199,9 @@ pub struct App {
 
 impl App {
     pub fn new(folders: Folders) -> Self {
-        let mut settings_file = Kept::new(folders.settings_file());
+        let disk = Disk::default();
+        let kept = |name: &str| Kept::new(folders.data.join(name), &disk);
+        let mut settings_file = Kept::new(folders.settings_file(), &disk);
         let known = settings_file.read();
         let first = known.is_none();
         if known.as_deref().is_some_and(Settings::are_all_in) {
@@ -228,15 +232,16 @@ impl App {
             work: Work::default(),
             settings_file,
             first,
-            timers_file: Kept::new(folders.data.join("timers.json")),
-            counters_file: Kept::new(folders.data.join("counters.json")),
-            uses_file: Kept::new(folders.data.join("launcher.json")),
-            shelf_file: Kept::new(folders.data.join("shelf.json")),
-            updates: Updates::new(folders.cache.join("newest")),
-            notes_folder: folders.notes(&state.settings.notes.folder),
+            timers_file: kept("timers.json"),
+            counters_file: kept("counters.json"),
+            uses_file: kept("launcher.json"),
+            shelf_file: kept("shelf.json"),
+            updates: Updates::new(folders.cache.join("newest"), &disk),
+            notes_folder: notes::Folder::new(folders.notes(&state.settings.notes.folder)),
             notes_save_at: None,
-            feeds: Feeds::new(folders.cache.join("calendars")),
+            feeds: Feeds::new(folders.cache.join("calendars"), &disk),
             folders,
+            disk,
             state,
             trace: false,
             line: None,
@@ -506,7 +511,7 @@ impl App {
             host.find_apps();
         }
         if wanted.notes && !self.watching.notes {
-            notes::find(self.notes_folder.clone(), host.proxy());
+            self.notes_folder.find(&mut self.state.notes, host.proxy());
         }
         if wanted.calendar_page && !self.watching.calendar_page {
             host.check_calendar();
@@ -787,21 +792,15 @@ impl App {
             }
             Action::DeleteNote(file) => {
                 self.state.notes.remove(&file);
-                let path = self.notes_folder.join(&file);
-                // One that has only just begun has no file yet.
-                if path.exists()
-                    && let Err(error) = host.trash(&path.to_string_lossy())
-                {
-                    eprintln!("oriel: could not delete {}: {error}", path.display());
-                }
+                self.notes_folder.delete(&file, host.trash());
             }
             Action::OpenNote(file) => {
-                self.save_notes(host.now());
-                host.open(&self.notes_folder.join(file).to_string_lossy());
+                self.save_notes(host);
+                self.notes_folder.show(&file, false, host.proxy());
             }
             Action::RevealNote(file) => {
-                self.save_notes(host.now());
-                host.reveal(&self.notes_folder.join(file).to_string_lossy());
+                self.save_notes(host);
+                self.notes_folder.show(&file, true, host.proxy());
             }
             Action::Close => self.shell.close(&self.state, host.now()),
             Action::Hide => self.asked(host, Request::Hide),
@@ -847,8 +846,9 @@ impl App {
             "shelf.keep" => self.shelf_file.changed(host.now() + SAVE_DELAY),
             "notes.folder" => {
                 // What was typed belongs into the folder it was typed for.
-                self.save_notes(host.now());
-                self.notes_folder = self.folders.notes(&self.state.settings.notes.folder);
+                self.save_notes(host);
+                let folder = self.folders.notes(&self.state.settings.notes.folder);
+                self.notes_folder.leave_for(folder);
                 self.state.notes = Notes::default();
             }
             // Nobody could be asked before they wanted it.
@@ -1506,14 +1506,14 @@ impl App {
         }
     }
 
-    fn save_notes(&mut self, now: f64) {
-        let saved = notes::save(&self.notes_folder, &mut self.state.notes);
-        self.notes_save_at = (!saved).then_some(now + RETRY_DELAY);
+    fn save_notes(&mut self, host: &dyn Host) {
+        self.notes_save_at = None;
+        self.notes_folder.save(&mut self.state.notes, &host.proxy());
     }
 
-    fn save_if_due(&mut self, now: f64) {
+    fn save_if_due(&mut self, host: &dyn Host, now: f64) {
         if self.notes_save_at.is_some_and(|at| at <= now) {
-            self.save_notes(now);
+            self.save_notes(host);
         }
         self.settings_file
             .save(now, || self.state.settings.to_json());
@@ -1702,7 +1702,25 @@ impl Handler for App {
                 }
             }
             Message::Apps(apps) => self.state.set_apps(apps),
-            Message::Notes(found) => self.state.notes.take_in(found),
+            Message::Notes { folder, notes } => {
+                // The person may have chosen another one since.
+                if self.notes_folder.is_at(&folder) {
+                    self.state.notes.take_in(notes);
+                }
+            }
+            Message::NotesLost => {
+                if self.notes_folder.take_back(&mut self.state.notes) {
+                    let due = host.now() + RETRY_DELAY;
+                    self.notes_save_at.get_or_insert(due);
+                }
+            }
+            Message::NoteReady { path, reveal } => {
+                if reveal {
+                    host.reveal(&path);
+                } else {
+                    host.open(&path);
+                }
+            }
             Message::CalendarAccess(access) => self.calendar_access(host, access),
             Message::Calendar(events) => {
                 // It may have been turned off since.
@@ -1779,7 +1797,7 @@ impl Handler for App {
         self.keep_time(host);
         let now = host.now();
         let regrets = self.state.forgotten.len();
-        self.save_if_due(now);
+        self.save_if_due(host, now);
         if self.state.forgotten.len() < regrets {
             self.shell.handle(&self.state, None, now);
         }
@@ -1802,10 +1820,18 @@ impl Handler for App {
         self.flush(host);
     }
 
-    fn stop(&mut self, _host: &mut dyn Host) {
+    fn stop(&mut self, host: &mut dyn Host) {
         self.line = None;
+        // Nobody should have to look at it while the disk takes its time.
+        host.hide(self.display);
         // Whatever waits to be written cannot wait any longer.
-        self.save_if_due(f64::INFINITY);
+        self.save_if_due(host, f64::INFINITY);
+        self.disk.finish();
+        self.notes_folder.finish();
+        if self.notes_folder.take_back(&mut self.state.notes) {
+            // Once more, as there is no later.
+            self.save_notes(host);
+        }
         // What was kept for a session goes with it, its pictures too.
         if self.state.settings.clipboard.keep == Keep::Session {
             self.store.tidy(&ClipboardHistory::new(0));
@@ -1823,11 +1849,14 @@ mod tests {
     use crate::files;
     use oriel_core::{counters, settings::Motion, translate::Question};
     use oriel_draw::{Picture, Pixmap, Point};
-    use oriel_platform::{Answer, Preferences, Proxy};
+    use oriel_platform::{Answer, Preferences, Proxy, Trash};
     use oriel_ui::{Button, Key, Modifiers};
     use std::{
-        path::Path,
-        sync::mpsc::{Receiver, Sender, channel},
+        path::{Path, PathBuf},
+        sync::{
+            Mutex,
+            mpsc::{Receiver, Sender, channel},
+        },
         time::Duration,
     };
 
@@ -1856,6 +1885,8 @@ mod tests {
         changed: usize,
         /// Where messages of other threads go, if a test waits for them.
         post: Option<Sender<Message>>,
+        /// Where they are otherwise, until somebody delivers them.
+        inbox: Arc<Mutex<Vec<Message>>>,
         /// Whether a screen reader listens.
         listens: bool,
         /// How often it was told something, and what it was in the end.
@@ -1929,11 +1960,10 @@ mod tests {
         fn take_keys(&mut self, _needed: Keyboard) {}
 
         fn proxy(&self) -> Proxy {
-            let post = self.post.clone();
-            Proxy::new(move |message| {
-                if let Some(post) = &post {
-                    post.send(message).ok();
-                }
+            let (post, inbox) = (self.post.clone(), self.inbox.clone());
+            Proxy::new(move |message| match &post {
+                Some(post) => drop(post.send(message)),
+                None => inbox.lock().unwrap().push(message),
             })
         }
 
@@ -2029,9 +2059,8 @@ mod tests {
             self.asked.push(format!("reveal {path}"));
         }
 
-        fn trash(&mut self, path: &str) -> Result<(), String> {
-            self.asked.push(format!("trash {path}"));
-            Ok(())
+        fn trash(&self) -> Trash {
+            |path| fs::remove_file(path).map_err(|error| error.to_string())
         }
 
         fn picture_of(&mut self, path: &str, side: usize) {
@@ -2100,6 +2129,14 @@ mod tests {
         app.message(host, message);
     }
 
+    /// Hands the program what was sent to it.
+    fn deliver(app: &mut App, host: &mut Recorder) {
+        let sent = std::mem::take(&mut *host.inbox.lock().unwrap());
+        for message in sent {
+            app.message(host, message);
+        }
+    }
+
     /// A program in a folder of its own, started on a recorder.
     fn start(name: &str) -> (App, Recorder, PathBuf) {
         let folder = std::env::temp_dir().join(format!("oriel-app-{}-{name}", std::process::id()));
@@ -2108,6 +2145,9 @@ mod tests {
         let folders = Folders::under(&folder);
         files::write(&folders.settings_file(), "{}").unwrap();
         let mut app = App::new(folders);
+        // Tests look at files right after what changed them.
+        app.disk.finish();
+        app.notes_folder.finish();
         let mut host = Recorder::default();
         app.start(&mut host);
         (app, host, folder)
@@ -2597,11 +2637,11 @@ mod tests {
         write(&mut app, &mut host, "more");
         app.perform(&mut host, Action::OpenNote("one.md".into()));
         assert_eq!(fs::read_to_string(&path).unwrap(), "more");
-        let shown = path.to_string_lossy();
-        assert_eq!(host.asked.last(), Some(&format!("open {shown}")));
+        deliver(&mut app, &mut host);
+        let opened = format!("open {}", path.display());
+        assert!(host.asked.contains(&opened), "{:?}", host.asked);
         app.perform(&mut host, Action::DeleteNote("one.md".into()));
-        assert_eq!(host.asked.last(), Some(&format!("trash {shown}")));
-        assert!(app.state.notes.is_empty());
+        assert!(!path.exists() && app.state.notes.is_empty());
         // With another folder, the notes are others.
         write(&mut app, &mut host, "old");
         let new = folder.join("new");
@@ -2877,6 +2917,7 @@ mod tests {
         app.stop(&mut host);
 
         let mut again = App::new(Folders::under(&folder));
+        again.disk.finish();
         again.start(&mut host);
         assert_eq!(newer(&again).as_deref(), Some("999.0.0"), "it is known");
         assert!(again.updates.due().unwrap() > again.state.unix + 80_000_000);
@@ -3073,7 +3114,7 @@ mod tests {
         app.state.settings.clipboard.skip_secrets = false;
         copy(&mut app, &mut host, "a password", "Keys", true);
         copy(&mut app, &mut host, "some words", "Notes", false);
-        app.save_if_due(f64::INFINITY);
+        app.save_if_due(&host, f64::INFINITY);
         assert!(on_disk().contains("a password") && on_disk().contains("some words"));
         app.perform(&mut host, Action::ForgetClip(1));
         assert!(app.state.forgotten.is_empty(), "nobody keeps a secret");
@@ -3627,6 +3668,37 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_disk_holds_nothing_up_and_loses_nothing() {
+        let (_, mut host, folder) = start("slow-disk");
+        let mut app = App::new(Folders::under(&folder));
+        app.start(&mut host);
+        let go = app.disk.hold(true);
+        let path = app.folders.settings_file();
+        let set = |app: &mut App, host: &mut Recorder, width: u32| {
+            app.perform(host, Action::Set("panel.width", width.into()));
+        };
+        for width in [500, 600, 700] {
+            set(&mut app, &mut host, width);
+            host.time += SAVE_DELAY;
+            app.wake(&mut host);
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{}", "it went on");
+        // This does not wait long enough to be written, but the end does.
+        set(&mut app, &mut host, 640);
+        host.asked.clear();
+        let slow = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            go.send(()).ok();
+        });
+        app.stop(&mut host);
+        slow.join().unwrap();
+        assert_eq!(host.asked, ["hide"], "nobody has to look at it meanwhile");
+        let kept = Settings::from_json(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(kept.panel.width, 640.0);
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
     fn a_file_of_an_earlier_version_is_written_anew() {
         let (app, _, folder) = start("earlier");
         let path = app.folders.settings_file();
@@ -3635,7 +3707,8 @@ mod tests {
         let kept = |text: &str| {
             fs::write(&path, text).unwrap();
             let mut app = App::new(Folders::under(&folder));
-            app.save_if_due(0.0);
+            app.save_if_due(&Recorder::default(), 0.0);
+            app.disk.finish();
             assert_eq!(app.state.settings, settings);
             fs::read_to_string(&path).unwrap()
         };

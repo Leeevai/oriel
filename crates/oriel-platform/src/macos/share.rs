@@ -6,7 +6,7 @@ use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
-    rc::Retained,
+    rc::{Retained, autoreleasepool},
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::{
@@ -115,9 +115,12 @@ pub(crate) fn reveal(path: &str) {
 
 /// Moves a file to the trash.
 pub(crate) fn trash(path: &str) -> Result<(), String> {
-    NSFileManager::defaultManager()
-        .trashItemAtURL_resultingItemURL_error(&url(path), None)
-        .map_err(|error| error.localizedDescription().to_string())
+    // Only the main thread has one that is emptied by itself.
+    autoreleasepool(|_| {
+        NSFileManager::defaultManager()
+            .trashItemAtURL_resultingItemURL_error(&url(path), None)
+            .map_err(|error| error.localizedDescription().to_string())
+    })
 }
 
 /// Offers files to people nearby, with AirDrop.

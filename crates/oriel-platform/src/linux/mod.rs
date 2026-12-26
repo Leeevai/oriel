@@ -22,7 +22,7 @@ mod wayland;
 mod x11;
 
 use crate::{
-    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Wanted,
+    Clip, Display, Frame, Handler, Host, Lens, Message, Preferences, Proxy, Request, Trash, Wanted,
     clock::Clock, sampler::Sampler, zone,
 };
 use bus::{Bus, Order, Page};
@@ -400,8 +400,8 @@ impl Host for LinuxHost {
         self.bus.send(Order::Reveal(path.to_owned()));
     }
 
-    fn trash(&mut self, path: &str) -> Result<(), String> {
-        files::trash(path)
+    fn trash(&self) -> Trash {
+        files::trash
     }
 
     fn picture_of(&mut self, path: &str, side: usize) {

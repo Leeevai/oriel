@@ -3,7 +3,7 @@
 //! The question is the same for everybody, and says nothing about who asks. Nothing is
 //! downloaded.
 
-use crate::{files, web};
+use crate::{disk::Disk, web};
 use oriel_core::versions::{self, Lost};
 use oriel_platform::{Message, Proxy};
 use std::{fs, path::PathBuf};
@@ -23,6 +23,9 @@ const SWITCHED: u64 = 1000;
 pub struct Updates {
     /// Where the last answer is kept, so that another start does not ask again.
     file: PathBuf,
+    disk: Disk,
+    /// The version in that file at the start.
+    known: Option<String>,
     /// Whether it is asked every day. Before the start, nobody has said.
     daily: Option<bool>,
     /// When to ask next, in milliseconds since 1970.
@@ -33,9 +36,11 @@ pub struct Updates {
 }
 
 impl Updates {
-    pub fn new(file: PathBuf) -> Self {
+    pub fn new(file: PathBuf, disk: &Disk) -> Self {
         Self {
             file,
+            disk: disk.clone(),
+            known: None,
             daily: None,
             due: None,
             answered: None,
@@ -52,11 +57,15 @@ impl Updates {
         if !daily {
             self.due = None;
             self.is_waiting = false;
-            fs::remove_file(&self.file).ok();
+            self.known = None;
+            let file = self.file.clone();
+            self.disk.later(move || {
+                fs::remove_file(file).ok();
+            });
             return before.is_some();
         }
         if before.is_none() {
-            self.answered = self.kept().map(|(answered, _)| answered);
+            (self.answered, self.known) = self.kept().unzip();
         }
         let first = unix + if before.is_none() { SETTLE } else { SWITCHED };
         // The clock may have been wrong at the time.
@@ -65,9 +74,9 @@ impl Updates {
         true
     }
 
-    /// The version that was the newest when it was last asked for every day.
+    /// The version that was the newest before the start, if it is asked every day.
     pub fn known(&self) -> Option<String> {
-        self.kept().map(|(_, newest)| newest)
+        self.known.clone()
     }
 
     /// The last answer in the file: when it came, and the version.
@@ -108,10 +117,9 @@ impl Updates {
         }
         if self.daily == Some(true) {
             self.due = Some(unix + if reached { GOOD } else { RETRY });
-            if let Ok(newest) = newest
-                && let Err(error) = files::write(&self.file, &format!("{unix} {newest}\n"))
-            {
-                eprintln!("oriel: could not write {}: {error}", self.file.display());
+            if let Ok(newest) = newest {
+                let text = format!("{unix} {newest}\n");
+                self.disk.write(&self.file, text, || {});
             }
         }
         true
@@ -176,7 +184,7 @@ mod tests {
     #[test]
     fn it_asks_once_a_day_and_not_again_after_a_start() {
         let file = file("daily");
-        let mut updates = Updates::new(file.clone());
+        let mut updates = Updates::new(file.clone(), &Disk::at_once());
         assert!(updates.want(true, NOON));
         assert!(!updates.want(true, NOON), "nothing is new");
         assert_eq!(updates.due(), Some(NOON + SETTLE), "it was never asked");
@@ -188,14 +196,14 @@ mod tests {
         assert!(updates.heard(&Ok("9.0.0".into()), NOON));
         assert_eq!(updates.due(), Some(NOON + GOOD));
 
-        let mut again = Updates::new(file.clone());
+        let mut again = Updates::new(file.clone(), &Disk::at_once());
         assert!(again.want(true, NOON + 5));
         assert_eq!(again.due(), Some(NOON + GOOD));
         assert_eq!(again.known().as_deref(), Some("9.0.0"));
-        let mut late = Updates::new(file.clone());
+        let mut late = Updates::new(file.clone(), &Disk::at_once());
         late.want(true, NOON + 3 * GOOD);
         assert_eq!(late.due(), Some(NOON + 3 * GOOD + SETTLE));
-        let mut wrong = Updates::new(file.clone());
+        let mut wrong = Updates::new(file.clone(), &Disk::at_once());
         wrong.want(true, NOON - 9 * GOOD);
         assert_eq!(wrong.due(), Some(NOON - 8 * GOOD), "the clock was put back");
         fs::remove_dir_all(file.parent().unwrap()).ok();
@@ -204,7 +212,7 @@ mod tests {
     #[test]
     fn only_without_a_connection_it_tries_again_sooner() {
         let file = file("lost");
-        let mut updates = Updates::new(file.clone());
+        let mut updates = Updates::new(file.clone(), &Disk::at_once());
         updates.want(true, NOON);
         updates.begin();
         updates.heard(&Err(Lost::Unreached("no network".into())), NOON);
@@ -218,7 +226,7 @@ mod tests {
     #[test]
     fn switched_off_it_forgets_and_waits_for_nothing() {
         let file = file("off");
-        let mut updates = Updates::new(file.clone());
+        let mut updates = Updates::new(file.clone(), &Disk::at_once());
         assert!(!updates.want(false, NOON), "it is off at first");
         updates.begin();
         assert!(updates.heard(&Ok("9.0.0".into()), NOON), "somebody clicked");

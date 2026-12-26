@@ -1,5 +1,6 @@
 //! Files that are written a while after what they keep has changed.
 
+use crate::disk::Disk;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -35,22 +36,33 @@ pub fn write(path: &Path, text: &str) -> io::Result<()> {
     fs::rename(&fresh, path)
 }
 
+/// What a file says, if there is one.
+pub fn read(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// Something that is kept in a file of its own.
 pub struct Kept {
     path: PathBuf,
+    /// Who writes it.
+    disk: Disk,
     /// When it is to be written, if it changed.
     due: Option<f64>,
 }
 
 impl Kept {
-    pub fn new(path: PathBuf) -> Self {
-        Self { path, due: None }
+    pub fn new(path: PathBuf, disk: &Disk) -> Self {
+        Self {
+            path,
+            disk: disk.clone(),
+            due: None,
+        }
     }
 
     /// What the file says, if there is one.
     pub fn read(&self) -> Option<String> {
-        let bytes = fs::read(&self.path).ok()?;
-        Some(String::from_utf8_lossy(&bytes).into_owned())
+        read(&self.path)
     }
 
     /// Copies a file that makes no sense to a place where it stays, so that whoever
@@ -75,13 +87,10 @@ impl Kept {
         self.due
     }
 
-    /// Writes it if it is time to.
+    /// Has it written if it is time to.
     pub fn save(&mut self, now: f64, text: impl FnOnce() -> String) {
-        if self.due.take_if(|due| *due <= now).is_none() {
-            return;
-        }
-        if let Err(error) = write(&self.path, &text()) {
-            eprintln!("oriel: could not write {}: {error}", self.path.display());
+        if self.due.take_if(|due| *due <= now).is_some() {
+            self.disk.write(&self.path, text(), || {});
         }
     }
 }
@@ -101,7 +110,7 @@ mod tests {
     fn changes_are_written_together_after_a_while() {
         let folder = folder("kept");
         let path = folder.join("deep/kept.json");
-        let mut kept = Kept::new(path.clone());
+        let mut kept = Kept::new(path.clone(), &Disk::at_once());
         assert_eq!(kept.read(), None);
         kept.save(9.0, || unreachable!("nothing changed"));
         kept.changed(2.0);
@@ -121,7 +130,7 @@ mod tests {
         let folder = folder("aside");
         let path = folder.join("settings.json");
         write(&path, "{\"panel\"").unwrap();
-        let mut kept = Kept::new(path.clone());
+        let mut kept = Kept::new(path.clone(), &Disk::at_once());
         kept.set_aside("it ends too early");
         kept.changed(0.0);
         kept.save(0.0, || "{}".into());
