@@ -44,6 +44,8 @@ Versioning](https://semver.org/).
 - Beside a notch, a narrow panel has the row with the icons below it, where they all have
   room. Before, they were gone, and so was the way to the settings. While the panel opens,
   the icons stay where they belong.
+- The icons at the top glide to their places when a wider or narrower panel has room for more
+  or fewer of them, and the light behind the open page stays with its icon.
 - The menu of “…” shows the icons of the pages and the keys that lead to them. *Choose
   pages…* opens the setting for which there are, and in which order.
 - A narrow *Closed width* brings what is in the closed shape closer together.

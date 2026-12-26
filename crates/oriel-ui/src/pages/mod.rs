@@ -20,7 +20,7 @@ pub(crate) mod timers;
 mod translate;
 mod welcome;
 
-use crate::{State, Ui, View, look, look::Look, panel::Panel};
+use crate::{State, Ui, View, header::Glides, look, look::Look, panel::Panel};
 use oriel_core::settings::Page;
 use oriel_draw::{Align, Icon, Rect, TextStyle};
 
@@ -87,6 +87,8 @@ pub(crate) struct Local {
     pub translate: translate::Draft,
     /// What the mirror needs and shows.
     pub glass: mirror::Glass,
+    /// Where the icons of the pages were a moment ago.
+    pub glides: Glides,
 }
 
 impl Local {

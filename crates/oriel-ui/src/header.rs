@@ -1,10 +1,15 @@
 //! The row at the top of the open panel.
 
+mod glides;
+
+pub(crate) use glides::Glides;
+
 use crate::{
     Id, State, Ui, View,
     pages::{self, Local},
     spoken::Kind,
 };
+use glides::Mark;
 use oriel_core::{keys::Chord, settings::Settings, stats::BatteryInfo};
 use oriel_draw::{Align, Icon, Point, Rect, TextStyle};
 
@@ -73,6 +78,7 @@ pub(crate) fn draw(
     let (left, right) = (area.x - whole.x, area.right() - whole.right());
     let row = Row::fitting(whole, beside, others.len(), ends).moved(left, right);
     let windows = row.windows(area, beside);
+    let all = windows[0].union(windows[1]);
     let side = |at: usize| usize::from(at >= row.first);
     if let Some((place, info)) = row.battery.zip(state.battery.as_ref()) {
         battery(ui, place.centered(BATTERY, 14.0), info);
@@ -85,43 +91,50 @@ pub(crate) fn draw(
     }
     let (shown, hidden) = split(others, row.places.len(), current);
     let chosen = hidden.iter().position(|view| *view == current);
-    let at = shown.iter().position(|view| *view == current);
-    let at = at.or(chosen.map(|_| shown.len()));
-    let lit = at.and_then(|at| Some((*row.places.get(at)?, [left, right][side(at)])));
-    pill(ui, area, lit);
+    let mut marks: Vec<Mark> = shown.into_iter().map(Some).collect();
+    if !hidden.is_empty() {
+        marks.push(None);
+    }
+    let open = marks.iter().copied().find(|mark| *mark == Some(current));
+    let lit = open.or(chosen.map(|_| None));
+    let gone = others.iter().copied().map(Some).chain([None]);
+    let gone = gone.filter(|mark| !marks.contains(mark));
+    let shines = ui.ease_bool(Id::new("pill"), lit.is_some(), area);
+    if shines == 0.0 {
+        // It comes back where it is needed next.
+        local.glides.lit = None;
+    }
+    local.glides.follow(ui, area, &row, &marks, lit);
+    pill(ui, area, &local.glides, shines);
     let mut picked = None;
     let entered = ui.enter(Id::new("pages"), Kind::Tabs, "Pages", area);
-    for (at, (view, place)) in shown.iter().zip(&row.places).enumerate() {
-        let there = ui.ease_bool(seen(*view), true, *place);
-        ui.clipped(windows[side(at)], |ui| {
-            ui.faded(there, |ui| {
-                if tab(ui, *place, *view, current) {
-                    picked = Some(*view);
+    ui.clipped(all, |ui| fade(ui, area, gone, &mut local.glides));
+    for (at, (mark, place)) in marks.iter().zip(&row.places).enumerate() {
+        let there = ui.ease_bool(seen(*mark), true, *place);
+        let aside = local.glides.aside(*mark, ui.now());
+        // On its way, it may come from the other side of the notch.
+        let window = match aside {
+            0.0 => windows[side(at)],
+            _ => all,
+        };
+        let mut draw = |ui: &mut Ui| {
+            let Some(view) = *mark else {
+                if let Some(at) = more(ui, *place, state, &hidden, chosen) {
+                    picked = Some(hidden.get(at).copied().unwrap_or(*settings));
+                    if at >= hidden.len() {
+                        pages::settings::show(local, "panel.pages");
+                    }
                 }
-                dot(ui, *place, id(*view), view.calls(state));
-            });
-        });
-    }
-    // What was in the last place before fades into what is there now.
-    if let Some(place) = shown.len().checked_sub(1).map(|last| row.places[last]) {
-        for view in &hidden {
-            let there = ui.ease_bool(seen(*view), false, place);
-            if there > 0.0 {
-                let color = ui.look.symbol.faded(there);
-                let icon = place.centered(16.0, 16.0);
-                ui.canvas.icon(icon, view.icon(), ui.look.icons, color);
+                return;
+            };
+            if tab(ui, *place, view, current) {
+                picked = Some(view);
             }
-        }
-    }
-    if let Some(place) = row.places.last().filter(|_| !hidden.is_empty()) {
-        let window = windows[side(shown.len())];
-        let from_menu = ui.clipped(window, |ui| more(ui, *place, state, &hidden, chosen));
-        if let Some(at) = from_menu {
-            picked = hidden.get(at).copied().or_else(|| {
-                pages::settings::show(local, "panel.pages");
-                Some(*settings)
-            });
-        }
+            dot(ui, *place, id(view), view.calls(state));
+        };
+        ui.clipped(window, |ui| {
+            ui.moved(aside, 0.0, |ui| ui.faded(there, &mut draw));
+        });
     }
     // Last, because Tab goes from one to the next as they are drawn.
     let corner = row.settings;
@@ -254,7 +267,7 @@ impl Row {
         };
         let right = Rect {
             x: start,
-            w: (area.right() - start).max(0.0),
+            w: (ends.x - start).max(0.0),
             ..area
         };
         [left, right]
@@ -321,9 +334,9 @@ fn keys(views: &[View], view: View) -> String {
     chord.map_or_else(String::new, |chord| chord.caps().join(between))
 }
 
-/// Remembers how far the icon of a view can be seen.
-fn seen(view: View) -> Id {
-    Id::new(("seen in the row", view))
+/// Remembers how far an icon can be seen.
+fn seen(mark: Mark) -> Id {
+    Id::new(("seen in the row", mark))
 }
 
 /// The parts of the row that a notch does not hide.
@@ -367,24 +380,32 @@ fn places(left: Rect, right: Option<Rect>, count: usize) -> Vec<Rect> {
 }
 
 /// Draws the light behind the current page, which slides from one to the next.
-/// `at` is where the page is in the row, if it is there, and how far that is from where it
-/// will be once the panel is open.
-fn pill(ui: &mut Ui, row: Rect, at: Option<(Rect, f32)>) {
-    let area = row.centered(row.w, PILL.1);
-    let id = Id::new("pill");
-    let lit = ui.ease_bool(id, at.is_some(), area);
-    let Some((at, shift)) = at else {
+fn pill(ui: &mut Ui, row: Rect, glides: &Glides, there: f32) {
+    let Some(x) = glides.light(row, ui.now()) else {
         return;
     };
-    let to = at.center().x - shift;
-    let x = ui.ease_from(id.part("place"), to, to, 0.26, area);
     let light = Rect {
-        x: x + shift - PILL.0 / 2.0,
+        x: x - PILL.0 / 2.0,
         w: PILL.0,
-        ..area
+        ..row.centered(row.w, PILL.1)
     };
-    let color = ui.look.text.faded(0.14 * lit);
+    let color = ui.look.text.faded(0.14 * there);
     ui.exactly(|ui| ui.canvas.rounded(light, 9.0, color));
+}
+
+/// Has the icons that are not in the row any more fade where they were.
+fn fade(ui: &mut Ui, row: Rect, gone: impl Iterator<Item = Mark>, glides: &mut Glides) {
+    for mark in gone {
+        let there = ui.ease_bool(seen(mark), false, row);
+        if there == 0.0 {
+            glides.forget(mark);
+        } else if let Some(x) = glides.x(mark, row, ui.now()) {
+            let place = Rect { x, w: 0.0, ..row }.centered(16.0, 16.0);
+            let icon = mark.map_or(Icon::DotsThree, View::icon);
+            let color = ui.look.symbol.faded(there);
+            ui.canvas.icon(place, icon, ui.look.icons, color);
+        }
+    }
 }
 
 /// The icon of a view.
@@ -652,6 +673,62 @@ mod tests {
         let [left, right] = opens.windows(area, Some(notch));
         assert!(opens.places[opens.first - 1].right() > notch.x);
         assert_eq!((left.right(), right.x), (notch.x, notch.right()));
+    }
+
+    #[test]
+    fn icons_glide_when_there_is_room_for_fewer() {
+        let (mut state, mut bench) = (state(), Bench::new(960, 80));
+        state.settings.panel.pages = Page::ALL.to_vec();
+        let mut local = Local::default();
+        // Where everything is that can be seen, from the left edge of the row.
+        let mut paint = |bench: &mut Bench, width: f32, current: View| {
+            let (row, notch) = across(width);
+            let row = Rect {
+                h: height(row, Some(notch), &state),
+                ..row
+            };
+            bench.now += 1.0 / 60.0;
+            let show = |ui: &mut Ui| {
+                draw(ui, (row, row), Some(notch), &state, current, &mut local);
+            };
+            bench.paint(show);
+            let marks = View::all(&state).into_iter().map(Some).chain([None]);
+            let x = |mark| Some((mark, local.glides.x(mark, row, bench.now)? - row.x));
+            let icons: Vec<_> = marks.filter_map(x).collect();
+            (icons, local.glides.light(row, bench.now).unwrap() - row.x)
+        };
+        let home = View::Page(Page::Home);
+        for (one, other) in [
+            (540.0, 500.0),
+            (500.0, 400.0),
+            (400.0, 340.0),
+            (340.0, 540.0),
+        ] {
+            for _ in 0..30 {
+                paint(&mut bench, one, home);
+            }
+            let (before, _) = paint(&mut bench, one, home);
+            let (after, _) = paint(&mut bench, other, home);
+            let moved = other - one;
+            for (mark, x) in &before {
+                let (_, now) = after.iter().find(|(known, _)| known == mark).unwrap();
+                let along = [*x, x + moved].iter().any(|x| (x - now).abs() < 0.1);
+                assert!(along, "{mark:?} jumps from {x} to {now}");
+            }
+            for _ in 0..30 {
+                let (icons, light) = paint(&mut bench, other, home);
+                assert_eq!((icons[0].0, icons[0].1), (Some(home), light));
+            }
+        }
+        // When the page changes, the light needs a moment.
+        let shelf = View::Page(Page::Shelf);
+        let (icons, light) = paint(&mut bench, 540.0, shelf);
+        assert_eq!(icons[0].1, light);
+        for _ in 0..30 {
+            paint(&mut bench, 540.0, shelf);
+        }
+        let (icons, light) = paint(&mut bench, 540.0, shelf);
+        assert_eq!(icons[1].1, light);
     }
 
     #[test]
