@@ -80,11 +80,11 @@ at.
 | | Share of one processor core |
 | --- | --- |
 | Closed, nothing plays | below 0.1% |
-| Closed, music plays | 0.1 to 0.5% |
-| Open, music plays | 0.2 to 1.0% |
-| Open, with all measurements | 0.9 to 2.7% |
+| Closed, music plays | 0.1 to 0.8% |
+| Open, music plays | 0.2 to 1.4% |
+| Open, with all measurements | 0.8 to 3.3% |
 
-It needs 8 to 14 MB of memory when it starts, and up to 35 MB in use on a MacBook. On a Mac,
+It needs up to 14 MB of memory when it starts, and up to 35 MB in use on a MacBook. On a Mac,
 the *Activity Monitor* also lists `perl` with 4 MB. macOS lets only its own programs see what
 plays, so [a small helper](docs/architecture.md#now-playing-on-macos) runs inside that one.
 

@@ -7,23 +7,25 @@ that was measured, and what keeps it low.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Closed, nothing plays | 0.04% | 0.04% | 0.00% |
-| Closed, music plays | 0.5% | 0.3% | 0.1 to 0.3% |
-| The home page, music plays | 0.5 to 1.0% | 0.7 to 0.8% | 0.2 to 0.3% |
-| The stats page | 1.6 to 2.7% | 2.0 to 2.4% | 0.9% |
-| Memory after the start | 8 to 13 MB | 9 to 13 MB | 7 to 8 MB |
-| Memory after much use | 16 to 20 MB | 9 to 14 MB | 29 MB |
+| Closed, nothing plays | 0.03% | 0.00% | 0.00% |
+| Closed, music plays | 0.6 to 0.8% | 0.3% | 0.1 to 0.2% |
+| The home page, music plays | 0.9 to 1.4% | 0.3 to 0.4% | 0.2 to 0.5% |
+| The stats page, music plays | 2.1 to 3.3% | 1.0 to 1.1% | 0.8 to 2.4% |
+| Memory after the start | 7 to 8 MB | 2 MB | 9 to 10 MB |
+| Memory with the home page open | 11 to 14 MB | 10 MB | 14 to 16 MB |
+| Memory after much use, closed | 12 to 13 MB | 6 to 10 MB | 18 to 19 MB |
 
 The mirror needs more, since every picture of the camera is a new one: between 1 and 17%
 while it is on, and nothing once it is off. Cameras that send JPEG pictures need the most.
 
-The shares are of one processor core, over five to ten seconds. A computer with ten cores
-has a thousand percent. Memory is what the *Activity Monitor* and the *Task Manager* show,
-and on Linux the proportional share (`Pss`), which also counts what is only read from files.
+The shares are of one processor core, over 10 to 30 seconds. A computer with ten cores has a
+thousand percent. Memory is what the *Activity Monitor* and the *Task Manager* show, and on
+Linux the proportional share (`Pss`), which also counts what is only read from files.
 
-Except for the mirror, these are from version 0.1.0 with its default settings: on an M4 Mac
-mini and in virtual machines with macOS 15 and 26, in virtual machines with Windows for
-Intel and ARM processors, and on Linux with Sway, GNOME, KDE Plasma and Openbox. Whenever
+Except for the mirror, these are from version 0.3.0 with its default settings, in virtual
+machines of GitHub: macOS 15 and 26, Windows Server 2025, and Ubuntu with X11. The higher
+numbers for Linux are from a screen with twice the usual sharpness. In the same machines,
+version 0.2.2 needed as much processor time, and 1 to 2 MB more memory on macOS. Whenever
 something moves, the system also has a little work to bring it to the display, which is not
 in these numbers.
 
