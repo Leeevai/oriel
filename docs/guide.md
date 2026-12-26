@@ -246,6 +246,11 @@ the click.
 The gear at the top right leads to more than 150 [settings](settings.md). Type there to find
 one by what it does. Every change can be seen right away, and one click sets it back.
 
+Is the panel too wide for you, or the closed shape? *Width* goes down to about half of what
+it is at first, and *Closed width* to little more than a dot. While you change one of them,
+the panel shows itself in its new size and place, open or closed, and only the slider stays
+where it is. The eye next to it shows both in turn.
+
 The twelve themes set colours, borders and glow together. Everything can be changed
 afterwards.
 

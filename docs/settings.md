@@ -61,7 +61,7 @@ Where the panel is, how large it is and when it opens.
 | --- | --- | --- | --- |
 | **Shape**<br>The shape at the top of the screen. Automatic draws a notch, which hides behind a real one. | `panel.shape` | Automatic | `auto` (Automatic), `notch` (Notch), `island` (Island) |
 | **Screen**<br>The screen to be on. It can also go along to the one with the window you use. | `panel.screen` | Main screen | the name of a screen, or `active` (Where I work) |
-| **Width**<br>Width of the open panel. | `panel.width` | 540 pt | 400 to 900 pt |
+| **Width**<br>Width of the open panel. | `panel.width` | 540 pt | 280 to 900 pt |
 | **Height**<br>Height of the pages. Pages with lists show more rows. | `panel.height` | 100% | 80 to 180% |
 
 ### Without a notch
@@ -69,7 +69,7 @@ Where the panel is, how large it is and when it opens.
 | Setting | Key | Default | Values |
 | --- | --- | --- | --- |
 | **Position**<br>Place along the top of screens without a notch. 50% is the middle. | `panel.position` | 50% | 0 to 100% |
-| **Closed width**<br>Width of the closed shape on screens without a notch. | `panel.idle_width` | 190 pt | 80 to 400 pt |
+| **Closed width**<br>Width of the closed shape on screens without a notch. | `panel.idle_width` | 190 pt | 40 to 400 pt |
 | **Closed height**<br>Height of the closed shape on screens without a notch. | `panel.idle_height` | 30 pt | 16 to 60 pt |
 | **Hide when idle**<br>Hide the closed shape while there is nothing but the time to show in it. | `panel.hide_idle` | Off | `on`, `off` |
 | **Island distance**<br>Distance between an island and the top of the screen. | `panel.gap` | 6 pt | 0 to 60 pt |

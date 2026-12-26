@@ -83,6 +83,8 @@ Versioning](https://semver.org/).
   the last change, or with <kbd>Esc</kbd>, the settings are back as they were.
 - The eye in the settings of the panel shows the closed shape and then the open panel, each
   for a moment.
+- The panel can be much narrower: 280 pt instead of 400, and the closed shape 40 pt instead
+  of 80. Everything still has its place there.
 - *Announce the charger*, a setting for the notice that shows the charge when it comes or
   goes.
 - *Opening* and *Closing*, two settings for the way the panel comes and goes. It grows out of

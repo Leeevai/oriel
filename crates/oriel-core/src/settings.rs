@@ -1035,13 +1035,13 @@ settings! {
         /// The screen to be on. It can also go along to the one with the window you use.
         screen: String = String::new(), "Screen", Kind::Screen;
         /// Width of the open panel.
-        width: f32 = 540.0, "Width", number(400.0, 900.0, 10.0, "pt");
+        width: f32 = 540.0, "Width", number(280.0, 900.0, 10.0, "pt");
         /// Height of the pages. Pages with lists show more rows.
         height: f32 = 100.0, "Height", percent(80.0, 180.0);
         /// Place along the top of screens without a notch. 50% is the middle.
         position: f32 = 50.0, "Position", percent(0.0, 100.0);
         /// Width of the closed shape on screens without a notch.
-        idle_width: f32 = 190.0, "Closed width", number(80.0, 400.0, 5.0, "pt");
+        idle_width: f32 = 190.0, "Closed width", number(40.0, 400.0, 5.0, "pt");
         /// Height of the closed shape on screens without a notch.
         idle_height: f32 = 30.0, "Closed height", number(16.0, 60.0, 1.0, "pt");
         /// Hide the closed shape while there is nothing but the time to show in it.
