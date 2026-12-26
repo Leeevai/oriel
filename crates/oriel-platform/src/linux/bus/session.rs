@@ -1,6 +1,9 @@
 //! Whether somebody sits in front of the computer, and whether it is plugged in.
 
-use crate::{Message, Proxy, SystemEvent, rest::Rest};
+use crate::{
+    Message, Proxy, SystemEvent,
+    rest::{Reason, Rest},
+};
 use futures_util::{StreamExt, stream::select_all};
 use std::collections::HashMap;
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant, message::Type::Signal};
@@ -53,19 +56,18 @@ pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
     };
     let mut news = select_all(news);
     let mut rest = Rest::default();
+    let mut tell = |reason, is| {
+        if let Some(event) = rest.tell(reason, is) {
+            proxy.send(Message::System(event));
+        }
+    };
     while let Some(message) = news.next().await {
         let message = message?;
         let header = message.header();
         let body = message.body();
-        let event = match header.member().map(|member| member.as_str()) {
-            Some("ActiveChanged") => {
-                let dark = body.deserialize()?;
-                rest.change(|rest| rest.dark = dark)
-            }
-            Some("PrepareForSleep") => {
-                let asleep = body.deserialize()?;
-                rest.change(|rest| rest.asleep = asleep)
-            }
+        match header.member().map(|member| member.as_str()) {
+            Some("ActiveChanged") => tell(Reason::Dark, body.deserialize()?),
+            Some("PrepareForSleep") => tell(Reason::Asleep, body.deserialize()?),
             Some("PropertiesChanged") => {
                 let path = header.path().map(|path| path.as_str());
                 if path != Some(own.as_str()) && path != Some(POWER) {
@@ -76,23 +78,19 @@ pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
                 if changed.contains_key("OnBattery") {
                     proxy.send(Message::System(SystemEvent::Power));
                 }
-                if !changed.contains_key("LockedHint") && !changed.contains_key("Active") {
-                    continue;
-                }
                 let is = |name: &str| match changed.get(name).map(|value| &**value) {
                     Some(Variant::Bool(is)) => Some(*is),
                     _ => None,
                 };
-                rest.change(|rest| {
-                    rest.locked = is("LockedHint").unwrap_or(rest.locked);
-                    // Another person has the screen when this session is not the active one.
-                    rest.away = is("Active").map_or(rest.away, |active| !active);
-                })
+                if let Some(locked) = is("LockedHint") {
+                    tell(Reason::Locked, locked);
+                }
+                // Another person has the screen when this session is not the active one.
+                if let Some(active) = is("Active") {
+                    tell(Reason::Away, !active);
+                }
             }
-            _ => None,
-        };
-        if let Some(event) = event {
-            proxy.send(Message::System(event));
+            _ => {}
         }
     }
     Ok(())

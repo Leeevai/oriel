@@ -4,7 +4,7 @@
 use super::window;
 use crate::{
     Message, SystemEvent,
-    rest::Rest,
+    rest::{Reason, Rest},
     runtime::{Runtime, with},
 };
 use windows::Win32::{
@@ -190,30 +190,28 @@ impl Runtime {
     /// The computer goes to sleep, wakes up, or turns its screens on or off, or the charger
     /// comes or goes.
     pub(crate) fn power_changed(&mut self, event: u32, dark: Option<bool>) {
-        if event == PBT_APMPOWERSTATUSCHANGE {
-            self.message(Message::System(SystemEvent::Power));
-        }
-        self.rest(|rest| match (event, dark) {
-            (PBT_APMSUSPEND, _) => rest.asleep = true,
-            (PBT_APMRESUMEAUTOMATIC, _) => rest.asleep = false,
-            (_, Some(dark)) => rest.dark = dark,
+        match (event, dark) {
+            (PBT_APMPOWERSTATUSCHANGE, _) => self.message(Message::System(SystemEvent::Power)),
+            (PBT_APMSUSPEND, _) => self.rest(Reason::Asleep, true),
+            (PBT_APMRESUMEAUTOMATIC, _) => self.rest(Reason::Asleep, false),
+            (_, Some(dark)) => self.rest(Reason::Dark, dark),
             _ => {}
-        });
+        }
     }
 
     /// The person locks the computer, comes back, or somebody else uses it.
     pub(crate) fn session_changed(&mut self, event: u32) {
-        self.rest(|rest| match event {
-            WTS_SESSION_LOCK => rest.locked = true,
-            WTS_SESSION_UNLOCK => rest.locked = false,
-            WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => rest.away = true,
-            WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => rest.away = false,
+        match event {
+            WTS_SESSION_LOCK => self.rest(Reason::Locked, true),
+            WTS_SESSION_UNLOCK => self.rest(Reason::Locked, false),
+            WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => self.rest(Reason::Away, true),
+            WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => self.rest(Reason::Away, false),
             _ => {}
-        });
+        }
     }
 
-    fn rest(&mut self, change: impl FnOnce(&mut Rest)) {
-        if let Some(event) = self.host.observer.rest.change(change) {
+    fn rest(&mut self, reason: Reason, is: bool) {
+        if let Some(event) = self.host.observer.rest.tell(reason, is) {
             self.message(Message::System(event));
         }
     }
