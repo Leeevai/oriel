@@ -12,6 +12,10 @@ The panel is a borderless `NSPanel` one level above the menu bar, on every space
 it does not activate it, so whatever has the keyboard keeps it until a field in the panel is
 edited, and gets it back afterwards. Clicks go through wherever the panel is transparent.
 
+The panel closes once the pointer has left it. In rare cases, nothing that macOS says tells
+Oriel so, and it would stay open. That is why Oriel also looks where the pointer is, twice a
+second and only while the panel is open.
+
 Everything in it is drawn by `oriel-draw` into memory that the window server shows without
 copying it. While something moves, a `CADisplayLink` asks for frames in step with the
 display, up to its highest rate. The window and its pixels change in one transaction. When

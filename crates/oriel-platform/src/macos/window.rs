@@ -1,6 +1,6 @@
 //! The one window: a panel above the menu bar, on every space.
 
-use super::{events, present::Buffers, with};
+use super::{after, events, present::Buffers, with};
 use crate::{Message, reader};
 use accesskit::{ActionHandler, ActionRequest};
 use accesskit_macos::Adapter;
@@ -20,7 +20,7 @@ use objc2_app_kit::{
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSObjectProtocol, NSPoint, NSPointInRect, NSRect, NSRunLoop, NSRunLoopCommonModes,
+    NSArray, NSMouseInRect, NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes,
     NSSize, NSString, NSURL, ns_string,
 };
 use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer, CATransaction};
@@ -37,6 +37,8 @@ pub(super) const LEVEL: isize = 26;
 /// belongs to something beside it.
 const SHADOW: f32 = 30.0;
 const TIP: (f32, f32) = (70.0, 40.0);
+/// For how long the pointer may only seem to leave when the window changes, in seconds.
+const BLINK: f64 = 0.1;
 /// The side of a file's icon while it is dragged, in logical units.
 const DRAG_ICON: f64 = 64.0;
 
@@ -240,6 +242,15 @@ impl Window {
     }
 
     /// Takes the window off the screen, or puts it back.
+    /// Tells that the pointer has left the window, if nothing that the system said did. That
+    /// is rare, but the panel would stay open.
+    pub fn look(&self) {
+        let (over, held) = (self.view.ivars().over.get(), NSEvent::pressedMouseButtons());
+        if has_gone(over, held, NSEvent::mouseLocation(), self.panel.frame()) {
+            self.view.leave();
+        }
+    }
+
     pub fn set_hidden(&self, hidden: bool) {
         if hidden {
             self.panel.orderOut(None);
@@ -319,6 +330,18 @@ define_class!(
     }
 );
 
+/// Whether a pointer that was `over` the window is somewhere else now. While buttons are
+/// `held`, what it pulls there still belongs to the window.
+fn has_gone(over: bool, held: usize, at: NSPoint, window: NSRect) -> bool {
+    over && held == 0 && !is_in(at, window)
+}
+
+/// Whether a pointer is in a window. At the top of the screen, where the panel is, it is as
+/// high as the edge of both.
+fn is_in(at: NSPoint, window: NSRect) -> bool {
+    NSMouseInRect(at, window, false)
+}
+
 #[derive(Default)]
 struct ViewIvars {
     /// The last press, which a drag has to start from.
@@ -327,6 +350,8 @@ struct ViewIvars {
     recording: Cell<bool>,
     /// Until when the pointer only seems to leave the window.
     blinks: Cell<f64>,
+    /// Whether the pointer is in the window, as far as the program knows.
+    over: Cell<bool>,
     /// The keys that were held when that was told last.
     held: Cell<oriel_ui::Modifiers>,
     /// The files that are on their way to another program.
@@ -402,8 +427,11 @@ define_class!(
         fn mouse_exited(&self, _event: &NSEvent) {
             // Coming back would open the panel again that somebody has just closed.
             let blinks = CACurrentMediaTime() < self.ivars().blinks.get();
-            if !(blinks && self.is_pointed_at()) {
-                self.send(oriel_ui::Event::Left);
+            if blinks && self.is_pointed_at() {
+                // Should it really leave now, the system does not say so again.
+                after(BLINK, false, || with(|runtime| runtime.host.window.look()));
+            } else {
+                self.leave();
             }
         }
 
@@ -495,9 +523,9 @@ define_class!(
             // Nor that the pointer has left it.
             if self
                 .window()
-                .is_some_and(|window| !NSPointInRect(at, window.frame()))
+                .is_some_and(|window| !is_in(at, window.frame()))
             {
-                self.send(oriel_ui::Event::Left);
+                self.leave();
             }
             let files = self.ivars().dragged.take();
             if operation != NSDragOperation::None && !files.is_empty() {
@@ -604,13 +632,19 @@ impl View {
 
     /// The window is about to change, which looks as if the pointer went and came.
     fn blink(&self) {
-        self.ivars().blinks.set(CACurrentMediaTime() + 0.1);
+        self.ivars().blinks.set(CACurrentMediaTime() + BLINK);
+    }
+
+    /// Tells that the pointer has left.
+    fn leave(&self) {
+        self.ivars().over.set(false);
+        self.send(oriel_ui::Event::Left);
     }
 
     /// Whether the pointer is somewhere in the window.
     fn is_pointed_at(&self) -> bool {
         self.window()
-            .is_some_and(|window| NSPointInRect(NSEvent::mouseLocation(), window.frame()))
+            .is_some_and(|window| is_in(NSEvent::mouseLocation(), window.frame()))
     }
 
     /// Tells which keys are held, if those are others than before.
@@ -623,6 +657,7 @@ impl View {
 
     /// Tells where the pointer is now.
     fn pointer(&self, event: &NSEvent) {
+        self.ivars().over.set(true);
         self.hold(event);
         let at = self.location(event);
         with(move |runtime| {
@@ -655,6 +690,18 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pointer_that_left_without_a_word_is_missed() {
+        let window = NSRect::new(NSPoint::new(400.0, 700.0), NSSize::new(600.0, 200.0));
+        let (inside, outside) = (NSPoint::new(700.0, 890.0), NSPoint::new(60.0, 480.0));
+        assert!(has_gone(true, 0, outside, window));
+        assert!(!has_gone(true, 0, inside, window), "it is still there");
+        let edge = NSPoint::new(700.0, 900.0);
+        assert!(!has_gone(true, 0, edge, window), "the screen ends there");
+        assert!(!has_gone(false, 0, outside, window), "that is known");
+        assert!(!has_gone(true, 1, outside, window), "it pulls a slider");
+    }
 
     #[test]
     fn there_is_no_layer_between_the_panel_and_what_is_beside_it() {

@@ -199,6 +199,8 @@ battery is low. Screen readers can read and use all of it. Nearly a hundred faul
   somebody else uses the computer. On Linux, it does the latter, too.
 - While the screen is dark or locked, nothing moves on the panel any more, and Oriel needs no
   power for that. Before, the bars of the player went on in the dark.
+- On a Mac, the panel closes even if the system does not say that the pointer has left it.
+  Before, it could stay open, in rare cases, until the pointer came back.
 - The slider for the limit of the clipboard history had *No limit* next to the smallest
   number, so that one touch could throw nearly everything away. It is at the other end now,
   and older copies or files on the shelf only go once you leave the settings.

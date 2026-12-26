@@ -1,8 +1,7 @@
 //! The pasteboard: what was copied, and what Oriel puts there.
 
-use super::pasteboard;
+use super::{after, pasteboard};
 use crate::{Clip, Message, Proxy, Text};
-use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::{
     ClassType, available,
@@ -15,7 +14,7 @@ use objc2_app_kit::{
     NSPasteboardTypeTIFF, NSPasteboardURLReadingFileURLsOnlyKey, NSPasteboardWriting, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSTimer, NSURL};
-use std::{cell::Cell, ptr::NonNull, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 
 /// How often the pasteboard is asked whether it changed, in seconds.
 const EVERY: f64 = 0.75;
@@ -96,12 +95,6 @@ impl Drop for Watcher {
     fn drop(&mut self) {
         self.timer.invalidate();
     }
-}
-
-/// Does something after so many seconds, once or again and again.
-fn after(seconds: f64, again: bool, what: impl Fn() + 'static) -> Retained<NSTimer> {
-    let block = RcBlock::new(move |_: NonNull<NSTimer>| what());
-    unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, again, &block) }
 }
 
 /// A pasteboard, and how much of it the program knows.

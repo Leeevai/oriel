@@ -68,6 +68,9 @@ use std::{
 /// the next frame. A frame takes 0.0167 seconds on most displays.
 const SOON: f64 = 0.016;
 
+/// How often to look for the pointer while the panel is open, in seconds.
+const LOOKS: f64 = 0.5;
+
 /// Runs the program as an application that only lives in its window.
 pub(crate) fn run(handler: Box<dyn Handler>) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("the program has to start on the main thread")?;
@@ -200,7 +203,15 @@ pub(crate) struct MacHost {
     worked: Option<(i64, usize)>,
     /// What watches for clicks in other applications.
     clicks: Option<Retained<AnyObject>>,
+    /// What looks for the pointer meanwhile.
+    looks: Option<Retained<NSTimer>>,
     front: front::Front,
+}
+
+/// Does something after so many seconds, once or again and again.
+fn after(seconds: f64, again: bool, what: impl Fn() + 'static) -> Retained<NSTimer> {
+    let block = RcBlock::new(move |_: NonNull<NSTimer>| what());
+    unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, again, &block) }
 }
 
 impl MacHost {
@@ -244,6 +255,7 @@ impl MacHost {
             follows: false,
             worked: None,
             clicks: None,
+            looks: None,
             front: front::Front::default(),
         }
     }
@@ -637,6 +649,15 @@ impl Host for MacHost {
             self.clicks = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(buttons, &block);
         } else if !on && let Some(monitor) = self.clicks.take() {
             unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+        // Nobody has to look while the panel is closed.
+        if !on && let Some(timer) = self.looks.take() {
+            timer.invalidate();
+        } else if on && self.looks.is_none() {
+            let look = || with(|runtime| runtime.host.window.look());
+            let timer = after(LOOKS, true, look);
+            timer.setTolerance(LOOKS / 5.0);
+            self.looks = Some(timer);
         }
     }
 }
