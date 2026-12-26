@@ -32,7 +32,7 @@ unless you want that. It connects to others only for these things, and always th
 | Calendar links | You added one. It is read again every 30 minutes |
 | A translation server | You entered its address. It gets the texts that you translate |
 | Artwork | On Linux, when a player gives a link instead of a picture |
-| The number of the newest version | You clicked on *Look now*, or switched *Look for new versions* on. That is off at first, and asks once a day |
+| The number of the newest version | You clicked on *Updates*, or switched *Daily update check* on. That is off at first, and asks once a day |
 
 To find the newest version, it asks GitHub where [this
 link](https://github.com/Leeevai/oriel/releases/latest) leads. The question is the same from

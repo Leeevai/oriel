@@ -94,10 +94,10 @@ To remove it, switch that off again, click on *Quit* below, and delete the folde
 
 ## New versions
 
-Oriel does not look for new versions by itself. There are two ways to hear of them:
+Oriel does not check for new versions by itself. There are two ways to hear of them:
 
-- *Look now*, below the general settings, asks GitHub once.
-- *Look for new versions*, one of these settings, asks once a day. It is off at first.
+- *Updates*, below the general settings, asks GitHub once.
+- *Daily update check*, one of these settings, asks once a day. It is off at first.
 
 When there is one, a dot is on the gear at the top of the panel, and the settings have a
 link to what is new. Where one command installs Oriel, that is there to be copied, since it

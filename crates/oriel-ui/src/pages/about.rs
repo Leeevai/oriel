@@ -100,7 +100,7 @@ fn buttons(ui: &mut Ui, mut line: Rect, state: &State, panel: &mut Panel) {
             action: Action::OpenLink(link),
             steps: (2, 2),
         });
-        let labels = ["Look now", "Looking…", "Up to date", "No answer"];
+        let labels = ["Updates", "Checking…", "Up to date", "No answer"];
         let label = match state.versions.search {
             Search::Never => 0,
             Search::Running => 1,
@@ -113,7 +113,7 @@ fn buttons(ui: &mut Ui, mut line: Rect, state: &State, panel: &mut Panel) {
             label: labels[label],
             width: widths.into_iter().fold(0.0, f32::max),
             icon: Icon::ArrowClockwise,
-            tip: ["Look for a new version", labels[1], labels[2], labels[3]][label],
+            tip: ["Check for updates", labels[1], labels[2], labels[3]][label],
             action: Action::LookForUpdates,
             steps: (3, 5),
         });

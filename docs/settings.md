@@ -18,7 +18,7 @@ Starting Oriel, and what is the same everywhere.
 | **Dates**<br>How dates are written. | `general.dates` | Like the system | `auto` (Like the system), `day` (8 December), `month` (December 8) |
 | **Numbers**<br>How numbers are written. You can always type them in any of these ways. | `general.numbers` | Like the system | `auto` (Like the system), `point` (1,234.5), `comma` (1.234,5), `space` (1 234,5), `apostrophe` (1’234.5) |
 | **Haptic feedback**<br>Give a light tap on trackpads that can when the panel opens. Only on macOS. | `general.haptics` | On | `on`, `off` |
-| **Look for new versions**<br>Ask GitHub once a day for a newer Oriel, which puts a dot on the settings. Nothing about you is sent, and nothing is downloaded. | `general.look_for_updates` | Off | `on`, `off` |
+| **Daily update check**<br>Ask GitHub once a day for a newer Oriel, which puts a dot on the settings. Nothing about you is sent, and nothing is downloaded. | `general.look_for_updates` | Off | `on`, `off` |
 
 ## Appearance
 
