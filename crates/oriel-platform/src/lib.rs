@@ -313,6 +313,13 @@ pub enum Message {
     Peeked(Peek),
     /// Files that are to go on the shelf, and were looked at.
     Found(Vec<Found>),
+    /// What was chosen in the clipboard history was read, or could not be.
+    TakenOut {
+        /// Which entry that is.
+        id: u64,
+        /// What goes on the clipboard.
+        clip: Option<Clip>,
+    },
     /// Files that were dragged to another program, or sent to somebody.
     Taken(Vec<String>),
     /// A measurement of the computer.

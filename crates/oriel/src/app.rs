@@ -31,7 +31,7 @@ use oriel_core::{
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
     Answer, Clip, Display, Event, Folders, Found, Frame, Handler, Host, Lens, Line, Message,
-    Request, Said, Sight, SystemEvent, Text, Wanted,
+    Request, Said, Sight, SystemEvent, Wanted,
 };
 use oriel_ui::{
     Action, Camera, Cover, Forgotten, Keyboard, News, Peek, Screen, Shell, State, View, Wishes,
@@ -162,8 +162,10 @@ pub struct App {
     clips_save_at: Option<f64>,
     /// What was copied and is not in the history yet.
     copies: VecDeque<Copied>,
-    /// Whether a copied picture is written to files right now, on another thread.
+    /// Whether a copied picture is written to files right now.
     keeps_picture: bool,
+    /// The entry that goes on the clipboard once it was read.
+    takes_out: Option<u64>,
     peeks: Peeks,
     notes_folder: notes::Folder,
     /// When notes are to be written, if some have changed.
@@ -257,6 +259,7 @@ impl App {
             clips_save_at: None,
             copies: VecDeque::new(),
             keeps_picture: false,
+            takes_out: None,
             peeks: Peeks::default(),
             resting: false,
             fullscreen: false,
@@ -278,7 +281,8 @@ impl App {
     /// The store for the clipboard history, as the settings say to keep it.
     fn open_store(&self, host: &dyn Host) -> Store {
         let folder = self.folders.data.join("clipboard");
-        Store::open(&folder, self.state.settings.clipboard.keep, &host.boot_id())
+        let keep = self.state.settings.clipboard.keep;
+        Store::open(&folder, keep, &host.boot_id()).after(&self.store)
     }
 
     /// Has the clipboard history written soon.
@@ -831,9 +835,7 @@ impl App {
             "clipboard.keep" => {
                 self.let_go(f64::INFINITY);
                 self.store = self.open_store(host);
-                if let Err(error) = self.store.save(&self.state.clips) {
-                    eprintln!("oriel: could not save the clipboard history: {error}");
-                }
+                self.store.save(&self.state.clips);
                 self.store.tidy(&self.state.clips);
             }
             "clipboard.limit" => {
@@ -1092,17 +1094,15 @@ impl App {
                 Clip::Text(text) => self.store.add_text(text),
                 Clip::Files(paths) => ClipContent::Files { paths },
                 Clip::Image { png, width, height } => {
-                    let (store, proxy) = (self.store.clone(), host.proxy());
-                    let keep = move || {
-                        let content = store.add_image(&png, width, height);
+                    let proxy = host.proxy();
+                    self.keeps_picture = true;
+                    self.store.add_image(png, (width, height), move |content| {
                         proxy.send(Message::Kept {
-                            content: content.inspect_err(say_lost).ok(),
+                            content,
                             app,
                             concealed: secret,
                         });
-                    };
-                    let thread = std::thread::Builder::new().name("copied picture".into());
-                    self.keeps_picture = thread.spawn(keep).is_ok();
+                    });
                     continue;
                 }
             };
@@ -1194,43 +1194,27 @@ impl App {
         let Some(entry) = self.state.clips.get(id) else {
             return;
         };
-        let clip = match &entry.content {
-            ClipContent::Text { text, styles } => {
-                let plain = plain || self.state.settings.clipboard.plain_text;
-                let styles = styles.as_ref().filter(|_| !plain);
-                Clip::Text(Text {
-                    plain: text.clone(),
-                    styled: styles
-                        .map(|path| self.store.styles(path))
-                        .unwrap_or_default(),
-                })
-            }
-            ClipContent::Files { paths } => Clip::Files(paths.clone()),
-            ClipContent::Image {
-                path,
-                width,
-                height,
-                ..
-            } => match fs::read(path) {
-                Ok(png) => Clip::Image {
-                    png,
-                    width: *width,
-                    height: *height,
-                },
-                Err(error) => {
-                    eprintln!("oriel: could not read a kept picture: {error}");
-                    return;
-                }
-            },
-        };
-        let preview = entry.content.preview(PREVIEW_CHARS);
-        self.state.clips.touch(id, self.state.unix);
-        self.clips_changed(host);
-        host.copy(&clip);
+        let plain = plain || self.state.settings.clipboard.plain_text;
+        let proxy = host.proxy();
+        let done = move |clip| proxy.send(Message::TakenOut { id, clip });
+        let clip = self.store.take_out(&entry.content, plain, done);
+        // If somebody is quicker than the disk, what they chose last counts.
+        self.takes_out = clip.is_none().then_some(id);
+        if let Some(clip) = clip {
+            self.put_back(host, id, &clip);
+        }
+    }
+
+    fn put_back(&mut self, host: &mut dyn Host, id: u64, clip: &Clip) {
+        host.copy(clip);
         let now = host.now();
         self.shell.close(&self.state, now);
-        self.shell
-            .tell(&self.state, News::Copied(preview), COPIED_SECONDS, now);
+        if let Some(entry) = self.state.clips.get(id) {
+            let news = News::Copied(entry.content.preview(PREVIEW_CHARS));
+            self.state.clips.touch(id, self.state.unix);
+            self.clips_changed(host);
+            self.shell.tell(&self.state, news, COPIED_SECONDS, now);
+        }
     }
 
     /// Takes in what the battery says. Notices tell when the charger comes or goes, and
@@ -1557,9 +1541,7 @@ impl App {
         }
         if self.clips_save_at.is_some_and(|at| at <= now) {
             self.clips_save_at = None;
-            if let Err(error) = self.store.save(&self.state.clips) {
-                eprintln!("oriel: could not save the clipboard history: {error}");
-            }
+            self.store.save(&self.state.clips);
         }
     }
 
@@ -1795,6 +1777,13 @@ impl Handler for App {
                 }
                 self.keep_copies(host);
             }
+            Message::TakenOut { id, clip } => {
+                if self.takes_out.take_if(|wanted| *wanted == id).is_some()
+                    && let Some(clip) = clip
+                {
+                    self.put_back(host, id, &clip);
+                }
+            }
             Message::Peeked(peek) => {
                 // Somebody may look at another one by now, or at none.
                 let wanted = self.state.peek.as_ref().map(|peek| peek.entry);
@@ -1860,6 +1849,7 @@ impl Handler for App {
         if self.state.settings.clipboard.keep == Keep::Session {
             self.store.tidy(&ClipboardHistory::new(0));
         }
+        self.store.finish();
     }
 }
 
@@ -1874,17 +1864,13 @@ fn look_at(path: String) -> (Found, bool) {
     (file, about.is_some())
 }
 
-fn say_lost(error: &std::io::Error) {
-    eprintln!("oriel: could not keep a copied picture: {error}");
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::files;
     use oriel_core::{counters, settings::Motion, translate::Question};
     use oriel_draw::{Picture, Pixmap, Point};
-    use oriel_platform::{Preferences, Proxy, Trash};
+    use oriel_platform::{Preferences, Proxy, Text, Trash};
     use oriel_ui::{Button, Key, Modifiers};
     use std::{
         path::{Path, PathBuf},
@@ -2191,6 +2177,7 @@ mod tests {
         app.disk.finish();
         app.notes_folder.finish();
         app.elsewhere.finish();
+        app.store.finish();
         let mut host = Recorder::default();
         app.start(&mut host);
         (app, host, folder)
@@ -3208,6 +3195,46 @@ mod tests {
         fs::remove_dir_all(&folder).ok();
     }
 
+    #[test]
+    fn what_was_chosen_last_goes_on_the_clipboard() {
+        let (mut app, mut host, folder) = start("chosen-last");
+        copy(&mut app, &mut host, "plain", "Mail", false);
+        let picture = Clip::Image {
+            png: Pixmap::new(3, 3).to_png(),
+            width: 3,
+            height: 3,
+        };
+        let sent = copy_all(&mut app, &mut host, vec![picture.clone()]);
+        keep_next(&mut app, &mut host, &sent);
+        let ids: Vec<u64> = app.state.clips.iter().map(|entry| entry.id).collect();
+        let open = |app: &mut App, host: &Recorder| {
+            let page = Some(View::Page(Page::Clipboard));
+            app.shell.open(&app.state, page, host.time);
+        };
+        open(&mut app, &host);
+        app.perform(&mut host, Action::UseClip(ids[0]));
+        assert!(host.clipboard.is_none() && app.shell.is_open());
+        // Somebody does not want to wait for the picture.
+        app.perform(&mut host, Action::UseClip(ids[1]));
+        assert!(!app.shell.is_open());
+        take_next(&mut app, &mut host, &sent);
+        assert_eq!(host.clipboard, Some(Clip::Text("plain".into())));
+
+        open(&mut app, &host);
+        app.perform(&mut host, Action::UseClip(ids[0]));
+        take_next(&mut app, &mut host, &sent);
+        assert_eq!(host.clipboard, Some(picture));
+        assert!(!app.shell.is_open());
+        // Without the file, everything stays as it is.
+        fs::remove_dir_all(folder.join("data")).unwrap();
+        open(&mut app, &host);
+        app.perform(&mut host, Action::UseClip(ids[0]));
+        host.clipboard = None;
+        take_next(&mut app, &mut host, &sent);
+        assert!(host.clipboard.is_none() && app.shell.is_open());
+        fs::remove_dir_all(&folder).ok();
+    }
+
     /// Has something copied, one after the other, and returns what other threads send.
     fn copy_all(app: &mut App, host: &mut Recorder, clips: Vec<Clip>) -> Receiver<Message> {
         let (post, sent) = channel();
@@ -3223,12 +3250,26 @@ mod tests {
         sent
     }
 
+    /// The next message of a kind.
+    fn next(sent: &Receiver<Message>, is_it: impl FnMut(&Message) -> bool) -> Message {
+        let next = || sent.recv_timeout(Duration::from_secs(20)).unwrap();
+        std::iter::repeat_with(next).find(is_it).unwrap()
+    }
+
     /// Hands on the next message about a picture that was written to files.
     fn keep_next(app: &mut App, host: &mut Recorder, sent: &Receiver<Message>) {
-        let mut next = || sent.recv_timeout(Duration::from_secs(20)).unwrap();
-        let kept =
-            std::iter::repeat_with(&mut next).find(|sent| matches!(sent, Message::Kept { .. }));
-        app.message(host, kept.unwrap());
+        app.message(
+            host,
+            next(sent, |sent| matches!(sent, Message::Kept { .. })),
+        );
+    }
+
+    /// Hands on the next message about an entry that was read.
+    fn take_next(app: &mut App, host: &mut Recorder, sent: &Receiver<Message>) {
+        app.message(
+            host,
+            next(sent, |sent| matches!(sent, Message::TakenOut { .. })),
+        );
     }
 
     #[test]
@@ -3349,6 +3390,7 @@ mod tests {
         app.message(&mut host, message(&text));
         let id = app.state.clips.iter().next().unwrap().id;
         app.perform(&mut host, Action::UseClip(id));
+        deliver(&mut app, &mut host);
         assert_eq!(host.clipboard, Some(Clip::Text(text.clone())));
         app.perform(&mut host, Action::UsePlainClip(id));
         assert_eq!(host.clipboard, Some(Clip::Text("hello".into())));

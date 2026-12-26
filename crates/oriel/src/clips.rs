@@ -5,13 +5,13 @@
 //! what they contain, so the same picture is only kept once. So does the
 //! formatting of text, named by the text.
 
-use crate::files;
+use crate::{disk::Disk, files};
 use oriel_core::{
     clipboard::{ClipContent, ClipEntry, ClipboardHistory},
     settings::Keep,
 };
 use oriel_draw::Picture;
-use oriel_platform::Text;
+use oriel_platform::{Clip, Text};
 use std::{
     collections::HashSet,
     fs, io,
@@ -21,12 +21,13 @@ use std::{
 /// The longest side of the small copy of a picture, in pixels.
 const THUMB_SIDE: usize = 100;
 
-/// Where the history and its pictures are kept.
-#[derive(Clone)]
+/// Where the history and its pictures are kept. Whatever is done with the files there
+/// happens one after the other, and nobody waits for it.
 pub struct Store {
     folder: PathBuf,
     /// The file of the history, or none when it is not kept past this run.
     file: Option<PathBuf>,
+    disk: Disk,
 }
 
 impl Store {
@@ -35,6 +36,7 @@ impl Store {
         Self {
             folder: PathBuf::new(),
             file: None,
+            disk: Disk::default(),
         }
     }
 
@@ -48,7 +50,19 @@ impl Store {
         Self {
             folder: folder.to_path_buf(),
             file,
+            disk: Disk::default(),
         }
+    }
+
+    /// Has this one begin where another ends, as they have the same folder.
+    pub fn after(self, other: &Self) -> Self {
+        let disk = other.disk.clone();
+        Self { disk, ..self }
+    }
+
+    /// Waits until everything is written that has to be.
+    pub fn finish(&self) {
+        self.disk.finish();
     }
 
     /// Reads the history, or starts with none.
@@ -65,38 +79,38 @@ impl Store {
     }
 
     /// Writes the history, if it is kept at all.
-    pub fn save(&self, history: &ClipboardHistory) -> io::Result<()> {
+    pub fn save(&self, history: &ClipboardHistory) {
         let Some(file) = &self.file else {
-            return Ok(());
+            return;
         };
-        let text = serde_json::to_string(history).map_err(io::Error::other)?;
-        files::write(file, &text)
+        match serde_json::to_string(history) {
+            Ok(text) => self.disk.write(file, text, || {}),
+            Err(error) => eprintln!("oriel: could not save the clipboard history: {error}"),
+        }
     }
 
     /// Removes the histories kept in other ways or for other boots, and the files
     /// that `history` does not have.
     pub fn tidy(&self, history: &ClipboardHistory) {
-        let Ok(entries) = fs::read_dir(&self.folder) else {
-            return;
-        };
-        let shown: HashSet<&str> = history
-            .iter()
-            .flat_map(|entry| entry.content.stored())
-            .collect();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let keep = if path
-                .extension()
-                .is_some_and(|extension| extension == "json")
-            {
-                self.file.as_ref() == Some(&path)
-            } else {
-                shown.contains(path.to_string_lossy().as_ref())
-            };
-            if !keep {
-                fs::remove_file(&path).ok();
+        let stored = history.iter().flat_map(|entry| entry.content.stored());
+        let shown: HashSet<String> = stored.map(str::to_owned).collect();
+        let (folder, file) = (self.folder.clone(), self.file.clone());
+        self.disk.later(move || {
+            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                let keep = if path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+                {
+                    file.as_ref() == Some(&path)
+                } else {
+                    shown.contains(path.to_string_lossy().as_ref())
+                };
+                if !keep {
+                    fs::remove_file(&path).ok();
+                }
             }
-        }
+        });
     }
 
     /// Keeps the formatting of text as a file, if it has any.
@@ -105,62 +119,79 @@ impl Store {
             "{:016x}.styles",
             files::digest(text.plain.as_bytes())
         ));
-        let styles = if text.styled.is_empty() {
-            // There may be some from an earlier copy.
-            fs::remove_file(&path).ok();
-            None
-        } else {
-            let written = write_styles(&path, &text.styled);
-            written
-                .inspect_err(|error| eprintln!("oriel: could not keep the formatting: {error}"))
-                .is_ok()
-                .then(|| path.to_string_lossy().into_owned())
-        };
+        let has_styles = !text.styled.is_empty();
+        let styles = has_styles.then(|| path.to_string_lossy().into_owned());
+        self.disk.later(move || {
+            if !has_styles {
+                // There may be some from an earlier copy.
+                fs::remove_file(&path).ok();
+            } else if let Err(error) = write_styles(&path, &text.styled) {
+                eprintln!("oriel: could not keep the formatting: {error}");
+            }
+        });
         ClipContent::Text {
             text: text.plain,
             styles,
         }
     }
 
-    /// The formatting that a file has, in each of its types.
-    pub fn styles(&self, path: &str) -> Vec<(String, Vec<u8>)> {
-        let read = fs::read(path).and_then(|file| {
-            let styles: Vec<(String, String)> = serde_json::from_slice(&file)?;
-            Ok(styles)
+    /// Keeps a picture, and a small copy of it, as files. Then `done` gets what the history
+    /// has to say about it, unless that did not work.
+    pub fn add_image(
+        &self,
+        png: Vec<u8>,
+        (width, height): (u32, u32),
+        done: impl FnOnce(Option<ClipContent>) + Send + 'static,
+    ) {
+        let folder = self.folder.clone();
+        // Not even the end leaves one of them half written.
+        self.disk.later(move || {
+            let content = write_image(&folder, &png, width, height);
+            let content = content.inspect_err(|error| {
+                eprintln!("oriel: could not keep a copied picture: {error}");
+            });
+            done(content.ok());
         });
-        let styles = read.unwrap_or_else(|error| {
-            eprintln!("oriel: could not read the formatting: {error}");
-            Vec::new()
-        });
-        let bytes = |text: String| text.chars().map(|c| c as u8).collect();
-        styles
-            .into_iter()
-            .map(|(kind, text)| (kind, bytes(text)))
-            .collect()
     }
 
-    /// Keeps a picture, and a small copy of it, as files.
-    pub fn add_image(&self, png: &[u8], width: u32, height: u32) -> io::Result<ClipContent> {
-        files::make_folder(&self.folder)?;
-        let digest = files::digest(png);
-        let path = self.folder.join(format!("{digest:016x}.png"));
-        let thumbnail = self.folder.join(format!("{digest:016x}.thumb.png"));
-        if !path.exists() {
-            fs::write(&path, png)?;
+    /// What goes back on the clipboard. If that is in a file, there is nothing yet, and
+    /// `done` gets it, unless it cannot be read.
+    pub fn take_out(
+        &self,
+        content: &ClipContent,
+        plain: bool,
+        done: impl FnOnce(Option<Clip>) + Send + 'static,
+    ) -> Option<Clip> {
+        match content {
+            ClipContent::Text {
+                text,
+                styles: Some(path),
+            } if !plain => {
+                let (plain, path) = (text.clone(), path.clone());
+                self.disk.meanwhile(move || {
+                    let styled = read_styles(&path);
+                    done(Some(Clip::Text(Text { plain, styled })));
+                });
+                None
+            }
+            ClipContent::Text { text, .. } => Some(Clip::Text(text.clone().into())),
+            ClipContent::Files { paths } => Some(Clip::Files(paths.clone())),
+            &ClipContent::Image {
+                ref path,
+                width,
+                height,
+                ..
+            } => {
+                let path = path.clone();
+                self.disk.meanwhile(move || {
+                    let png = fs::read(path).inspect_err(|error| {
+                        eprintln!("oriel: could not read a kept picture: {error}");
+                    });
+                    done(png.ok().map(|png| Clip::Image { png, width, height }));
+                });
+                None
+            }
         }
-        if !thumbnail.exists() {
-            let small = Picture::decode(png, THUMB_SIDE)
-                .ok_or_else(|| io::Error::other("the picture cannot be read"))?;
-            fs::write(&thumbnail, small.pixels().to_png())?;
-        }
-        Ok(ClipContent::Image {
-            width,
-            height,
-            size: png.len() as u64,
-            path: path.to_string_lossy().into_owned(),
-            thumbnail: thumbnail.to_string_lossy().into_owned(),
-            digest,
-        })
     }
 
     /// Removes the files of entries, unless one of those that are `kept` has them too.
@@ -173,10 +204,53 @@ impl Store {
         for file in kept.flat_map(|entry| entry.content.stored()) {
             files.remove(file);
         }
-        for file in files {
-            fs::remove_file(file).ok();
-        }
+        let files: Vec<String> = files.into_iter().map(str::to_owned).collect();
+        self.disk.later(move || {
+            for file in files {
+                fs::remove_file(file).ok();
+            }
+        });
     }
+}
+
+fn write_image(folder: &Path, png: &[u8], width: u32, height: u32) -> io::Result<ClipContent> {
+    files::make_folder(folder)?;
+    let digest = files::digest(png);
+    let path = folder.join(format!("{digest:016x}.png"));
+    let thumbnail = folder.join(format!("{digest:016x}.thumb.png"));
+    if !path.exists() {
+        fs::write(&path, png)?;
+    }
+    if !thumbnail.exists() {
+        let small = Picture::decode(png, THUMB_SIDE)
+            .ok_or_else(|| io::Error::other("the picture cannot be read"))?;
+        fs::write(&thumbnail, small.pixels().to_png())?;
+    }
+    Ok(ClipContent::Image {
+        width,
+        height,
+        size: png.len() as u64,
+        path: path.to_string_lossy().into_owned(),
+        thumbnail: thumbnail.to_string_lossy().into_owned(),
+        digest,
+    })
+}
+
+/// The formatting that a file has, in each of its types.
+fn read_styles(path: &str) -> Vec<(String, Vec<u8>)> {
+    let read = fs::read(path).and_then(|file| {
+        let styles: Vec<(String, String)> = serde_json::from_slice(&file)?;
+        Ok(styles)
+    });
+    let styles = read.unwrap_or_else(|error| {
+        eprintln!("oriel: could not read the formatting: {error}");
+        Vec::new()
+    });
+    let bytes = |text: String| text.chars().map(|c| c as u8).collect();
+    styles
+        .into_iter()
+        .map(|(kind, text)| (kind, bytes(text)))
+        .collect()
 }
 
 /// Writes formatting to a file. Each of its bytes becomes the character with that
@@ -206,6 +280,7 @@ fn safe(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::{Receiver, channel};
 
     fn folder(name: &str) -> PathBuf {
         let folder =
@@ -214,24 +289,66 @@ mod tests {
         folder
     }
 
+    /// A store that is done with everything when it says so.
+    fn open(folder: &Path, keep: Keep, boot: &str) -> Store {
+        let store = Store::open(folder, keep, boot);
+        store.finish();
+        store
+    }
+
     fn text(text: &str) -> ClipContent {
         ClipContent::plain(text)
+    }
+
+    /// Has a picture kept, which is different for every `side`.
+    fn picture(store: &Store, side: u32) -> Receiver<Option<ClipContent>> {
+        let png = oriel_draw::Pixmap::new(side as usize, side as usize).to_png();
+        let (kept, sent) = channel();
+        store.add_image(png, (side, side), move |content| {
+            kept.send(content).unwrap();
+        });
+        sent
+    }
+
+    #[test]
+    fn what_was_deleted_can_be_copied_again_at_once() {
+        let folder = folder("again");
+        let store = Store::open(&folder, Keep::Forever, "now");
+        let styled = || Text {
+            plain: "hello".into(),
+            styled: vec![("html".into(), b"<b>hello</b>".to_vec())],
+        };
+        let mut history = ClipboardHistory::new(0);
+        history.push(picture(&store, 3).recv().unwrap().unwrap(), None, 1);
+        history.push(store.add_text(styled()), None, 2);
+        let gone = history.clear(false);
+        assert_eq!(gone.len(), 2);
+
+        let slow = store.disk.hold(true);
+        store.forget(&gone, history.iter());
+        let copied = picture(&store, 3);
+        let text = store.add_text(styled());
+        slow.send(()).unwrap();
+        let picture = copied.recv().unwrap().unwrap();
+        store.finish();
+        for file in picture.stored().chain(text.stored()) {
+            assert!(Path::new(file).exists(), "{file}");
+        }
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
     fn the_history_comes_back_for_the_same_boot_and_goes_with_the_next() {
         let folder = folder("boot");
-        let store = Store::open(&folder, Keep::Boot, "2026-12-24 08:00");
+        let store = open(&folder, Keep::Boot, "2026-12-24 08:00");
         let mut history = ClipboardHistory::new(0);
         history.push(text("hello"), None, 1);
-        store.save(&history).unwrap();
+        store.save(&history);
         assert_eq!(
-            Store::open(&folder, Keep::Boot, "2026-12-24 08:00")
-                .load()
-                .len(),
+            open(&folder, Keep::Boot, "2026-12-24 08:00").load().len(),
             1
         );
-        let later = Store::open(&folder, Keep::Boot, "2026-12-25 09:00");
+        let later = open(&folder, Keep::Boot, "2026-12-25 09:00");
         assert!(later.load().is_empty());
         later.tidy(&later.load());
         assert_eq!(
@@ -245,10 +362,10 @@ mod tests {
     #[test]
     fn a_session_keeps_nothing() {
         let folder = folder("session");
-        let store = Store::open(&folder, Keep::Session, "now");
+        let store = open(&folder, Keep::Session, "now");
         let mut history = ClipboardHistory::new(0);
         history.push(text("hello"), None, 1);
-        store.save(&history).unwrap();
+        store.save(&history);
         assert!(!folder.exists());
         assert!(store.load().is_empty());
     }
@@ -256,9 +373,8 @@ mod tests {
     #[test]
     fn a_picture_is_kept_as_files_until_its_last_entry_is_forgotten() {
         let folder = folder("picture");
-        let store = Store::open(&folder, Keep::Forever, "now");
-        let png = oriel_draw::Pixmap::new(3, 2).to_png();
-        let content = store.add_image(&png, 3, 2).unwrap();
+        let store = open(&folder, Keep::Forever, "now");
+        let content = picture(&store, 3).recv().unwrap().unwrap();
         let ClipContent::Image {
             path, thumbnail, ..
         } = &content
@@ -281,16 +397,11 @@ mod tests {
     #[test]
     fn tidying_keeps_the_pictures_that_are_shown() {
         let folder = folder("tidy");
-        let store = Store::open(&folder, Keep::Forever, "now");
-        let shown = store
-            .add_image(&oriel_draw::Pixmap::new(2, 2).to_png(), 2, 2)
-            .unwrap();
-        let lost = store
-            .add_image(&oriel_draw::Pixmap::new(4, 4).to_png(), 4, 4)
-            .unwrap();
+        let store = open(&folder, Keep::Forever, "now");
+        let [shown, lost] = [2, 4].map(|side| picture(&store, side).recv().unwrap().unwrap());
         let mut history = ClipboardHistory::new(0);
         history.push(shown.clone(), None, 1);
-        store.save(&history).unwrap();
+        store.save(&history);
         store.tidy(&history);
         let exists = |content: &ClipContent| match content {
             ClipContent::Image { path, .. } => Path::new(path).exists(),
