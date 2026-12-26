@@ -6,7 +6,12 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-25
+## [0.3.0] - 2026-12-26
+
+Oriel runs hidden now, without an icon anywhere. The panel shows its new size while you change
+it, opens and closes in the way that you choose, and keeps the icons of the pages that you pin.
+There is a colour picker, a preview and *Undo* for what you copied, and a notice when the
+battery is low. Screen readers can read and use all of it. Nearly a hundred faults are gone.
 
 ### Changed
 
@@ -45,7 +50,6 @@ Versioning](https://semver.org/).
   colour*, *Gradient direction* and *Colour strength* depend on the background.
 - The settings of the panel are in groups. What is for screens without a notch is apart from
   what is for the notch of a MacBook.
-
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never
   covers more than a third of the menu bar, nor more than the open panel, and what matters
@@ -258,9 +262,6 @@ Versioning](https://semver.org/).
   the notch can be read. Before, they were black on black.
 - With the theme Snow on a MacBook with a notch, the panel goes evenly from black to its
   light colour as it opens, and back. Before, it jumped between black and grey.
-- The panel goes on while Oriel writes your settings, timers, counters and notes. Before, it
-  could stand still for a second while you pulled a slider, when the disk was slow or a virus
-  scanner looked at the file. It is also gone at once when you quit.
 - The panel goes on while Oriel writes your settings, timers, counters, notes and what you
   copied. Before, it could stand still for a second while you pulled a slider, when the disk
   was slow or a virus scanner looked at the file. It is also gone at once when you quit.
