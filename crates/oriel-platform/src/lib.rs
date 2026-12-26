@@ -29,6 +29,7 @@ mod paths;
 mod processes;
 #[cfg(any(target_os = "macos", windows))]
 mod reader;
+mod rest;
 #[cfg(any(target_os = "macos", windows))]
 mod runtime;
 mod sampler;

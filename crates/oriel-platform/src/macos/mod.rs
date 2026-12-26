@@ -27,6 +27,7 @@ use crate::{
     clock::Clock,
     gate::Gate,
     reader,
+    rest::Rest,
     runtime::{self, Runtime, with},
     sampler::Sampler,
     zone,
@@ -185,6 +186,8 @@ pub(crate) struct MacHost {
     shortcuts: Option<keys::Shortcuts>,
     /// What the system is asked to tell about itself.
     _power: power::Observers,
+    /// Why nobody can see the panel, if that is so.
+    rest: Rest,
     _signals: signals::Signals,
     /// Whether the window was ordered out, for an empty area.
     hidden: bool,
@@ -233,6 +236,7 @@ impl MacHost {
             tray: None,
             shortcuts: None,
             _power: power::Observers::start(mtm),
+            rest: Rest::default(),
             _signals: signals::Signals::start(),
             hidden: false,
             full: false,

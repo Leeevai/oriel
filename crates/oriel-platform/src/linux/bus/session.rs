@@ -1,6 +1,6 @@
 //! Whether somebody sits in front of the computer, and whether it is plugged in.
 
-use crate::{Message, Proxy, SystemEvent};
+use crate::{Message, Proxy, SystemEvent, rest::Rest};
 use futures_util::{StreamExt, stream::select_all};
 use std::collections::HashMap;
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant, message::Type::Signal};
@@ -52,15 +52,20 @@ pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
         None => String::new(),
     };
     let mut news = select_all(news);
-    let mut state = State::default();
+    let mut rest = Rest::default();
     while let Some(message) = news.next().await {
         let message = message?;
         let header = message.header();
         let body = message.body();
-        let before = state.rests();
-        match header.member().map(|member| member.as_str()) {
-            Some("ActiveChanged") => state.dark = body.deserialize()?,
-            Some("PrepareForSleep") => state.asleep = body.deserialize()?,
+        let event = match header.member().map(|member| member.as_str()) {
+            Some("ActiveChanged") => {
+                let dark = body.deserialize()?;
+                rest.change(|rest| rest.dark = dark)
+            }
+            Some("PrepareForSleep") => {
+                let asleep = body.deserialize()?;
+                rest.change(|rest| rest.asleep = asleep)
+            }
             Some("PropertiesChanged") => {
                 let path = header.path().map(|path| path.as_str());
                 if path != Some(own.as_str()) && path != Some(POWER) {
@@ -71,36 +76,23 @@ pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
                 if changed.contains_key("OnBattery") {
                     proxy.send(Message::System(SystemEvent::Power));
                 }
-                if let Some(Variant::Bool(locked)) = changed.get("LockedHint").map(|value| &**value)
-                {
-                    state.locked = *locked;
-                }
+                let is = |name: &str| match changed.get(name).map(|value| &**value) {
+                    Some(Variant::Bool(is)) => Some(*is),
+                    _ => None,
+                };
+                rest.change(|rest| {
+                    rest.locked = is("LockedHint").unwrap_or(rest.locked);
+                    // Another person has the screen when this session is not the active one.
+                    rest.away = is("Active").map_or(rest.away, |active| !active);
+                })
             }
-            _ => {}
-        }
-        if state.rests() != before {
-            let event = if state.rests() {
-                SystemEvent::Resting
-            } else {
-                SystemEvent::Active
-            };
+            _ => None,
+        };
+        if let Some(event) = event {
             proxy.send(Message::System(event));
         }
     }
     Ok(())
-}
-
-#[derive(Default)]
-struct State {
-    dark: bool,
-    locked: bool,
-    asleep: bool,
-}
-
-impl State {
-    fn rests(&self) -> bool {
-        self.dark || self.locked || self.asleep
-    }
 }
 
 /// Where the session of this person is among all of them.

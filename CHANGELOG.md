@@ -168,6 +168,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a Mac, Oriel also rests when the screen lights up and is still locked, and while
+  somebody else uses the computer. On Linux, it does the latter, too.
 - While the screen is dark or locked, nothing moves on the panel any more, and Oriel needs no
   power for that. Before, the bars of the player went on in the dark.
 - The slider for the limit of the clipboard history had *No limit* next to the smallest

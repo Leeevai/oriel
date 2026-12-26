@@ -1,7 +1,7 @@
 //! Following the computer: sleep, the screen, the lock, the charger and the region.
 
 use super::{front, region_changed, screens, with};
-use crate::{Message, SystemEvent, runtime::Runtime};
+use crate::{Message, SystemEvent, rest::Rest, runtime::Runtime};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -13,6 +13,7 @@ use objc2_app_kit::{
     NSApplication, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
     NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidWakeNotification,
     NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
+    NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
     NSWorkspaceWillSleepNotification,
 };
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource, kCFRunLoopCommonModes};
@@ -99,23 +100,21 @@ impl Observers {
             run_loop.add_source(observers.charger.as_deref(), modes);
         }
         let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
-        let rests = unsafe {
+        let named = |name, is, change: fn(&mut Rest, bool)| (name, is, change);
+        let changes = unsafe {
             [
-                NSWorkspaceWillSleepNotification,
-                NSWorkspaceScreensDidSleepNotification,
+                named(NSWorkspaceWillSleepNotification, true, asleep),
+                named(NSWorkspaceDidWakeNotification, false, asleep),
+                named(NSWorkspaceScreensDidSleepNotification, true, dark),
+                named(NSWorkspaceScreensDidWakeNotification, false, dark),
+                named(NSWorkspaceSessionDidResignActiveNotification, true, away),
+                named(NSWorkspaceSessionDidBecomeActiveNotification, false, away),
             ]
         };
-        for name in rests {
-            observers.listen(&workspace, name, |_| tell(SystemEvent::Resting));
-        }
-        let wakes = unsafe {
-            [
-                NSWorkspaceDidWakeNotification,
-                NSWorkspaceScreensDidWakeNotification,
-            ]
-        };
-        for name in wakes {
-            observers.listen(&workspace, name, |_| tell(SystemEvent::Active));
+        for (name, is, change) in changes {
+            observers.listen(&workspace, name, move |_| {
+                rest(move |rest| change(rest, is))
+            });
         }
         let space = unsafe { NSWorkspaceActiveSpaceDidChangeNotification };
         observers.listen(&workspace, space, |_| follow_full_screen());
@@ -131,10 +130,13 @@ impl Observers {
         // The lock is only told of by the whole system.
         let system: Retained<NSNotificationCenter> =
             Retained::into_super(NSDistributedNotificationCenter::defaultCenter());
-        let locked = NSString::from_str("com.apple.screenIsLocked");
-        observers.listen(&system, &locked, |_| tell(SystemEvent::Resting));
-        let unlocked = NSString::from_str("com.apple.screenIsUnlocked");
-        observers.listen(&system, &unlocked, |_| tell(SystemEvent::Active));
+        for (name, is) in [
+            ("com.apple.screenIsLocked", true),
+            ("com.apple.screenIsUnlocked", false),
+        ] {
+            let name = NSString::from_str(name);
+            observers.listen(&system, &name, move |_| rest(move |rest| rest.locked = is));
+        }
         let own = NSNotificationCenter::defaultCenter();
         let region = unsafe { NSCurrentLocaleDidChangeNotification };
         observers.listen(&own, region, |_| {
@@ -175,6 +177,30 @@ impl Drop for Observers {
 /// The charger came or went.
 unsafe extern "C-unwind" fn charger_changed(_context: *mut c_void) {
     tell(SystemEvent::Power);
+}
+
+/// The computer goes to sleep or wakes up.
+fn asleep(rest: &mut Rest, is: bool) {
+    rest.asleep = is;
+}
+
+/// The screens go dark or light up.
+fn dark(rest: &mut Rest, is: bool) {
+    rest.dark = is;
+}
+
+/// Somebody else goes on at this computer, or this person comes back.
+fn away(rest: &mut Rest, is: bool) {
+    rest.away = is;
+}
+
+/// Tells the program if that is the first reason to rest, or the last one is gone.
+fn rest(change: impl FnOnce(&mut Rest) + 'static) {
+    with(move |runtime| {
+        if let Some(event) = runtime.host.rest.change(change) {
+            runtime.message(Message::System(event));
+        }
+    });
 }
 
 fn tell(event: SystemEvent) {

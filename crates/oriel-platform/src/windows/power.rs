@@ -2,7 +2,11 @@
 //! screen.
 
 use super::window;
-use crate::{Message, SystemEvent, runtime::Runtime, runtime::with};
+use crate::{
+    Message, SystemEvent,
+    rest::Rest,
+    runtime::{Runtime, with},
+};
 use windows::Win32::{
     Foundation::{HANDLE, HWND, LPARAM, POINT, RECT},
     Graphics::Gdi::{
@@ -56,21 +60,6 @@ pub(crate) struct Observer {
     rest: Rest,
     /// Whether an application has the whole screen that the panel is on.
     full: bool,
-}
-
-/// Why nobody can see the panel.
-#[derive(Clone, Copy, Default)]
-struct Rest {
-    asleep: bool,
-    dark: bool,
-    locked: bool,
-    away: bool,
-}
-
-impl Rest {
-    fn any(self) -> bool {
-        self.asleep || self.dark || self.locked || self.away
-    }
 }
 
 impl Observer {
@@ -224,16 +213,7 @@ impl Runtime {
     }
 
     fn rest(&mut self, change: impl FnOnce(&mut Rest)) {
-        let rest = &mut self.host.observer.rest;
-        let before = rest.any();
-        change(rest);
-        let now = rest.any();
-        if now != before {
-            let event = if now {
-                SystemEvent::Resting
-            } else {
-                SystemEvent::Active
-            };
+        if let Some(event) = self.host.observer.rest.change(change) {
             self.message(Message::System(event));
         }
     }
@@ -355,15 +335,5 @@ mod tests {
             unsafe { DestroyWindow(window) }.unwrap();
             assert_eq!(covers(content, screen), whole, "{content:?}");
         }
-    }
-
-    #[test]
-    fn it_rests_as_long_as_there_is_any_reason() {
-        let mut rest = Rest::default();
-        assert!(!rest.any());
-        rest.locked = true;
-        rest.dark = true;
-        rest.dark = false;
-        assert!(rest.any(), "it is still locked");
     }
 }
