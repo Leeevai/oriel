@@ -339,9 +339,9 @@ impl Panel {
         } else {
             row.place(now)
         };
-        // It needs its card for as long as the panel is not behind it.
-        let solid = pose.solid == 1.0 && pose.size == 1.0;
-        let bare = still || solid && pose.body.encloses(place.intersect(panel));
+        // It needs its card for as long as its page is not behind it, where it will be.
+        let settled = pose.solid == 1.0 && pose.size == 1.0 && pose.corner.y == pose.sheet.y;
+        let bare = still || settled && pose.body.encloses(place.intersect(panel));
         let card = if shows.is_none() && goes_home && bare {
             0.0
         } else {
