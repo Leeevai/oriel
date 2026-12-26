@@ -686,12 +686,17 @@ fn order(
         .map(|chip| chip.stored)
         .collect();
     let mut result = None;
+    // In another order, they took up to twice as many lines.
+    let way = Rect {
+        h: 2.0 * area.h,
+        ..area
+    };
     let entered = ui.enter(id.part("chips"), spoken::Kind::Group, "", area);
     for (index, chip) in all.iter().enumerate() {
         let id = id.part(chip.stored);
         // The others make room without jumping.
-        let x = ui.ease_from(id.part("x"), chip.place.x, chip.place.x, 0.18, area);
-        let y = ui.ease_from(id.part("y"), chip.place.y, chip.place.y, 0.18, area);
+        let x = ui.ease_from(id.part("x"), chip.place.x, chip.place.x, 0.18, way);
+        let y = ui.ease_from(id.part("y"), chip.place.y, chip.place.y, 0.18, way);
         let place = Rect::new(area.x + x, area.y + y, chip.place.w, chip.place.h);
         let mut response = ui.interact(id, place);
         ui.focusable(id, place, &mut response);
@@ -1231,6 +1236,28 @@ mod tests {
         }
         let back = press(Event::Typed(" ".into()));
         assert_eq!(back, Some(json!(["b", "c", "a"])));
+    }
+
+    #[test]
+    fn chips_leave_nothing_behind_on_a_line_that_is_gone() {
+        const OPTIONS: &[(&str, &str)] = &[("a", "Ape"), ("b", "Bee"), ("l", "Something longer")];
+        let (_, mut panel) = fresh();
+        let mut bench = Bench::new(130, 90);
+        let mut paint = |value: Value, lines: f32| {
+            let area = Rect::new(0.0, 0.0, 130.0, lines * CHIPS);
+            bench.now += 1.0;
+            bench.paint(|ui| {
+                let last = chips(ui, OPTIONS, &value, area.w).pop().unwrap();
+                assert_eq!(last.place.y, (lines - 1.0) * CHIPS);
+                order(ui, Id::new("order"), area, OPTIONS, &value, &mut panel);
+            });
+        };
+        paint(json!(["a", "l", "b"]), 3.0);
+        paint(json!(["l", "a", "b"]), 2.0);
+        // It is still there in the first picture.
+        let third = Rect::new(0.0, 2.0 * CHIPS, 130.0, CHIPS - 5.0);
+        let wakes = &bench.memory.wakes;
+        assert!(wakes.iter().any(|(_, area)| area.encloses(third)));
     }
 
     #[test]

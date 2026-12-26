@@ -261,6 +261,8 @@ Versioning](https://semver.org/).
   back or filters. Before, the search had lost the keyboard.
 - On Windows, files in the clipboard history have their names. Before, there was all of the
   path, and often only its beginning could be read.
+- When pages or things on the closed shape are put in another order in the settings, no piece
+  of them stays behind on the setting below.
 - The words on the welcome page fit where the panel is low, narrow or has large text. They
   ran over the buttons before.
 - On a narrow panel, the calendar has the events below the month, where there is room to
