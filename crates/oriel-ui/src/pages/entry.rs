@@ -10,8 +10,16 @@ use std::hash::Hash;
 const GAP: f32 = 8.0;
 /// From this width on, a field has room for everything that it says.
 const ROOMY: f32 = 380.0;
-/// Below this width, a field is a button until somebody needs it.
-const LEAST: f32 = 116.0;
+/// Below this width, a field has room for one word until somebody needs it.
+const SMALL: f32 = 116.0;
+/// Below this width, it is a button until then.
+const LEAST: f32 = 76.0;
+/// The size of how a text was read.
+const SAID: f32 = 10.5;
+/// The width of the icon and the edges of a field.
+const EDGES: f32 = 38.0;
+/// The width of the button without its word.
+const BUTTON: f32 = 28.0;
 
 /// A field at the right end of a row.
 pub(crate) struct Entry<'a> {
@@ -58,14 +66,31 @@ pub(crate) struct Typed {
     pub done: bool,
 }
 
-/// The width that something gets beside a field in a row, if it needs `width`. Where that
-/// leaves too little for a field, there is a button.
-pub(crate) fn width_beside(ui: &Ui, row: Rect, width: f32) -> f32 {
-    if row.w - width - GAP < LEAST * ui.look.type_scale {
-        row.w - row.h - GAP
+/// The width that something gets beside a field in a row. It gives way from its `usual`
+/// width to its `least` one, so that the field can say what it is for.
+pub(crate) fn width_beside(ui: &Ui, row: Rect, (usual, least): (f32, f32)) -> f32 {
+    let beside = |field: f32| row.w - GAP - field;
+    let small = beside(SMALL * ui.look.type_scale);
+    let word = beside(LEAST * ui.look.type_scale);
+    if small >= least {
+        usual.min(small)
+    } else if word >= least {
+        word
     } else {
-        width
+        beside(row.h)
     }
+}
+
+/// All ways to say how something was read, the shortest one last.
+fn words(reading: &Reading) -> Vec<&str> {
+    match reading {
+        Ok(words) => words.iter().map(String::as_str).collect(),
+        Err(missing) => vec![*missing],
+    }
+}
+
+fn is_small(ui: &Ui, width: f32) -> bool {
+    width < SMALL * ui.look.type_scale - 0.5
 }
 
 /// How much higher lines are for larger text.
@@ -95,11 +120,11 @@ pub(crate) fn word_button(
 }
 
 impl Entry<'_> {
-    /// Shares a row with something that needs a width. A small field grows over that
-    /// while somebody types.
-    pub fn share(&self, ui: &mut Ui, row: Rect, width: f32, text: &str) -> Row {
-        let usual = row.w - width_beside(ui, row, width) - GAP;
-        let is_small = usual <= row.h;
+    /// Shares a row with something that needs a usual and a least width. A small field
+    /// grows over that while somebody types.
+    pub fn share(&self, ui: &mut Ui, row: Rect, widths: (f32, f32), text: &str) -> Row {
+        let usual = row.w - width_beside(ui, row, widths) - GAP;
+        let is_small = is_small(ui, usual);
         let is_editing = ui.is_editing(self.id);
         let is_needed = is_editing && (is_small || !text.is_empty());
         let is_open = is_needed && usual < ROOMY * ui.look.type_scale;
@@ -112,17 +137,40 @@ impl Entry<'_> {
             beside,
             seen: rest,
             field,
-            is_button: is_small && open == 0.0 && !is_open,
+            is_button: usual < row.h + 1.0 && open == 0.0 && !is_open,
         }
     }
 
     /// Shows the field with its text, and what that was read as.
     pub fn show(&self, ui: &mut Ui, row: &Row, text: &str, reading: Option<Reading>) -> Typed {
-        if row.field.w < LEAST * ui.look.type_scale && !row.is_button {
-            // Nothing in it fits before it is open.
-            return ui.clipped(row.field, |ui| self.show_whole(ui, row, text, reading));
+        if is_small(ui, row.field.w) && !row.is_button {
+            // Only the beginning of it fits before it is open.
+            return ui.clipped(row.field, |ui| self.show_whole(ui, row, text, None));
         }
+        // What somebody left in it matters more than how it was read.
+        let is_editing = ui.is_editing(self.id);
+        let reading =
+            reading.filter(|said| is_editing || self.has_room(ui, row.field.w, text, said));
         self.show_whole(ui, row, text, reading)
+    }
+
+    /// The width of the button in a field. What is typed needs the room more than a word.
+    fn button_width(&self, ui: &mut Ui, whole: f32) -> f32 {
+        let width = ui.button_width(self.verb.0);
+        if width <= whole * 0.25 { width } else { BUTTON }
+    }
+
+    /// Whether a field shows all of a text and, in a few words, how it was read.
+    fn has_room(&self, ui: &mut Ui, width: f32, text: &str, reading: &Reading) -> bool {
+        let (style, small) = (ui.look.text(Field::default().size), ui.look.dim(SAID));
+        let said = words(reading).last().copied().unwrap_or_default();
+        let typed = ui.canvas.measure(text, &style.lines(1), f32::MAX).w;
+        let said = ui.canvas.measure(said, &small.lines(1), f32::MAX).w;
+        let button = match reading {
+            Ok(_) => self.button_width(ui, width),
+            Err(_) => 0.0,
+        };
+        typed + said + button + EDGES + 2.0 * GAP <= width
     }
 
     fn show_whole(&self, ui: &mut Ui, row: &Row, text: &str, reading: Option<Reading>) -> Typed {
@@ -146,26 +194,18 @@ impl Entry<'_> {
         let mut inner = area.inset_xy(3.0, 3.0);
         let whole = inner.w;
         let button = match &reading {
-            Some(Ok(_)) => {
-                // What is typed needs the room more than a word.
-                let width = ui.button_width(self.verb.0);
-                let fits = width <= inner.w * 0.25;
-                Some(inner.cut_right(if fits { width } else { 28.0 }))
-            }
+            Some(Ok(_)) => Some(inner.cut_right(self.button_width(ui, whole))),
             _ => None,
         };
         // The icon and the edges need the rest.
-        let room = (inner.w - 38.0).max(0.0);
+        let room = (inner.w - EDGES).max(0.0);
         let hint = ui.fitting(self.hints, &style, room);
-        let said = match &reading {
-            Some(Ok(words)) => words.iter().map(String::as_str).collect(),
-            Some(Err(missing)) => vec![*missing],
-            None => vec![],
-        };
-        let small = look.dim(10.5).digits().align(Align::Right);
+        let said = reading.as_ref().map(words).unwrap_or_default();
+        let small = look.dim(SAID).digits().align(Align::Right);
         let typed = ui.canvas.measure(text, &style, f32::MAX).w + 4.0;
+        // A shorter way to say it leaves more of what is typed.
+        let said = ui.fitting(&said, &small, room - typed);
         let most = room - typed.min(room * 0.45);
-        let said = ui.fitting(&said, &small, most);
         let said_width = ui.canvas.measure(said, &small, f32::MAX).w.ceil();
         let place = inner.cut_right(said_width.min(most) + 7.0);
         let field = Field {
@@ -195,5 +235,41 @@ impl Entry<'_> {
             text: edited.text,
             done: edited.entered || clicked,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bench::Bench;
+
+    #[test]
+    fn what_was_left_in_a_field_matters_more_than_how_it_was_read() {
+        let entry = Entry {
+            id: "field",
+            icon: Icon::Plus,
+            hints: &["Tea 4 min", "New"],
+            name: "New countdown",
+            verb: ("Start", Icon::Play),
+        };
+        let reading = Ok(vec!["9 min, until 14:41".into(), "9 min".into()]);
+        let mut bench = Bench::new(10, 10);
+        let mut fits = |w: f32| bench.paint(|ui| entry.has_room(ui, w, "Pasta 9 min", &reading));
+        assert!(fits(230.0));
+        assert!(!fits(SMALL));
+    }
+
+    #[test]
+    fn a_field_is_only_a_button_if_nothing_can_give_way() {
+        let mut bench = Bench::new(10, 10);
+        let mut field = |w: f32| {
+            let row = Rect::new(0.0, 0.0, w, 26.0);
+            let beside = bench.paint(|ui| width_beside(ui, row, (238.0, 136.0)));
+            w - GAP - beside
+        };
+        assert_eq!(field(500.0), 254.0);
+        assert_eq!(field(300.0), SMALL);
+        assert_eq!(field(244.0), LEAST);
+        assert_eq!(field(200.0), 26.0);
     }
 }

@@ -44,6 +44,9 @@ const MODES: [(Mode, &str, &str); 3] = [
     (Mode::Rounds, "Rounds", "Rounds"),
 ];
 
+/// The least width for their short names.
+const LEAST_MODES: f32 = 136.0;
+
 /// The countdowns as they were shown last.
 #[derive(Default)]
 pub(crate) struct Shown {
@@ -80,11 +83,12 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     area.cut_top(10.0);
     let mode = panel.local.timers;
     let shown = ui.ease_from(Id::new(("timers", mode)), 0.0, 1.0, APPEAR, whole);
-    let width = (top.w * 0.54).clamp(238.0 * ui.look.room, 280.0 * ui.look.room);
+    let usual = (top.w * 0.54).clamp(238.0 * ui.look.room, 280.0 * ui.look.room);
+    let widths = (usual, LEAST_MODES * ui.look.type_scale);
     match mode {
-        Mode::Countdowns => entry(ui, top, (width, shown), state, panel),
+        Mode::Countdowns => entry(ui, top, (widths, shown), state, panel),
         _ => {
-            let w = entry::width_beside(ui, top, width);
+            let w = entry::width_beside(ui, top, widths);
             modes(ui, Rect { w, ..top }, panel);
         }
     }
@@ -116,16 +120,22 @@ fn modes(ui: &mut Ui, area: Rect, panel: &mut Panel) {
 }
 
 /// The field to type a countdown into, beside what the page can show.
-fn entry(ui: &mut Ui, top: Rect, (width, shown): (f32, f32), state: &State, panel: &mut Panel) {
+fn entry(
+    ui: &mut Ui,
+    top: Rect,
+    (widths, shown): ((f32, f32), f32),
+    state: &State,
+    panel: &mut Panel,
+) {
     let entry = Entry {
         id: FIELD,
         icon: Icon::Plus,
-        hints: &["Tea 4 min, or lunch at 12:30", "Tea 4 min"],
+        hints: &["Tea 4 min, or lunch at 12:30", "Tea 4 min", "New"],
         name: "New countdown",
         verb: ("Start", Icon::Play),
     };
     let text = panel.local.timer_text.clone();
-    let row = entry.share(ui, top, width, &text);
+    let row = entry.share(ui, top, widths, &text);
     row.beside(ui, |ui, place| modes(ui, place, panel));
     let read = when::read(&text, state.here());
     let reading = read.as_ref().map_err(|missing| *missing).map(|wanted| {

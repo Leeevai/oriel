@@ -58,9 +58,8 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     }
 }
 
-/// How many goals are reached.
-fn summary(ui: &mut Ui, mut area: Rect, state: &State) {
-    let look = ui.look;
+/// How many goals are reached, in a word and in more of them.
+fn summary(state: &State) -> (&'static str, String) {
     let goals = state.counters.list.iter().filter_map(|counter| {
         let What::Tally(tally) = &counter.what else {
             return None;
@@ -72,21 +71,13 @@ fn summary(ui: &mut Ui, mut area: Rect, state: &State) {
         all += 1;
         reached += usize::from(enough);
     }
-    area.cut_left(2.0);
-    let (title, more) = match (all, reached) {
+    match (all, reached) {
         _ if state.counters.list.is_empty() => ("Count something", String::new()),
         (0, _) => ("Counters", String::new()),
         (all, reached) if all == reached => ("All done", String::from("for today")),
         (1, _) => ("Today", String::from("1 goal")),
         (all, reached) => ("Today", format!("{reached} of {all} goals")),
-    };
-    let short = more.trim_end_matches(" goals");
-    let style = look.bold(13.5);
-    let width = ui.canvas.measure(title, &style, area.w).w + 7.0;
-    ui.text(area.cut_left(width), title, &style);
-    let style = look.dim(12.0).digits();
-    let more = ui.fitting(&[&more, short], &style, area.w);
-    ui.text(area, more, &style);
+    }
 }
 
 /// The field to type a counter into, beside how far the others are.
@@ -104,6 +95,7 @@ fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
             "Water 8 glasses, or Trip 14 Feb",
             "Water 8 glasses",
             "Water 8",
+            "New",
         ],
         name: if changes {
             "Change the counter"
@@ -112,10 +104,20 @@ fn entry(ui: &mut Ui, top: Rect, state: &State, panel: &mut Panel) {
         },
         verb: (if changes { "Change" } else { "Add" }, Icon::Check),
     };
-    let width = top.w - (top.w * 0.5).max(210.0) - GAP;
-    let width = width.max(122.0 * ui.look.type_scale);
-    let row = entry.share(ui, top, width, &text);
-    row.beside(ui, |ui, place| summary(ui, place, state));
+    let (title, more) = summary(state);
+    let style = ui.look.bold(13.5);
+    let title_width = ui.canvas.measure(title, &style, f32::MAX).w + 9.0;
+    let least = title_width.max(92.0 * ui.look.type_scale);
+    let usual = top.w - (top.w * 0.5).max(210.0) - GAP;
+    let row = entry.share(ui, top, (usual.max(least), least), &text);
+    row.beside(ui, |ui, mut place| {
+        place.cut_left(2.0);
+        ui.text(place.cut_left(title_width - 2.0), title, &style);
+        let style = ui.look.dim(12.0).digits();
+        let short = more.trim_end_matches(" goals");
+        let more = ui.fitting(&[&more, short, ""], &style, place.w);
+        ui.text(place, more, &style);
+    });
     let read = counters::read(&text, state.here());
     let reading = read.as_ref().map_err(|wrong| *wrong);
     let reading = reading.map(|(_, what)| promise(what, state));

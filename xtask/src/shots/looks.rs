@@ -1187,8 +1187,8 @@ fn show_stopwatch(shell: &mut Shell, state: &State, now: f64) {
 fn show_mode(shell: &mut Shell, state: &State, number: u8, now: f64) {
     let padding = state.settings.appearance.padding;
     let width = shell.body(now).w - 2.0 * padding;
-    // Where there is little room, the field beside them is only a button.
-    let width = (width - 34.0).min(280.0);
+    // Where there is little room, the field beside them has one word, or is only a button.
+    let width = (width - 60.0).min(280.0);
     let x = padding + width * (f32::from(number) + 0.5) / 3.0;
     click(shell, state, (x, 49.0), Button::Primary, now);
 }
