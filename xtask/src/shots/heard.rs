@@ -3,8 +3,9 @@
 use super::{SHOTS, Shot, at_rest, looks};
 use oriel_ui::spoken::Spoken;
 
-/// Nothing is looked at, so a few steps will do.
-const STEP: f64 = 0.25;
+/// Nothing is looked at, so a few steps will do, with few pixels.
+const STEP: f64 = 1.0;
+const SCALE: f32 = 0.25;
 
 /// Writes it down, for the situations whose names start like this.
 pub fn all(name: &str) {
@@ -18,7 +19,7 @@ fn shots() -> impl Iterator<Item = &'static Shot> {
 }
 
 fn heard(shot: &Shot) -> Spoken {
-    let (mut shell, state, _, now) = at_rest(shot, |_| {}, STEP);
+    let (mut shell, state, _, now) = at_rest(shot, |state| state.screen.scale = SCALE, STEP);
     shell.spoken(&state, now).unwrap_or_default()
 }
 

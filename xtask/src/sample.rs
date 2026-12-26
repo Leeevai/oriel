@@ -18,9 +18,12 @@ use oriel_draw::{
     Cache, Canvas, Color, Icon, IconStyle, Paint, Path, Picture, Pixmap, Point, Ramp, Rect, Size,
 };
 use oriel_ui::{Cover, Screen, State};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 const GB: u64 = 1 << 30;
+
+/// The artwork of the first track. It takes longer to make than all the rest.
+static LANTERNS: LazyLock<Option<Arc<Cover>>> = LazyLock::new(|| artwork(&cover()));
 
 /// Everything as it could be on some afternoon.
 pub fn state(settings: Settings, scale: f32) -> State {
@@ -39,7 +42,7 @@ pub fn state(settings: Settings, scale: f32) -> State {
     state.screens = vec!["Built-in Display".into(), "Studio Display".into()];
     // A Tuesday, at 14:32:08.
     state.set_time(1_796_740_328_000, 0);
-    play(&mut state, "Paper Lanterns", 223.0, 97.2, cover());
+    play(&mut state, "Paper Lanterns", 223.0, 97.2, LANTERNS.clone());
     state.battery = Some(BatteryInfo {
         percent: 73.0,
         state: BatteryState::Discharging,
@@ -317,15 +320,15 @@ pub fn measure(state: &mut State, step: u32, now: f64) {
 
 /// Goes on to another track, with artwork in other colours.
 pub fn play_other(state: &mut State) {
-    play(state, "Long Way Down", 187.0, 0.0, other_cover());
+    play(state, "Long Way Down", 187.0, 0.0, artwork(&other_cover()));
 }
 
 /// Goes back to the track that plays at the beginning.
 pub fn play_first(state: &mut State) {
-    play(state, "Paper Lanterns", 223.0, 0.0, cover());
+    play(state, "Paper Lanterns", 223.0, 0.0, LANTERNS.clone());
 }
 
-fn play(state: &mut State, title: &str, duration: f64, elapsed: f64, cover: Pixmap) {
+fn play(state: &mut State, title: &str, duration: f64, elapsed: f64, cover: Option<Arc<Cover>>) {
     state.media = MediaState {
         available: true,
         playing: true,
@@ -339,7 +342,11 @@ fn play(state: &mut State, title: &str, duration: f64, elapsed: f64, cover: Pixm
         rate: 1.0,
         ..MediaState::default()
     };
-    state.cover = Cover::new(&cover.to_png(), 512).map(Arc::new);
+    state.cover = cover;
+}
+
+fn artwork(image: &Pixmap) -> Option<Arc<Cover>> {
+    Cover::new(&image.to_png(), 512).map(Arc::new)
 }
 
 /// Artwork for another one: light that falls into deep water.
