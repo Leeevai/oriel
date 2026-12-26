@@ -50,20 +50,16 @@ impl Ramp {
 
     /// The colour at `t`, as premultiplied alpha, red, green and blue.
     fn at(&self, t: f32) -> [f32; 4] {
-        let premultiplied = |color: Color| {
+        let next = self.stops[..self.len].partition_point(|&(at, _)| at <= t);
+        blend(&self.premultiplied()[..self.len], next, t)
+    }
+
+    fn premultiplied(&self) -> [(f32, [f32; 4]); 8] {
+        self.stops.map(|(at, color)| {
             let alpha = f32::from(color.a) / 255.0;
             let [r, g, b] = [color.r, color.g, color.b].map(|c| f32::from(c) * alpha);
-            [f32::from(color.a), r, g, b]
-        };
-        let stops = &self.stops[..self.len];
-        let next = stops.partition_point(|&(at, _)| at <= t);
-        if next == 0 || next == stops.len() {
-            return premultiplied(stops[next.saturating_sub(1)].1);
-        }
-        let ((start, from), (end, to)) = (stops[next - 1], stops[next]);
-        let (from, to) = (premultiplied(from), premultiplied(to));
-        let mix = (t - start) / (end - start);
-        std::array::from_fn(|i| from[i] + (to[i] - from[i]) * mix)
+            (at, [f32::from(color.a), r, g, b])
+        })
     }
 
     /// Whether nothing shines through any of its colours.
@@ -73,11 +69,29 @@ impl Ramp {
             .all(|(_, color)| color.a == 255)
     }
 
+    /// The colours from 0 to 1. Every gradient needs that whenever it is painted, so it
+    /// goes along the stops only once.
     fn table(&self) -> Box<[Wide; 256]> {
+        let stops = &self.premultiplied()[..self.len];
+        let mut next = 0;
         Box::new(std::array::from_fn(|i| {
-            Wide::new(self.at(i as f32 / 255.0))
+            let t = i as f32 / 255.0;
+            while stops.get(next).is_some_and(|&(at, _)| at <= t) {
+                next += 1;
+            }
+            Wide::new(blend(stops, next, t))
         }))
     }
+}
+
+/// The colour at `t`, which is before the stop `next` and not before the others.
+fn blend(stops: &[(f32, [f32; 4])], next: usize, t: f32) -> [f32; 4] {
+    if next == 0 || next == stops.len() {
+        return stops[next.saturating_sub(1)].1;
+    }
+    let ((start, from), (end, to)) = (stops[next - 1], stops[next]);
+    let mix = (t - start) / (end - start);
+    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * mix)
 }
 
 /// A premultiplied pixel with 8 more bits for every channel.
@@ -89,7 +103,8 @@ pub(crate) struct Wide([u16; 4]);
 
 impl Wide {
     fn new(channels: [f32; 4]) -> Self {
-        Self(channels.map(|c| (c * 256.0).round() as u16))
+        // Older processors have no instruction for `round`, and nothing here is negative.
+        Self(channels.map(|c| (c * 256.0 + 0.5) as u16))
     }
 
     /// Rounds to a normal pixel. `noise` is between 0 and 255.
@@ -653,6 +668,23 @@ mod tests {
         assert_eq!(ramp.at(0.75), [127.5; 4]);
         assert_eq!(ramp.at(2.0), [0.0; 4]);
         assert_eq!(Ramp::new(&[(0.5, Color::WHITE)]).at(0.1), [255.0; 4]);
+    }
+
+    #[test]
+    fn a_table_has_the_colours_of_its_ramp() {
+        let [red, blue] = [Color::rgb(200, 0, 0), Color::rgb(0, 40, 240)];
+        for ramp in [
+            Ramp::even(&[red]),
+            Ramp::even(&[red.faded(0.38), red.faded(0.02)]),
+            Ramp::even(&[red, blue, Color::WHITE, red, blue, Color::TRANSPARENT]),
+            // One that begins late, jumps, and ends early.
+            Ramp::new(&[(0.2, red), (0.5, blue), (0.5, Color::WHITE), (0.7, red)]),
+        ] {
+            for (i, Wide(found)) in ramp.table().iter().enumerate() {
+                let exact = ramp.at(i as f32 / 255.0);
+                assert_eq!(*found, exact.map(|c| (c * 256.0).round() as u16), "{i}");
+            }
+        }
     }
 
     #[test]
