@@ -962,6 +962,9 @@ impl App {
     fn asked(&mut self, host: &mut dyn Host, request: Request) {
         let now = host.now();
         if !matches!(request, Request::Hide | Request::Media(_) | Request::Quit) {
+            if self.resting {
+                self.system(host, SystemEvent::Active);
+            }
             self.come(host);
         }
         match request {
@@ -1418,7 +1421,8 @@ impl App {
         let at = |unix: u64| now + unix.saturating_sub(self.state.unix) as f64 / 1000.0;
         let plan = Plan::new(&self.state.settings.timers);
         let wakes = [
-            self.shell.next_wake(),
+            // Nobody sees what moves while the screen is dark or locked.
+            self.shell.next_wake().filter(|_| !self.resting),
             self.settings_file.due(),
             self.timers_file.due(),
             self.counters_file.due(),
@@ -1697,6 +1701,14 @@ impl Handler for App {
 
     fn event(&mut self, host: &mut dyn Host, event: Event) {
         self.keep_time(host);
+        let there = matches!(
+            event,
+            Event::Moved(_) | Event::Pressed { .. } | Event::Scrolled { .. } | Event::Key { .. }
+        );
+        if there && self.resting {
+            // Not every system says that somebody is back.
+            self.system(host, SystemEvent::Active);
+        }
         self.shell.handle(&self.state, Some(event), host.now());
         self.flush(host);
     }
@@ -2325,6 +2337,36 @@ mod tests {
         };
         assert_eq!(ignore(&[]), ("Three".into(), red));
         assert_eq!(ignore(&["LOUD"]), (String::new(), None));
+        fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn nothing_is_drawn_while_nobody_can_see_it() {
+        let (mut app, mut host, folder) = start("dark");
+        let state = MediaState {
+            available: true,
+            playing: true,
+            title: "One".into(),
+            ..MediaState::default()
+        };
+        app.message(&mut host, Message::Media { state, cover: None });
+        rest(&mut app, &mut host);
+        let moves = |host: &Recorder| host.wake.is_some_and(|at| at < host.time + 0.5);
+        assert!(moves(&host), "the bars dance");
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        assert_eq!(host.wake, None);
+        app.message(&mut host, Message::System(SystemEvent::Active));
+        assert!(moves(&host));
+
+        // Nobody says it, but there is somebody.
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        app.event(&mut host, Event::Left);
+        assert_eq!(host.wake, None);
+        app.event(&mut host, Event::Moved(Point::new(-50.0, -50.0)));
+        assert!(moves(&host));
+        app.message(&mut host, Message::System(SystemEvent::Resting));
+        app.message(&mut host, Message::Asked(Request::Open));
+        assert!(moves(&host));
         fs::remove_dir_all(folder).ok();
     }
 
