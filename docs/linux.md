@@ -58,6 +58,10 @@ through wherever nothing is drawn. Compositors without that protocol, such as GN
 place for a panel like this one. There, Oriel is a window for X11 that no window manager
 touches, which works through XWayland as well.
 
+A click beside the open panel closes it and also reaches what is there. Some compositors,
+labwc among them, only give the keyboard to a panel that keeps it for itself. There, the
+first click beside it only closes the panel.
+
 Everything in it is drawn by `oriel-draw` into shared memory, at the scale of the screen,
 also in between whole numbers. Only what has changed is handed over. While something moves,
 frames come in step with the screen. Otherwise nothing runs.
