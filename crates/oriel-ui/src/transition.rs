@@ -41,7 +41,7 @@ impl Springs {
         })
     }
 
-    fn pull(springs: Option<Self>, spring: &mut Spring, to: f32, now: f64) {
+    pub fn pull(springs: Option<Self>, spring: &mut Spring, to: f32, now: f64) {
         let (period, damping) = springs.map_or((0.0, 1.0), |all| (all.period, all.damping));
         spring.pull(to, period, damping, now);
     }

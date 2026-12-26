@@ -5,7 +5,7 @@ use crate::{
     cover::{self, Covers},
     glance::Glances,
     header,
-    motion::FRAME,
+    motion::{FRAME, Spring},
     news::{self, News},
     pages,
     spoken::Kind,
@@ -84,6 +84,8 @@ pub(crate) struct Panel {
     small: Extent,
     /// The size of the open panel.
     large: Extent,
+    /// How far down its page begins.
+    top: Spring,
     /// Where it is between the two.
     passage: Passage,
     /// Everything the shape covered since it started to move.
@@ -118,6 +120,7 @@ impl Panel {
             glances: Glances::default(),
             small: Extent::resting(place.idle.size(), 0.0),
             large: Extent::resting(place.idle.size(), 0.0),
+            top: Spring::resting(0.0),
             passage: Passage::default(),
             trail: None,
             ways: None,
@@ -165,7 +168,15 @@ impl Panel {
             open,
             hangs,
         };
-        self.passage.pose(ends, now)
+        let mut pose = self.passage.pose(ends, now);
+        pose.corner.y += self.lag(now) * pose.size;
+        pose
+    }
+
+    /// How far everything on the panel is below its place. When the icons go below a notch
+    /// or back beside it, all of it goes along with the lower edge.
+    pub fn lag(&self, now: f64) -> f32 {
+        self.top.at(now) - self.top.target()
     }
 
     /// What can be seen once nothing moves any more.
@@ -287,6 +298,10 @@ impl Panel {
         if open || !rests {
             let (size, seen) = ((self.open_size(state), 0.0), !rests || opens);
             moves |= self.large.aim(size, springs.filter(|_| seen), now);
+            let top = self.header_height(state);
+            if self.top.target() != top {
+                Springs::pull(springs.filter(|_| seen), &mut self.top, top, now);
+            }
         }
         if opens != open {
             let way = if open {
@@ -310,7 +325,7 @@ impl Panel {
 
     /// Whether the shape stopped moving.
     pub fn is_still(&self, now: f64) -> bool {
-        self.passage.is_done(now) && self.end().is_done(now)
+        self.passage.is_done(now) && self.end().is_done(now) && self.top.is_done(now)
     }
 
     /// Shows somebody who chooses how the panel moves what that looks like: it closes and

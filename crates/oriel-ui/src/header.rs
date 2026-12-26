@@ -24,10 +24,15 @@ const ENOUGH: usize = 3;
 
 /// The height of all of it. `row` is as wide as it will be, and may be of any height.
 pub(crate) fn height(row: Rect, notch: Option<Rect>, state: &State) -> f32 {
-    match notch {
-        Some(notch) if fits_beside(row, notch, state) => notch.h.max(30.0) + 5.0,
-        Some(notch) => notch.h + ROW,
-        None => ROW,
+    let Some(notch) = notch else {
+        return ROW;
+    };
+    // It is as high below the notch as beside it, so that it can move in one piece.
+    let beside = notch.h.max(30.0) + 5.0;
+    if fits_beside(row, notch, state) {
+        beside
+    } else {
+        notch.h + beside
     }
 }
 
@@ -593,12 +598,12 @@ mod tests {
         for (width, beside) in [(280.0, false), (340.0, false), (400.0, true), (900.0, true)] {
             let (row, notch) = across(width);
             assert_eq!(fits_beside(row, notch, &state), beside, "{width}");
-            let expected = if beside { 37.0 } else { 32.0 + ROW };
+            let expected = if beside { 37.0 } else { 32.0 + 37.0 };
             assert_eq!(height(row, Some(notch), &state), expected);
         }
         let (row, notch) = across(280.0);
         let row = Rect {
-            h: 32.0 + ROW,
+            h: 32.0 + 37.0,
             ..row
         };
         let mut click = |y: f32| {

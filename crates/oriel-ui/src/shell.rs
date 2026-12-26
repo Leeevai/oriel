@@ -1043,6 +1043,32 @@ mod tests {
     }
 
     #[test]
+    fn icons_and_page_go_below_a_notch_in_one_piece() {
+        let mut desk = Desk::new(Settings::default());
+        desk.state.screen.notch = Some(Rect::new(407.5, 0.0, 185.0, 32.0));
+        desk.show(Page::Home);
+        desk.wait(2.0);
+        for (width, way) in [(340.0, -32.0), (540.0, 32.0)] {
+            desk.state.settings.panel.width = width;
+            desk.shell.handle(&desk.state, None, desk.now);
+            desk.paint();
+            let start = desk.shell.panel.lag(desk.now);
+            assert!((start - way).abs() < 0.1, "nothing jumps: {start}");
+            let bottom = |desk: &Desk| desk.shell.body(desk.now).bottom();
+            let mut seen = Vec::new();
+            for _ in 0..60 {
+                seen.push(bottom(&desk) - desk.shell.panel.lag(desk.now));
+                desk.now += 1.0 / 60.0;
+                desk.paint();
+            }
+            assert_eq!(desk.shell.panel.lag(desk.now), 0.0);
+            let end = bottom(&desk);
+            let along = seen.iter().all(|at| (at - end).abs() < 0.2);
+            assert!(along, "the page ends at the lower edge: {seen:?}");
+        }
+    }
+
+    #[test]
     fn keys_lead_to_pages_from_an_open_menu() {
         let mut desk = Desk::new(Settings::default());
         desk.show(Page::Translate);
