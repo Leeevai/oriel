@@ -216,6 +216,17 @@ pub struct Wanted {
     pub address: bool,
 }
 
+/// What there is to know about a file before it is shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// Where it is.
+    pub path: String,
+    /// How long it is, in bytes.
+    pub size: u64,
+    /// Whether it is a folder.
+    pub is_dir: bool,
+}
+
 /// Something that happened on another thread, told on the main thread.
 #[derive(Debug)]
 pub enum Message {
@@ -300,6 +311,8 @@ pub enum Message {
     },
     /// What the preview of something that was copied shows was read.
     Peeked(Peek),
+    /// Files that are to go on the shelf, and were looked at.
+    Found(Vec<Found>),
     /// Files that were dragged to another program, or sent to somebody.
     Taken(Vec<String>),
     /// A measurement of the computer.

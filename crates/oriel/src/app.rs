@@ -30,8 +30,8 @@ use oriel_core::{
 };
 use oriel_draw::{Pixmap, Size};
 use oriel_platform::{
-    Clip, Display, Event, Folders, Frame, Handler, Host, Lens, Line, Message, Request, Said, Sight,
-    SystemEvent, Text, Wanted,
+    Answer, Clip, Display, Event, Folders, Found, Frame, Handler, Host, Lens, Line, Message,
+    Request, Said, Sight, SystemEvent, Text, Wanted,
 };
 use oriel_ui::{
     Action, Camera, Cover, Forgotten, Keyboard, News, Peek, Screen, Shell, State, View, Wishes,
@@ -143,6 +143,8 @@ pub struct App {
     /// What was opened with the launcher.
     uses_file: Kept,
     shelf_file: Kept,
+    /// Who looks at files that can be anywhere, also on a computer that does not answer.
+    elsewhere: Disk,
     updates: Updates,
     /// Whether to say on the error output what happens.
     pub trace: bool,
@@ -236,6 +238,7 @@ impl App {
             counters_file: kept("counters.json"),
             uses_file: kept("launcher.json"),
             shelf_file: kept("shelf.json"),
+            elsewhere: Disk::default(),
             updates: Updates::new(folders.cache.join("newest"), &disk),
             notes_folder: notes::Folder::new(folders.notes(&state.settings.notes.folder)),
             notes_save_at: None,
@@ -720,7 +723,7 @@ impl App {
                 }
             }
             Action::Peek(entry, side) => self.peek(host, entry, side),
-            Action::Shelve(paths) => self.shelve(host, &paths),
+            Action::Shelve(paths) => self.shelve(host, paths, None),
             Action::Open(path) => host.open(&path),
             Action::OpenLink(link) => host.open_link(&link),
             Action::Reveal(path) => host.reveal(&path),
@@ -1002,17 +1005,21 @@ impl App {
     }
 
     /// Does what another Oriel was started for, and says what became of it.
-    fn told(&mut self, host: &mut dyn Host, words: &[String]) -> Said {
-        match Command::read(words)? {
+    fn told(&mut self, host: &mut dyn Host, words: &[String], answer: Answer) {
+        let said = match Command::read(words) {
+            // There is an answer once somebody has looked at the files.
+            Ok(Command::Add(paths)) => return self.shelve(host, paths, Some(answer)),
+            Ok(command) => self.obey(host, command),
+            Err(error) => Err(error),
+        };
+        answer.give(said);
+    }
+
+    fn obey(&mut self, host: &mut dyn Host, command: Command) -> Said {
+        match command {
             // Whoever starts a second one wants to see the first.
             Command::Start { .. } => self.asked(host, Request::Open),
             Command::Ask(request) => self.asked(host, request),
-            Command::Add(paths) => {
-                if let Some(path) = paths.iter().find(|path| fs::metadata(path).is_err()) {
-                    return Err(format!("there is no file {path}"));
-                }
-                self.shelve(host, &paths);
-            }
             Command::Timer(text) => {
                 let wanted = when::read(&text, self.state.here()).map_err(|missing| {
                     format!("{missing} (try `tea 4 min`, `1:30` or `lunch at 12:30`)")
@@ -1042,7 +1049,7 @@ impl App {
                 return Ok(place.path(&self.folders, &self.state.settings));
             }
             // These were answered before they came here.
-            Command::Help | Command::Version => {}
+            Command::Add(_) | Command::Help | Command::Version => {}
         }
         Ok(String::new())
     }
@@ -1267,13 +1274,27 @@ impl App {
         }
     }
 
-    /// Puts files on the shelf, with what the file system says about them.
-    fn shelve(&mut self, host: &mut dyn Host, paths: &[String]) {
-        for path in paths {
-            let found = fs::metadata(path).ok();
-            let size = found.as_ref().map_or(0, fs::Metadata::len);
-            let is_dir = found.is_some_and(|found| found.is_dir());
-            let added = self.state.shelf.add(path, size, is_dir, self.state.unix);
+    /// Looks at files that go on the shelf. Whoever waits for an `answer` has made a
+    /// mistake if one of them is not there.
+    fn shelve(&self, host: &dyn Host, paths: Vec<String>, answer: Option<Answer>) {
+        let proxy = host.proxy();
+        self.elsewhere.meanwhile(move || {
+            let files: Vec<_> = paths.into_iter().map(look_at).collect();
+            if let Some(answer) = answer {
+                if let Some((gone, _)) = files.iter().find(|(_, is_there)| !is_there) {
+                    return answer.give(Err(format!("there is no file {}", gone.path)));
+                }
+                answer.give(Ok(String::new()));
+            }
+            let files = files.into_iter().map(|(file, _)| file);
+            proxy.send(Message::Found(files.collect()));
+        });
+    }
+
+    /// Puts files on the shelf.
+    fn put_on_shelf(&mut self, host: &mut dyn Host, files: &[Found]) {
+        for Found { path, size, is_dir } in files {
+            let added = self.state.shelf.add(path, *size, *is_dir, self.state.unix);
             if added.is_some() {
                 host.picture_of(path, FILE_SIDE);
             }
@@ -1647,9 +1668,11 @@ impl Handler for App {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         if let Some(text) = self.shelf_file.read() {
-            let mut paths: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
-            paths.retain(|path| fs::exists(path).unwrap_or(false));
-            self.shelve(host, &paths);
+            let paths: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
+            let files = paths.into_iter().map(look_at);
+            let files = files.filter_map(|(file, is_there)| is_there.then_some(file));
+            let files: Vec<_> = files.collect();
+            self.put_on_shelf(host, &files);
         }
         host.show_tray(self.state.settings.general.tray_icon);
         self.register_shortcuts(host);
@@ -1695,6 +1718,7 @@ impl Handler for App {
                     self.state.pictures.insert(path, picture);
                 }
             }
+            Message::Found(files) => self.put_on_shelf(host, &files),
             Message::Taken(files) => {
                 if self.state.settings.shelf.clear_after_use {
                     self.state.shelf.remove_paths(&files);
@@ -1779,7 +1803,7 @@ impl Handler for App {
                 }
             }
             Message::Asked(request) => self.asked(host, request),
-            Message::Words { words, answer } => answer.give(self.told(host, &words)),
+            Message::Words { words, answer } => self.told(host, &words, answer),
             Message::System(event) => self.system(host, event),
             Message::Wished(id, wish) => return self.event(host, Event::Wished(id, wish)),
             Message::Listening => {
@@ -1839,6 +1863,17 @@ impl Handler for App {
     }
 }
 
+/// What the file system says about a file, and whether it is there.
+fn look_at(path: String) -> (Found, bool) {
+    let about = fs::metadata(&path).ok();
+    let file = Found {
+        path,
+        size: about.as_ref().map_or(0, fs::Metadata::len),
+        is_dir: about.as_ref().is_some_and(fs::Metadata::is_dir),
+    };
+    (file, about.is_some())
+}
+
 fn say_lost(error: &std::io::Error) {
     eprintln!("oriel: could not keep a copied picture: {error}");
 }
@@ -1849,7 +1884,7 @@ mod tests {
     use crate::files;
     use oriel_core::{counters, settings::Motion, translate::Question};
     use oriel_draw::{Picture, Pixmap, Point};
-    use oriel_platform::{Answer, Preferences, Proxy, Trash};
+    use oriel_platform::{Preferences, Proxy, Trash};
     use oriel_ui::{Button, Key, Modifiers};
     use std::{
         path::{Path, PathBuf},
@@ -2137,6 +2172,13 @@ mod tests {
         }
     }
 
+    /// Files are dropped on the panel.
+    fn shelve(app: &mut App, host: &mut Recorder, paths: &[&str]) {
+        let paths = paths.iter().map(|&path| path.into()).collect();
+        app.perform(host, Action::Shelve(paths));
+        deliver(app, host);
+    }
+
     /// A program in a folder of its own, started on a recorder.
     fn start(name: &str) -> (App, Recorder, PathBuf) {
         let folder = std::env::temp_dir().join(format!("oriel-app-{}-{name}", std::process::id()));
@@ -2148,6 +2190,7 @@ mod tests {
         // Tests look at files right after what changed them.
         app.disk.finish();
         app.notes_folder.finish();
+        app.elsewhere.finish();
         let mut host = Recorder::default();
         app.start(&mut host);
         (app, host, folder)
@@ -2203,6 +2246,7 @@ mod tests {
             let words = text.split(' ').filter(|word| !word.is_empty());
             let words = words.map(str::to_owned).collect();
             app.message(&mut host, Message::Words { words, answer });
+            deliver(app, &mut host);
             arrives.try_recv().expect("the answer comes right away")
         };
         assert_eq!(ask(&mut app, ""), Ok(String::new()));
@@ -2979,7 +3023,7 @@ mod tests {
     #[test]
     fn what_a_click_changed_is_painted_wherever_it_is() {
         let (mut app, mut host, folder) = start("painted");
-        app.shelve(&mut host, &["/one".into(), "/two".into()]);
+        shelve(&mut app, &mut host, &["/one", "/two"]);
         let view = View::Page(Page::Shelf);
         app.message(&mut host, Message::Asked(Request::Show(view)));
         host.time = 5.0;
@@ -3331,8 +3375,8 @@ mod tests {
     #[test]
     fn files_have_a_picture_while_they_are_on_the_shelf() {
         let (mut app, mut host, folder) = start("pictures");
-        app.perform(&mut host, Action::Shelve(vec!["/a.png".into()]));
-        app.perform(&mut host, Action::Shelve(vec!["/a.png".into()]));
+        shelve(&mut app, &mut host, &["/a.png"]);
+        shelve(&mut app, &mut host, &["/a.png"]);
         let asked = host
             .asked
             .iter()
@@ -3362,7 +3406,7 @@ mod tests {
         for path in [&here, &gone] {
             files::write(Path::new(path), "text").unwrap();
         }
-        app.perform(&mut host, Action::Shelve(vec![here.clone(), gone.clone()]));
+        shelve(&mut app, &mut host, &[&here, &gone]);
         app.stop(&mut host);
         fs::remove_file(&gone).unwrap();
         let again = |folder: &Path| {
@@ -3379,10 +3423,34 @@ mod tests {
     }
 
     #[test]
+    fn files_that_nobody_can_look_at_hold_nothing_up() {
+        let (_, mut host, folder) = start("far-away");
+        let mut app = App::new(Folders::under(&folder));
+        app.start(&mut host);
+        let (post, sent) = channel();
+        host.post = Some(post);
+        let far = app.elsewhere.hold(false);
+        let (here, path) = (folder.join("here"), folder.to_string_lossy());
+        fs::write(&here, "text").unwrap();
+        let paths = vec![here.to_string_lossy().into_owned(), path.into_owned()];
+        app.perform(&mut host, Action::Shelve(paths.clone()));
+        assert!(app.state.shelf.is_empty(), "it went on");
+        far.send(()).unwrap();
+        app.message(
+            &mut host,
+            sent.recv_timeout(Duration::from_secs(20)).unwrap(),
+        );
+        let items = app.state.shelf.items();
+        assert_eq!(app.state.shelf.paths(), paths);
+        assert!(items[0].size == 4 && !items[0].is_dir && items[1].is_dir);
+        app.stop(&mut host);
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
     fn the_limit_of_the_shelf_counts_at_once() {
         let (mut app, mut host, folder) = start("shelf-limit");
-        let paths = ["/a", "/b", "/c"].map(String::from);
-        app.perform(&mut host, Action::Shelve(paths.into()));
+        shelve(&mut app, &mut host, &["/a", "/b", "/c"]);
         app.perform(&mut host, Action::Set("shelf.limit", 2.into()));
         assert_eq!(app.state.shelf.paths(), ["/b", "/c"]);
         fs::remove_dir_all(&folder).ok();
@@ -3391,10 +3459,7 @@ mod tests {
     #[test]
     fn files_leave_the_shelf_after_use_if_that_is_wanted() {
         let (mut app, mut host, folder) = start("taken");
-        app.perform(
-            &mut host,
-            Action::Shelve(vec!["/a".into(), "/b".into(), "/c".into()]),
-        );
+        shelve(&mut app, &mut host, &["/a", "/b", "/c"]);
         let taken = || Message::Taken(vec!["/a".into(), "/c".into()]);
         app.message(&mut host, taken());
         assert_eq!(app.state.shelf.len(), 3);
