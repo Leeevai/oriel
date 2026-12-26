@@ -6,12 +6,17 @@
 //! needs more than that, for as long as it goes on.
 
 use super::{screens, share, with};
+use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
 };
 use objc2_foundation::{NSBundle, NSNotification};
+use objc2_quartz_core::CACurrentMediaTime;
 use oriel_ui::Keyboard;
+
+/// How long an application may need to be the active one again, in seconds.
+const SETTLED: f64 = 0.5;
 
 #[derive(Default)]
 pub(super) struct Front {
@@ -19,6 +24,8 @@ pub(super) struct Front {
     before: Option<Retained<NSRunningApplication>>,
     /// Whether another one is about to be active, which takes the keyboard from the panel.
     asked: bool,
+    /// Until when it may still take the keyboard, although it is said to be active.
+    settles: f64,
 }
 
 impl Front {
@@ -61,9 +68,27 @@ pub(super) fn changed(notification: &NSNotification) {
             return;
         }
         host.front.before = Some(app);
-        if std::mem::take(&mut host.front.asked) && host.keyboard != Keyboard::Nothing {
-            host.window.take_keys(host.keyboard);
+        if std::mem::take(&mut host.front.asked) {
+            // The panel may only be about to open.
+            host.front.settles = CACurrentMediaTime() + SETTLED;
+            if host.keyboard != Keyboard::Nothing {
+                host.window.take_keys(host.keyboard);
+            }
         }
+    });
+}
+
+/// The panel does not have the keyboard any more, whoever took it.
+pub(super) fn lost_keys() {
+    // They would be lost again before the other one has them.
+    DispatchQueue::main().exec_async(|| {
+        with(|runtime| {
+            let host = &mut runtime.host;
+            if CACurrentMediaTime() < host.front.settles && host.keyboard != Keyboard::Nothing {
+                host.front.settles = 0.0;
+                host.window.take_keys(host.keyboard);
+            }
+        });
     });
 }
 

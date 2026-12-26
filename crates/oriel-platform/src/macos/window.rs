@@ -256,6 +256,7 @@ define_class!(
         fn resign_key_window(&self) {
             unsafe { msg_send![super(self), resignKeyWindow] }
             reader::has_keys(false);
+            super::front::lost_keys();
         }
     }
 );
