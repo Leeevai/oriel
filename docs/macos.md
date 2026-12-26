@@ -27,6 +27,10 @@ On macOS 26, Music has no artwork for the system when it plays a file that it ha
 added, for instance after a double-click. Oriel shows a note instead, and the artwork from
 the next time on. Songs that are in the library already always have theirs.
 
+What plays in Safari comes from a part of it with a name of its own, `com.apple.WebKit.GPU`.
+macOS also says which application such a part belongs to, and that is the one that Oriel
+shows, ignores and brings to the front.
+
 ## The clipboard
 
 There is no notification for a change of the pasteboard, so Oriel asks for its change count

@@ -44,6 +44,8 @@ type Info = CFDictionary<CFString, CFType>;
 type InfoBlock = block2::Block<dyn Fn(*const Info)>;
 type FlagBlock = block2::Block<dyn Fn(u8)>;
 type ClientBlock = block2::Block<dyn Fn(*mut c_void)>;
+/// Says something about a player.
+type ClientText = unsafe extern "C" fn(*mut c_void) -> *const CFString;
 
 /// The functions of the framework that are used.
 struct MediaRemote {
@@ -51,7 +53,9 @@ struct MediaRemote {
     get_info: unsafe extern "C" fn(Queue, *const InfoBlock),
     is_playing: unsafe extern "C" fn(Queue, *const FlagBlock),
     get_client: Option<unsafe extern "C" fn(Queue, *const ClientBlock)>,
-    client_bundle: Option<unsafe extern "C" fn(*mut c_void) -> *const CFString>,
+    client_bundle: Option<ClientText>,
+    /// The application that a player belongs to, if it is only a part of one.
+    client_parent: Option<ClientText>,
     send_command: Option<unsafe extern "C" fn(u32, *const c_void) -> u8>,
     set_elapsed: Option<unsafe extern "C" fn(f64)>,
     /// The names of the notifications about changes.
@@ -89,6 +93,7 @@ impl MediaRemote {
             },
             get_client: optional(symbol(c"MRMediaRemoteGetNowPlayingClient")),
             client_bundle: optional(symbol(c"MRNowPlayingClientGetBundleIdentifier")),
+            client_parent: optional(symbol(c"MRNowPlayingClientGetParentAppBundleIdentifier")),
             send_command: optional(symbol(c"MRMediaRemoteSendCommand")),
             set_elapsed: optional(symbol(c"MRMediaRemoteSetElapsedTime")),
             changes: [
@@ -148,8 +153,9 @@ pub extern "C" fn oriel_nowplaying_main(_interpreter: *mut c_void, _subroutine: 
     unsafe { (functions.register)(queue) };
     trace(|| {
         format!(
-            "loaded; client {}, commands {}, seeking {}; listening for {:?}",
+            "loaded; client {}, parent {}, commands {}, seeking {}; listening for {:?}",
             functions.get_client.is_some() && functions.client_bundle.is_some(),
+            functions.client_parent.is_some(),
             functions.send_command.is_some(),
             functions.set_elapsed.is_some(),
             functions.changes
@@ -217,25 +223,33 @@ fn refresh() {
 
 /// Asks which application plays, then goes on.
 fn with_client(then: impl FnOnce(String) + 'static) {
-    let found = FUNCTIONS
-        .get()
-        .and_then(|functions| Some((functions.get_client?, functions.client_bundle?)));
+    let functions = FUNCTIONS.get();
+    let found =
+        functions.and_then(|functions| Some((functions.get_client?, functions.client_bundle?)));
     let Some((get_client, client_bundle)) = found else {
         then(String::new());
         return;
     };
+    let client_parent = functions.and_then(|functions| functions.client_parent);
     let then = RefCell::new(Some(then));
     let block = RcBlock::new(move |client: *mut c_void| {
-        let bundle = (!client.is_null())
-            .then(|| unsafe { client_bundle(client).as_ref() })
-            .flatten()
-            .map(|name| name.to_string())
-            .unwrap_or_default();
+        let text = |about: ClientText| {
+            let text = (!client.is_null()).then(|| unsafe { about(client).as_ref() });
+            text.flatten().map(|text| text.to_string())
+        };
+        let (own, parent) = (text(client_bundle), client_parent.and_then(text));
         if let Some(then) = then.borrow_mut().take() {
-            then(bundle);
+            then(player(own, parent));
         }
     });
     unsafe { get_client(DispatchQueue::main() as Queue, &*block) };
+}
+
+/// The application that people know a player as. What plays in Safari comes from a part of it,
+/// `com.apple.WebKit.GPU`, and only its parent is Safari.
+fn player(own: Option<String>, parent: Option<String>) -> String {
+    let parent = parent.filter(|parent| !parent.is_empty());
+    parent.or(own).unwrap_or_default()
 }
 
 /// What plays, as far as the framework says.
@@ -413,6 +427,19 @@ mod tests {
         let mut values: Vec<&CFType> = vec![&title, &id];
         values.extend(artwork.as_deref().map(|data| -> &CFType { data }));
         describe(&CFDictionary::from_slices(&keys[..values.len()], &values))
+    }
+
+    #[test]
+    fn a_player_is_the_application_that_people_know() {
+        let some = |id: &str| Some(id.to_owned());
+        let gpu = || some("com.apple.WebKit.GPU");
+        assert_eq!(player(gpu(), some("com.apple.Safari")), "com.apple.Safari");
+        assert_eq!(
+            player(some("com.spotify.client"), None),
+            "com.spotify.client"
+        );
+        assert_eq!(player(gpu(), some("")), "com.apple.WebKit.GPU");
+        assert_eq!(player(None, None), "");
     }
 
     #[test]

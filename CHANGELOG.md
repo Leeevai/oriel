@@ -168,6 +168,9 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a Mac, what plays in Safari comes from Safari. Before, it came from a hidden part of it
+  with a name of its own, so that *Ignored apps* did not leave it out, and a click on the
+  artwork did not lead there.
 - The time and the battery at the top of the panel fade in and out when its width changes.
   Before, they popped up and were gone at once.
 - When you drop a file on a full shelf, the shelf scrolls to it. Before, it came in at the end,
