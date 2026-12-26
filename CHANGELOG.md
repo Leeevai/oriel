@@ -168,6 +168,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- When you drop a file on a full shelf, the shelf scrolls to it. Before, it came in at the end,
+  where nobody saw it.
 - Oriel does not quit any more when a screen is unplugged while the menu for *Screen* is open
   and you pick one.
 - The buttons that jump forward and back work in players that do not know how long something

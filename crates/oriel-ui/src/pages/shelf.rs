@@ -132,6 +132,7 @@ fn shelf_zone(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     row.cut_left(6.0);
     let wide = tile_width(items.len(), row.w);
     let width = items.len() as f32 * (wide + GAP) - GAP;
+    show_new(ui, row, wide, items, panel);
     press_keys(ui, row, wide, items, panel);
     let tabbed = ui.memory.tabbed();
     ui.scroll_across("shelf", row, width, |ui, whole| {
@@ -148,6 +149,18 @@ fn shelf_zone(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
             }
         }
     });
+}
+
+/// Goes to files that have come since the page was shown last. They are at the end.
+fn show_new(ui: &mut Ui, row: Rect, wide: f32, items: &[ShelfItem], panel: &mut Panel) {
+    let newest = items.iter().map(|item| item.id).max();
+    let known = std::mem::replace(&mut panel.local.newest_file, newest);
+    let is_new = |item: &ShelfItem| known.is_some_and(|known| item.id > known);
+    if let Some(first) = items.iter().position(is_new) {
+        let left = |index: usize| index as f32 * (wide + GAP);
+        let end = left(items.len()) - GAP;
+        ui.scroll_across_to("shelf", row, left(first), end);
+    }
 }
 
 /// How wide each file is, for longer names while there are only a few.
@@ -426,6 +439,33 @@ mod tests {
         press(Key::Enter, none, &state, &mut panel);
         let open = Action::Open(state.shelf.items()[1].path.clone());
         assert_eq!(panel.actions[1..], [open], "the next one has the keyboard");
+    }
+
+    #[test]
+    fn a_new_file_comes_into_sight() {
+        let names: Vec<String> = (0..12).map(|index| format!("{index}.txt")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (mut state, mut panel) = with_files(&names);
+        let mut bench = Bench::new(500, 110);
+        let mut scrolled = |state: &State| {
+            bench.send(Event::Left, |ui| draw(ui, AREA, state, &mut panel));
+            for _ in 0..40 {
+                bench.now += 0.02;
+                bench.paint(|ui| draw(ui, AREA, state, &mut panel));
+            }
+            bench.paint(|ui| ui.seen_scrolled("shelf"))
+        };
+        assert_eq!(scrolled(&state), 0.0, "they were there before");
+        let end = |files: usize| files as f32 * (tile_width(files, ROOM) + GAP) - GAP - ROOM;
+        state.shelf.add("/tmp/new.txt", 1234, false, 0);
+        assert!((scrolled(&state) - end(13)).abs() <= 1.0);
+        let last = state.shelf.items()[12].id;
+        state.shelf.remove(last);
+        assert!((scrolled(&state) - end(12)).abs() <= 1.0);
+        let first = state.shelf.items()[0].id;
+        state.shelf.remove(first);
+        state.shelf.add("/tmp/newer.txt", 1234, false, 0);
+        assert!((scrolled(&state) - end(12)).abs() <= 1.0);
     }
 
     #[test]

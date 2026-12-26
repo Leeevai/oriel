@@ -49,6 +49,8 @@ pub(crate) struct Local {
     pub dropping: Option<oriel_draw::Point>,
     /// What letting go of them would do.
     pub target: shelf::Target,
+    /// The file that came to the shelf last, once the page has shown it.
+    pub newest_file: Option<u64>,
     /// Where the button went down on a shelf item.
     pub press: Option<oriel_draw::Point>,
     /// Whether a drag to another application has started.
