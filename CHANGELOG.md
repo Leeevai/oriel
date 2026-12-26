@@ -33,6 +33,7 @@ Versioning](https://semver.org/).
 - Everything that moves takes about an eighth less work to draw, and the settings a fifth.
 - In the launcher, letters from the middle of a word count for less. `ip` does not find the
   clipboard any more, and `word` finds Microsoft Word long before 1Password.
+- The launcher comes in more evenly: its icons are no longer all prepared at the same moment.
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never

@@ -6,6 +6,9 @@ use std::{collections::HashMap, rc::Rc};
 /// Pictures scaled for the screen are dropped after this many unused frames.
 const PICTURE_FRAMES: u32 = 30;
 
+/// So many pictures are scaled in one frame as long as they are hardly visible.
+const PICTURES_AT_ONCE: u32 = 5;
+
 /// Everything that is too expensive to make again for every frame.
 ///
 /// Keep one on the thread that draws and pass it to every
@@ -16,6 +19,8 @@ pub struct Cache {
     pub fonts: Fonts,
     corners: HashMap<[u32; 2], Rc<Corner>>,
     pictures: HashMap<(u64, usize, usize), Scaled>,
+    /// How many pictures were scaled for this frame.
+    scaled: u32,
     frame: u32,
     icons: HashMap<(Icon, IconStyle, usize), Rc<Stencil>>,
     /// Spare memory for the coverage of a row.
@@ -61,9 +66,13 @@ impl Cache {
 
     /// `picture` cropped and scaled to fill `width` by `height` pixels.
     pub(crate) fn scaled(&mut self, picture: &Picture, width: usize, height: usize) -> Picture {
-        let make = || Scaled {
-            picture: Picture::new(picture.filling(width, height)),
-            used: 0,
+        let count = &mut self.scaled;
+        let make = || {
+            *count += 1;
+            Scaled {
+                picture: Picture::new(picture.filling(width, height)),
+                used: 0,
+            }
         };
         let scaled = self
             .pictures
@@ -71,6 +80,12 @@ impl Cache {
             .or_insert_with(make);
         scaled.used = self.frame;
         scaled.picture.clone()
+    }
+
+    /// Whether scaling `picture` as well would take this frame too long.
+    pub(crate) fn is_busy(&self, picture: &Picture, width: usize, height: usize) -> bool {
+        let is_new = || !self.pictures.contains_key(&(picture.id(), width, height));
+        self.scaled >= PICTURES_AT_ONCE && is_new()
     }
 
     /// The coverage of an icon that is `size` pixels wide and high.
@@ -88,6 +103,7 @@ impl Cache {
     /// Call this after every frame. It drops what has not been drawn lately.
     pub fn end_frame(&mut self) {
         self.frame = self.frame.wrapping_add(1);
+        self.scaled = 0;
         let frame = self.frame;
         self.pictures
             .retain(|_, scaled| frame.wrapping_sub(scaled.used) <= PICTURE_FRAMES);

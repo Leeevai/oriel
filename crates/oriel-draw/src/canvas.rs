@@ -487,7 +487,13 @@ impl<'a> Canvas<'a> {
         }
         let silhouette = self.silhouette(Shape::Rounded(area, radii.into()), 0);
         let body = silhouette.body;
-        let scaled = self.cache.scaled(picture, body.width(), body.height());
+        let (width, height) = (body.width(), body.height());
+        // Whatever is this faint has only begun to appear, so there is a next frame. On a
+        // page full of pictures, some wait for that.
+        if self.state.opacity < 0.2 && self.cache.is_busy(picture, width, height) {
+            return;
+        }
+        let scaled = self.cache.scaled(picture, width, height);
         self.fill_silhouette(&silhouette, &Shader::Copy(scaled, body.x0, body.y0));
     }
 
@@ -1186,6 +1192,28 @@ mod tests {
             cache.end_frame();
         }
         assert_ne!(first.id(), cache.scaled(&picture, 5, 5).id());
+    }
+
+    #[test]
+    fn a_page_that_begins_to_appear_has_its_pictures_little_by_little() {
+        let white = |_| Picture::new(Pixmap::from_pixels(2, 2, vec![0xFFFF_FFFF; 4]));
+        let pictures: Vec<_> = (0..12).map(white).collect();
+        let mut cache = Cache::new();
+        let mut seen = |opacity: f32| {
+            let mut target = Pixmap::new(20, 20);
+            let area = target.bounds();
+            let mut canvas = Canvas::new(&mut target, &mut cache, 1.0, area);
+            canvas.fade(opacity);
+            for (at, picture) in pictures.iter().enumerate() {
+                canvas.picture(Rect::new(at as f32, 0.0, 1.0, 1.0), 0.0, picture);
+            }
+            cache.end_frame();
+            target.row(0).iter().filter(|pixel| **pixel != 0).count()
+        };
+        let first = seen(0.05);
+        assert!((1..12).contains(&first), "{first}");
+        assert_eq!(seen(0.05), 2 * first, "those that are ready stay");
+        assert_eq!(seen(0.3), 12, "none is missing once that could be noticed");
     }
 
     #[test]
