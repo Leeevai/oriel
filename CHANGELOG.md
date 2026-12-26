@@ -38,7 +38,8 @@ Versioning](https://semver.org/).
   jumped.
 - Settings that do nothing right now are dimmed, and say why instead of what they do. On the
   screen of a MacBook, those are *Position*, *Closed width* and others for screens without a
-  notch. They can still be changed, as another screen makes them useful again.
+  notch. They can still be changed, as another screen makes them useful again. Without
+  motion, those are *Motion speed* and the ways to open, close and change pages.
 - The settings of the panel are in groups. What is for screens without a notch is apart from
   what is for the notch of a MacBook.
 
