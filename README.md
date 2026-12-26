@@ -11,7 +11,7 @@ Free, open source, and written in Rust. For macOS, Linux and Windows.
 [Install](docs/install.md) · [Guide](docs/guide.md) · [Settings](docs/settings.md) ·
 [Command line](docs/command-line.md)
 
-<img src="docs/images/demo.webp" width="660" alt="Oriel opens at the top of the screen, plays another track, shows the clipboard history, calculates in the launcher and closes again">
+<img src="docs/images/demo.webp" width="660" alt="Oriel opens at the top of the screen, plays the next track, shows the stats, takes a picture onto the shelf, finds a link in the clipboard history, calculates in the launcher and closes again">
 
 </div>
 
