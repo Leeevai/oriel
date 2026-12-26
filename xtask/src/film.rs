@@ -1,9 +1,9 @@
 //! Every movement as a strip of frames, to look at what happens on the way.
 
 use crate::{
-    frames::{Desk, MOVEMENTS},
+    frames::{Desk, MOVEMENTS, Movement},
     sample,
-    shots::{notch, on_wallpaper},
+    shots::{notch, on_all_cores, on_wallpaper},
 };
 use oriel_core::settings::{Closing, Opening, Page, Settings, Shape, Turning};
 use oriel_draw::{Cache, Canvas, Color, Picture, Pixmap, Rect, Size};
@@ -48,46 +48,86 @@ fn narrow(state: &mut State) {
     state.settings.panel.width = 280.0;
 }
 
+/// A number of frames of something that moves.
+struct Strip {
+    name: String,
+    columns: usize,
+    frames: Box<dyn Fn() -> Vec<Pixmap> + Sync>,
+}
+
+impl Strip {
+    fn new(
+        name: String,
+        columns: usize,
+        frames: impl Fn() -> Vec<Pixmap> + Sync + 'static,
+    ) -> Self {
+        let frames = Box::new(frames);
+        Self {
+            name,
+            columns,
+            frames,
+        }
+    }
+}
+
 /// Draws a strip for every movement that is over soon, or only for those whose names
 /// start with `name`.
 pub fn all(folder: &Path, name: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    let write = |name: &str, frames: Vec<Pixmap>, columns: usize| {
-        fs::write(
-            folder.join(format!("{name}.png")),
-            sheet(frames, columns).to_png(),
-        )
-    };
-    let mut desk = Desk::new(sample::state(Settings::default(), 1.0));
-    for movement in MOVEMENTS.iter().filter(|movement| movement.seconds < 1.0) {
-        let mut frames = Vec::new();
-        (movement.start)(&mut desk);
-        film(&mut desk, GRID.0 * GRID.1, STEP, VIEW, &mut frames);
-        desk.rest();
-        let title = movement.name.replace([' ', ','], "-");
-        if title.starts_with(name) {
-            write(&title, frames, GRID.0)?;
-        }
+    let mut strips = strips();
+    strips.retain(|strip| strip.name.starts_with(name));
+    let drawn = on_all_cores(&strips, |strip| {
+        let picture = sheet((strip.frames)(), strip.columns);
+        fs::write(folder.join(format!("{}.png", strip.name)), picture.to_png())
+    });
+    drawn.into_iter().collect()
+}
+
+fn strips() -> Vec<Strip> {
+    let mut strips = Vec::new();
+    for (index, movement) in soon_over().enumerate() {
+        let name = movement.name.replace([' ', ','], "-");
+        strips.push(Strip::new(name, GRID.0, move || one(index)));
     }
     let ways = Opening::OPTIONS.iter().zip(Closing::OPTIONS);
     for ((opening, _), (closing, _)) in ways {
         for (place, change) in PLACES {
-            let title = format!("way-{opening}-{place}");
-            if title.starts_with(name) {
-                write(&title, way(opening, closing, change), WAY.1)?;
-            }
+            let name = format!("way-{opening}-{place}");
+            strips.push(Strip::new(name, WAY.1, move || {
+                way(opening, closing, change)
+            }));
         }
     }
     for (turning, _) in Turning::OPTIONS {
-        let title = format!("page-{turning}");
-        if title.starts_with(name) {
-            write(&title, turn(turning), WAY.1)?;
+        let name = format!("page-{turning}");
+        strips.push(Strip::new(name, WAY.1, move || turn(turning)));
+    }
+    strips.push(Strip::new("choice".into(), WAY.1, choice));
+    strips
+}
+
+fn soon_over() -> impl Iterator<Item = &'static Movement> {
+    MOVEMENTS.iter().filter(|movement| movement.seconds < 1.0)
+}
+
+/// One of the movements, after all that come before it.
+fn one(index: usize) -> Vec<Pixmap> {
+    let mut desk = Desk::new(sample::state(Settings::default(), 1.0));
+    for before in soon_over().take(index) {
+        (before.start)(&mut desk);
+        // A few frames are enough for what follows from what was painted.
+        for _ in 0..GRID.0 * GRID.1 {
+            desk.now += STEP;
+            desk.paint();
         }
+        desk.rest();
     }
-    if "choice".starts_with(name) {
-        write("choice", choice(), WAY.1)?;
+    let mut frames = Vec::new();
+    if let Some(movement) = soon_over().nth(index) {
+        (movement.start)(&mut desk);
+        film(&mut desk, GRID.0 * GRID.1, STEP, VIEW, &mut frames);
     }
-    Ok(())
+    frames
 }
 
 /// Somebody chooses in the settings how the panel opens.

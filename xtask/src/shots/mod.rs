@@ -141,7 +141,7 @@ fn draw(shots: Vec<&Shot>, folder: &Path) -> io::Result<()> {
 
 /// Does some work on each of these things, as many at once as the processor has cores.
 /// What comes out is in the order of the things.
-fn on_all_cores<T: Sync, R: Send>(things: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub fn on_all_cores<T: Sync, R: Send>(things: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let cores = thread::available_parallelism().map_or(1, NonZero::get);
     let next = AtomicUsize::new(0);
     let some = || {
