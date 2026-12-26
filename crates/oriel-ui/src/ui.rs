@@ -181,6 +181,8 @@ pub struct Response {
 pub struct Ui<'a> {
     pub canvas: Canvas<'a>,
     pub look: &'a Look,
+    /// For the closed shape, which is black beside a real notch on any theme.
+    pub(crate) closed: &'a Look,
     pub(crate) memory: &'a mut Memory,
     /// What this pass handles. Taken by the widget that uses it.
     pub(crate) event: Option<Event>,
@@ -245,6 +247,7 @@ impl<'a> Ui<'a> {
         Self {
             canvas,
             look,
+            closed: look,
             memory,
             event,
             painting,

@@ -441,12 +441,14 @@ impl Panel {
         if seen > 0.0 && (ui.is_painting() || !open) {
             ui.describe(Id::new(CLOSED), Kind::Button, body);
             ui.about(Id::new(CLOSED), |part| part.name = "Oriel".into());
+            let look = std::mem::replace(&mut ui.look, ui.closed);
             ui.faded(seen, |ui| {
                 closed::draw(ui, body, state, self);
                 if !ui.describes() {
                     news::draw(ui, body, state, self);
                 }
             });
+            ui.look = look;
         }
     }
 

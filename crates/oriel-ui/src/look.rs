@@ -178,6 +178,21 @@ impl Look {
         TextStyle::new(size * self.type_scale, self.text)
     }
 
+    /// The same on black, whatever the theme has: for what is beside a real notch.
+    pub fn on_black(&self, appearance: &Appearance, wishes: Wishes) -> Self {
+        if self.text == Color::WHITE {
+            return self.clone();
+        }
+        let black = Appearance {
+            background_color: "#000000".into(),
+            background: Background::Solid,
+            accent_from: settings::Accent::Artwork,
+            ..appearance.clone()
+        };
+        // It comes from there, or is already the one that somebody chose.
+        Self::new(&black, Some(self.accent), wishes)
+    }
+
     /// The style of titles.
     pub fn bold(&self, size: f32) -> TextStyle {
         self.text(size).weight(600)

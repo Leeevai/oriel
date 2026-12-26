@@ -22,6 +22,8 @@ pub struct Shell {
     memory: Memory,
     cache: Cache,
     look: Look,
+    /// The same for the closed shape.
+    closed: Look,
     /// The accent colour while the last artwork began to change.
     accent: Color,
     panel: Panel,
@@ -48,6 +50,7 @@ impl Shell {
             memory: Memory::default(),
             cache: Cache::new(),
             accent: look.accent,
+            closed: closed_look(&look, state),
             look,
             panel: Panel::new(state),
             painted: Rect::default(),
@@ -465,6 +468,7 @@ impl Shell {
             canvas.shift(-window.x, -window.y);
             let (look, memory) = (&self.look, &mut self.memory);
             let mut ui = Ui::new(canvas, look, memory, window, Pass::Paint, now);
+            ui.closed = &self.closed;
             self.panel.draw(&mut ui, state);
             ui.finish();
         }
@@ -537,6 +541,7 @@ impl Shell {
         self.cache.fonts.set_family(Some(font));
         if place != self.panel.place || look != self.look {
             self.panel.place = place;
+            self.closed = closed_look(&look, state);
             self.look = look;
             self.memory.dirty_all();
         }
@@ -547,7 +552,7 @@ impl Shell {
             self.panel.rest(state);
         }
         let last = &self.panel.glances;
-        let glances = Glances::new(state, &self.look, &mut self.cache.fonts, last);
+        let glances = Glances::new(state, &self.closed, &mut self.cache.fonts, last);
         if glances != self.panel.glances {
             self.panel.glances = glances;
             self.memory.dirty_all();
@@ -632,6 +637,7 @@ impl Shell {
         canvas.set_corner_smoothing(self.look.smoothing);
         let (look, memory) = (&self.look, &mut self.memory);
         let mut ui = Ui::new(canvas, look, memory, window, pass, now);
+        ui.closed = &self.closed;
         self.panel.draw(&mut ui, state);
         let used = ui.event.is_none();
         ui.finish();
@@ -642,6 +648,14 @@ impl Shell {
 fn look(state: &State) -> Look {
     let accent = state.cover.as_ref().and_then(|cover| cover.accent());
     Look::new(&state.settings.appearance, accent, state.wishes)
+}
+
+/// What the closed shape looks like. A real notch is black, and so is the shape around it.
+fn closed_look(look: &Look, state: &State) -> Look {
+    match state.screen.notch {
+        Some(_) => look.on_black(&state.settings.appearance, state.wishes),
+        None => look.clone(),
+    }
 }
 
 fn size(area: PxRect) -> usize {
@@ -1878,6 +1892,35 @@ mod tests {
             .tell(&desk.state, News::Copied("text".into()), 5.0, desk.now);
         desk.wait(1.0);
         assert_eq!(closes(&mut desk), before);
+    }
+
+    #[test]
+    fn what_is_beside_a_notch_can_be_read_with_every_theme() {
+        for theme in oriel_core::themes::THEMES {
+            for notch in [Some(Rect::new(400.0, 0.0, 200.0, 32.0)), None] {
+                let mut desk = Desk::new(Settings::default());
+                theme.apply(&mut desk.state.settings.appearance);
+                desk.state.screen.notch = notch;
+                desk.shell.handle(&desk.state, None, desk.now);
+                let news = News::Copied("text".into());
+                desk.shell.tell(&desk.state, news, 5.0, desk.now);
+                desk.wait(1.0);
+                // Below the notch, the text is as far from its ground as it gets.
+                let row = (36..60).flat_map(|y| (380..620).map(move |x| (x as f32, y as f32)));
+                let mut seen: Vec<Color> = Vec::new();
+                for (x, y) in row {
+                    let [_, r, g, b] = desk.pixel(x, y).to_be_bytes();
+                    seen.push(Color::rgb(r, g, b));
+                }
+                let ground = seen[0];
+                let contrast = |color: &Color| color.contrast(ground);
+                let most = seen.iter().map(contrast).fold(0.0, f32::max);
+                assert!(most > 9.0, "{} with {notch:?}: {most}", theme.name);
+                if notch.is_some() {
+                    assert_eq!(ground, Color::BLACK, "{}", theme.name);
+                }
+            }
+        }
     }
 
     #[test]
