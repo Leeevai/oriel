@@ -14,21 +14,23 @@ pub(crate) struct Rest {
 }
 
 impl Rest {
-    fn any(self) -> bool {
-        self.asleep || self.dark || self.locked || self.away
+    /// How many reasons there are.
+    fn count(self) -> usize {
+        let reasons = [self.asleep, self.dark, self.locked, self.away];
+        reasons.into_iter().filter(|is| *is).count()
     }
 
-    /// Takes in what is different. Returns what to tell the program, if that matters to it.
+    /// Takes in what the system says. Returns what to tell the program, if that matters to
+    /// it.
     pub fn change(&mut self, change: impl FnOnce(&mut Self)) -> Option<SystemEvent> {
-        let before = self.any();
+        let before = self.count();
         change(self);
-        let now = self.any();
-        let event = if now {
-            SystemEvent::Resting
-        } else {
-            SystemEvent::Active
-        };
-        (now != before).then_some(event)
+        match self.count() {
+            0 => (before > 0).then_some(SystemEvent::Active),
+            // Not every system says when somebody is back. The program goes on by itself once
+            // the pointer comes, so it has to hear a reason again that is known already.
+            now => (now >= before).then_some(SystemEvent::Resting),
+        }
     }
 }
 
@@ -38,12 +40,22 @@ mod tests {
 
     #[test]
     fn a_screen_that_lights_up_can_still_be_locked() {
+        let (rests, goes_on) = (Some(SystemEvent::Resting), Some(SystemEvent::Active));
         let mut rest = Rest::default();
         let mut told = |change: fn(&mut Rest)| rest.change(change);
-        assert_eq!(told(|rest| rest.locked = true), Some(SystemEvent::Resting));
-        assert_eq!(told(|rest| rest.dark = true), None);
+        assert_eq!(told(|rest| rest.locked = true), rests);
+        assert_eq!(told(|rest| rest.dark = true), rests);
         assert_eq!(told(|rest| rest.dark = false), None);
-        assert_eq!(told(|rest| rest.locked = false), Some(SystemEvent::Active));
+        assert_eq!(told(|rest| rest.locked = false), goes_on);
         assert_eq!(told(|rest| rest.locked = false), None);
+    }
+
+    #[test]
+    fn a_screen_can_get_dark_again_without_a_word_that_it_was_lit() {
+        let mut rest = Rest::default();
+        for _ in 0..2 {
+            let told = rest.change(|rest| rest.dark = true);
+            assert_eq!(told, Some(SystemEvent::Resting));
+        }
     }
 }

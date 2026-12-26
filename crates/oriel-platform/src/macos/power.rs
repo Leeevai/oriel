@@ -194,7 +194,7 @@ fn away(rest: &mut Rest, is: bool) {
     rest.away = is;
 }
 
-/// Tells the program if that is the first reason to rest, or the last one is gone.
+/// Tells the program if there is a reason to rest, or the last one is gone.
 fn rest(change: impl FnOnce(&mut Rest) + 'static) {
     with(move |runtime| {
         if let Some(event) = runtime.host.rest.change(change) {

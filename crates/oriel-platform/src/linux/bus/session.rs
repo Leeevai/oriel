@@ -76,6 +76,9 @@ pub(crate) async fn watch(conn: Connection, proxy: Proxy) -> zbus::Result<()> {
                 if changed.contains_key("OnBattery") {
                     proxy.send(Message::System(SystemEvent::Power));
                 }
+                if !changed.contains_key("LockedHint") && !changed.contains_key("Active") {
+                    continue;
+                }
                 let is = |name: &str| match changed.get(name).map(|value| &**value) {
                     Some(Variant::Bool(is)) => Some(*is),
                     _ => None,
