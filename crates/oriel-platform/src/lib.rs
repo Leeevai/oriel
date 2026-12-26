@@ -348,6 +348,8 @@ pub trait Host {
     /// Seconds since the program started. During [`Handler::wake`], this is the
     /// time at which the frame will be seen.
     fn now(&self) -> f64;
+    /// How far that is ahead of the time that really has passed.
+    fn ahead(&self) -> f64;
     /// How the system is set up.
     fn preferences(&self) -> Preferences;
     /// The screens, with the main one first.

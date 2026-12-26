@@ -553,6 +553,7 @@ impl App {
     }
 
     fn keep_time(&mut self, host: &dyn Host) {
+        self.shell.look_ahead(host.ahead());
         let unix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64);
@@ -1666,6 +1667,8 @@ mod tests {
         /// Whether the display asks for frames.
         in_step: bool,
         time: f64,
+        /// How far that is ahead of the time that really has passed.
+        ahead: f64,
         preferences: Preferences,
         /// Whether there is nobody who could be sent something.
         alone: bool,
@@ -1678,6 +1681,10 @@ mod tests {
     impl Host for Recorder {
         fn now(&self) -> f64 {
             self.time
+        }
+
+        fn ahead(&self) -> f64 {
+            self.ahead
         }
 
         fn preferences(&self) -> Preferences {
@@ -1908,6 +1915,32 @@ mod tests {
         let mut host = Recorder::default();
         app.start(&mut host);
         (app, host, folder)
+    }
+
+    #[test]
+    fn a_pointer_that_passes_while_frames_are_painted_does_not_open_it() {
+        let (mut app, mut host, folder) = start("passing");
+        let body = app.shell.body(5.0);
+        let (mut real, mut seen) = (5.0, 0.0_f64);
+        // It says where it is every 4 milliseconds, and every fourth time a frame is
+        // painted that is seen later.
+        for step in 1..90_u8 {
+            real += 0.004;
+            if step % 4 == 0 {
+                seen = real + 0.033;
+                (host.time, host.ahead) = (seen, 0.033);
+                app.wake(&mut host);
+            }
+            (host.time, host.ahead) = (seen.max(real), (seen - real).max(0.0));
+            let at = Point::new(body.x + 2.0 * f32::from(step), 2.0);
+            app.event(&mut host, Event::Moved(at));
+            assert!(!app.shell.is_open(), "after {step} moves");
+        }
+        (host.time, host.ahead) = (real + 0.1, 0.0);
+        app.wake(&mut host);
+        assert!(app.shell.is_open(), "it stopped there");
+        app.stop(&mut host);
+        fs::remove_dir_all(folder).ok();
     }
 
     #[test]

@@ -11,6 +11,8 @@ const SLIDE: f32 = 900.0;
 /// For how many seconds it has to be slow. A mouse may say only 60 times in a second where
 /// it is, and miss a time.
 const REST: f64 = 0.04;
+/// How long a pointer at that speed goes on before its speed is looked at again.
+const LOOK: f64 = REST / 3.0;
 /// How close to the edge of the screen counts as there.
 const EDGE: f32 = 1.5;
 
@@ -28,41 +30,51 @@ pub enum Stage {
 /// A pointer that came to the closed shape, perhaps only to pass it.
 #[derive(Clone, Copy, Debug)]
 struct Visit {
-    /// When and where it came.
-    came: (f64, Point),
-    /// Since when it is slow, and where it was then or a little later.
-    slow: (f64, Point),
+    /// Where it came.
+    came: Point,
+    /// When the panel opens at the earliest.
+    opens: f64,
+    /// For how long it has to be slow before.
+    rest: f64,
+    /// Since when it is slow, by the time that really passes.
+    slow: f64,
+    /// When, by that time, and where its speed was looked at last.
+    seen: (f64, Point),
     /// Whether it went up into the edge of the screen, which nobody does to pass.
     aims: bool,
 }
 
 impl Visit {
-    fn new(at: Point, now: f64) -> Self {
+    fn new(at: Point, delay: f64, now: f64, passed: f64) -> Self {
         Self {
-            came: (now, at),
-            slow: (now, at),
+            came: at,
+            opens: now + delay,
+            // Who wants it to open at once gets that.
+            rest: REST.min(delay),
+            slow: passed,
+            seen: (passed, at),
             aims: false,
         }
     }
 
-    fn go(&mut self, at: Point, now: f64) {
-        let (_, came) = self.came;
-        let aside = (at.x - came.x).abs();
-        self.aims |= at.y <= EDGE && came.y - at.y > aside.max(4.0);
+    fn go(&mut self, at: Point, passed: f64) {
+        let aside = (at.x - self.came.x).abs();
+        self.aims |= at.y <= EDGE && self.came.y - at.y > aside.max(4.0);
         let speed = if self.aims { SLIDE } else { SLOW };
-        let (since, last) = self.slow;
+        let (since, last) = self.seen;
         // Nobody passes by going up: the screen ends there.
         let far = (at.x - last.x).hypot((at.y - last.y).max(0.0));
-        if far > speed * REST as f32 {
-            let slow = far <= speed * (now - since) as f32;
-            self.slow = (if slow { now - REST } else { now }, at);
+        if far > speed * LOOK as f32 {
+            if far > speed * (passed - since) as f32 {
+                self.slow = passed;
+            }
+            self.seen = (passed, at);
         }
     }
 
-    /// When the panel opens, if the pointer does not go on before.
-    fn due(&self, delay: f64) -> f64 {
-        // Who wants it to open at once gets that.
-        (self.came.0 + delay).max(self.slow.0 + REST.min(delay))
+    /// When it has been slow for long enough, if it does not go on before.
+    fn rested(&self) -> f64 {
+        self.slow + self.rest
     }
 }
 
@@ -80,6 +92,10 @@ pub struct Presence {
     stays: bool,
     /// When the notice goes.
     until: f64,
+    /// How far the time is ahead of the one that really has passed. While frames are
+    /// painted, it is the time at which the next one is seen, but the pointer is not there
+    /// yet.
+    pub ahead: f64,
 }
 
 impl Presence {
@@ -105,11 +121,13 @@ impl Presence {
         // One that was there when the panel closed has to come again.
         let opens = panel.open_on == OpenOn::Hover && !self.is_open();
         let came = at.filter(|_| opens && !was_inside);
-        self.visit = came.map(|at| Visit::new(at, now)).or(self.visit);
+        let (passed, delay) = (now - self.ahead, seconds(panel.open_delay));
+        let came = came.map(|at| Visit::new(at, delay, now, passed));
+        self.visit = came.or(self.visit);
         self.visit = self.visit.filter(|_| opens && inside);
         if let (Some(visit), Some(at)) = (&mut self.visit, at) {
-            visit.go(at, now);
-            self.due = Some((visit.due(seconds(panel.open_delay)), Stage::Open));
+            visit.go(at, passed);
+            self.due = Some((visit.opens.max(visit.rested()), Stage::Open));
             return;
         }
         match self.stage {
@@ -173,7 +191,9 @@ impl Presence {
     /// Does what is due, but does not close it while it is `busy`. Returns whether
     /// that changed anything.
     pub fn tick(&mut self, busy: bool, now: f64) -> bool {
-        match self.due.take_if(|(time, _)| *time <= now) {
+        let passed = now - self.ahead;
+        let rested = self.visit.is_none_or(|visit| visit.rested() <= passed);
+        match self.due.take_if(|(time, _)| *time <= now && rested) {
             Some((_, Stage::Open)) => self.open(false),
             // Someone began to type after the pointer left.
             Some(_) if busy && self.is_open() => return false,
@@ -230,70 +250,99 @@ mod tests {
     }
 
     /// Moves a pointer that says where it is `rate` times in a second, for as long as it
-    /// moves. Returns when it came to a shape around 500 and how long after that the panel
-    /// opened, if it did.
-    fn cross(width: f32, rate: f64, at: impl Fn(f64) -> Option<Point>) -> (f64, Option<f64>) {
+    /// moves. From when it came to a shape around 500, frames are painted, each for a time
+    /// that is `ahead`. Returns when it came and how long after that the panel opened, if it
+    /// did.
+    fn cross(
+        width: f32,
+        (rate, ahead): (f64, f64),
+        at: impl Fn(f64) -> Option<Point>,
+    ) -> (f64, Option<f64>) {
+        const NEVER: f64 = f64::INFINITY;
         let shape = oriel_draw::Rect::new(500.0 - width / 2.0, 0.0, width, 32.0);
         let (mut presence, mut came) = (Presence::default(), None);
-        // The first time it says something is rarely when it begins to move.
-        let times = (0..).map(|step| (f64::from(step) + 0.4) / rate);
-        for time in times {
-            let place = at(time);
+        let (mut moves, mut frames, mut seen) = (0, 0, 0.0);
+        loop {
+            // The first time it says something is rarely when it begins to move.
+            let moved = (f64::from(moves) + 0.4) / rate;
+            let place = at(moved);
             // Nothing tells that it has stopped, only the time goes on.
-            let until = place.map_or(f64::INFINITY, |_| time);
-            if let Some(due) = presence.due().filter(|due| *due <= until) {
-                assert!(presence.tick(false, due) && presence.is_open());
-                return (came.unwrap(), Some(due - came.unwrap()));
-            }
-            let Some(place) = place else {
+            let moved = place.map_or(NEVER, |_| moved);
+            // A little later, so that rounding does not matter.
+            let due = presence.due().map_or(NEVER, |due| due + 1e-9);
+            if place.is_none() && due == NEVER {
                 return (came.unwrap_or(0.0), None);
+            }
+            let painted = came.filter(|_| ahead > 0.0);
+            let frame = painted.map_or(NEVER, |came| came + (f64::from(frames) + 0.3) / 60.0);
+            let time = moved.min(frame).min(due);
+            if frame <= time {
+                (frames, seen) = (frames + 1, frame + ahead);
+            }
+            let now = time.max(seen);
+            presence.ahead = now - time;
+            if presence.tick(false, now) {
+                assert!(presence.is_open());
+                return (came.unwrap(), Some(time - came.unwrap()));
+            }
+            let Some(place) = place.filter(|_| moved <= time) else {
+                continue;
             };
             let on = Some(place).filter(|place| shape.contains(*place));
             if on.is_some() {
                 came.get_or_insert(time);
             }
-            presence.point(on, false, &Panel::default(), time);
+            presence.point(on, false, &Panel::default(), now);
+            moves += 1;
         }
-        unreachable!("it never stops")
     }
 
-    const RATES: [f64; 3] = [60.0, 120.0, 1000.0];
+    /// How often a pointer says where it is, and how far painting is ahead.
+    fn clocks() -> impl Iterator<Item = (f64, f64)> {
+        let rates = [60.0, 120.0, 250.0, 1000.0];
+        let all = |rate| [0.0, 0.017, 0.025, 0.033].map(|ahead| (rate, ahead));
+        rates.into_iter().flat_map(all)
+    }
+
     /// The delay without other settings, in seconds.
     const DELAY: f64 = 0.09;
 
+    /// Whether it opened after the delay. It may be earlier by as much as painting is ahead,
+    /// since that is when it is seen.
+    fn in_time(opened: f64, (_, ahead): (f64, f64)) -> bool {
+        (DELAY - ahead - 1e-6..DELAY + 1e-6).contains(&opened)
+    }
+
     #[test]
     fn passing_along_the_top_of_the_screen_does_not_open_it() {
-        for (rate, y) in RATES
-            .into_iter()
-            .flat_map(|rate| [(rate, 0.0), (rate, 12.0)])
-        {
+        for (clock, y) in clocks().flat_map(|clock| [(clock, 0.0), (clock, 12.0)]) {
             // Without anything beside the notch, and with a lot.
             for width in [185.0, 340.0, 620.0] {
                 let opened = |speed: f64| {
                     let place = |time: f64| Point::new((time * speed) as f32, y);
                     let ends = 1000.0 / speed;
-                    cross(width, rate, |time| (time < ends).then(|| place(time))).1
+                    cross(width, clock, |time| (time < ends).then(|| place(time))).1
                 };
-                for speed in [400.0, 600.0, 1000.0, 1500.0, 2500.0, 4000.0] {
+                for speed in [350.0, 400.0, 500.0, 650.0, 1000.0, 1500.0, 2500.0, 4000.0] {
                     let opened = opened(speed);
-                    assert_eq!(opened, None, "{speed} at {rate}, {width} wide");
+                    assert_eq!(opened, None, "{speed} at {clock:?}, {width} wide");
                 }
                 let slow = opened(150.0).expect("that is no hurry");
-                assert!((slow - DELAY).abs() < 1e-6, "{slow} at {rate}");
+                assert!(in_time(slow, clock), "{slow} at {clock:?}");
             }
         }
     }
 
     #[test]
     fn going_to_something_beside_it_does_not_open_it() {
-        for rate in RATES {
+        for clock in clocks() {
             for from in [Point::new(100.0, 8.0), Point::new(200.0, 500.0)] {
                 for (beside, seconds) in [(30.0, 0.5), (80.0, 0.6), (300.0, 0.8)] {
                     let to = Point::new(500.0 + 92.5 + beside, 10.0);
                     let place = |time: f64| hand(from, to, (time / seconds) as f32);
                     let (_, opened) =
-                        cross(185.0, rate, |time| (time < seconds).then(|| place(time)));
-                    assert_eq!(opened, None, "{from:?}, {beside} beside it at {rate}");
+                        cross(185.0, clock, |time| (time < seconds).then(|| place(time)));
+                    assert_eq!(opened, None, "{from:?}, {beside} beside it at {clock:?}");
                 }
             }
         }
@@ -303,18 +352,18 @@ mod tests {
     fn aiming_at_it_opens_it_as_soon_as_ever() {
         // Slowly and quickly, from below and at an angle, into the shape and beyond the
         // edge of the screen.
-        for rate in RATES {
+        for clock in clocks() {
             for (aside, seconds) in [(0.0, 0.3), (0.0, 0.9), (100.0, 0.4), (-200.0, 0.6)] {
                 for beyond in [16.0, 0.0, -30.0, -60.0] {
                     let from = Point::new(500.0 - aside, 500.0);
                     let to = Point::new(510.0, beyond);
                     let place = |time: f64| hand(from, to, (time / seconds) as f32);
                     let (_, opened) =
-                        cross(185.0, rate, |time| (time < seconds).then(|| place(time)));
+                        cross(185.0, clock, |time| (time < seconds).then(|| place(time)));
                     let opened = opened.expect("it was aimed at");
                     assert!(
-                        (opened - DELAY).abs() < 1e-6,
-                        "{opened} at {rate}, {aside} aside to {beyond}"
+                        in_time(opened, clock),
+                        "{opened} at {clock:?}, {aside} aside to {beyond}"
                     );
                 }
             }
@@ -323,12 +372,12 @@ mod tests {
 
     #[test]
     fn a_pointer_that_stops_on_its_way_opens_it() {
-        for rate in RATES {
+        for clock in clocks() {
             // It comes from the side at a constant speed, and stops without a word.
             let place = |time: f64| Point::new((time * 1200.0) as f32, 8.0);
-            let (came, opened) = cross(185.0, rate, |time| (time < 0.45).then(|| place(time)));
+            let (came, opened) = cross(185.0, clock, |time| (time < 0.45).then(|| place(time)));
             let after = came + opened.expect("it rests") - 0.45;
-            assert!((0.0..=REST).contains(&after), "{after} at {rate}");
+            assert!((0.0..=REST).contains(&after), "{after} at {clock:?}");
         }
     }
 

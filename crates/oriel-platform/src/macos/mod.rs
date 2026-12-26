@@ -284,6 +284,10 @@ impl Host for MacHost {
         self.clock.now()
     }
 
+    fn ahead(&self) -> f64 {
+        self.clock.ahead()
+    }
+
     fn preferences(&self) -> Preferences {
         let (asked, mut preferences) = self.preferences.get();
         let now = self.now();

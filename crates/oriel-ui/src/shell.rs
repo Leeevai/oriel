@@ -300,6 +300,11 @@ impl Shell {
         self.panel.presence.is_open()
     }
 
+    /// Says how far the time is ahead of the one that really has passed.
+    pub fn look_ahead(&mut self, seconds: f64) {
+        self.panel.presence.ahead = seconds;
+    }
+
     /// Whether there is nothing but the closed shape, which does not move.
     pub fn rests(&self, now: f64) -> bool {
         self.panel.presence.stage() == Stage::Closed && self.panel.is_still(now)

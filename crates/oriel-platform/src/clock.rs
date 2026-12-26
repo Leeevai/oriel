@@ -34,6 +34,11 @@ impl Clock {
         self.elapsed().max(self.seen)
     }
 
+    /// How far that is ahead of the time that really has passed.
+    pub fn ahead(&self) -> f64 {
+        (self.seen - self.elapsed()).max(0.0)
+    }
+
     /// The display starts asking for frames, or stops.
     pub fn run(&mut self, on: bool) {
         let elapsed = self.elapsed();
@@ -67,6 +72,7 @@ mod tests {
         clock.step(0.05);
         let now = clock.now();
         assert!(now >= before + 0.05, "{before} {now}");
+        assert!(clock.ahead() > 0.0 && clock.ahead() <= 0.05);
         clock.step(0.0);
         assert!(clock.now() >= now, "it does not go back");
         clock.step(30.0);
@@ -81,6 +87,7 @@ mod tests {
         assert!(clock.in_step());
         clock.started -= std::time::Duration::from_secs(1);
         assert!(!clock.in_step(), "the display went to sleep");
+        assert_eq!(clock.ahead(), 0.0);
         clock.step(0.0);
         assert!(clock.in_step());
         clock.run(false);

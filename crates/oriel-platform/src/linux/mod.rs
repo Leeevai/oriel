@@ -194,6 +194,10 @@ impl Host for LinuxHost {
         self.clock.now()
     }
 
+    fn ahead(&self) -> f64 {
+        self.clock.ahead()
+    }
+
     fn preferences(&self) -> Preferences {
         let desktop = self.bus.taste();
         Preferences {

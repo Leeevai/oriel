@@ -422,6 +422,10 @@ impl Host for WinHost {
         self.clock.now()
     }
 
+    fn ahead(&self) -> f64 {
+        self.clock.ahead()
+    }
+
     fn preferences(&self) -> Preferences {
         let now = self.now();
         if let Some((asked, known)) = self.preferences.get()
