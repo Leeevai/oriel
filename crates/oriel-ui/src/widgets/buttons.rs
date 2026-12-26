@@ -45,7 +45,7 @@ impl Ui<'_> {
             Tone::Plain => (look.fill, look.fill_strong, look.text),
             Tone::Accent => (
                 look.accent,
-                look.accent.mix(look.text, 0.18),
+                look.accent.mix(look.on_accent.readable(), 0.18),
                 look.on_accent,
             ),
             Tone::Danger => (

@@ -89,7 +89,7 @@ impl Color {
 
     /// Black or white, whichever is easier to read on this colour.
     pub fn readable(self) -> Self {
-        if self.luminance() > 0.36 {
+        if self.contrast(Self::BLACK) > self.contrast(Self::WHITE) {
             Self::BLACK
         } else {
             Self::WHITE
@@ -232,7 +232,16 @@ mod tests {
         assert!(Color::BLACK.luminance() < 0.001);
         assert!(Color::WHITE.luminance() > 0.999);
         assert_eq!(Color::rgb(255, 214, 10).readable(), Color::BLACK);
-        assert_eq!(Color::rgb(10, 132, 255).readable(), Color::WHITE);
+        assert_eq!(Color::rgb(0, 90, 200).readable(), Color::WHITE);
+        // Whatever somebody picks, one of the two can be read on it.
+        for hue in 0..36 {
+            for lightness in 0..=20 {
+                let (hue, lightness) = (hue as f32 * 10.0, lightness as f32 / 20.0);
+                let color = Color::from_hsl(hue, 1.0, lightness);
+                let contrast = color.readable().contrast(color);
+                assert!(contrast >= 4.5, "{color:?}: {contrast}");
+            }
+        }
     }
 
     #[test]

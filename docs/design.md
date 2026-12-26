@@ -13,8 +13,9 @@ what was not right. Whoever adds something can hold it against them.
 - **Cards hold together what belongs together.** Nothing has a frame that means nothing.
 - **Text has three strengths**: what counts, what explains it, and hints. On every theme
   they have a contrast of at least 4.5 and 2.9 to 1 to what is behind them, and the accent
-  4.3 to 1. Green, orange and red have 4.5 to 1, also where artwork colours the ground. Tests
-  measure that for all twelve themes.
+  4.3 to 1. Green, orange and red have 4.5 to 1, also where artwork colours the ground. On
+  the accent, text is black or white, whichever has more contrast, which is at least 4.5 to 1
+  for any colour. Tests measure that for all twelve themes.
 - **Digits that change are equally wide**, so nothing dances.
 - **Icons are never the only explanation.** Each has a tip.
 - **What goes on fades at its edge**, and its scrollbar shows itself for a second when the

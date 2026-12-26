@@ -232,6 +232,12 @@ mod tests {
                     );
                 }
             }
+            let contrast = look.on_accent.contrast(look.accent);
+            assert!(
+                contrast >= 4.5,
+                "on the accent of {}: {contrast}",
+                theme.name
+            );
         }
     }
 

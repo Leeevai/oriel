@@ -229,6 +229,8 @@ Versioning](https://semver.org/).
 - In the clipboard history and the launcher, <kbd>Enter</kbd> takes what <kbd>Tab</kbd> went
   to. Before, it could be another entry, the one that the arrow keys were at. On the shelf,
   it opens the file, and did nothing before.
+- What is written on the accent colour, such as *Begin* on the welcome page, is black or white,
+  whichever is easier to read on it. White was used on too many light colours.
 - Red, orange and green are dark enough to read on light themes, and light enough where the
   artwork colours the panel. The second click that deletes something is on solid red.
 - Colours in the settings can be typed letter by letter. Before, every letter that you took
