@@ -19,7 +19,7 @@ const BAR: f32 = 60.0;
 
 pub(crate) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     let mut rest = area;
-    readings(ui, &mut rest, state);
+    readings(ui, &mut rest, state, panel);
     if rest.w <= 60.0 {
         return;
     }
@@ -52,7 +52,7 @@ fn has_player(state: &State) -> bool {
 }
 
 /// Draws a few numbers at the right, or everywhere if there is nothing else.
-fn readings(ui: &mut Ui, rest: &mut Rect, state: &State) {
+fn readings(ui: &mut Ui, rest: &mut Rect, state: &State, panel: &Panel) {
     let metrics = &state.settings.stats.home;
     if !state.settings.stats.enabled || metrics.is_empty() {
         return;
@@ -62,17 +62,40 @@ fn readings(ui: &mut Ui, rest: &mut Rect, state: &State) {
         readings::column(ui, std::mem::take(rest), metrics, state);
         return;
     }
-    let side = side(*rest);
-    let (width, gap) = if rest.w - side > 318.0 {
-        (116.0, 20.0)
-    } else {
-        (92.0, 14.0)
-    };
+    let beside = rest.w - side(*rest);
+    let id = Id::new("readings");
+    let wide = room(ui, id.part("wide"), beside > 318.0, *rest, panel);
+    let (width, gap) = (92.0 + 24.0 * wide, 14.0 + 6.0 * wide);
     // The player comes first where there is no room for both.
-    if rest.w - side - 18.0 - width - gap >= PLAYER {
-        readings::column(ui, rest.cut_right(width), metrics, state);
-        rest.cut_right(gap);
+    let fits = beside - 18.0 - width - gap >= PLAYER;
+    let there = room(ui, id, fits, *rest, panel);
+    if there > 0.0 {
+        let column = { *rest }.cut_right(width);
+        ui.faded(after(there), |ui| {
+            readings::column(ui, column, metrics, state);
+        });
+        rest.cut_right((width + gap) * before(there));
     }
+}
+
+/// 1 where something fits and 0 where it does not. While somebody tries out another width,
+/// it is also everything between, so that nothing jumps.
+fn room(ui: &mut Ui, id: Id, fits: bool, area: Rect, panel: &Panel) -> f32 {
+    if panel.is_trying() {
+        ui.ease_bool(id, fits, area)
+    } else {
+        f32::from(u8::from(fits))
+    }
+}
+
+/// How much of its room there is for something that comes. That is the first half.
+fn before(there: f32) -> f32 {
+    (2.0 * there).min(1.0)
+}
+
+/// How much can be seen of something that comes, once there is room for it.
+fn after(there: f32) -> f32 {
+    (2.0 * there - 1.0).max(0.0)
 }
 
 /// The artwork, and the player beside it.
@@ -252,19 +275,24 @@ fn position(
         .measure(if long { "−0:00:00" } else { "−00:00" }, &style, area.w)
         .w
         + 6.0;
-    let mut bar = area;
+    let id = Id::new("position");
     // In a narrow panel the position says enough.
-    if area.w - 2.0 * side >= BAR {
-        let (left, right) = (bar.cut_left(side), bar.cut_right(side));
-        ui.text(left, &format::duration(elapsed), &style);
+    let fits = area.w - 2.0 * side >= BAR;
+    let there = room(ui, id.part("times"), fits, area, panel);
+    if there > 0.0 {
+        let (mut left, mut right) = (area, area);
+        let (left, right) = (left.cut_left(side), right.cut_right(side));
         let end = match state.settings.player.end_time {
             EndTime::Remaining => format!("−{}", format::duration(duration - elapsed.floor())),
             EndTime::Total => format::duration(duration),
         };
-        ui.text(right, &end, &style.align(Align::Right));
+        ui.faded(after(there), |ui| {
+            ui.text(left, &format::duration(elapsed), &style);
+            ui.text(right, &end, &style.align(Align::Right));
+        });
     }
+    let bar = area.inset_xy(side * before(there), 0.0);
     let share = (elapsed / duration).clamp(0.0, 1.0) as f32;
-    let id = Id::new("position");
     let mut response = ui.interact(id, bar);
     ui.reachable(id, bar, &mut response);
     ui.point_with(&response, Pointer::Hand);
@@ -430,6 +458,33 @@ mod tests {
         assert!(large.h > 180.0 && large.bottom() <= 242.0);
         // On a high and narrow page, the title needs its place too.
         assert!(place(336.0, 202.0).w < 336.0 / 2.0);
+    }
+
+    #[test]
+    fn the_numbers_make_room_step_by_step_while_a_width_is_tried_out() {
+        let (state, mut panel) = playing();
+        let mut bench = Bench::new(500, 112);
+        // How much the numbers leave of the width of a page.
+        let mut left = |width: f32, time: f64, panel: &Panel| {
+            bench.now += time;
+            let page = Rect::new(0.0, 0.0, width, HEIGHT);
+            let mut rest = page;
+            bench.paint(|ui| readings(ui, &mut rest, &state, panel));
+            rest.w - width
+        };
+        assert_eq!(left(500.0, 0.0, &panel), -136.0);
+        assert_eq!(left(320.0, 0.0, &panel), 0.0, "there is no room for them");
+        Bench::new(500, 112).paint(|ui| panel.look_around(ui, &state, "Size", AREA));
+        assert!(panel.is_trying());
+        assert_eq!(left(500.0, 1.0, &panel), -136.0);
+        let mut last = left(320.0, 0.0, &panel);
+        assert_eq!(last, -136.0, "it begins where it was");
+        for _ in 0..30 {
+            let next = left(320.0, 0.01, &panel);
+            assert!((last..last + 40.0).contains(&next), "{next} after {last}");
+            last = next;
+        }
+        assert_eq!(last, 0.0);
     }
 
     /// The middle of what is between the artwork and the numbers.
