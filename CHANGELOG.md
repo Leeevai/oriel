@@ -31,6 +31,8 @@ Versioning](https://semver.org/).
 - Long pages, such as the settings and the history of the clipboard, take up to a third less
   time to draw.
 - Everything that moves takes about an eighth less work to draw, and the settings a fifth.
+- Artwork is ready in half the time. The frame in which it first shows was the longest one of
+  most movements.
 - In the launcher, letters from the middle of a word count for less. `ip` does not find the
   clipboard any more, and `word` finds Microsoft Word long before 1Password.
 - The launcher comes in more evenly: its icons are no longer all prepared at the same moment.

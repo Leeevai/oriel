@@ -2,6 +2,9 @@
 
 use crate::{Pixmap, Rect};
 
+/// So many rows are narrowed together. That takes a third of the time of one by one.
+const ROWS: usize = 4;
+
 /// The source pixels that make up one result pixel along one axis.
 struct Taps {
     first: usize,
@@ -25,16 +28,28 @@ pub(crate) fn resample(source: &Pixmap, area: Rect, width: usize, height: usize)
         .map(|tap| tap.first + tap.weights.len())
         .max()
         .unwrap_or(0);
-    let mut narrowed = Vec::with_capacity(width * (last - first));
-    for y in first..last {
-        let row = source.row(y);
-        narrowed.extend(columns.iter().map(|tap| {
-            let mut sum = [0.0; 4];
-            for (pixel, weight) in row[tap.first..].iter().zip(&tap.weights) {
-                add(&mut sum, pixel.to_be_bytes().map(f32::from), *weight);
+    let mut narrowed = vec![[0.0; 4]; width * (last - first)];
+    let mut values = vec![[[0.0; 4]; ROWS]; source.width()];
+    for (rows, y) in narrowed
+        .chunks_mut(width * ROWS)
+        .zip((first..).step_by(ROWS))
+    {
+        for row in 0..rows.len() / width {
+            for (values, pixel) in values.iter_mut().zip(source.row(y + row)) {
+                values[row] = pixel.to_be_bytes().map(f32::from);
             }
-            sum
-        }));
+        }
+        for (x, tap) in columns.iter().enumerate() {
+            let mut sums = [[0.0; 4]; ROWS];
+            for (values, weight) in values[tap.first..].iter().zip(&tap.weights) {
+                for (sum, value) in sums.iter_mut().zip(values) {
+                    add(sum, *value, *weight);
+                }
+            }
+            for (place, sum) in rows[x..].iter_mut().step_by(width).zip(sums) {
+                *place = sum;
+            }
+        }
     }
     // Then downwards.
     let mut pixels = Vec::with_capacity(width * height);
@@ -129,6 +144,18 @@ mod tests {
         let map = Pixmap::from_pixels(64, 1, pixels);
         for pixel in resample(&map, all(&map), 8, 1).pixels() {
             assert!((117..=138).contains(&(pixel & 0xFF)), "{pixel:08x}");
+        }
+    }
+
+    #[test]
+    fn every_row_stays_in_its_place() {
+        for height in 1..10 {
+            let rows = (0..height).map(|y| 0xFF00_0000 + y as u32 * 0x0010_0804);
+            let map = Pixmap::from_pixels(6, height, rows.flat_map(|row| [row; 6]).collect());
+            let narrow = resample(&map, all(&map), 3, height);
+            for y in 0..height {
+                assert_eq!(narrow.row(y), &map.row(y)[..3], "row {y} of {height}");
+            }
         }
     }
 
