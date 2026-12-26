@@ -290,8 +290,8 @@ impl Listing {
         let middle = area.center();
         let on = |found: &&mut Found| {
             // What is out of sight in a list can be behind something else.
-            let seen = clip.is_empty() || found.clip == clip || found.clip.contains(middle);
-            seen && found.part.kind.has_words() && found.part.area.contains(middle)
+            let alike = clip.contains(middle) == found.clip.contains(middle);
+            alike && found.part.kind.has_words() && found.part.area.contains(middle)
         };
         let from = match self.mode {
             Mode::Together(from, _) => from,
@@ -739,6 +739,18 @@ mod tests {
             "Text \"That is all.\"",
         ];
         assert_eq!(lines(&mut Bench::new(200, 300), page), expected);
+    }
+
+    #[test]
+    fn what_is_scrolled_under_something_is_not_on_it() {
+        let mut bench = Bench::new(100, 60);
+        let found = lines(&mut bench, |ui| {
+            let (top, list) = (Rect::new(0.0, 0.0, 100.0, 20.0), line(1));
+            ui.button("top", top, "Top", crate::widgets::Tone::Plain);
+            let style = style(ui);
+            ui.clipped(list, |ui| ui.text(top, "Under it", &style));
+        });
+        assert_eq!(found, ["Button \"Top\"", "Text \"Under it\", out of sight"]);
     }
 
     #[test]
