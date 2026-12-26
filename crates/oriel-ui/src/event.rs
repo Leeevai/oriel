@@ -137,3 +137,17 @@ pub enum Event {
     /// A screen reader wants something from a widget.
     Wished(Id, Wish),
 }
+
+impl Event {
+    /// Whether only a pointer that is in the window now can do this.
+    pub(crate) fn is_from_pointer(&self) -> bool {
+        matches!(
+            self,
+            Self::Moved(_)
+                | Self::Pressed { .. }
+                | Self::Released(_)
+                | Self::Scrolled { .. }
+                | Self::FilesDropped(_)
+        )
+    }
+}

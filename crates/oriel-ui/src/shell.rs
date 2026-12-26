@@ -88,6 +88,7 @@ impl Shell {
             }
             _ => {}
         }
+        let is_there = event.as_ref().is_some_and(Event::is_from_pointer);
         let event = self.files(state, event, now);
         let event = self.lead(state, event);
         let (pointer, pressed) = match &event {
@@ -102,9 +103,12 @@ impl Shell {
         }
         let at = pointer.filter(|at| reach.contains(*at));
         let busy = self.is_busy();
-        self.panel
-            .presence
-            .point(at, busy, &state.settings.panel, now);
+        let (presence, settings) = (&mut self.panel.presence, &state.settings.panel);
+        if is_there {
+            presence.point(at, busy, settings, now);
+        } else {
+            presence.go_on(at, busy, settings, now);
+        }
         // A click that opens or closes the panel does nothing else.
         let before = self.panel.presence.stage();
         let event = if pressed && self.panel.presence.press() {
@@ -1117,6 +1121,30 @@ mod tests {
             desk.wait(2.0);
             assert!(!desk.shell.is_open(), "now somebody did");
         }
+    }
+
+    #[test]
+    fn a_pointer_that_left_long_ago_does_not_close_what_opens_now() {
+        let mut desk = Desk::new(Settings::default());
+        desk.point(500.0, 10.0);
+        desk.wait(2.0);
+        assert!(desk.shell.is_open());
+        // It goes below the page, where a higher one has room.
+        let low = desk.shell.body(desk.now).bottom() + 30.0;
+        desk.point(500.0, low);
+        desk.wait(2.0);
+        assert!(!desk.shell.is_open());
+        // From there it goes on, but the system only says so later.
+        desk.shell.open(&desk.state, Some(View::Settings), desk.now);
+        desk.wait(2.0);
+        assert!(desk.shell.body(desk.now).bottom() > low);
+        desk.send(Event::Left);
+        desk.wait(2.0);
+        assert!(desk.shell.is_open(), "it was never on this page");
+        desk.point(500.0, low);
+        desk.send(Event::Left);
+        desk.wait(2.0);
+        assert!(!desk.shell.is_open(), "now it was");
     }
 
     #[test]

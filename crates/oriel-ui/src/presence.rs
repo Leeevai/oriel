@@ -163,6 +163,14 @@ impl Presence {
         self.due = None;
     }
 
+    /// Goes on with the pointer where it was last. That may be long ago, so a panel that
+    /// waits for the pointer goes on waiting.
+    pub fn go_on(&mut self, at: Option<Point>, busy: bool, panel: &Panel, now: f64) {
+        let stays = self.stays;
+        self.point(at, busy, panel, now);
+        self.stays = stays;
+    }
+
     /// Keeps it open until the pointer was there, if that is somewhere else.
     pub fn stay(&mut self) {
         self.stays = !self.inside;

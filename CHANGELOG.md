@@ -6,6 +6,11 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On a Mac, a page that you open with a shortcut or a command no longer closes again by itself.
+  That happened now and then in 0.3.0, a moment after the pointer had left the panel.
+
 ## [0.3.0] - 2026-12-26
 
 Oriel runs hidden now, without an icon anywhere. The panel shows its new size while you change
