@@ -33,6 +33,10 @@ use std::{
 
 /// Above the menu bar, which is 24, and the items in it, which are 25.
 pub(super) const LEVEL: isize = 26;
+/// How far the shadow of the panel reaches, in logical units, and how far a tip does that
+/// belongs to something beside it.
+const SHADOW: f32 = 30.0;
+const TIP: (f32, f32) = (70.0, 40.0);
 /// The side of a file's icon while it is dragged, in logical units.
 const DRAG_ICON: f64 = 64.0;
 
@@ -40,7 +44,34 @@ pub(crate) struct Window {
     panel: Retained<Panel>,
     view: Retained<View>,
     layer: Retained<CALayer>,
+    /// Two that show a part each, while there is nothing between them.
+    apart: [Retained<CALayer>; 2],
     buffers: Buffers,
+}
+
+/// The parts of a window at `area` that show something, if that is not all of it. They
+/// count from its top left.
+///
+/// Clicks on a layer are for the window, even where nothing can be seen. So there must be
+/// no layer between the panel and what floats beside it.
+pub(super) fn parts(area: Rect, body: Rect, beside: Rect) -> Option<[Rect; 2]> {
+    if beside.is_empty() {
+        return None;
+    }
+    let (panel, other) = (body.inset(-SHADOW), beside.inset_xy(-TIP.0, -TIP.1));
+    // Whole units are whole pixels.
+    let within = |room: Rect, part: Rect| {
+        let seen = part.intersect(room);
+        let (x, y) = (seen.x.floor(), seen.y.floor());
+        let (right, bottom) = (seen.right().ceil(), seen.bottom().ceil());
+        Rect::new(x, y, right - x, bottom - y).shifted(-area.x, -area.y)
+    };
+    if beside.y <= body.bottom() {
+        return Some([within(area, panel.union(other)), Rect::default()]);
+    }
+    let (mut below, middle) = (area, f32::midpoint(body.bottom(), beside.y).round());
+    let above = below.cut_top(middle - area.y);
+    Some([within(above, panel), within(below, other)])
 }
 
 impl Window {
@@ -81,6 +112,10 @@ impl Window {
         // the window and the pixels change their size at different moments.
         layer.setContentsGravity(unsafe { objc2_quartz_core::kCAGravityTop });
         layer.setOpaque(false);
+        let apart = [(); 2].map(|()| CALayer::new());
+        for part in &apart {
+            layer.addSublayer(part);
+        }
         view.setLayer(Some(&layer));
         view.setWantsLayer(true);
         panel.setContentView(Some(&view));
@@ -91,6 +126,7 @@ impl Window {
             panel,
             view,
             layer,
+            apart,
             buffers: Buffers::default(),
         }
     }
@@ -111,13 +147,35 @@ impl Window {
     }
 
     /// Shows pixels, which are `scale` to one logical unit. Those in `changed`
-    /// are different from the last time.
-    pub fn show(&mut self, pixels: &Pixmap, changed: &[PxRect], scale: f32) {
+    /// are different from the last time. With `parts`, only these are shown.
+    pub fn show(
+        &mut self,
+        pixels: &Pixmap,
+        changed: &[PxRect],
+        scale: f32,
+        parts: Option<[Rect; 2]>,
+    ) {
         let Some(surface) = self.buffers.fill(pixels, changed) else {
             return;
         };
+        let surface: &AnyObject = surface.as_ref();
         self.layer.setContentsScale(f64::from(scale));
-        unsafe { self.layer.setContents(Some(surface.as_ref())) };
+        let whole = parts.is_none().then_some(surface);
+        unsafe { self.layer.setContents(whole) };
+        let size = [pixels.width(), pixels.height()].map(|side| side as f64 / f64::from(scale));
+        for (layer, part) in self.apart.iter().zip(parts.unwrap_or_default()) {
+            let shown = (!part.is_empty()).then_some(surface);
+            unsafe { layer.setContents(shown) };
+            if shown.is_some() {
+                // Both count from the top left, as the view does.
+                let [x, y, w, h] = [part.x, part.y, part.w, part.h].map(f64::from);
+                layer.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+                let [width, height] = size;
+                let from = NSPoint::new(x / width, y / height);
+                let share = NSSize::new(w / width, h / height);
+                layer.setContentsRect(NSRect::new(from, share));
+            }
+        }
     }
 
     /// A link to the display the window is on, which calls back for every frame.
@@ -591,5 +649,30 @@ impl View {
 
     fn send(&self, event: oriel_ui::Event) {
         with(move |runtime| runtime.event(event));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn there_is_no_layer_between_the_panel_and_what_is_beside_it() {
+        let area = Rect::new(420.0, 0.0, 600.0, 360.0);
+        let closed = Rect::new(625.0, 0.0, 190.0, 30.0);
+        assert_eq!(parts(area, closed, Rect::default()), None, "all of it");
+        let setting = Rect::new(560.5, 230.0, 360.0, 35.0);
+        let [panel, card] = parts(area, closed, setting).unwrap();
+        assert_eq!(panel, Rect::new(175.0, 0.0, 250.0, 60.0));
+        assert_eq!(card, Rect::new(70.0, 190.0, 501.0, 115.0));
+        // Close to each other, they share the room between them.
+        let near = setting.shifted(0.0, -179.0);
+        let [panel, card] = parts(area, closed, near).unwrap();
+        assert_eq!((panel.bottom(), card.y), (41.0, 41.0));
+        // A panel that is open is behind the setting.
+        let open = Rect::new(580.0, 0.0, 280.0, 250.0);
+        let [both, nothing] = parts(area, open, setting).unwrap();
+        assert_eq!(both, Rect::new(70.0, 0.0, 501.0, 305.0));
+        assert!(nothing.is_empty());
     }
 }

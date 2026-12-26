@@ -309,7 +309,6 @@ impl Host for MacHost {
     }
 
     fn present(&mut self, frame: &Frame) {
-        // The system looks at the pixels to find out what clicks are for.
         let &Frame { display, area, .. } = frame;
         let moved = self.placed != Some((display, area));
         if !moved && frame.changed.is_empty() {
@@ -326,8 +325,9 @@ impl Host for MacHost {
             self.placed = Some((display, area));
         }
         if !frame.changed.is_empty() {
+            let parts = window::parts(area, frame.body, frame.beside);
             self.window
-                .show(frame.pixels, frame.changed, on.screen.scale);
+                .show(frame.pixels, frame.changed, on.screen.scale, parts);
         }
         CATransaction::commit();
         if std::mem::take(&mut self.hidden) {
