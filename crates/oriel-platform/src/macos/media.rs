@@ -119,7 +119,7 @@ fn read_reports(mut output: impl BufRead, proxy: &Proxy, trace: bool) {
             album: text("album"),
             app_id: text("bundle"),
             app_name: String::new(),
-            duration: number("duration"),
+            duration: number("duration").filter(|length| *length > 0.0),
             elapsed: number("elapsed"),
             timestamp: number("timestamp").map(|seconds| (seconds * 1000.0) as u64),
             rate: number("rate").unwrap_or(1.0),

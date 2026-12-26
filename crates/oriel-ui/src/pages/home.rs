@@ -212,7 +212,8 @@ fn buttons(
         let seconds = state.settings.player.seek_seconds;
         back = format!("Back {seconds} s");
         forward = format!("Forward {seconds} s");
-        let end = media.duration.unwrap_or(f64::MAX);
+        let length = media.duration.filter(|length| *length > 0.0);
+        let end = length.unwrap_or(f64::MAX);
         let to = |step: f64| MediaCommand::Seek {
             position: (elapsed + step).clamp(0.0, end),
         };
@@ -595,6 +596,24 @@ mod tests {
         let gap = jump_gap();
         assert_eq!(jump(middle - gap), seek(0.0));
         assert_eq!(jump(middle + gap), seek(110.0));
+    }
+
+    #[test]
+    fn jump_buttons_work_without_a_length_that_makes_sense() {
+        for length in [None, Some(0.0), Some(-1.0)] {
+            let (mut state, mut panel) = playing();
+            state.settings.player.seek_buttons = true;
+            state.settings.player.seek_seconds = 60;
+            state.media.duration = length;
+            let (middle, mut bench) = (middle(&state), Bench::new(500, 112));
+            let elapsed = state.media.elapsed_at(state.unix).unwrap();
+            bench.click(middle + jump_gap(), HEIGHT - 16.0, |ui| {
+                draw(ui, AREA, &state, &mut panel);
+            });
+            let position = elapsed + 60.0;
+            let seek = Action::Media(MediaCommand::Seek { position });
+            assert_eq!(panel.actions.pop(), Some(seek), "{length:?}");
+        }
     }
 
     /// The distance between two of five buttons.

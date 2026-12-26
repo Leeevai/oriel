@@ -168,6 +168,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- The buttons that jump forward and back work in players that do not know how long something
+  is. Before, they could lead back to the start.
 - A small file that unpacks to a gigantic picture is not opened any more. It could take
   gigabytes of memory.
 - On a Mac with a Greek, Russian or Arabic keyboard, among others, shortcuts in the panel such
