@@ -221,6 +221,8 @@ Versioning](https://semver.org/).
   it, and the panel trembled.
 - With a light theme on a MacBook with a notch, the clock, timers, titles and notices beside
   the notch can be read. Before, they were black on black.
+- With the theme Snow on a MacBook with a notch, the panel goes evenly from black to its
+  light colour as it opens, and back. Before, it jumped between black and grey.
 - The panel goes on while Oriel writes your settings, timers, counters and notes. Before, it
   could stand still for a second while you pulled a slider, when the disk was slow or a virus
   scanner looked at the file. It is also gone at once when you quit.

@@ -78,9 +78,8 @@ pub(crate) fn draw(
     } else {
         look.background
     };
-    let plain = closed.mix(look.background, open);
     let light = &mut ui.memory.light;
-    let paint = paint(plain, body, open, look, appearance, covers, light);
+    let paint = paint(closed, body, open, look, appearance, covers, light);
     ui.memory.ground = Some(paint.clone());
     ui.canvas.fill(shape, paint);
     if appearance.opacity < 100.0 && open > 0.0 {
@@ -93,10 +92,10 @@ pub(crate) fn draw(
     }
 }
 
-/// What an area is filled with. While it is not quite `open`, there is more of a
-/// `plain` colour in it.
+/// What an area is filled with. While it is not quite `open`, there is still some of the
+/// colour in it that it has when it is `closed`.
 pub(crate) fn paint(
-    plain: Color,
+    closed: Color,
     body: Rect,
     open: f32,
     look: &Look,
@@ -104,22 +103,31 @@ pub(crate) fn paint(
     covers: &Covers,
     kept: &mut Kept,
 ) -> Paint {
-    let strength = open * appearance.artwork_strength / 100.0;
+    let plain = look.background;
     let dark = look.text == Color::WHITE;
     let mut lit = |source: Source| {
-        let picture = kept.get(Light {
+        let light = kept.get(Light {
             source,
             plain,
-            strength,
+            strength: appearance.artwork_strength / 100.0,
             dark,
         });
+        // Only what is ready is mixed with the closed shape. What makes text readable
+        // would brighten or darken that at once.
+        let picture = if open < 1.0 {
+            Picture::from_fn(LIGHT.0, LIGHT.1, |across, down| {
+                closed.mix(light.color_at(across, down), open)
+            })
+        } else {
+            light
+        };
         let area = body;
         Paint::Stretch { picture, area }
     };
     // Everything is mixed before it is drawn, to fill the shape only once.
     let both = covers.both();
     match appearance.background {
-        _ if open == 0.0 => plain.into(),
+        _ if open == 0.0 => closed.into(),
         Background::Aurora => {
             let second = &appearance.gradient_color;
             let [new, last] = both.map(|cover| lights(cover, look, second));
@@ -135,10 +143,10 @@ pub(crate) fn paint(
         }
         Background::Gradient => {
             let second = Color::from_hex(&appearance.gradient_color).unwrap_or(plain);
-            let colors = [plain, plain.mix(held(second, dark), open)];
+            let colors = [plain, held(second, dark)].map(|color| closed.mix(color, open));
             slanted(body, appearance.gradient_angle, &colors)
         }
-        _ => plain.into(),
+        _ => closed.mix(plain, open).into(),
     }
 }
 
@@ -268,13 +276,18 @@ mod tests {
 
     /// Draws the open panel and returns the colour at a place.
     fn at(state: &State, x: usize, y: usize) -> u32 {
+        drawn(state, 1.0).row(y)[x]
+    }
+
+    /// Draws the panel, which is `open` to some extent.
+    fn drawn(state: &State, open: f32) -> Pixmap {
         let mut bench = Bench::new(200, 140);
         bench.look = crate::Look::new(&state.settings.appearance, None, state.wishes);
         let shape = Shape::Rounded(BODY, 0.0.into());
         let mut covers = Covers::default();
         covers.follow(state, 0.0, 0.0);
-        bench.paint(|ui| draw(ui, shape, BODY, 1.0, state, &covers));
-        bench.target.row(y)[x]
+        bench.paint(|ui| draw(ui, shape, BODY, open, state, &covers));
+        bench.target
     }
 
     fn state(change: impl FnOnce(&mut Settings)) -> State {
@@ -407,6 +420,56 @@ mod tests {
             let text = Color::from_hex(&state.settings.appearance.background_color);
             let contrast = text.unwrap().readable().contrast(behind);
             assert!(contrast > 4.5, "{theme} with {cover:x}: {contrast}");
+        }
+    }
+
+    #[test]
+    fn no_colour_jumps_or_turns_back_while_it_opens() {
+        let white = Picture::new(Pixmap::from_pixels(4, 4, vec![0xFFFF_FFFF; 16]));
+        let cover = Arc::new(Cover {
+            ambient: white.ambient(),
+            accents: vec![Color::rgb(255, 230, 0), Color::rgb(0, 0, 90)],
+            picture: white,
+        });
+        let notch = Rect::new(80.0, 0.0, 40.0, 10.0);
+        let cases = THEMES.iter().flat_map(|theme| {
+            let screens = [None, Some(notch)];
+            screens.map(|notch| [None, Some(&cover)].map(|cover| (theme, notch, cover)))
+        });
+        for (theme, notch, cover) in cases.flatten() {
+            let mut state = state(|settings| {
+                theme.apply(&mut settings.appearance);
+                settings.appearance.artwork_strength = 100.0;
+            });
+            state.screen.notch = notch;
+            state.cover = cover.cloned();
+            let colors = |open: f32| -> Vec<[u8; 4]> {
+                let picture = drawn(&state, open);
+                let places = [5, 40, 75].map(|y| [50, 100, 150].map(|x| (x, y)));
+                let places = places.into_iter().flatten();
+                places
+                    .map(|(x, y)| picture.row(y)[x].to_be_bytes())
+                    .collect()
+            };
+            let (first, end) = (colors(0.0), colors(1.0));
+            if notch.is_some() {
+                assert!(first.iter().all(|color| *color == [255, 0, 0, 0]));
+            }
+            let mut last = first.clone();
+            for step in 1..=40 {
+                let now = colors(step as f32 / 40.0);
+                for (at, color) in now.iter().enumerate() {
+                    for channel in 0..4 {
+                        let of = |colors: &[[u8; 4]]| i32::from(colors[at][channel]);
+                        let moved = i32::from(color[channel]) - of(&last);
+                        let way = (of(&end) - of(&first)).signum();
+                        let fine = moved * way >= -2 && moved.abs() <= 10;
+                        let name = theme.name;
+                        assert!(fine, "{name}, {notch:?}, {step}: {last:x?} to {now:x?}");
+                    }
+                }
+                last = now;
+            }
         }
     }
 

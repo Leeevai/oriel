@@ -2114,6 +2114,42 @@ mod tests {
     }
 
     #[test]
+    fn the_shape_changes_its_colour_evenly_with_every_theme() {
+        for theme in oriel_core::themes::THEMES {
+            for notch in [Some(Rect::new(400.0, 0.0, 200.0, 32.0)), None] {
+                let mut desk = Desk::new(Settings::default());
+                theme.apply(&mut desk.state.settings.appearance);
+                desk.state.screen.notch = notch;
+                desk.shell.handle(&desk.state, None, desk.now);
+                desk.paint();
+                // Above everything that is on it.
+                let color = |desk: &mut Desk| desk.pixel(500.0, 3.0).to_be_bytes();
+                let closed = color(&mut desk);
+                let mut last = closed;
+                for frame in 0..80 {
+                    match frame {
+                        0 => desk.show(Page::Home),
+                        40 => desk.shell.close(&desk.state, desk.now),
+                        _ => {}
+                    }
+                    desk.now += 1.0 / 60.0;
+                    desk.paint();
+                    let now = color(&mut desk);
+                    let moved = now.iter().zip(last).map(|(now, last)| now.abs_diff(last));
+                    let moved = moved.max();
+                    assert!(
+                        moved < Some(96),
+                        "{} with {notch:?}, {frame}: {last:x?} to {now:x?}",
+                        theme.name
+                    );
+                    last = now;
+                }
+                assert_eq!(last, closed, "{} with {notch:?}", theme.name);
+            }
+        }
+    }
+
+    #[test]
     fn a_new_track_is_announced_below_the_shape() {
         let mut desk = Desk::new(Settings::default());
         desk.paint();
