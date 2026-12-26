@@ -206,6 +206,8 @@ Versioning](https://semver.org/).
   come back to.
 - On Linux, the panel stays away from a film while you work on another screen.
 - The last notice does not shine through any more while the panel closes.
+- Over an app in full screen, the panel closes the way it does elsewhere. Before, it was gone
+  at once.
 - While the panel closes, it keeps the page that was open. Before, it went to another one
   first if a shortcut or a command had opened it, and what you had looked for was gone.
 - What you typed on one page does not hold the panel open any more once the keyboard has

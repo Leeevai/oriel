@@ -358,7 +358,8 @@ impl App {
             self.state.peek = None;
         }
         let covered = self.fullscreen && self.state.settings.panel.hide_fullscreen;
-        let shows = self.shell.is_open() || self.shell.insists(now);
+        let goes_on = self.shell.is_closing(now) || self.shell.insists(now);
+        let shows = self.shell.is_open() || goes_on;
         self.shell.hide(self.hidden || (covered && !shows));
         self.sync_watching(host);
         if paint {
@@ -3415,6 +3416,20 @@ mod tests {
         fs::remove_dir_all(&folder).ok();
     }
 
+    /// Paints 60 times in a second for some time. Returns after how much of it the panel
+    /// was hidden, if it was.
+    fn go_on(app: &mut App, host: &mut Recorder, seconds: f64) -> Option<f64> {
+        let mut hidden = None;
+        for step in 0..=(seconds * 60.0) as u32 {
+            if app.shell.is_hidden() {
+                hidden.get_or_insert(f64::from(step) / 60.0);
+            }
+            host.time += 1.0 / 60.0;
+            app.wake(host);
+        }
+        hidden
+    }
+
     #[test]
     fn full_screen_hides_the_panel_until_it_is_asked_for() {
         let (mut app, mut host, folder) = start("fullscreen");
@@ -3423,6 +3438,7 @@ mod tests {
         app.message(&mut host, Message::Asked(Request::Toggle));
         assert!(app.shell.is_open() && !app.shell.is_hidden());
         app.message(&mut host, Message::Asked(Request::Toggle));
+        go_on(&mut app, &mut host, 1.5);
         assert!(app.shell.is_hidden(), "closed again, it hides again");
         app.message(&mut host, Message::System(SystemEvent::FullScreen(false)));
         assert!(!app.shell.is_hidden());
@@ -3431,6 +3447,30 @@ mod tests {
         app.message(&mut host, Message::Asked(Request::Hide));
         assert!(!app.shell.is_hidden());
         fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn in_full_screen_the_panel_closes_as_it_does_elsewhere() {
+        for motion in [Motion::Smooth, Motion::Off] {
+            let (mut app, mut host, folder) = start("closes-in-fullscreen");
+            app.state.settings.appearance.motion = motion;
+            app.message(&mut host, Message::System(SystemEvent::FullScreen(true)));
+            app.message(&mut host, Message::Asked(Request::Toggle));
+            assert_eq!(go_on(&mut app, &mut host, 1.0), None);
+            app.message(&mut host, Message::Asked(Request::Toggle));
+            let hidden = go_on(&mut app, &mut host, 1.5).expect("it is closed");
+            if motion == Motion::Off {
+                assert_eq!(hidden, 0.0);
+            } else {
+                assert!(hidden > 0.2, "it was seen on its way: {hidden}");
+            }
+            assert!(host.asked.contains(&"hide".to_owned()));
+            // The closed shape alone is no reason to come back.
+            app.state.settings.panel.closed_left = vec![Glance::Date];
+            app.wake(&mut host);
+            assert!(app.shell.is_hidden());
+            fs::remove_dir_all(folder).ok();
+        }
     }
 
     #[test]

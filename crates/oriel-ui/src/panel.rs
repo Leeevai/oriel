@@ -328,6 +328,11 @@ impl Panel {
         self.rehearsal.is_some()
     }
 
+    /// Whether something of the open panel can still be seen, although it was closed.
+    pub fn is_closing(&self, now: f64) -> bool {
+        !self.presence.is_open() && !self.passage.is_done(now)
+    }
+
     /// Whether nothing of the open panel can be seen any more.
     pub fn is_closed(&self, now: f64) -> bool {
         !self.passage.opens() && self.is_still(now)

@@ -321,6 +321,11 @@ impl Shell {
         self.panel.presence.ahead = seconds;
     }
 
+    /// Whether the panel was closed, but is still on its way.
+    pub fn is_closing(&self, now: f64) -> bool {
+        self.panel.is_closing(now)
+    }
+
     /// Whether there is nothing but the closed shape, which does not move.
     pub fn rests(&self, now: f64) -> bool {
         self.panel.presence.stage() == Stage::Closed && self.panel.is_still(now)
