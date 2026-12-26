@@ -1,6 +1,6 @@
 //! The camera, as a mirror.
 
-use super::nothing;
+use super::{nothing, nothing_above};
 use crate::{Action, Camera, Id, Pointer, State, Ui, motion::FRAME, panel::Panel, widgets::Tone};
 use oriel_core::settings::MirrorShape;
 use oriel_draw::{Color, Icon, Picture, Rect};
@@ -116,8 +116,7 @@ fn explain(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             again,
         ),
     };
-    let mut rows = area.centered(area.w, 112.0);
-    let words = rows.cut_top(70.0);
+    let (words, mut rows) = nothing_above(ui, area, 14.0 + 28.0, title, hint);
     if state.camera == Camera::Starting {
         // It breathes, so that nobody thinks that nothing happens.
         let beat = (ui.now() % 1.6 / 1.6) as f32;

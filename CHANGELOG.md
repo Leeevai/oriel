@@ -208,6 +208,8 @@ Versioning](https://semver.org/).
   read them. On a low one, the points below a day keep away from the days in the next row.
 - Where there is little room, the launcher writes a name in full before anything beside it,
   and long results get smaller instead of losing their last digits.
+- What the calendar and the mirror say while they are empty is not cut or covered by a button
+  any more, however small the panel is and however large the text.
 
 ## [0.2.2] - 2026-12-25
 

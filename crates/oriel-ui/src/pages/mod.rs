@@ -19,9 +19,9 @@ pub(crate) mod timers;
 mod translate;
 mod welcome;
 
-use crate::{State, Ui, View, look, panel::Panel};
+use crate::{State, Ui, View, look, look::Look, panel::Panel};
 use oriel_core::settings::Page;
-use oriel_draw::{Align, Icon, Rect};
+use oriel_draw::{Align, Icon, Rect, TextStyle};
 
 /// What pages remember while the panel is there.
 #[derive(Default)]
@@ -103,18 +103,60 @@ impl Local {
 /// What a page says when there is nothing to show.
 pub(crate) fn nothing(ui: &mut Ui, area: Rect, icon: Icon, title: &str, hint: &str) {
     let look = ui.look;
-    let title_style = look.bold(13.5).align(Align::Center).lines(2);
-    let hint_style = look.dim(11.5).align(Align::Center).lines(3);
-    let mut height = |text, style| ui.canvas.measure(text, style, area.w).h;
-    let (first, second) = (height(title, &title_style), height(hint, &hint_style));
-    let (first_row, second_row) = (first.max(19.0), second.max(18.0));
-    let mut rows = area.centered(area.w, 29.0 + first_row + second_row);
-    let mark = rows.cut_top(24.0).centered(22.0, 22.0);
-    ui.canvas.icon(mark, icon, look.icons, look.dim);
-    rows.cut_top(5.0);
-    let row = rows.cut_top(first_row).centered(area.w, first);
-    ui.text(row, title, &title_style);
-    ui.text(rows.centered(area.w, second), hint, &hint_style);
+    let [mark, first, second] = nothing_parts(ui, area, title, hint);
+    let mut rows = area.centered(area.w, mark + first + second);
+    if mark > 0.0 {
+        let mark = rows.cut_top(mark).cut_top(24.0).centered(22.0, 22.0);
+        ui.canvas.icon(mark, icon, look.icons, look.dim);
+    }
+    middle(ui, rows.cut_top(first), title, &title_style(look));
+    if second > 0.0 {
+        middle(ui, rows, hint, &hint_style(look));
+    }
+}
+
+/// Where [`nothing`] goes with something else under it that is `below` high, and where that
+/// goes. Both are in the middle together.
+pub(crate) fn nothing_above(
+    ui: &mut Ui,
+    area: Rect,
+    below: f32,
+    title: &str,
+    hint: &str,
+) -> (Rect, Rect) {
+    let room = Rect {
+        h: area.h - below,
+        ..area
+    };
+    let height = nothing_parts(ui, room, title, hint).iter().sum();
+    let mut rows = area.centered(area.w, height + below);
+    (rows.cut_top(height), rows)
+}
+
+/// How high the icon, the title and the hint of [`nothing`] are. Where there is no room for
+/// all of them, the icon is left out first, and then the hint.
+fn nothing_parts(ui: &mut Ui, area: Rect, title: &str, hint: &str) -> [f32; 3] {
+    let look = ui.look;
+    let mut height = |text: &str, style: TextStyle| ui.canvas.measure(text, &style, area.w).h;
+    let first = height(title, title_style(look)).max(19.0);
+    let second = height(hint, hint_style(look)).max(18.0);
+    let all = [[29.0, first, second], [0.0, first, second]];
+    let fits = |parts: &[f32; 3]| parts.iter().sum::<f32>() <= area.h + 0.5;
+    all.into_iter().find(fits).unwrap_or([0.0, first, 0.0])
+}
+
+fn title_style(look: &Look) -> TextStyle {
+    look.bold(13.5).align(Align::Center).lines(2)
+}
+
+fn hint_style(look: &Look) -> TextStyle {
+    look.dim(11.5).align(Align::Center).lines(3)
+}
+
+/// Writes a text of one or more lines into the middle of a row.
+fn middle(ui: &mut Ui, row: Rect, text: &str, style: &TextStyle) {
+    let height = ui.canvas.measure(text, style, row.w).h;
+    ui.text(row.centered(row.w, height), text, style);
 }
 
 /// How wide a page is once the panel is open, as if the text had its usual size.

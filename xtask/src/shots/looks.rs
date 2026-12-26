@@ -75,6 +75,7 @@ pub(super) const LIMITS: &[(&str, Change)] = &[
 const NARROWEST: f32 = 280.0;
 /// What is drawn at the limits besides the pictures of the documentation.
 pub(super) const LIMITED: &[&str] = &[
+    "calendar-denied",
     "closed-battery-low",
     "closed-volume",
     "closed-speakers",

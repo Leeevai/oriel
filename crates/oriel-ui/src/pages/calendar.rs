@@ -32,6 +32,8 @@ const SOON: i64 = 10;
 /// of those.
 const RAISED: f32 = 1.5;
 const POINT: f32 = 3.0;
+const BUTTON: f32 = 28.0;
+const LINK: &str = "Add a link";
 /// The page in the settings of macOS where people say who can see their calendar.
 const PRIVACY: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars";
 
@@ -75,7 +77,10 @@ pub(crate) fn height(state: &State) -> f32 {
 
 /// Whether the list is below the month, because there is no room beside it.
 fn is_stacked(state: &State) -> bool {
-    super::width(state) < BESIDE
+    let settings = &state.settings;
+    let width = settings.panel.width - 2.0 * settings.appearance.padding;
+    // The month is as wide with small text.
+    width.min(super::width(state)) < BESIDE
 }
 
 pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
@@ -677,12 +682,15 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
         Access::Denied => (
             "Oriel may not see your calendar",
             "You can change that in the settings of macOS",
-            Some(("Open the settings", Action::OpenLink(PRIVACY.into()))),
+            Some((
+                ["Open the settings", "Settings"],
+                Action::OpenLink(PRIVACY.into()),
+            )),
         ),
         Access::Unasked | Access::Granted => (
             "Your events can be here",
             "From the calendar of this Mac, or from a link",
-            Some(("Show my events", Action::AskCalendar)),
+            Some((["Show my events", "This Mac"], Action::AskCalendar)),
         ),
         Access::Asked => (
             "May Oriel see your calendar?",
@@ -695,36 +703,37 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
             None,
         ),
     };
-    let mut rows = area.centered(area.w, 112.0);
-    if area.h < rows.h {
-        // The buttons are more important than the rest.
-        rows = area.centered(area.w, 54.0);
-        let style = ui.look.bold(12.5).align(Align::Center);
-        ui.text(rows.cut_top(20.0), title, &style);
+    let (space, gap) = (14.0, 6.0);
+    let below = if state.access == Access::Asked {
+        0.0
     } else {
-        super::nothing(ui, rows.cut_top(70.0), Icon::CalendarBlank, title, hint);
-    }
+        space + BUTTON
+    };
+    let (words, mut rows) = super::nothing_above(ui, area, below, title, hint);
+    super::nothing(ui, words, Icon::CalendarBlank, title, hint);
     if state.access == Access::Asked {
         return;
     }
-    let link = "Add a link";
-    let gap = 6.0;
-    let width = ui.button_width(link);
-    let first = first.map(|(label, action)| (label, action, ui.button_width(label)));
-    let all = width + first.as_ref().map_or(0.0, |(.., width)| width + gap);
-    let mut row = rows.cut_bottom(28.0).centered(all.min(area.w), 28.0);
-    let tone = if first.is_some() {
-        Tone::Plain
-    } else {
-        Tone::Accent
-    };
-    if let Some((label, action, width)) = first {
-        if ui.button("connect", row.cut_left(width), label, Tone::Accent) {
-            panel.act(action);
+    rows.cut_top(space);
+    let Some(([long, short], action)) = first else {
+        let row = rows.centered(ui.button_width(LINK), BUTTON);
+        if ui.button("add a calendar", row, LINK, Tone::Accent) {
+            to_settings(ui, state, panel);
         }
-        row.cut_left(gap);
+        return;
+    };
+    // Both are always beside each other, with fewer words where there is little room.
+    let mut width = |label| ui.button_width(label);
+    let sizes = [(long, LINK), (long, "Link"), (short, "Link")]
+        .map(|(first, second)| [(first, width(first)), (second, width(second))]);
+    let fits = |[first, second]: &&[(&str, f32); 2]| first.1 + gap + second.1 <= area.w;
+    let [first, second] = *sizes.iter().find(fits).unwrap_or(&sizes[2]);
+    let mut row = rows.centered(first.1 + gap + second.1, BUTTON);
+    if ui.button("connect", row.cut_left(first.1), first.0, Tone::Accent) {
+        panel.act(action);
     }
-    if ui.button("add a calendar", row, link, tone) {
+    row.cut_left(gap);
+    if ui.button("add a calendar", row, second.0, Tone::Plain) {
         to_settings(ui, state, panel);
     }
 }
@@ -732,7 +741,7 @@ fn connect(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Modifiers, Screen, bench::Bench};
+    use crate::{Look, Modifiers, Screen, bench::Bench};
     use jiff::civil::{DateTime, date as day};
     use oriel_core::settings::{Page, SECTIONS, Settings};
     use oriel_draw::Size;
@@ -933,6 +942,73 @@ mod tests {
         });
         let settings = Action::OpenLink(PRIVACY.into());
         assert_eq!(first.unwrap(), [settings, Action::Close]);
+    }
+
+    /// Looks at the page without a calendar on a panel of some size.
+    fn check_ways(access: Access, [width, height, font_size, padding]: [f32; 4]) {
+        let case = format!("{access:?}, {width} by {height}, text {font_size}, padding {padding}");
+        let (mut state, mut panel) = fresh();
+        state.access = access;
+        (state.settings.panel.width, state.settings.panel.height) = (width, height);
+        let look = &mut state.settings.appearance;
+        (look.font_size, look.padding) = (font_size, padding);
+        let page = View::Page(Page::Calendar);
+        let area = Rect {
+            w: width - 2.0 * padding,
+            h: super::super::height(page, &state, &panel.local),
+            ..AREA
+        };
+        let mut bench = Bench::new(area.w as usize, area.h as usize);
+        bench.look = Look::new(&state.settings.appearance, None, state.wishes);
+        let spoken = bench.describe(|ui| draw(ui, area, &state, &mut panel));
+        let named = |names: &[&'static str]| {
+            let found = names.iter().filter_map(|name| {
+                let part = spoken.parts.iter().find(|part| part.name == *name)?;
+                Some((*name, part.area))
+            });
+            found.collect::<Vec<_>>()
+        };
+        let title = named(&["Your events can be here", "Oriel may not see your calendar"])[0].1;
+        if is_stacked(&state) {
+            let least = 41.0 + 6.0 * LEAST * bench.look.room;
+            assert!(title.y >= (area.h * SHARE).max(least), "{case}");
+        }
+        let first = named(&[
+            "Show my events",
+            "This Mac",
+            "Open the settings",
+            "Settings",
+        ]);
+        let second = named(&[LINK, "Link"]);
+        assert_eq!(
+            first.len(),
+            usize::from(access != Access::Missing),
+            "{case}"
+        );
+        assert_eq!(second.len(), 1, "{case}");
+        for (name, place) in first.iter().chain(&second) {
+            let least = bench.paint(|ui| ui.button_width(name));
+            assert!(place.w >= least, "{name} is cut: {case}");
+            assert!(area.encloses(*place), "{name} is outside: {case}");
+            assert!(place.y >= title.bottom(), "{name} is on the title: {case}");
+        }
+        for (name, place) in first {
+            assert!(
+                place.right() <= second[0].1.x,
+                "{name} is on the other: {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_ways_to_a_calendar_have_room_on_every_panel() {
+        for access in [Access::Unasked, Access::Denied, Access::Missing] {
+            for [width, height] in [[280.0, 80.0], [280.0, 100.0], [380.0, 80.0]] {
+                for [text, padding] in [[80.0, 18.0], [100.0, 32.0], [140.0, 18.0], [140.0, 32.0]] {
+                    check_ways(access, [width, height, text, padding]);
+                }
+            }
+        }
     }
 
     /// The lines of the list, in words.
