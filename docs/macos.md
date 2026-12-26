@@ -54,7 +54,9 @@ is one question and not several.
 
 The history is in `~/Library/Application Support/Oriel/clipboard/`, in a file named after
 the boot of the computer. So it survives an update of Oriel and goes with a restart. *Until
-deleted* uses one file for ever, and *Until Oriel quits* writes nothing.
+deleted* uses one file for ever, and *Until Oriel quits* writes nothing. The name is
+`kern.bootsessionuuid`. The time of the boot would not do, as it changes when macOS sets the
+clock right.
 
 ## Measurements
 

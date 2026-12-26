@@ -42,11 +42,20 @@ impl Store {
         }
     }
 
-    /// A store in `folder`, kept as `keep` says. `boot` names this start of the computer.
-    pub fn open(folder: &Path, keep: Keep, boot: &str) -> Self {
+    /// A store in `folder`, kept as `keep` says. `boots` are the names of this start of the
+    /// computer. What an earlier version kept under another one gets the first.
+    pub fn open(folder: &Path, keep: Keep, boots: &[String]) -> Self {
         let file = match keep {
             Keep::Session => None,
-            Keep::Boot => Some(folder.join(format!("boot-{}.json", safe(boot)))),
+            Keep::Boot => {
+                let named = |boot: &str| folder.join(format!("boot-{}.json", safe(boot)));
+                let file = named(boots.first().map_or("unknown", String::as_str));
+                let mut others = boots.iter().skip(1).map(|boot| named(boot));
+                if let Some(other) = others.find(|other| other.exists() && !file.exists()) {
+                    fs::rename(other, &file).ok();
+                }
+                Some(file)
+            }
             Keep::Forever => Some(folder.join("forever.json")),
         };
         Self {
@@ -311,7 +320,7 @@ mod tests {
 
     /// A store that is done with everything when it says so.
     fn open(folder: &Path, keep: Keep, boot: &str) -> Store {
-        let store = Store::open(folder, keep, boot);
+        let store = Store::open(folder, keep, &[boot.to_owned()]);
         store.finish();
         store
     }
@@ -333,7 +342,7 @@ mod tests {
     #[test]
     fn what_was_deleted_can_be_copied_again_at_once() {
         let folder = folder("again");
-        let store = Store::open(&folder, Keep::Forever, "now");
+        let store = Store::open(&folder, Keep::Forever, &[]);
         let styled = || Text {
             plain: "hello".into(),
             styled: vec![("html".into(), b"<b>hello</b>".to_vec())],
@@ -376,6 +385,31 @@ mod tests {
             0,
             "the old boot's file is gone"
         );
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_history_goes_on_under_a_better_name() {
+        let folder = folder("renamed");
+        let names = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        let mut history = ClipboardHistory::new(0);
+        history.push(text("hello"), None, 1);
+        let before = open(&folder, Keep::Boot, "1797908098");
+        before.save(&history);
+        before.finish();
+        let both = names(&["24DF6410-8DEF", "1797908098"]);
+        let store = Store::open(&folder, Keep::Boot, &both);
+        assert_eq!(store.load().len(), 1);
+        history.push(text("again"), None, 2);
+        store.save(&history);
+        store.finish();
+        // The clock was set right, which changes the old name and not the new one.
+        let both = names(&["24DF6410-8DEF", "1797908099"]);
+        let store = Store::open(&folder, Keep::Boot, &both);
+        assert_eq!(store.load().len(), 2);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
         fs::remove_dir_all(&folder).unwrap();
     }
 

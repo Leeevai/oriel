@@ -632,8 +632,8 @@ impl Host for WinHost {
         self.camera = lens.map(|lens| camera::Camera::start(lens, self.proxy()));
     }
 
-    fn boot_id(&self) -> String {
-        session::name()
+    fn boot_names(&self) -> Vec<String> {
+        vec![session::name()]
     }
 
     fn copy(&mut self, clip: &Clip) {

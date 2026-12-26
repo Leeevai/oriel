@@ -282,7 +282,7 @@ impl App {
     fn open_store(&self, host: &dyn Host) -> Store {
         let folder = self.folders.data.join("clipboard");
         let keep = self.state.settings.clipboard.keep;
-        Store::open(&folder, keep, &host.boot_id()).after(&self.store)
+        Store::open(&folder, keep, &host.boot_names()).after(&self.store)
     }
 
     /// Has the clipboard history written soon.
@@ -2087,8 +2087,8 @@ mod tests {
             self.asked.push(on.unwrap_or(off));
         }
 
-        fn boot_id(&self) -> String {
-            "test".into()
+        fn boot_names(&self) -> Vec<String> {
+            vec!["test".into()]
         }
 
         fn copy(&mut self, clip: &Clip) {

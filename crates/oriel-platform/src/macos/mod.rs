@@ -1,6 +1,7 @@
 //! macOS: an application without a Dock icon, and its one window.
 
 mod apps;
+mod boot;
 mod calendar;
 mod camera;
 mod clipboard;
@@ -538,8 +539,8 @@ impl Host for MacHost {
         self.camera = lens.map(|lens| camera::Camera::start(lens, self.proxy()));
     }
 
-    fn boot_id(&self) -> String {
-        sysinfo::System::boot_time().map_or_else(|_| "unknown".into(), |time| time.to_string())
+    fn boot_names(&self) -> Vec<String> {
+        boot::names()
     }
 
     fn copy(&mut self, clip: &Clip) {

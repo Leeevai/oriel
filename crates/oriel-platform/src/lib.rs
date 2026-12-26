@@ -488,8 +488,9 @@ pub trait Host {
     /// Turns a camera on and reports what it sees as [`Message::Camera`], changes what
     /// is needed from it, or turns it off.
     fn watch_camera(&mut self, lens: Option<&Lens>);
-    /// A name for this start of the computer, the same until it restarts.
-    fn boot_id(&self) -> String;
+    /// Names for this start of the computer. The first one is the same until it restarts.
+    /// The others are what earlier versions of Oriel used.
+    fn boot_names(&self) -> Vec<String>;
     /// Puts something on the clipboard.
     fn copy(&mut self, clip: &Clip);
     /// The text on the clipboard, if there is any.

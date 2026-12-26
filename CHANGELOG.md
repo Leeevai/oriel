@@ -168,6 +168,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a Mac, the clipboard history stays until the computer restarts, as it should. Before, it
+  could be gone after an update of Oriel when macOS had corrected the clock meanwhile.
 - On a Mac, Oriel also rests when the screen lights up and is still locked, and while
   somebody else uses the computer. On Linux, it does the latter, too.
 - While the screen is dark or locked, nothing moves on the panel any more, and Oriel needs no

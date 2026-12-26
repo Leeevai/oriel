@@ -374,9 +374,9 @@ impl Host for LinuxHost {
         self.camera = lens.map(|lens| camera::Camera::start(lens, self.proxy()));
     }
 
-    fn boot_id(&self) -> String {
+    fn boot_names(&self) -> Vec<String> {
         let id = fs::read_to_string("/proc/sys/kernel/random/boot_id");
-        id.map_or_else(|_| "unknown".into(), |id| id.trim().to_owned())
+        id.iter().map(|id| id.trim().to_owned()).collect()
     }
 
     fn copy(&mut self, clip: &Clip) {
