@@ -37,13 +37,14 @@ impl Note {
         });
         lines.filter(|line| !line.is_empty())
     }
+}
 
-    pub fn words(&self) -> usize {
-        let words = self.text.split_whitespace();
-        words
-            .filter(|word| word.contains(char::is_alphanumeric))
-            .count()
-    }
+/// How many words a text has.
+pub fn words(text: &str) -> usize {
+    let words = text.split_whitespace();
+    words
+        .filter(|word| word.contains(char::is_alphanumeric))
+        .count()
 }
 
 /// All notes, the one that was changed last comes first.
@@ -179,10 +180,10 @@ mod tests {
         let shopping = note("a.md", "\n# Shopping\n\n- [ ] Milk, 2 l\n- [x] Tea\n", 0);
         assert_eq!(shopping.title(), "Shopping");
         assert_eq!(shopping.more(), "Milk, 2 l");
-        assert_eq!(shopping.words(), 6);
+        assert_eq!(words(&shopping.text), 6);
         let empty = note("b.md", " \n ---\n", 0);
         assert_eq!(empty.title() + &empty.more(), "Empty note");
-        assert_eq!(empty.words(), 0);
+        assert_eq!(words(&empty.text), 0);
         assert_eq!(note("c.md", "- 5 apples", 0).title(), "5 apples");
         let code = note(
             "d.md",

@@ -6,7 +6,10 @@ use crate::{
     panel::Panel,
     widgets::{Field, Tone},
 };
-use oriel_core::{format, notes::Note};
+use oriel_core::{
+    format,
+    notes::{self, Note},
+};
 use oriel_draw::{Icon, Rect, TextStyle};
 
 pub(crate) const HEIGHT: f32 = 236.0;
@@ -30,6 +33,8 @@ const SURE: f64 = 3.0;
 pub(crate) struct Draft {
     file: String,
     text: String,
+    /// How many words that has, once somebody asked.
+    words: Option<usize>,
     /// Until when a second click deletes it.
     goes_until: f64,
 }
@@ -39,7 +44,7 @@ impl Draft {
         Self {
             file: note.file.clone(),
             text: note.text.clone(),
-            goes_until: 0.0,
+            ..Self::default()
         }
     }
 
@@ -333,6 +338,7 @@ fn write(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
     panel.actions.extend(edited.link.map(Action::OpenLink));
     if let Some(text) = edited.text {
         draft.text.clone_from(&text);
+        draft.words = None;
         let file = draft.file.clone();
         panel.actions.push(Action::WriteNote { file, text });
         ui.redraw_everything();
@@ -374,7 +380,7 @@ fn tools(ui: &mut Ui, mut row: Rect, state: &State, panel: &mut Panel) {
         }
     }
     let style = ui.look.dim(11.0).digits();
-    let lines = about(note, state);
+    let lines = about(draft, note.changed, state);
     let fits = |line: &&String| ui.canvas.measure(line, &style, f32::MAX).w <= row.w;
     if let Some(line) = lines.iter().find(fits) {
         ui.text(row, line, &style);
@@ -384,15 +390,16 @@ fn tools(ui: &mut Ui, mut row: Rect, state: &State, panel: &mut Panel) {
 }
 
 /// How long a note is, and when it was changed. After that, the same in fewer words.
-fn about(note: &Note, state: &State) -> Vec<String> {
-    let when = match format::ago(note.changed, state.unix).as_str() {
+fn about(draft: &mut Draft, changed: u64, state: &State) -> Vec<String> {
+    let when = match format::ago(changed, state.unix).as_str() {
         "now" => "changed just now".into(),
         ago => format!("changed {ago}"),
     };
     if !state.settings.notes.words {
         return vec![when];
     }
-    let words = match note.words() {
+    let text = &draft.text;
+    let words = match draft.words.get_or_insert_with(|| notes::words(text)) {
         1 => "1 word".into(),
         count => format!("{count} words"),
     };
@@ -650,11 +657,25 @@ mod tests {
     fn the_line_below_counts_words() {
         let mut desk = Desk::new(&["one two"]);
         desk.state.unix = 100_000;
-        let note = desk.state.notes.iter().next().unwrap().clone();
+        desk.send(Event::Left);
+        let draft = &mut desk.panel.local.note;
         let lines = ["2 words, changed 1 min ago", "2 words"];
-        assert_eq!(about(&note, &desk.state), lines);
+        assert_eq!(about(draft, 0, &desk.state), lines);
         desk.state.settings.notes.words = false;
         desk.state.unix = 0;
-        assert_eq!(about(&note, &desk.state), ["changed just now"]);
+        assert_eq!(about(draft, 0, &desk.state), ["changed just now"]);
+    }
+
+    #[test]
+    fn words_are_counted_again_when_the_text_changes() {
+        let mut desk = Desk::new(&["one two", "three"]);
+        desk.send(Event::Left);
+        assert_eq!(desk.panel.local.note.words, Some(1));
+        desk.send(Event::Typed(" and four".into()));
+        assert_eq!(desk.panel.local.note.words, Some(3));
+        let row = Rect::new(0.0, TOP + UNDER + ROW, 100.0, ROW).center();
+        desk.click(row.x, row.y);
+        desk.send(Event::Left);
+        assert_eq!(desk.panel.local.note.words, Some(2));
     }
 }
