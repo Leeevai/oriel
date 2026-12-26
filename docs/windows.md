@@ -51,8 +51,8 @@ other programs can take a while to hand it over.
 
 The history is in `%LOCALAPPDATA%\Oriel\clipboard\`, in a file named after the session. When
 people shut Windows down, it only sleeps, so that it starts faster. A key in the registry
-that it forgets when they sign out tells one session from the next. *Until it restarts*
-therefore also ends with signing out.
+that it forgets when they sign out tells one session from the next. *Until the computer
+restarts* therefore also ends with signing out.
 
 ## Measurements
 
