@@ -1284,20 +1284,31 @@ mod tests {
     #[test]
     fn what_was_looked_for_is_forgotten_when_the_panel_closes() {
         let mut desk = Desk::new(Settings::default());
-        for page in [Page::Clipboard, Page::Launcher] {
-            desk.shell
-                .open(&desk.state, Some(View::Page(page)), desk.now);
-            desk.shell.listen(&desk.state, desk.now);
-            desk.send(Event::Typed("text".into()));
+        let words = |desk: &Desk| {
             let local = &desk.shell.panel.local;
-            assert_eq!(
-                [&*local.clip_search, &*local.launcher_text].concat(),
-                "text"
-            );
-            desk.send(Event::PressedOutside);
-            desk.wait(2.0);
-            let local = &desk.shell.panel.local;
-            assert!(local.clip_search.is_empty() && local.launcher_text.is_empty());
+            [
+                &*local.clip_search,
+                &*local.launcher_text,
+                &*local.settings_search,
+            ]
+            .concat()
+        };
+        for view in [
+            View::Page(Page::Clipboard),
+            View::Page(Page::Launcher),
+            View::Settings,
+        ] {
+            // What is typed the second time is not added to the words before.
+            for typed in ["folder", "accent"] {
+                desk.shell.open(&desk.state, Some(view), desk.now);
+                desk.shell.listen(&desk.state, desk.now);
+                desk.wait(1.0);
+                desk.send(Event::Typed(typed.into()));
+                assert_eq!((desk.shell.view(), words(&desk)), (view, typed.into()));
+                desk.send(Event::PressedOutside);
+                desk.wait(2.0);
+                assert_eq!(words(&desk), "");
+            }
         }
     }
 

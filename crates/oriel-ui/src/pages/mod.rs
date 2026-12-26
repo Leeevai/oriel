@@ -94,6 +94,7 @@ impl Local {
         self.clip_group = None;
         self.launcher_text.clear();
         self.launcher_at = None;
+        self.settings_search.clear();
         self.lists_notes = false;
         self.sought = None;
     }
