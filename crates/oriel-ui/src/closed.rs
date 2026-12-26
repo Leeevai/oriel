@@ -164,7 +164,7 @@ impl Fit {
         let mut content = Content::of(state);
         let mut count = glances.count();
         let (least, most) = TITLE;
-        let room = room(place);
+        let room = room(state, place);
         loop {
             let (left, right) = content.sides(place, glances, count);
             // Beside a notch, each side has its own room.
@@ -196,13 +196,22 @@ impl Fit {
     }
 }
 
-/// The most that may be at each side of a notch, or in all of the shape without one.
-fn room(place: &Place) -> f32 {
+/// The most that may be at each side of a notch, or in all of the shape without one. The open
+/// panel is no narrower, so that the pointer does not lose it when it opens.
+fn room(state: &State, place: &Place) -> f32 {
+    let (all, open) = (place.screen.w, state.settings.panel.width);
     let room = match place.notch {
-        Some(notch) => (place.screen.w - notch.w) * MOST / 2.0,
-        None => (place.screen.w * MOST).max(place.idle.w),
+        Some(notch) => ((all - notch.w) * MOST).min(open - place.idle.w) / 2.0,
+        None => (all * MOST).min(open).max(place.idle.w),
     };
     room.floor()
+}
+
+/// How wide the open panel is. A timer beside a notch may need more than the least width.
+pub(crate) fn open_width(state: &State, place: &Place, glances: &Glances) -> f32 {
+    let (size, aside) = size(state, place, glances);
+    let covers = size.w + 2.0 * aside.abs();
+    state.settings.panel.width.max(covers)
 }
 
 /// How much longer the player is shown, in milliseconds.
@@ -248,7 +257,7 @@ pub(crate) fn size(state: &State, place: &Place, glances: &Glances) -> (Size, f3
     if place.notch.is_none() {
         let one = left == 0.0 || right == 0.0;
         let middle = fit.title.unwrap_or(middle(place, one));
-        let w = w.max((left + right + middle).min(room(place)));
+        let w = w.max((left + right + middle).min(room(state, place)));
         return (Size { w, h }, 0.0);
     }
     // Each side is as wide as what is in it. The notch hides where the middle is.
@@ -612,6 +621,42 @@ mod tests {
         let title = fit.title.expect("there is room for it");
         assert!((TITLE.0..TITLE.1).contains(&title), "{title}");
         assert!((1..3).contains(&fit.glances.1), "{:?}", fit.glances);
+    }
+
+    #[test]
+    fn the_open_panel_covers_the_closed_shape() {
+        let mut state = state(Some(NOTCH), true);
+        state.screen.size.w = 1800.0;
+        state.screen.notch = Some(Rect { x: 800.0, ..NOTCH });
+        state.shelf.add("/tmp/one", 1, false, 0);
+        state.settings.player.closed_title = true;
+        state.settings.panel.closed_right = vec![Glance::Time, Glance::Date];
+        let look = Look::new(&state.settings.appearance, None, state.wishes);
+        let (mut fonts, nothing) = (Fonts::default(), Glances::default());
+        let glances = Glances::new(&state, &look, &mut fonts, &nothing);
+        let covers = |state: &State| {
+            let place = Place::new(&state.screen, &state.settings);
+            let w = open_width(state, &place, &glances);
+            let open = place.body(Size { w, h: 100.0 });
+            let closed = place.beside(size(state, &place, &glances));
+            assert!(open.x <= closed.x && open.right() >= closed.right());
+            w
+        };
+        for width in [280.0, 320.0, 400.0, 540.0, 900.0] {
+            state.settings.panel.width = width;
+            assert_eq!(covers(&state), width);
+        }
+        // Only a timer beside something else makes it wider, since it is always shown.
+        let plan = Plan::new(&state.settings.timers);
+        let name = String::new();
+        let add = oriel_core::timers::Command::Add { name, length: 1 };
+        state.timers.obey(add, state.unix, &plan);
+        state.settings.panel.width = 280.0;
+        let wide = covers(&state);
+        assert!((281.0..360.0).contains(&wide), "{wide}");
+        // Without a notch, there is room for it.
+        state.screen.notch = None;
+        assert_eq!(covers(&state), 280.0);
     }
 
     #[test]

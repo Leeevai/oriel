@@ -45,8 +45,9 @@ headphones or away from them.
 
 *Left when closed* and *Right when closed* in the settings add more to it: the time, the
 date, the next event, the battery, or what the processor, memory, network and disks are
-doing. The shape never covers more than a third of the menu bar. When something does not fit,
-the title goes first, then the last of what you added, then the number of files.
+doing. The shape never covers more than a third of the menu bar, nor more than the open panel.
+When something does not fit, the title goes first, then the last of what you added, then the
+number of files.
 
 With more than one screen, *Screen* in the settings of the panel says which one it is on.
 *Where I work* takes it along to the screen with the window that you use, and a shortcut

@@ -135,18 +135,17 @@ impl Panel {
 
     /// The size of the open panel with some page.
     fn size_with(&self, view: View, state: &State) -> Size {
-        let width = state.settings.panel.width.max(self.place.idle.w);
         let page = pages::height(view, state, &self.local);
         let content = page + state.settings.appearance.padding;
         Size {
-            w: width,
+            w: closed::open_width(state, &self.place, &self.glances),
             h: self.header_height(state) + content,
         }
     }
 
     /// Height of what is above the page in the open panel.
     pub fn header_height(&self, state: &State) -> f32 {
-        let w = state.settings.panel.width.max(self.place.idle.w);
+        let w = closed::open_width(state, &self.place, &self.glances);
         let row = self.place.body(Size { w, h: 1.0 });
         let row = row.inset_xy(state.settings.appearance.padding, 0.0);
         header::height(row, self.place.notch, state)

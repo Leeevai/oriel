@@ -37,7 +37,8 @@ Versioning](https://semver.org/).
 
 - Beside a notch, each side of the closed shape is only as wide as what is in it. Before, the
   emptier side was as wide as the full one, and covered menus with plain black. It never
-  covers more than a third of the menu bar, and what matters least gives way first.
+  covers more than a third of the menu bar, nor more than the open panel, and what matters
+  least gives way first.
 - The page that is open always has its icon at the top. Where not all of them fit, it takes
   the last place before “…”. Icons get a little closer where that makes room for one more.
 - Beside a notch, a narrow panel has the row with the icons below it, where they all have
