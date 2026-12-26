@@ -145,6 +145,7 @@ Versioning](https://semver.org/).
 - The pages for timers and counters fit into a small panel, and one with large text. Before,
   the field was pushed out of it, buttons lay on top of each other, words were cut to
   *Countdo…*, and in a low panel the second row of times was cut off.
+- Three and more countdowns fill a wide panel. Before, a part of it stayed empty.
 - Opening Oriel once more on a Mac opens the panel, as it does elsewhere. Before, nothing
   happened.
 - The panel opens when the pointer rests on it, and no longer when it only passes. Before,

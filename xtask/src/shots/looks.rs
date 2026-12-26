@@ -84,6 +84,7 @@ pub(super) const LIMITED: &[&str] = &[
     "timers-quick",
     "timers-typed",
     "timers-two",
+    "timers-many",
     "timers-stopwatch",
     "timers-rounds",
     "counters-none",

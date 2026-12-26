@@ -15,7 +15,7 @@ const GAP: f32 = 8.0;
 const RADIUS: f32 = 14.0;
 /// The least width of a countdown, and of one whose buttons are beside its name.
 const CARD: f32 = 204.0;
-const LOW_CARD: f32 = 240.0;
+const LOW_CARD: f32 = 232.0;
 /// From this width on, its buttons are large and beside its name.
 const WIDE: f32 = 340.0;
 /// The least size of a quick countdown while there is nothing else.
@@ -179,7 +179,7 @@ fn countdowns(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel) {
     let count = list.len() as f32;
     let least = if is_low(ui, area.h) { LOW_CARD } else { CARD };
     let shared = (area.w + GAP) / count - GAP;
-    let width = if count < 3.0 && (count < 2.0 || shared >= least * 0.84) {
+    let width = if count < 2.0 || shared >= least * 0.84 {
         shared
     } else {
         // The last one that fits is cut, so that one sees that there are more.
@@ -1155,6 +1155,25 @@ mod tests {
             };
             assert!((0..168).all(clean), "{mode:?} at {w} x {h}");
         }
+    }
+
+    #[test]
+    fn countdowns_fill_a_wide_panel() {
+        let (mut state, mut panel) = fresh();
+        for length in [60_000, 120_000, 180_000, 240_000] {
+            let name = String::new();
+            let add = Command::Add { name, length };
+            panel.actions.push(Action::Timer(add));
+        }
+        obey(&mut state, &mut panel);
+        let area = Rect { w: 884.0, ..AREA };
+        let mut bench = Bench::new(884, 168);
+        for _ in 0..2 {
+            bench.paint(|ui| draw(ui, area, &state, &mut panel));
+            bench.now += 1.0;
+        }
+        // The last one ends where the page does.
+        assert!(bench.target.row(86)[870..880].iter().all(|p| *p != 0));
     }
 
     #[test]
