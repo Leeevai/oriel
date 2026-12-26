@@ -377,7 +377,7 @@ fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
     let local = &mut panel.local;
     match &ui.event {
         Some(Event::Key { key, held }) if *key == Key::Character('f') && held.shortcut() => {
-            ui.edit(SEARCH, &local.settings_search);
+            ui.edit_all(SEARCH, &local.settings_search);
             ui.event = None;
             ui.redraw(area);
         }
@@ -391,7 +391,7 @@ fn search(ui: &mut Ui, area: Rect, panel: &mut Panel) {
         _ => {}
     }
     if ui.searches() {
-        ui.edit(SEARCH, &local.settings_search);
+        ui.edit_all(SEARCH, &local.settings_search);
     }
     let field = Field {
         hint: "Search",
@@ -1379,6 +1379,18 @@ mod tests {
         let (key, held) = (Key::Escape, Modifiers::default());
         send(Event::Key { key, held }, &mut panel);
         assert_eq!(panel.local.settings_search, "");
+    }
+
+    #[test]
+    fn typing_without_the_cursor_begins_with_other_words() {
+        let (state, mut panel) = fresh();
+        let mut bench = Bench::new(500, 290);
+        panel.local.settings_search = "folder".into();
+        for letter in ["a", "c", "c"] {
+            let event = Event::Typed(letter.into());
+            bench.send(event, |ui| draw(ui, AREA, &state, &mut panel));
+        }
+        assert_eq!(panel.local.settings_search, "acc");
     }
 
     #[test]

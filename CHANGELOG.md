@@ -280,7 +280,8 @@ Versioning](https://semver.org/).
   on something else. Before, it could start the launcher. The launcher itself takes letters
   after <kbd>Tab</kbd> now.
 - The search of the settings is empty when the panel opens again, as in the clipboard.
-  Before, the old words stayed, and the new ones were added to them.
+  Before, the old words stayed, and the new ones were added to them. What you type after you
+  come back from another page is a new search too.
 - <kbd>Tab</kbd> also reaches the artwork, the position in the track, which the arrow keys
   then move, the button that swaps languages, the boxes in a note, events with a link, and
   the settings where you choose several things. It goes through the icons at the top from
