@@ -12,6 +12,10 @@ use std::{
     },
 };
 
+/// The most memory that a picture may take while it is read, in bytes. It is enough for a
+/// photo with 89 megapixels.
+const MOST: u64 = 256 << 20;
+
 /// A picture that is ready to draw. Copies share its pixels.
 #[derive(Clone)]
 pub struct Picture(Arc<Inner>);
@@ -69,12 +73,16 @@ impl Picture {
         let mut limits = Limits::default();
         limits.max_image_width = Some(20_000);
         limits.max_image_height = Some(20_000);
-        limits.max_alloc = Some(256 << 20);
+        limits.max_alloc = Some(MOST);
         let mut reader = ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .ok()?;
         reader.limits(limits);
         let mut decoder = reader.into_decoder().ok()?;
+        if decoder.total_bytes() > MOST {
+            // The limits are only for what it needs besides the picture.
+            return None;
+        }
         let orientation = decoder.orientation().ok()?;
         let mut image = DynamicImage::from_decoder(decoder).ok()?;
         image.apply_orientation(orientation);
@@ -285,6 +293,38 @@ mod tests {
             assert!(!Picture::new(pixels).has_corners(), "{corner:?}");
         }
         assert!(!plain(0, 0, 0).has_corners());
+    }
+
+    #[test]
+    fn a_small_file_can_be_too_large_a_picture() {
+        // All black, which takes two bytes at any size.
+        let black = |width: u32, height: u32| {
+            let start = 14 + 40 + 1024;
+            // One plane with 8 bits for each pixel, and a palette.
+            let depth = 1 | 8 << 16;
+            let words = [
+                start + 2,
+                0,
+                start,
+                40,
+                width,
+                height,
+                depth,
+                1,
+                2,
+                0,
+                0,
+                256,
+            ];
+            let mut file = b"BM".to_vec();
+            file.extend(words.into_iter().flat_map(u32::to_le_bytes));
+            file.resize(start as usize, 0);
+            file.extend([0, 1]);
+            file
+        };
+        let small = Picture::decode(&black(64, 48), 100).unwrap();
+        assert_eq!((small.pixels().width(), small.pixels().height()), (64, 48));
+        assert!(Picture::decode(&black(16_000, 12_000), 100).is_none());
     }
 
     #[test]

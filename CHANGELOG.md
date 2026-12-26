@@ -168,6 +168,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- A small file that unpacks to a gigantic picture is not opened any more. It could take
+  gigabytes of memory.
 - On a Mac with a Greek, Russian or Arabic keyboard, among others, shortcuts in the panel such
   as <kbd>⌘</kbd><kbd>V</kbd> and <kbd>⌘</kbd><kbd>Z</kbd> work. Before, nothing happened.
 - On a Mac, the clipboard history stays until the computer restarts, as it should. Before, it
