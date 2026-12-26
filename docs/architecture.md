@@ -141,8 +141,9 @@ which sleeps while there is nothing to do, and answers with a `Message`:
 - files: everything that Oriel writes and removes, and the notes and copies that it reads.
   That happens in the order of the changes, on a thread that is gone once nothing is left to
   do. The settings, the notes and the copies each have one of their own. If a file changes
-  again before its turn has come, only the last text is written. When Oriel quits, it waits
-  until everything is written, but for nothing that is only read
+  again before its turn has come, only the last text is written. What is deleted from the
+  clipboard is erased first. When Oriel quits, it waits until everything is written and
+  erased, but for nothing that is only read, and not for a disk that does not answer
 - files for the shelf: they can be on another computer that does not answer
 - copied pictures: they are written to files there, with a small copy for the list, and
   whatever was copied after one waits for it

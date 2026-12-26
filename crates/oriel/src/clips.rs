@@ -86,13 +86,14 @@ impl Store {
         history
     }
 
-    /// Writes the history, if it is kept at all.
+    /// Writes the history, if it is kept at all. Something may have been deleted from it, so
+    /// this does not wait for pictures.
     pub fn save(&self, history: &ClipboardHistory) {
         let Some(file) = &self.file else {
             return;
         };
         match serde_json::to_string(history) {
-            Ok(text) => self.disk.write(file, text, || {}),
+            Ok(text) => self.disk.write_first(file, text),
             Err(error) => eprintln!("oriel: could not save the clipboard history: {error}"),
         }
     }
@@ -129,7 +130,7 @@ impl Store {
         ));
         let has_styles = !text.styled.is_empty();
         let styles = has_styles.then(|| path.to_string_lossy().into_owned());
-        self.disk.later(move || {
+        self.disk.change(&path.clone(), move || {
             if !has_styles {
                 // There may be some from an earlier copy.
                 fs::remove_file(&path).ok();
@@ -227,12 +228,8 @@ impl Store {
         for file in kept.flat_map(|entry| entry.content.stored()) {
             files.remove(file);
         }
-        let files: Vec<String> = files.into_iter().map(str::to_owned).collect();
-        self.disk.later(move || {
-            for file in files {
-                fs::remove_file(file).ok();
-            }
-        });
+        self.disk
+            .erase(files.into_iter().map(PathBuf::from).collect());
     }
 }
 

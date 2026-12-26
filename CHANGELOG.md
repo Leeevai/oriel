@@ -207,6 +207,9 @@ Versioning](https://semver.org/).
 - The panel goes on while Oriel writes your settings, timers, counters, notes and what you
   copied. Before, it could stand still for a second while you pulled a slider, when the disk
   was slow or a virus scanner looked at the file. It is also gone at once when you quit.
+- What you delete from the clipboard is erased from the disk before anything else is written
+  there, and Oriel only ends once it is. It gives up on a disk that has not answered for five
+  seconds.
 - The clipboard no longer reads pictures from the disk while it is drawn, so that it opens
   and scrolls smoothly on slow disks as well.
 - The panel also goes on while you put files on the shelf that are on a slow network drive.

@@ -1845,17 +1845,18 @@ impl Handler for App {
         host.hide(self.display);
         // Whatever waits to be written cannot wait any longer.
         self.save_if_due(host, f64::INFINITY);
+        // What was kept for a session goes with it, its pictures too.
+        if self.state.settings.clipboard.keep == Keep::Session {
+            self.store.tidy(&ClipboardHistory::new(0));
+        }
+        // All of them work meanwhile, so nobody waits for more than one that does not answer.
+        self.store.finish();
         self.disk.finish();
         self.notes_folder.finish();
         if self.notes_folder.take_back(&mut self.state.notes) {
             // Once more, as there is no later.
             self.save_notes(host);
         }
-        // What was kept for a session goes with it, its pictures too.
-        if self.state.settings.clipboard.keep == Keep::Session {
-            self.store.tidy(&ClipboardHistory::new(0));
-        }
-        self.store.finish();
     }
 }
 
@@ -3137,17 +3138,98 @@ mod tests {
         fs::remove_dir_all(&folder).ok();
     }
 
+    /// All that the files of the clipboard say.
+    fn on_disk(folder: &Path) -> String {
+        let files = fs::read_dir(folder.join("data/clipboard")).into_iter();
+        let texts = files.flatten().flatten().map(|file| {
+            let text = fs::read(file.path()).unwrap_or_default();
+            String::from_utf8_lossy(&text).into_owned()
+        });
+        texts.collect()
+    }
+
+    /// A program that has kept a text with its formatting. From now on, its disk only goes on
+    /// once somebody says so.
+    fn slow(name: &str, text: &str, concealed: bool) -> (App, Recorder, PathBuf, Sender<()>) {
+        let (_, mut host, folder) = start(name);
+        let mut app = App::new(Folders::under(&folder));
+        app.start(&mut host);
+        app.state.settings.clipboard.skip_secrets = false;
+        let clip = Clip::Text(Text {
+            plain: text.into(),
+            styled: vec![("html".into(), format!("<b>{text}</b>").into_bytes())],
+        });
+        let copied = Message::Clipboard {
+            clip,
+            app: None,
+            concealed,
+        };
+        app.message(&mut host, copied);
+        app.save_if_due(&host, f64::INFINITY);
+        let go = app.store.hold();
+        assert!(on_disk(&folder).matches(text).count() > 1, "text and style");
+        (app, host, folder, go)
+    }
+
+    /// Quits while the disk takes its time.
+    fn stop_slowly(app: &mut App, host: &mut Recorder, go: Sender<()>) {
+        let slow = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            go.send(()).ok();
+        });
+        app.stop(host);
+        slow.join().unwrap();
+    }
+
+    #[test]
+    fn quitting_waits_until_deleted_copies_are_gone_from_the_disk() {
+        let (mut app, mut host, folder, go) = slow("gone-in-time", "some words", false);
+        app.perform(&mut host, Action::ForgetClip(1));
+        host.time += REGRETS;
+        app.wake(&mut host);
+        assert!(app.state.forgotten.is_empty(), "nobody wanted it back");
+        assert!(on_disk(&folder).contains("some words"), "the disk is busy");
+        stop_slowly(&mut app, &mut host, go);
+        assert!(!on_disk(&folder).contains("some words"));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn a_secret_that_is_deleted_is_gone_at_once_and_for_good() {
+        let (mut app, mut host, folder, go) = slow("secret", "a password", true);
+        app.perform(&mut host, Action::ForgetClip(1));
+        app.perform(&mut host, Action::RestoreClips);
+        assert!(app.state.clips.is_empty() && app.state.forgotten.is_empty());
+        // No time passes, and it does not take the end of the program either.
+        app.wake(&mut host);
+        go.send(()).unwrap();
+        let go = app.store.hold();
+        assert!(!on_disk(&folder).contains("a password"));
+        go.send(()).unwrap();
+        app.stop(&mut host);
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn what_can_still_be_brought_back_is_gone_once_it_has_quit() {
+        let (mut app, mut host, folder, go) = slow("no-regrets", "some words", false);
+        app.perform(&mut host, Action::ForgetClip(1));
+        app.wake(&mut host);
+        assert_eq!(app.state.forgotten.len(), 1, "there is a way back");
+        assert!(on_disk(&folder).contains("some words"));
+        stop_slowly(&mut app, &mut host, go);
+        assert!(!on_disk(&folder).contains("some words"));
+        let mut again = App::new(Folders::under(&folder));
+        again.start(&mut host);
+        assert!(again.state.clips.is_empty() && again.state.forgotten.is_empty());
+        again.stop(&mut host);
+        fs::remove_dir_all(&folder).ok();
+    }
+
     #[test]
     fn nothing_that_was_deleted_stays_on_the_disk() {
         let (mut app, mut host, folder) = start("gone");
-        let on_disk = || {
-            let files = fs::read_dir(folder.join("data/clipboard")).into_iter();
-            let texts = files.flatten().flatten().map(|file| {
-                let text = fs::read(file.path()).unwrap_or_default();
-                String::from_utf8_lossy(&text).into_owned()
-            });
-            texts.collect::<String>()
-        };
+        let on_disk = || on_disk(&folder);
         app.state.settings.clipboard.skip_secrets = false;
         copy(&mut app, &mut host, "a password", "Keys", true);
         copy(&mut app, &mut host, "some words", "Notes", false);
