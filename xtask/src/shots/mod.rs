@@ -208,6 +208,18 @@ fn picture(shot: &Shot, more: impl Fn(&mut State)) -> Pixmap {
 
 /// Puts a window on the upper part of a screen, and cuts out its middle.
 pub(crate) fn on_wallpaper(window: Pixmap, place: Rect, size: Size, screen: &Screen) -> Pixmap {
+    on_desktop(window, place, size, screen, |_| {})
+}
+
+/// The same with something on the desktop, below the window. It is measured from the left
+/// edge of what is cut out.
+pub(crate) fn on_desktop(
+    window: Pixmap,
+    place: Rect,
+    size: Size,
+    screen: &Screen,
+    desktop: impl FnOnce(&mut Canvas),
+) -> Pixmap {
     let scale = screen.scale;
     let pixels = |length: f32| (length * scale) as usize;
     let mut target = Pixmap::new(pixels(size.w), pixels(size.h));
@@ -222,6 +234,7 @@ pub(crate) fn on_wallpaper(window: Pixmap, place: Rect, size: Size, screen: &Scr
             ramp: Ramp::even(&colors),
         },
     );
+    desktop(&mut canvas);
     canvas.shift((size.w - screen.size.w) / 2.0, 0.0);
     canvas.picture(place, 0.0, &Picture::new(window));
     if let Some(notch) = screen.notch {

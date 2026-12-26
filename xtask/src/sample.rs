@@ -350,7 +350,7 @@ fn artwork(image: &Pixmap) -> Option<Arc<Cover>> {
 }
 
 /// Artwork for another one: light that falls into deep water.
-fn other_cover() -> Pixmap {
+pub fn other_cover() -> Pixmap {
     let mut target = Pixmap::new(512, 512);
     let (area, mut cache) = (target.bounds(), Cache::new());
     let mut canvas = Canvas::new(&mut target, &mut cache, 1.0, area);

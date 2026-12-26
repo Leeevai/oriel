@@ -3,7 +3,7 @@
 //! It is written as numbered pictures. Programs such as ffmpeg make one file of them:
 //! `ffmpeg -framerate 30 -i target/demo/%03d.png -loop 0 -q:v 80 docs/images/demo.webp`
 
-use crate::{sample, shots::on_wallpaper};
+use crate::{sample, shots::on_desktop};
 use oriel_core::{media::MediaCommand, settings::Settings};
 use oriel_draw::{Cache, Canvas, Color, Path, Picture, Pixmap, Point, Rect, Size};
 use oriel_ui::{Action, Button, Event, Key, Modifiers, News, Shell, State};
@@ -20,14 +20,21 @@ const VIEW: Size = Size { w: 660.0, h: 330.0 };
 const WAY: f64 = 0.45;
 const LETTER: f64 = 0.13;
 /// How long the film is, in seconds.
-const LENGTH: f64 = 14.0;
+const LENGTH: f64 = 17.0;
 /// Where the pointer rests, at the end as at the beginning.
 const REST: (f32, f32) = (560.0, 250.0);
+/// The picture that lies on the desktop, where its middle is, and how large it is there.
+const PHOTO: &str = "/Users/sam/Desktop/Harbour.jpg";
+const DESKTOP: (f32, f32) = (598.0, 262.0);
+const LARGE: f32 = 58.0;
 
 enum Act {
     /// Moves the pointer to a point in the view.
     Go(f32, f32),
     Click,
+    /// Takes the picture along, and lets go of it.
+    Carry,
+    Drop,
     Type(&'static str),
     Enter,
 }
@@ -38,17 +45,24 @@ const STORY: &[(f64, Act)] = &[
     // The button for the next track.
     (2.1, Act::Go(381.0, 131.0)),
     (2.7, Act::Click),
-    // The stats, the clipboard and the launcher.
-    (4.3, Act::Go(285.0, 18.0)),
-    (4.8, Act::Click),
-    (6.4, Act::Go(157.0, 18.0)),
-    (6.9, Act::Click),
-    (7.4, Act::Go(250.0, 157.0)),
-    (8.5, Act::Go(189.0, 18.0)),
-    (9.0, Act::Click),
-    (9.6, Act::Type("80 + 10%")),
-    (10.9, Act::Go(REST.0, REST.1)),
-    (11.8, Act::Enter),
+    // The stats.
+    (4.2, Act::Go(285.0, 18.0)),
+    (4.7, Act::Click),
+    // A picture goes on the shelf.
+    (6.2, Act::Go(DESKTOP.0, DESKTOP.1)),
+    (7.0, Act::Carry),
+    (7.1, Act::Go(330.0, 14.0)),
+    (7.9, Act::Go(300.0, 110.0)),
+    (8.7, Act::Drop),
+    // The clipboard history, and the launcher.
+    (9.8, Act::Go(157.0, 18.0)),
+    (10.3, Act::Click),
+    (10.7, Act::Type("tide")),
+    (12.3, Act::Go(189.0, 18.0)),
+    (12.8, Act::Click),
+    (13.2, Act::Type("80 + 10%")),
+    (14.0, Act::Go(REST.0, REST.1)),
+    (15.0, Act::Enter),
 ];
 
 /// Writes every frame of the film into a folder.
@@ -79,6 +93,9 @@ struct Scene {
     next: usize,
     /// What is still to be typed, and when the next letter is.
     text: (&'static str, f64),
+    /// Where the picture is, unless it is on the shelf, and whether the pointer has it.
+    photo: Option<Picture>,
+    carries: bool,
     /// How often the computer was measured.
     measured: u32,
     /// The time at the beginning.
@@ -98,6 +115,8 @@ impl Scene {
             way: (place, place, 0.0),
             next: 0,
             text: ("", 0.0),
+            photo: Some(Picture::new(sample::other_cover())),
+            carries: false,
             measured: 0,
         }
     }
@@ -129,6 +148,11 @@ impl Scene {
                     key: Key::Enter,
                     held: Modifiers::default(),
                 }),
+                Act::Carry => self.carries = true,
+                Act::Drop => {
+                    self.carries = false;
+                    self.tell(Event::FilesDropped(vec![PHOTO.into()]));
+                }
                 Act::Click => {
                     self.tell(Event::Pressed {
                         button: Button::Primary,
@@ -149,7 +173,12 @@ impl Scene {
         // The view shows the middle of the screen.
         let at = self.pointer();
         let left = (self.state.screen.size.w - VIEW.w) / 2.0;
-        self.tell(Event::Moved(Point::new(left + at.x, at.y)));
+        let at = Point::new(left + at.x, at.y);
+        if !self.carries {
+            self.tell(Event::Moved(at));
+        } else if self.shell.body(now).contains(at) {
+            self.tell(Event::FilesOver(at));
+        }
         if now >= f64::from(self.measured + 1) * 0.5 {
             self.measured += 1;
             sample::measure(&mut self.state, 60 + self.measured, now);
@@ -168,6 +197,15 @@ impl Scene {
                 sample::play_other(&mut self.state);
                 self.shell.handle(&self.state, None, self.now);
             }
+            Action::Shelve(files) => {
+                for file in files {
+                    self.state.shelf.add(&file, 1_904_000, false, self.unix);
+                    self.state
+                        .pictures
+                        .extend(self.photo.take().map(|photo| (file, photo)));
+                }
+                self.shell.handle(&self.state, None, self.now);
+            }
             Action::Close => self.shell.close(&self.state, self.now),
             Action::Copy(text) => {
                 let copied = News::Copied(text);
@@ -181,13 +219,29 @@ impl Scene {
     fn show(&mut self) -> Pixmap {
         let window = self.shell.window(&self.state, self.now);
         let screen = &self.state.screen;
-        let panel = on_wallpaper(self.window.clone(), window, VIEW, screen);
+        let photo = |canvas: &mut Canvas, at: Point| {
+            if let Some(photo) = &self.photo {
+                let place = Rect::new(at.x - LARGE / 2.0, at.y - LARGE / 2.0, LARGE, LARGE);
+                canvas.rounded(place.inset(-2.5), 7.0, Color::WHITE);
+                canvas.picture(place, 5.0, photo);
+            }
+        };
+        let carries = self.carries;
+        // What lies on the desktop is below the panel, and what the pointer carries above it.
+        let panel = on_desktop(self.window.clone(), window, VIEW, screen, |canvas| {
+            if !carries {
+                photo(canvas, Point::new(DESKTOP.0, DESKTOP.1));
+            }
+        });
         let mut frame = Pixmap::new(panel.width(), panel.height());
         let (area, mut cache) = (frame.bounds(), Cache::new());
         let mut canvas = Canvas::new(&mut frame, &mut cache, SCALE, area);
         let view = Rect::new(0.0, 0.0, VIEW.w, VIEW.h);
         canvas.picture(view, 0.0, &Picture::new(panel));
         let tip = self.pointer();
+        if carries {
+            photo(&mut canvas, tip);
+        }
         canvas.shift(tip.x, tip.y);
         canvas.fill_path(&outline(&ARROW), Color::WHITE);
         canvas.fill_path(&outline(&INSIDE), Color::BLACK);
