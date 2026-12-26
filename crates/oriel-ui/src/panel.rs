@@ -390,8 +390,9 @@ impl Panel {
         let carried = self.carried(state, &pose);
         self.carries = carried.is_some();
         if let Some(shape) = pose.behind {
-            // It can be seen through a panel that is not solid, but not any more at the end.
+            // While the panel fades in, it shines through, but not any more at the end.
             let through = 1.0 - state.settings.appearance.opacity / 100.0;
+            let through = if pose.solid < 1.0 { through } else { 0.0 };
             ui.faded(1.0 - pose.solid * through, |ui| {
                 self.draw_shape(ui, state, shape, shape, 0.0);
                 ui.clipped(shape, |ui| self.draw_closed(ui, state, shape, pose.closed));

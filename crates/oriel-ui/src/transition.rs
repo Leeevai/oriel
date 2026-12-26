@@ -8,6 +8,12 @@ use oriel_draw::{Point, Rect, Size};
 /// units as the edges do, so that it is over when nobody can see them move any more.
 const WAY: f32 = 400.0;
 
+/// How far the shadow of the panel reaches.
+const SHADE: f32 = 30.0;
+
+/// The height at which there is room for the corners and the curves of any panel.
+const LEAST: f32 = 96.0;
+
 /// What pulls the edges of the panel.
 #[derive(Clone, Copy)]
 pub(crate) struct Springs {
@@ -227,8 +233,14 @@ impl Pose {
 
     /// Everything that can be seen of the panel.
     pub fn covers(&self) -> Rect {
-        self.behind
-            .map_or(self.body, |shape| shape.union(self.body))
+        // Above the edge of the screen, there is nothing of it.
+        let y = self.body.y.max(0.0);
+        let seen = Rect {
+            y,
+            h: self.body.bottom() - y,
+            ..self.body
+        };
+        self.behind.map_or(seen, |shape| shape.union(seen))
     }
 }
 
@@ -260,27 +272,24 @@ fn pose(way: Way, ends: Ends, share: f32, shown: f32) -> Pose {
             }
         }
         Way::Slide => {
-            let left = open.bottom() * (1.0 - share);
-            if open.bottom() - left < 1.0 {
+            // It goes on until the edge of the screen hides its shadow, too.
+            let bottom = open.bottom() - (open.bottom() + SHADE) * (1.0 - share);
+            if bottom < 1.0 - SHADE {
                 return Pose::closed(closed, open);
             }
-            let body = if hangs {
-                // The part above the edge of the screen is not there at all.
-                Rect {
-                    h: open.h - left,
-                    ..open
-                }
-            } else {
-                open.shifted(0.0, -left)
-            };
-            // A strip that is no higher than the closed shape is not worth looking at.
-            let seen = part(open.bottom() - left, 0.0, closed.bottom() * 1.6);
+            let left = open.bottom() - bottom;
+            let mut body = open.shifted(0.0, -left);
+            if hangs {
+                // Its curves stay at the edge for as long as there is room for them.
+                body.h = open.h.min(bottom.max(LEAST));
+                body.y = bottom - body.h;
+            }
+            let covered = part(bottom, closed.bottom(), 2.0 * closed.bottom());
             Pose {
                 body,
-                open: part(share, 0.0, 0.4),
-                solid: seen,
-                behind: Some(closed),
-                closed: 1.0 - part(seen, 0.0, 0.6),
+                behind: Some(within(closed, open, part(bottom, 0.0, closed.bottom()))),
+                // Nobody can see that any more.
+                closed: 1.0 - covered,
                 light: open.shifted(0.0, -left),
                 corner: Point::new(open.x, open.y - left),
                 ..rest
@@ -324,13 +333,20 @@ fn pose(way: Way, ends: Ends, share: f32, shown: f32) -> Pose {
             let solid = smooth(share);
             Pose {
                 solid,
-                behind: Some(closed),
+                behind: Some(within(closed, open, solid)),
                 // Two texts in one place would be hard to look at.
                 closed: 1.0 - part(solid, 0.0, 0.4),
                 ..rest
             }
         }
     }
+}
+
+/// The closed shape on its way behind an open panel, which may be narrower.
+fn within(closed: Rect, open: Rect, share: f32) -> Rect {
+    let x = closed.x.max(open.x);
+    let w = closed.right().min(open.right()) - x;
+    closed.mix(Rect { x, w, ..closed }, share)
 }
 
 /// Something that has a size in any case.
@@ -592,13 +608,13 @@ mod tests {
                 };
                 // How much can be seen of the open panel, its page and the closed shape.
                 let seen = |pose: &Pose| {
-                    let panel = pose.solid;
+                    let panel = pose.solid * part(pose.body.bottom(), 0.0, 30.0);
                     [panel * pose.open, panel * pose.page, pose.closed]
                 };
-                let body = |pose: &Pose| [pose.body.x, pose.body.w, pose.body.h];
+                let body = |pose: &Pose| [pose.body.x, pose.body.w, pose.body.bottom()];
                 let page = |pose: &Pose| [pose.corner.x, pose.corner.y, pose.size * ENDS.open.w];
                 let mut moved = 0.0_f32;
-                if pose.solid.min(last.solid) > 0.02 {
+                if seen(&pose)[0].min(seen(&last)[0]) > 0.02 {
                     moved = far(&body(&pose), &body(&last));
                 }
                 if seen(&pose)[1].min(seen(&last)[1]) > 0.02 {
@@ -644,17 +660,54 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_that_slides_leaves_no_line_behind() {
-        let gone = pose(Way::Slide, ENDS, 0.004, 0.0);
-        assert_eq!(gone, Pose::closed(ENDS.closed, ENDS.open));
+    fn a_panel_that_slides_leaves_over_the_edge_with_its_shadow() {
         let island = Ends {
             closed: ENDS.closed.shifted(0.0, 6.0),
             open: ENDS.open.shifted(0.0, 6.0),
             hangs: false,
         };
+        for ends in [ENDS, island] {
+            let rest = Pose::closed(ends.closed, ends.open);
+            assert_eq!(pose(Way::Slide, ends, 0.0, 0.0), rest);
+            let mut last = -SHADE;
+            for step in 5..=1000 {
+                let pose = pose(Way::Slide, ends, step as f32 / 1000.0, 0.0);
+                let bottom = pose.body.bottom();
+                assert!((0.0..1.5).contains(&(bottom - last)), "{last}, {bottom}");
+                assert_eq!(
+                    (pose.solid, pose.open),
+                    (1.0, 1.0),
+                    "nothing shines through"
+                );
+                assert!(
+                    !ends.hangs || pose.body.y <= 0.0,
+                    "there is no gap above it"
+                );
+                assert!(pose.closed == 1.0 || bottom > ends.closed.bottom());
+                let shape = pose.behind.expect("it stays where it is");
+                assert_eq!(shape, ends.closed);
+                last = bottom;
+            }
+            assert_eq!(last, ends.open.bottom());
+        }
         let half = pose(Way::Slide, island, 0.5, 0.5);
         assert_eq!(half.body.size(), island.open.size(), "all of it moves");
         assert!(half.body.bottom() > 0.0 && half.body.y < 0.0);
+    }
+
+    #[test]
+    fn a_wide_closed_shape_does_not_stay_beside_a_narrow_panel() {
+        let ends = Ends {
+            open: Rect::new(420.0, 0.0, 150.0, 210.0),
+            ..ENDS
+        };
+        for way in [Way::Slide, Way::Fade] {
+            let shape = |share: f32| pose(way, ends, share, share).behind;
+            let first = shape(0.13).unwrap();
+            assert!(first.w > 150.0 && first.w <= 200.0, "{way:?}: {first:?}");
+            let last = shape(0.9999).unwrap();
+            assert!(ends.open.inset(-0.1).encloses(last), "{way:?}: {last:?}");
+        }
     }
 
     #[test]

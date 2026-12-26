@@ -1583,6 +1583,56 @@ mod tests {
     }
 
     #[test]
+    fn a_panel_that_slides_is_solid_until_it_is_gone() {
+        for (shape, width, speed) in [
+            (Shape::Notch, 540.0, 100.0),
+            (Shape::Notch, 280.0, 40.0),
+            (Shape::Island, 540.0, 40.0),
+            (Shape::Island, 280.0, 100.0),
+        ] {
+            let desk = |shade: f32| {
+                let mut settings = Settings::default();
+                settings.panel.shape = shape;
+                settings.panel.width = width;
+                settings.panel.idle_width = 100.0;
+                settings.appearance.corner_radius = 10.0;
+                settings.appearance.shadow = shade;
+                settings.appearance.glow = shade;
+                settings.appearance.motion_speed = speed;
+                settings.appearance.opening = Opening::Drop;
+                settings.appearance.closing = Closing::Lift;
+                Desk::new(settings)
+            };
+            let (mut plain, mut shaded) = (desk(0.0), desk(100.0));
+            // Beside the closed shape, and away from the corners of the panel.
+            let x = 500.0 - width / 2.0 + 60.0;
+            let (mut height, mut shade) = (0, 0);
+            for frame in 0..600 {
+                for desk in [&mut plain, &mut shaded] {
+                    match frame {
+                        0 => desk.show(Page::Home),
+                        300 => desk.shell.close(&desk.state, desk.now),
+                        _ => {}
+                    }
+                    desk.now += 1.0 / 120.0;
+                    desk.paint();
+                }
+                let column = (0..400).map(|y| plain.alpha(x, y as f32 + 0.5));
+                let column: Vec<u32> = column.filter(|alpha| *alpha > 0).collect();
+                let edges = column.iter().filter(|alpha| **alpha < 255).count();
+                assert!(edges <= 2, "{shape:?}, {width}, {frame}: {column:?}");
+                let moved = column.len().abs_diff(height);
+                assert!(moved < 40, "{shape:?}, {width}, {frame}: {moved}");
+                height = column.len();
+                let before = std::mem::replace(&mut shade, shaded.alpha(x, 0.5));
+                assert!(shade > 0 || before < 12, "{shape:?}, {width}: {before}");
+                assert!(frame != 299 || height > 100, "it is open");
+            }
+            assert_eq!((height, shade), (0, 0), "{shape:?}, {width}");
+        }
+    }
+
+    #[test]
     fn a_way_that_somebody_chooses_is_shown_at_once() {
         let mut desk = Desk::new(Settings::default());
         desk.shell.open(&desk.state, Some(View::Settings), desk.now);
