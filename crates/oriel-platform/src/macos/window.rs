@@ -71,8 +71,6 @@ impl Window {
         panel.setMovable(false);
         panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
         panel.setAcceptsMouseMovedEvents(true);
-        // Nobody sees this, but a screen reader says it.
-        panel.setTitle(ns_string!("Oriel"));
         // Clicks do not take the keyboard. Only a text field asks for it.
         panel.setBecomesKeyOnlyIfNeeded(true);
         let view = View::new(mtm, rect);
@@ -228,6 +226,13 @@ define_class!(
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_become_key_window(&self) -> bool {
             true
+        }
+
+        /// Nobody sees a title, but a screen reader says it. To set one takes 0.2 MB, also
+        /// for everybody else.
+        #[unsafe(method_id(accessibilityTitle))]
+        fn accessibility_title(&self) -> Retained<NSString> {
+            ns_string!("Oriel").retain()
         }
 
         /// The view knows it. A window only asks something of its own that has the keys.
