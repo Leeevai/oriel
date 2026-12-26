@@ -14,6 +14,8 @@ use oriel_core::{
 };
 use oriel_draw::{Color, Icon, Rect, Shape, Size};
 
+/// The button that copies it.
+pub(super) const COPY: &str = "clip-preview-copy";
 /// Height of the row that says what it is.
 const HEAD: f32 = 30.0;
 /// Space around the rest.
@@ -172,7 +174,7 @@ pub(super) fn draw(ui: &mut Ui, area: Rect, entry: &ClipEntry, state: &State, pa
         ui.redraw_everything();
     }
     let place = head.cut_right(26.0);
-    let copy = ui.icon_button("clip-preview-copy", place, Icon::Copy, 14.0, false);
+    let copy = ui.icon_button(COPY, place, Icon::Copy, 14.0, false);
     ui.tip(&copy, place, "Copy");
     if copy.clicked {
         panel.actions.push(Action::UseClip(entry.id));

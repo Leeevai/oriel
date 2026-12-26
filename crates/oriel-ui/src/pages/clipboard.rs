@@ -120,7 +120,15 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     let top = area.cut_top(TOP);
     take_back(ui, state, panel);
     preview::press_keys(ui, state, panel, &found);
+    let editing = if keeps_cursor(ui, top.union(area), state, &found) {
+        ui.memory.editing.take()
+    } else {
+        None
+    };
     search(ui, Rect { h: 28.0, ..top }, state, panel);
+    if editing.is_some() {
+        (ui.memory.editing, ui.tended) = (editing, true);
+    }
     // The search may be another one now.
     let query = panel.local.clip_search.trim().to_string();
     let found = find(state, panel, &query);
@@ -138,6 +146,29 @@ pub(crate) fn draw(ui: &mut Ui, mut area: Rect, state: &State, panel: &mut Panel
     }
     preview::glimpse(ui, area, state, panel);
     regrets(ui, area, state, panel);
+}
+
+/// Whether a button is pressed that only changes the list. Somebody may go on to write
+/// then, and the cursor is what keeps the keyboard here. Whoever copies something needs it
+/// elsewhere.
+fn keeps_cursor(ui: &Ui, area: Rect, state: &State, found: &[usize]) -> bool {
+    let presses = matches!(
+        ui.event,
+        Some(Event::Pressed {
+            button: Button::Primary,
+            ..
+        })
+    );
+    let on_page = ui.memory.pointer.is_some_and(|at| area.contains(at));
+    let Some((id, _)) = ui.memory.hot.filter(|_| presses && on_page) else {
+        return false;
+    };
+    let copies = id == Id::new(preview::COPY)
+        || found
+            .iter()
+            .filter_map(|&index| state.clips.at(index))
+            .any(|entry| row_id(entry) == id);
+    ui.is_editing(SEARCH) && id != Id::new(SEARCH) && !copies
 }
 
 /// Something new above an entry, or a pin on it, is no reason to show another one.
@@ -1233,6 +1264,60 @@ mod tests {
         }
         assert_eq!(panel.actions.len(), 1);
         assert_eq!(panel.local.clip_search, "");
+    }
+
+    #[test]
+    fn the_cursor_stays_unless_something_is_copied() {
+        let (mut state, mut panel) = with_clips(&["one", "https://example.org", "two"]);
+        let gone = state.clips.remove(1).unwrap();
+        let (until, entries) = (f64::INFINITY, vec![gone]);
+        state.forgotten.push(crate::Forgotten { entries, until });
+        let mut bench = Bench::new(500, 230);
+        let mut undo = Rect::default();
+        for _ in 0..2 {
+            bench.now += 1.0;
+            undo = bench.paint(|ui| {
+                draw(ui, AREA, &state, &mut panel);
+                regrets_place(ui, AREA, &panel)
+            });
+        }
+        let undo = Point::new(undo.right() - 20.0, undo.center().y);
+        let row = first_row_middle();
+        // Nobody asked for the keyboard but the field itself.
+        for (at, stays, what) in [
+            (undo, true, "undo"),
+            (Point::new(500.0 - 48.0, row), true, "pin"),
+            (Point::new(500.0 - 22.0, row), true, "delete"),
+            (Point::new(500.0 - 14.0, 14.0), true, "clear"),
+            (Point::new(200.0, row), false, "a row"),
+            (Point::new(200.0, row + 2.5 * ROW), false, "nothing"),
+        ] {
+            let mut page = |ui: &mut Ui| draw(ui, AREA, &state, &mut panel);
+            bench.click(100.0, 14.0, &mut page);
+            for x in [at.x, at.x + 1.0] {
+                bench.send(Event::Moved(Point::new(x, at.y)), &mut page);
+            }
+            assert!(bench.memory.editing.is_some());
+            bench.click(at.x, at.y, &mut page);
+            assert_eq!(bench.memory.editing.is_some(), stays, "{what}");
+        }
+        assert!(panel.actions.contains(&Action::RestoreClips));
+        assert_eq!(panel.actions.len(), 4);
+        // The keys act on the first row right after that.
+        let mut page = |ui: &mut Ui| draw(ui, AREA, &state, &mut panel);
+        bench.click(100.0, 14.0, &mut page);
+        bench.click(undo.x, undo.y, &mut page);
+        let held = Modifiers {
+            command: true,
+            control: true,
+            ..Modifiers::default()
+        };
+        let key = Key::Backspace;
+        bench.send(Event::Key { key, held }, &mut page);
+        bench.send(Event::Typed("tw".into()), &mut page);
+        let first = state.clips.entries(true)[0].id;
+        assert_eq!(panel.actions.last(), Some(&Action::ForgetClip(first)));
+        assert_eq!(panel.local.clip_search, "tw");
     }
 
     #[test]

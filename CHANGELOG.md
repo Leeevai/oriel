@@ -205,6 +205,8 @@ Versioning](https://semver.org/).
 - `10 % 3` in the launcher is 1, the rest of that division. Before, it was 0.3.
 - On a narrow panel, the clipboard page has room for the search and for what was copied. The
   icons that filter are in a menu there, and only the time is said, not the app.
+- In the clipboard history, you can go on to type after a click that pins, deletes, brings
+  back or filters. Before, the search had lost the keyboard.
 - On Windows, files in the clipboard history have their names. Before, there was all of the
   path, and often only its beginning could be read.
 - The words on the welcome page fit where the panel is low, narrow or has large text. They
