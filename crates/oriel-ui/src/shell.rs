@@ -885,6 +885,24 @@ mod tests {
     }
 
     #[test]
+    fn a_row_that_glides_away_leaves_nothing_behind() {
+        let mut pair = Pair::new(|desk| {
+            for text in ["third text", "second text", "first text"] {
+                desk.state.clips.push(ClipContent::plain(text), None, 0);
+            }
+            desk.show(Page::Clipboard);
+        });
+        let rest = |pair: &mut Pair| (0..12).map(|_| pair.pass(500.0)).last();
+        assert_eq!(rest(&mut pair), Some(0));
+        for desk in &mut pair.0 {
+            let first = desk.state.clips.entries(true)[0].id;
+            desk.state.clips.remove(first).unwrap();
+            desk.shell.handle(&desk.state, None, desk.now);
+        }
+        assert_eq!(rest(&mut pair), Some(0));
+    }
+
+    #[test]
     fn everything_changes_along_with_the_artwork() {
         let mut desk = Desk::new(Settings::default());
         desk.play(Some(0xFFFF_0000));

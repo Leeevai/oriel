@@ -227,10 +227,9 @@ fn list(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], state: &State, panel: &
     let hole = (!state.forgotten.is_empty()).then(|| regrets_place(ui, area, panel));
     let height = entries.len() as f32 * ROW;
     ui.scroll("clips", area, height, |ui, full| {
-        let full = Rect { h: height, ..full };
         let choice = &mut panel.local.clip_choice;
         let before = choice.row;
-        choice.follow(ui, area, hole, full);
+        choice.follow(ui, area, hole, Rect { h: height, ..full });
         if let (Some(before), Some(row)) = (before, choice.row)
             && ui.memory.tabbed() == entries.get(before).map(|entry| row_id(entry))
         {
@@ -242,9 +241,9 @@ fn list(ui: &mut Ui, area: Rect, entries: &[&ClipEntry], state: &State, panel: &
             let top = index as f32 * ROW;
             let row = Rect::new(full.x, full.y + top, full.w, ROW);
             if ui.sees(row) {
-                // It glides there from where it was before.
+                // It glides there from where it was before, which may be below the last row.
                 let id = Id::new(("clip-place", entry.id));
-                let y = full.y + ui.ease_from(id, top, top, 0.22, full);
+                let y = full.y + ui.ease_from(id, top, top, 0.22, area);
                 let (row, lit) = (Rect { y, ..row }, lit == Some(index));
                 let asked = draw_row(ui, row, entry, lit, state, panel);
                 if asked.tabbed {
