@@ -181,6 +181,8 @@ Versioning](https://semver.org/).
   happened.
 - The panel opens when the pointer rests on it, and no longer when it only passes. Before,
   moving along the menu bar opened it nearly every time. Going up to it is as quick as ever.
+- The panel stays open when it gets smaller while the pointer rests further down, such as
+  when a shorter page follows. Before, it closed although nobody had moved.
 - Opening Oriel once more on a Mac does not take the keyboard away from the app you were in.
   Before, what you typed afterwards went nowhere until you clicked on a window.
 - The panel stays closed after <kbd>Esc</kbd> when the pointer rests on it. Before, it opened

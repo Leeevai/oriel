@@ -89,7 +89,11 @@ impl Shell {
             Some(Event::Pressed { .. }) => (self.memory.pointer, true),
             _ => (self.memory.pointer, false),
         };
-        let at = pointer.filter(|at| self.panel.reach(now).contains(*at));
+        let (reach, last) = (self.panel.reach(now), self.memory.pointer);
+        if last.is_some_and(|last| !reach.contains(last)) {
+            self.panel.presence.slip();
+        }
+        let at = pointer.filter(|at| reach.contains(*at));
         let busy = self.is_busy();
         self.panel
             .presence
@@ -976,6 +980,33 @@ mod tests {
             comes(&mut desk);
             assert!(desk.shell.memory.menu.is_none());
             assert_eq!(desk.shell.view(), View::Page(page));
+        }
+    }
+
+    #[test]
+    fn a_shorter_page_does_not_close_the_panel_under_a_resting_pointer() {
+        let mut desk = Desk::new(Settings::default());
+        // Some systems say that the pointer has left, and others say nothing.
+        for left in [true, false] {
+            desk.shell.open(&desk.state, Some(View::Settings), desk.now);
+            desk.wait(2.0);
+            let low = desk.shell.body(desk.now).bottom() - 20.0;
+            desk.point(500.0, low);
+            desk.choose('1');
+            desk.wait(2.0);
+            assert!(desk.shell.body(desk.now).bottom() < low);
+            if left {
+                desk.send(Event::Left);
+            }
+            for _ in 0..3 {
+                desk.shell.handle(&desk.state, None, desk.now);
+                desk.wait(1.0);
+                assert!(desk.shell.is_open(), "nobody moved");
+            }
+            desk.point(500.0, 50.0);
+            desk.point(500.0, low);
+            desk.wait(2.0);
+            assert!(!desk.shell.is_open(), "now somebody did");
         }
     }
 

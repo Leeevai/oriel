@@ -169,6 +169,12 @@ impl Presence {
         self.due = None;
     }
 
+    /// The panel got smaller, and the pointer is not on it any more though nobody moved it.
+    /// It stays open until the pointer was there again.
+    pub fn slip(&mut self) {
+        self.stays |= self.inside && self.is_open();
+    }
+
     pub fn close(&mut self) {
         self.stage = Stage::Closed;
         self.visit = None;
@@ -440,6 +446,22 @@ mod tests {
         presence.point(ON, false, &panel(), 10.0);
         presence.point(None, false, &panel(), 11.0);
         assert!(presence.tick(false, 12.0));
+    }
+
+    #[test]
+    fn it_stays_open_when_it_goes_away_from_the_pointer() {
+        let mut presence = Presence::default();
+        presence.open(false);
+        presence.point(ON, false, &panel(), 0.0);
+        presence.slip();
+        presence.point(None, false, &panel(), 1.0);
+        presence.slip();
+        presence.point(None, false, &panel(), 2.0);
+        assert!(!presence.tick(false, 9.0));
+        presence.point(ON, false, &panel(), 10.0);
+        presence.point(None, false, &panel(), 11.0);
+        presence.slip();
+        assert!(presence.tick(false, 12.0), "the pointer went away itself");
     }
 
     #[test]
