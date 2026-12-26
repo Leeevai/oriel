@@ -189,6 +189,9 @@ Versioning](https://semver.org/).
   still opening.
 - The arrow keys go from one note in the list to the next, once <kbd>Tab</kbd> has gone to
   one. The two lines of a note there do not touch any more when the text is large.
+- On a narrow panel, what changes a setting is below its name where there is not enough room
+  beside it, and there are four lines to explain it. Before, names and explanations were cut
+  off. So were the numbers beside the sliders when the text is large.
 - On a narrow panel, the two texts of a translation are one below the other. Before, the
   names of the languages ran into the button between them.
 - The words *fastest* and *slowest* stand beside these laps. Before, only green and red told

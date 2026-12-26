@@ -40,7 +40,7 @@ A page has to work in a panel between 280 and 900 units wide and 80 to 180 high,
 between 80 and 140%. When there is little room, in this order:
 
 1. words get shorter, such as *14 Feb* instead of *14 February*,
-2. names give way to what can be clicked,
+2. names give way to what can be clicked, or stand above it,
 3. names of files are cut in the middle, so that their end can still be read.
 
 Nothing may touch, overlap or leave the panel. `cargo xtask limits` draws all of it.

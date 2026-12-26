@@ -1491,18 +1491,28 @@ fn type_in(shell: &mut Shell, state: &State, text: &str, now: f64) {
 /// Shows one section of the settings.
 pub(super) fn section(shell: &mut Shell, state: &State, id: &str, now: f64) {
     let index = SECTIONS.iter().position(|section| section.id == id);
-    let index = index.expect("the section exists");
-    let mut y = 84.0 + 28.0 * index as f32;
-    if index > 7 {
+    let index = index.expect("the section exists") as f32;
+    let (panel, looks) = (&state.settings.panel, &state.settings.appearance);
+    let room = 1.0 + 0.6 * (looks.font_size / 100.0 - 1.0).max(0.0);
+    let mut seen = (290.0 * room * panel.height / 100.0).round();
+    let mut first = 50.0;
+    if panel.width - 2.0 * looks.padding >= 420.0 {
+        // The search is above them, where there is room for their names.
+        (first, seen) = (first + 34.0, seen - 34.0);
+    }
+    let x = looks.padding + 16.0;
+    let mut y = first + 28.0 * index;
+    let hidden = 28.0 * SECTIONS.len() as f32 - seen;
+    if 28.0 * (index + 1.0) > seen {
         // The last ones only come into sight at the end of the list.
-        move_to(shell, state, (80.0, 200.0), now);
+        move_to(shell, state, (x, 100.0), now);
         let down = Event::Scrolled {
             dx: 0.0,
             dy: -1000.0,
             exact: true,
         };
         shell.handle(state, Some(down), now);
-        y -= 28.0 * SECTIONS.len() as f32 - 256.0;
+        y -= hidden;
     }
-    click(shell, state, (80.0, y), Button::Primary, now);
+    click(shell, state, (x, y), Button::Primary, now);
 }

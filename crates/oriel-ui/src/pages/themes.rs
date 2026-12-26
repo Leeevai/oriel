@@ -7,7 +7,8 @@ use oriel_core::{
 };
 use oriel_draw::{Align, Rect, Shape};
 
-/// The least width of a preview with the space beside it.
+/// The least width of a preview with the space beside it. This and the room for its name
+/// grow with the text.
 const WIDTH: f32 = 58.0;
 const PREVIEW: f32 = 34.0;
 const NAME: f32 = 17.0;
@@ -16,28 +17,30 @@ const GAP: f32 = 8.0;
 const EDGE: f32 = 9.0;
 const SIDE: f32 = 4.0;
 
-fn columns(width: f32) -> usize {
-    ((width / WIDTH) as usize).max(1)
+fn columns(width: f32, room: f32) -> usize {
+    ((width / (WIDTH * room)) as usize).max(1)
 }
 
 /// The height of all previews in some width.
-pub(super) fn height(width: f32) -> f32 {
-    let rows = THEMES.len().div_ceil(columns(width)) as f32;
-    rows * (PREVIEW + NAME + GAP) - GAP + 2.0 * EDGE
+pub(super) fn height(width: f32, room: f32) -> f32 {
+    let rows = THEMES.len().div_ceil(columns(width, room)) as f32;
+    rows * (PREVIEW + NAME * room + GAP) - GAP + 2.0 * EDGE
 }
 
-/// Draws the previews. A click changes the settings that belong to a theme.
-pub(super) fn draw(ui: &mut Ui, area: Rect, state: &State, panel: &mut Panel) {
-    let columns = columns(area.w);
+/// Draws the previews, in the order that they have in some width. A click changes the
+/// settings that belong to a theme.
+pub(super) fn draw(ui: &mut Ui, area: Rect, wide: f32, state: &State, panel: &mut Panel) {
+    let columns = columns(wide, ui.look.room);
+    let high = PREVIEW + NAME * ui.look.room;
     let area = area.inset_xy(SIDE, EDGE);
     let width = area.w / columns as f32;
     for (index, theme) in THEMES.iter().enumerate() {
         let (row, column) = (index / columns, index % columns);
         let place = Rect::new(
             area.x + column as f32 * width,
-            area.y + row as f32 * (PREVIEW + NAME + GAP),
+            area.y + row as f32 * (high + GAP),
             width,
-            PREVIEW + NAME,
+            high,
         );
         if !ui.sees(place) {
             continue;
@@ -121,10 +124,12 @@ mod tests {
         };
         let mut state = State::new(Settings::default(), screen);
         let mut panel = Panel::new(&state);
-        let area = Rect::new(0.0, 0.0, 6.0 * WIDTH, height(6.0 * WIDTH));
+        let area = Rect::new(0.0, 0.0, 6.0 * WIDTH, height(6.0 * WIDTH, 1.0));
         let mut bench = Bench::new(400, 140);
         // The fourth one is light.
-        bench.click(3.5 * WIDTH, 25.0, |ui| draw(ui, area, &state, &mut panel));
+        bench.click(3.5 * WIDTH, 25.0, |ui| {
+            draw(ui, area, area.w, &state, &mut panel)
+        });
         let actions = std::mem::take(&mut panel.actions);
         assert!(!actions.is_empty());
         for action in actions {
@@ -138,7 +143,8 @@ mod tests {
 
     #[test]
     fn all_of_them_fit() {
-        assert_eq!(height(12.0 * WIDTH), PREVIEW + NAME + 2.0 * EDGE);
-        assert!(height(10.0) > height(300.0));
+        assert_eq!(height(12.0 * WIDTH, 1.0), PREVIEW + NAME + 2.0 * EDGE);
+        assert!(height(10.0, 1.0) > height(300.0, 1.0));
+        assert!(height(12.0 * WIDTH, 1.4) > 2.0 * height(12.0 * WIDTH, 1.0));
     }
 }
