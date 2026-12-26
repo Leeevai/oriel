@@ -91,6 +91,8 @@ pub(crate) struct Local {
     pub glass: mirror::Glass,
     /// Where the icons of the pages were a moment ago.
     pub glides: Glides,
+    /// Where the time and the battery were beside them, from the right end.
+    pub ends: [Option<oriel_draw::Rect>; 2],
 }
 
 impl Local {

@@ -168,6 +168,8 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- The time and the battery at the top of the panel fade in and out when its width changes.
+  Before, they popped up and were gone at once.
 - When you drop a file on a full shelf, the shelf scrolls to it. Before, it came in at the end,
   where nobody saw it.
 - Oriel does not quit any more when a screen is unplugged while the menu for *Screen* is open

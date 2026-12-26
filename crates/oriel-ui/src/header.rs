@@ -80,11 +80,15 @@ pub(crate) fn draw(
     let windows = row.windows(area, beside);
     let all = windows[0].union(windows[1]);
     let side = |at: usize| usize::from(at >= row.first);
-    if let Some((place, info)) = row.battery.zip(state.battery.as_ref()) {
-        battery(ui, place.centered(BATTERY, 14.0), info);
+    // They fade in and out like the icons that they make room for.
+    let [clock, charge] = &mut local.ends;
+    if let Some(info) = &state.battery
+        && let Some((place, there)) = come_and_go(ui, "battery", row.battery, charge, area)
+    {
+        ui.faded(there, |ui| battery(ui, place.centered(BATTERY, 14.0), info));
     }
-    if let Some(place) = row.clock {
-        ui.text(place, &time, &style);
+    if let Some((place, there)) = come_and_go(ui, "clock", row.clock, clock, area) {
+        ui.faded(there, |ui| ui.text(place, &time, &style));
         // Paint again when the minute is over.
         let left = 60.0 - f64::from(state.time.second());
         ui.redraw_at(ui.now() + left, area);
@@ -160,6 +164,24 @@ pub(crate) fn draw(
     }
     ui.leave(entered);
     picked
+}
+
+/// Where something at the right end of the `row` is, and how much of it can be seen. For a
+/// moment, that is also where it was `last`, from that end.
+fn come_and_go(
+    ui: &mut Ui,
+    name: &str,
+    place: Option<Rect>,
+    last: &mut Option<Rect>,
+    row: Rect,
+) -> Option<(Rect, f32)> {
+    let there = ui.ease_bool(Id::new(("header", name)), place.is_some(), row);
+    if let Some(place) = place {
+        *last = Some(place.shifted(-row.right(), 0.0));
+    } else if there == 0.0 {
+        *last = None;
+    }
+    Some((last.as_ref()?.shifted(row.right(), 0.0), there))
 }
 
 /// What is at the right end, besides the settings.
@@ -653,6 +675,31 @@ mod tests {
         assert_eq!(row(540.0), (true, true));
         assert_eq!(row(280.0), (false, true));
         assert_eq!(row(230.0), (false, false));
+    }
+
+    #[test]
+    fn the_time_fades_where_it_was() {
+        let (mut bench, mut last) = (Bench::new(440, 60), None);
+        let mut paint = |place: Option<Rect>, width: f32| {
+            bench.now += 0.08;
+            let row = Rect::new(0.0, 0.0, width, 36.0);
+            bench.paint(|ui| come_and_go(ui, "clock", place, &mut last, row))
+        };
+        let time = Rect::new(300.0, 0.0, 37.0, 36.0);
+        assert_eq!(paint(None, 400.0), None);
+        assert_eq!(paint(Some(time), 400.0).unwrap().0, time);
+        for _ in 0..3 {
+            paint(Some(time), 400.0);
+        }
+        assert_eq!(paint(Some(time), 400.0), Some((time, 1.0)));
+        // The row gets narrower meanwhile.
+        paint(None, 390.0);
+        let (place, there) = paint(None, 380.0).unwrap();
+        assert_eq!(place, time.shifted(-20.0, 0.0));
+        assert!(0.0 < there && there < 1.0, "{there}");
+        paint(None, 380.0);
+        paint(None, 380.0);
+        assert_eq!(paint(None, 380.0), None);
     }
 
     #[test]
