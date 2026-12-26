@@ -6,6 +6,8 @@ Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-26
+
 ### Fixed
 
 - On a Mac, a page that you open with a shortcut or a command no longer closes again by itself.
@@ -485,7 +487,8 @@ Wayland or X11.
 - **Commands**, such as `oriel toggle` and `oriel timer tea 4 min`, for scripts and for the
   shortcuts of a desktop.
 
-[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Leeevai/oriel/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Leeevai/oriel/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Leeevai/oriel/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Leeevai/oriel/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Leeevai/oriel/compare/v0.2.0...v0.2.1
