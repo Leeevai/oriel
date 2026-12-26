@@ -154,7 +154,9 @@ join it.
 
 Text files in a folder, which other programs can open too. The first line is the title of a
 note. *Folder* in the settings puts them somewhere else, such as a folder that is
-synchronized. On a narrow panel, *Notes* above the text leads to the list.
+synchronized. If a note was changed on another device while you wrote in it here, both texts
+stay: the other one becomes a note of its own, with *other version* in the name of its file.
+On a narrow panel, *Notes* above the text leads to the list.
 
 What you type can say how it looks, as in Markdown:
 

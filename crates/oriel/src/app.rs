@@ -1727,6 +1727,7 @@ impl Handler for App {
                     self.notes_save_at.get_or_insert(due);
                 }
             }
+            Message::NoteKept => self.notes_folder.find(&mut self.state.notes, host.proxy()),
             Message::NoteReady { path, reveal } => {
                 if reveal {
                     host.reveal(&path);

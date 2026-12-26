@@ -1,13 +1,15 @@
 //! The folder with the notes.
 
-use crate::disk::Disk;
+use crate::{disk::Disk, files};
 use oriel_core::notes::{Note, Notes, is_note};
 use oriel_platform::{Message, Proxy, Trash};
 use std::{
     cmp::Reverse,
-    fs,
+    collections::HashMap,
+    ffi::OsStr,
+    fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::UNIX_EPOCH,
 };
 
@@ -23,6 +25,8 @@ pub struct Folder {
     disk: Disk,
     /// The notes that could not be written.
     lost: Arc<Mutex<Vec<String>>>,
+    /// A digest of what was written last to each file.
+    written: Arc<Mutex<HashMap<String, u64>>>,
 }
 
 impl Folder {
@@ -31,13 +35,14 @@ impl Folder {
             path,
             disk: Disk::default(),
             lost: Arc::default(),
+            written: Arc::default(),
         }
     }
 
     /// Goes to another folder.
     pub fn leave_for(&mut self, path: PathBuf) {
         // What happens to notes of the old one is of no use for these.
-        (self.path, self.lost) = (path, Arc::default());
+        (self.path, self.lost, self.written) = (path, Arc::default(), Arc::default());
     }
 
     pub fn is_at(&self, path: &Path) -> bool {
@@ -55,24 +60,42 @@ impl Folder {
     }
 
     /// Writes the notes that were changed. If that does not work, there comes a
-    /// [`Message::NotesLost`].
+    /// [`Message::NotesLost`], and a [`Message::NoteKept`] if another program had changed
+    /// one of them, too.
     pub fn save(&self, notes: &mut Notes, proxy: &Proxy) {
-        for note in notes.take_unsaved() {
-            let path = self.path.join(&note.file);
-            let (all, proxy) = (self.lost.clone(), proxy.clone());
-            let lost = move || {
-                let mut all = all.lock().unwrap_or_else(PoisonError::into_inner);
-                all.push(note.file);
-                proxy.send(Message::NotesLost);
-            };
-            self.disk.write(&path, note.text, lost);
+        for Note { file, text, .. } in notes.take_unsaved() {
+            let path = self.path.join(&file);
+            let before = notes.before(&file).map(str::to_owned);
+            let (lost, written) = (self.lost.clone(), self.written.clone());
+            let proxy = proxy.clone();
+            self.disk.change(&path.clone(), move || {
+                let last = lock(&written).get(&file).copied();
+                let is_known = |found: &str| {
+                    before.as_deref() == Some(found)
+                        || last == Some(files::digest(found.as_bytes()))
+                        || found == text
+                };
+                let kept = keep_other(&path, is_known);
+                match kept.and_then(|kept| files::write(&path, &text).map(|()| kept)) {
+                    Ok(kept) => {
+                        lock(&written).insert(file, files::digest(text.as_bytes()));
+                        if kept {
+                            proxy.send(Message::NoteKept);
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("oriel: could not write {}: {error}", path.display());
+                        lock(&lost).push(file);
+                        proxy.send(Message::NotesLost);
+                    }
+                }
+            });
         }
     }
 
     /// Has what could not be written count as changed again. Returns whether there was any.
     pub fn take_back(&self, notes: &mut Notes) -> bool {
-        let mut lost = self.lost.lock().unwrap_or_else(PoisonError::into_inner);
-        for file in lost.drain(..) {
+        for file in lock(&self.lost).drain(..) {
             notes.keep_unsaved(&file);
         }
         notes.has_unsaved()
@@ -104,6 +127,40 @@ impl Folder {
     }
 }
 
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the file of a note says. What is no proper text is an error, since writing it back
+/// would damage it.
+fn text_of(path: &Path) -> io::Result<String> {
+    Ok(fs::read_to_string(path)?.replace("\r\n", "\n"))
+}
+
+/// Makes a note of its own out of what another program wrote into `path`, before something
+/// else is written there. That is anything that is not `known`. Returns whether there was
+/// something.
+fn keep_other(path: &Path, is_known: impl Fn(&str) -> bool) -> io::Result<bool> {
+    match text_of(path) {
+        Ok(text) if is_known(&text) => return Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() != io::ErrorKind::InvalidData => return Err(error),
+        _ => {}
+    }
+    let part = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    // Names cannot be of any length.
+    let start: String = part(path.file_stem()).chars().take(50).collect();
+    let kind = part(path.extension());
+    let names = (1..).map(|count| match count {
+        1 => format!("{start} (other version).{kind}"),
+        _ => format!("{start} (other version {count}).{kind}"),
+    });
+    let mut places = names.map(|name| path.with_file_name(name));
+    let free = places.find(|place| !place.exists()).unwrap_or_default();
+    fs::copy(path, free)?;
+    Ok(true)
+}
+
 fn read(folder: &Path) -> Vec<Note> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
     let known = files.filter_map(|file| {
@@ -117,11 +174,10 @@ fn read(folder: &Path) -> Vec<Note> {
     known.sort_by_key(|(changed, _)| Reverse(*changed));
     known.truncate(MOST);
     let notes = known.into_iter().filter_map(|(changed, file)| {
-        // What is no proper text would be damaged by writing it back.
-        let text = fs::read_to_string(folder.join(&file)).ok()?;
+        let text = text_of(&folder.join(&file)).ok()?;
         Some(Note {
             file,
-            text: text.replace("\r\n", "\n"),
+            text,
             changed,
         })
     });
@@ -182,6 +238,42 @@ mod tests {
         folder.save(&mut notes, &proxy);
         assert!(!folder.take_back(&mut notes));
         assert_eq!(fs::read_to_string(path.join("one.md")).unwrap(), "text");
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn what_another_program_wrote_into_a_note_is_not_written_over() {
+        let (folder, proxy, said) = folder("others");
+        let path = folder.path.clone();
+        fs::create_dir(&path).unwrap();
+        let file = path.join("a.md");
+        fs::write(&file, "one\r\ntwo").unwrap();
+        let mut notes = Notes::default();
+        notes.expect_files();
+        notes.take_in(read(&path));
+        let mut save = |text: &str| {
+            notes.write("a.md", text.into(), 5);
+            folder.save(&mut notes, &proxy);
+            folder.finish();
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+            matches!(said.try_recv(), Ok(Message::NoteKept))
+        };
+        // Lines may end in another way, and what it wrote itself is nothing new.
+        assert!(!save("one\ntwo, three"));
+        assert!(!save("one\ntwo, three, four"));
+        for text in ["from a phone", "from the phone again"] {
+            fs::write(&file, text).unwrap();
+            assert!(save(&format!("typed after {text}")));
+        }
+        fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert!(save("typed after a picture"));
+        fs::remove_file(&file).unwrap();
+        assert!(!save("typed after it was deleted"));
+        let says = |name: &str| fs::read(path.join(name)).unwrap();
+        assert_eq!(says("a (other version).md"), b"from a phone");
+        assert_eq!(says("a (other version 2).md"), b"from the phone again");
+        assert_eq!(says("a (other version 3).md"), [0xff, 0xfe]);
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 4);
         fs::remove_dir_all(path).unwrap();
     }
 

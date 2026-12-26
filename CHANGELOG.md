@@ -162,6 +162,9 @@ Versioning](https://semver.org/).
 
 ### Fixed
 
+- A note that you change on another device, or in another program, is never written over any
+  more. Oriel goes on from what the file says now. If both have changed, the other text
+  becomes a note of its own.
 - An accent colour that you choose is used from then on: *Accent* turns to *Own colour* by
   itself. Before, nothing changed while music was playing.
 - The speed of the network and the disks, and the total traffic, count as Finder and other

@@ -1,7 +1,10 @@
 //! Notes, each of them in a text file of its own.
 
 use crate::marks::{Fences, plain};
-use std::{cmp::Reverse, collections::BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeSet, HashMap},
+};
 
 /// How much of a line is looked at to say what a note is about.
 const SHOWN: usize = 300;
@@ -53,6 +56,8 @@ pub struct Notes {
     list: Vec<Note>,
     /// The files of notes that were changed here since they were written.
     unsaved: BTreeSet<String>,
+    /// What the files of notes said before those were changed here.
+    before: HashMap<String, String>,
     /// Whether the files were read.
     known: bool,
     /// How often they are being read right now, and the files of notes for which that may
@@ -84,7 +89,8 @@ impl Notes {
         match self.list.iter_mut().find(|note| note.file == file) {
             Some(note) if note.text == text => return,
             Some(note) => {
-                note.text = text;
+                let old = std::mem::replace(&mut note.text, text);
+                self.before.entry(file.into()).or_insert(old);
                 note.changed = now;
             }
             None if text.trim().is_empty() => return,
@@ -127,6 +133,8 @@ impl Notes {
         self.list.retain(|note| stays(note));
         self.list
             .extend(files.into_iter().filter(|note| !stays(note)));
+        self.before
+            .retain(|file, _| self.unsaved.contains(file) || self.newer.contains(file));
         self.expected = self.expected.saturating_sub(1);
         if self.expected == 0 {
             self.newer.clear();
@@ -147,6 +155,11 @@ impl Notes {
         list.filter(|note| unsaved.contains(&note.file))
             .cloned()
             .collect()
+    }
+
+    /// What the file of a note said before the note was changed here, if there was one.
+    pub fn before(&self, file: &str) -> Option<&str> {
+        self.before.get(file).map(String::as_str)
     }
 
     /// Has a note written again, because that did not work.
@@ -280,6 +293,27 @@ mod tests {
         notes.take_in(old());
         assert_eq!(files(&notes), ["a.md", "b.md", "c.md"]);
         assert_eq!(notes.get("a.md").unwrap().text, "old");
+    }
+
+    #[test]
+    fn it_is_known_what_a_file_said_before() {
+        let mut notes = Notes::default();
+        notes.take_in(vec![note("a.md", "old", 5)]);
+        assert_eq!(notes.before("a.md"), None, "nobody changed it");
+        notes.write("a.md", "older".into(), 10);
+        notes.take_unsaved();
+        notes.write("a.md", "older still".into(), 11);
+        assert_eq!(notes.before("a.md"), Some("old"));
+        // What was read while somebody typed was not taken in.
+        notes.expect_files();
+        notes.take_in(vec![note("a.md", "from a phone", 12)]);
+        assert_eq!(notes.before("a.md"), Some("old"));
+        notes.take_unsaved();
+        notes.take_in(vec![note("a.md", "from a phone", 12)]);
+        notes.write("a.md", "from a phone, too".into(), 13);
+        assert_eq!(notes.before("a.md"), Some("from a phone"));
+        notes.write("new.md", "text".into(), 14);
+        assert_eq!(notes.before("new.md"), None, "there is no file yet");
     }
 
     #[test]

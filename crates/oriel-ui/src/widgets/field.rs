@@ -124,6 +124,14 @@ impl Ui<'_> {
             .is_some_and(|editing| editing.id == id)
     }
 
+    /// Whether nothing was typed into a field yet, so that its text may still change by
+    /// itself.
+    pub(crate) fn is_untouched(&self, id: impl Hash) -> bool {
+        let editing = self.memory.editing.as_ref();
+        let editing = editing.filter(|editing| editing.id == Id::new(id));
+        editing.is_none_or(|editing| editing.quiet && editing.composing.is_empty())
+    }
+
     /// Whether something is typed that can go into a text. The space bar does not, while
     /// it presses the button that the Tab key went to.
     pub(crate) fn writes(&self) -> bool {

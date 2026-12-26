@@ -282,6 +282,8 @@ pub enum Message {
     },
     /// Some notes could not be written.
     NotesLost,
+    /// Another program had written into a note, and that is a note of its own now.
+    NoteKept,
     /// Everything that was typed before is in the file of a note.
     NoteReady {
         /// The file.

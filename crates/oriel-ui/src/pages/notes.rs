@@ -171,15 +171,24 @@ fn new_button(ui: &mut Ui, row: &mut Rect, state: &State, local: &mut Local) {
 
 /// Shows the note that was changed last, unless someone chose another one.
 fn follow(ui: &mut Ui, state: &State, local: &mut Local) {
-    if !ui.is_editing(FIELD) {
-        let draft = &mut local.note;
-        let same = state.notes.get(&draft.file);
+    let edits = ui.is_editing(FIELD);
+    let draft = &mut local.note;
+    let same = state.notes.get(&draft.file);
+    // One that somebody has just begun is no file yet.
+    let begins = edits && same.is_none() && draft.text.is_empty();
+    // The files may be read when the cursor is there already. Whoever types then goes on
+    // from what they say now.
+    if ui.is_untouched(FIELD) && !begins {
+        let old = (draft.file.clone(), draft.text.clone());
         match same.or_else(|| state.notes.iter().next()) {
             Some(note) if draft.file != note.file || draft.text != note.text => {
                 *draft = Draft::of(note);
             }
             Some(_) => {}
             None => *draft = Draft::new(state),
+        }
+        if edits && old != (draft.file.clone(), draft.text.clone()) {
+            ui.edit(FIELD, &draft.text);
         }
     }
     // Whoever comes with the keyboard goes on writing, once the notes are read.
@@ -651,6 +660,47 @@ mod tests {
         desk.state.notes.take_in(vec![note("other")]);
         desk.send(Event::Left);
         assert_eq!(desk.panel.local.note.text, "newer");
+    }
+
+    #[test]
+    fn typing_goes_on_from_what_a_note_says_now() {
+        let mut desk = Desk::new(&["old"]);
+        desk.panel.local.starts_search = true;
+        desk.send(Event::Left);
+        // The cursor is there before the files are read.
+        let note = |file: &str, text: &str| Note {
+            file: file.into(),
+            text: text.into(),
+            changed: 5,
+        };
+        desk.state.notes.take_in(vec![note("0.md", "from a phone")]);
+        desk.send(Event::Typed("!".into()));
+        assert_eq!(desk.state.notes.get("0.md").unwrap().text, "from a phone!");
+        // Somebody begins a new one, and nothing takes its place.
+        let mut desk = Desk::new(&["old"]);
+        let held = Modifiers {
+            command: true,
+            control: true,
+            ..Modifiers::default()
+        };
+        desk.press(Key::Character('n'), held);
+        desk.state.notes.take_in(vec![note("1.md", "another")]);
+        desk.send(Event::Typed("new".into()));
+        assert_eq!(desk.state.notes.iter().len(), 2);
+        assert_eq!(desk.state.notes.get("1.md").unwrap().text, "another");
+    }
+
+    #[test]
+    fn the_cursor_leaves_a_note_that_was_deleted_elsewhere() {
+        let mut desk = Desk::new(&["first", "second"]);
+        desk.panel.local.starts_search = true;
+        desk.send(Event::Left);
+        assert_eq!(desk.panel.local.note.text, "second");
+        let left = desk.state.notes.get("0.md").cloned();
+        desk.state.notes.take_in(left.into_iter().collect());
+        desk.send(Event::Typed("!".into()));
+        assert_eq!(desk.panel.local.note.text, "first!");
+        assert_eq!(desk.state.notes.iter().len(), 1);
     }
 
     #[test]
