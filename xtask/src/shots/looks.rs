@@ -704,7 +704,8 @@ pub(super) const LOOKS: &[Shot] = &[
     Shot::new("notes-delete", 310.0, NOTES)
         .with(|state| state.settings.panel.width = NARROWEST)
         .then(|shell, state, now| {
-            click(shell, state, (220.0, 49.0), Button::Primary, now);
+            let bin = 236.0 - state.settings.appearance.padding;
+            click(shell, state, (bin, 49.0), Button::Primary, now);
         }),
     Shot::new("stats-bars", 280.0, STATS).with(|state| {
         state.settings.stats.graph = Graph::Bars;
