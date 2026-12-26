@@ -12,7 +12,7 @@ use oriel_core::{
     calendar::Access,
     settings::{Glance, Page},
 };
-use oriel_draw::{Cache, Canvas, Color, Pixmap, PxRect, Rect};
+use oriel_draw::{Cache, Canvas, Color, Picture, Pixmap, PxRect, Rect};
 
 /// The interface as a whole. It is told what happens, and says which window it
 /// needs, when it wants to be painted, and what should be done.
@@ -403,10 +403,19 @@ impl Shell {
         self.memory.shape
     }
 
+    /// Takes in what small pictures look like, or that they cannot be read.
+    pub fn take_thumbs(&mut self, pictures: Vec<(String, Option<Picture>)>) {
+        for (path, picture) in pictures {
+            self.panel.thumbs.take_in(&path, picture);
+        }
+    }
+
     /// What should be done, since this was called last.
     pub fn take_actions(&mut self) -> Vec<Action> {
         let mut actions = std::mem::take(&mut self.panel.actions);
         actions.extend(self.memory.copied.take().map(Action::Copy));
+        let wanted = self.panel.thumbs.take_wanted();
+        actions.extend((!wanted.is_empty()).then_some(Action::Thumbs(wanted)));
         if std::mem::take(&mut self.memory.wants_paste) {
             actions.push(Action::Paste);
         }
@@ -680,7 +689,7 @@ mod tests {
         media::MediaState,
         settings::{Closing, FirstPage, Motion, Opening, Settings, Shape, Turning},
     };
-    use oriel_draw::{Picture, Point, Size};
+    use oriel_draw::{Point, Size};
     use std::sync::Arc;
 
     /// A shell on a screen of 1000 by 600 with one pixel for each unit.
@@ -1509,6 +1518,8 @@ mod tests {
         for number in 0..60 {
             desk.shell.panel.thumbs.get(&format!("/{number}.png"));
         }
+        let asked = desk.shell.take_actions();
+        assert!(matches!(&asked[..], [Action::Thumbs(all)] if all.len() == 60));
         desk.wait(1.0);
         assert_eq!(
             desk.shell.take_actions(),

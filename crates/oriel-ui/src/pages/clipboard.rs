@@ -781,11 +781,20 @@ fn mark(ui: &mut Ui, area: Rect, entry: &ClipEntry, panel: &mut Panel) {
         ui.canvas.outline(shape, 1.0, look.fill_strong);
         return;
     }
-    if let ClipContent::Image { thumbnail, .. } = &entry.content
-        && let Some(picture) = panel.thumbs.get(thumbnail)
-    {
-        ui.picture(place, 7.0, picture);
-        return;
+    if let ClipContent::Image { thumbnail, .. } = &entry.content {
+        let read = panel.thumbs.get(thumbnail);
+        let there = ui.ease_bool(Id::new(("clip-thumb", thumbnail)), read.is_some(), place);
+        // There is no icon while it is read, since it would only flash.
+        let picture = read.flatten();
+        if read.is_none() || (picture.is_some() && there < 1.0) {
+            ui.canvas.fill(shape, look.fill);
+        }
+        if let Some(picture) = picture {
+            ui.faded(there, |ui| ui.picture(place, 7.0, picture));
+        }
+        if read.is_none() || picture.is_some() {
+            return;
+        }
     }
     ui.canvas.fill(shape, look.fill);
     ui.canvas.icon(

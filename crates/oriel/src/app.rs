@@ -727,6 +727,11 @@ impl App {
                 }
             }
             Action::Peek(entry, side) => self.peek(host, entry, side),
+            Action::Thumbs(paths) => {
+                let proxy = host.proxy();
+                let done = move |pictures| proxy.send(Message::Thumbs(pictures));
+                self.store.read_thumbs(paths, done);
+            }
             Action::Shelve(paths) => self.shelve(host, paths, None),
             Action::Open(path) => host.open(&path),
             Action::OpenLink(link) => host.open_link(&link),
@@ -1784,6 +1789,7 @@ impl Handler for App {
                     self.put_back(host, id, &clip);
                 }
             }
+            Message::Thumbs(pictures) => self.shell.take_thumbs(pictures),
             Message::Peeked(peek) => {
                 // Somebody may look at another one by now, or at none.
                 let wanted = self.state.peek.as_ref().map(|peek| peek.entry);
@@ -3154,6 +3160,80 @@ mod tests {
         app.perform(&mut host, Action::ForgetClip(2));
         app.stop(&mut host);
         assert!(!on_disk().contains("some words"));
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn a_slow_disk_loses_nothing_that_was_copied() {
+        let (_, mut host, folder) = start("slow-copies");
+        let mut app = App::new(Folders::under(&folder));
+        app.start(&mut host);
+        let go = app.store.hold();
+        let picture = Clip::Image {
+            png: Pixmap::new(3, 3).to_png(),
+            width: 3,
+            height: 3,
+        };
+        copy(&mut app, &mut host, "first", "Mail", false);
+        app.save_if_due(&host, f64::INFINITY);
+        copy(&mut app, &mut host, "second", "Mail", false);
+        app.save_if_due(&host, f64::INFINITY);
+        // Another folder for the history begins where this one ends.
+        app.perform(&mut host, Action::Set("clipboard.keep", "forever".into()));
+        let sent = copy_all(&mut app, &mut host, vec![picture]);
+        assert!(!folder.join("data/clipboard/forever.json").exists());
+        go.send(()).unwrap();
+        keep_next(&mut app, &mut host, &sent);
+        let go = app.store.hold();
+        copy(&mut app, &mut host, "last", "Mail", false);
+        let slow = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            go.send(()).ok();
+        });
+        app.stop(&mut host);
+        slow.join().unwrap();
+
+        let mut again = App::new(Folders::under(&folder));
+        again.start(&mut host);
+        let kept: Vec<_> = again.state.clips.iter().collect();
+        assert_eq!(kept.len(), 4);
+        assert_eq!(kept[0].content.preview(9), "last");
+        for file in kept[1].content.stored() {
+            assert!(Path::new(file).exists(), "{file}");
+        }
+        fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn small_pictures_come_into_sight_once_they_are_read() {
+        let (mut app, mut host, folder) = start("small-pictures");
+        let picture = Clip::Image {
+            png: Pixmap::new(300, 300).to_png(),
+            width: 300,
+            height: 300,
+        };
+        let sent = copy_all(&mut app, &mut host, vec![picture]);
+        keep_next(&mut app, &mut host, &sent);
+        let page = View::Page(Page::Clipboard);
+        app.shell.open(&app.state, Some(page), host.time);
+        let rest = |app: &mut App, host: &mut Recorder| {
+            for _ in 0..3 {
+                host.time += 1.0;
+                app.wake(host);
+            }
+        };
+        rest(&mut app, &mut host);
+        let read = next(&sent, |sent| matches!(sent, Message::Thumbs(_)));
+        assert!(matches!(&read, Message::Thumbs(all)
+            if matches!(&all[..], [(_, Some(small))] if small.pixels().width() == 96)));
+        let before = host.frames;
+        app.message(&mut host, read);
+        assert!(host.frames > before);
+        rest(&mut app, &mut host);
+        let more = sent
+            .try_iter()
+            .any(|sent| matches!(sent, Message::Thumbs(_)));
+        assert!(!more, "once is enough");
         fs::remove_dir_all(&folder).ok();
     }
 

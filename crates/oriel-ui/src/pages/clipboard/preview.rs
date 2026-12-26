@@ -371,7 +371,7 @@ fn picture(
     let id = Id::new(("clip-picture", entry.id));
     let there = ui.ease_bool(id, large.is_some(), place);
     if there < 1.0
-        && let Some(small) = panel.thumbs.get(thumbnail)
+        && let Some(small) = panel.thumbs.get(thumbnail).flatten()
     {
         ui.picture(place, 6.0, small);
     }

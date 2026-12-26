@@ -510,24 +510,22 @@ pub(super) const LOOKS: &[Shot] = &[
             copied(state, ClipContent::plain(CODE));
         })
         .then(preview),
+    Shot::new("clipboard-picture", 400.0, CLIPBOARD)
+        .with(copied_picture)
+        .then(small_picture),
     Shot::new("clipboard-preview-picture", 400.0, CLIPBOARD)
         .with(|state| {
-            let picture = ClipContent::Image {
-                width: 2048,
-                height: 1280,
-                size: 3_841_000,
-                path: "/tmp/picture.png".into(),
-                thumbnail: "/tmp/picture.thumb.png".into(),
-                digest: 1,
-            };
-            copied(state, picture);
+            copied_picture(state);
             state.peek = Some(Peek {
                 entry: state.clips.at(0).unwrap().id,
                 picture: Some(lamps(1000, 625)),
                 ..Peek::default()
             });
         })
-        .then(preview),
+        .then(|shell, state, now| {
+            small_picture(shell, state, now);
+            preview(shell, state, now);
+        }),
     Shot::new("clipboard-preview-files", 400.0, CLIPBOARD)
         .with(|state| {
             let paths = [
@@ -1378,6 +1376,25 @@ fn flare(radius: f32) -> Path {
     path
 }
 ";
+
+fn copied_picture(state: &mut State) {
+    let picture = ClipContent::Image {
+        width: 2048,
+        height: 1280,
+        size: 3_841_000,
+        path: "/tmp/picture.png".into(),
+        thumbnail: "/tmp/picture.thumb.png".into(),
+        digest: 1,
+    };
+    copied(state, picture);
+}
+
+/// Has the small copy of that picture read.
+fn small_picture(shell: &mut Shell, state: &State, now: f64) {
+    let small = Some(lamps(96, 60));
+    shell.take_thumbs(vec![("/tmp/picture.thumb.png".into(), small)]);
+    shell.handle(state, None, now);
+}
 
 /// A picture of some size with a few lights in it.
 fn lamps(width: usize, height: usize) -> Picture {

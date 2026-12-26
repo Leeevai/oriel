@@ -320,6 +320,8 @@ pub enum Message {
         /// What goes on the clipboard.
         clip: Option<Clip>,
     },
+    /// Small pictures of what was copied were read, by their files.
+    Thumbs(Vec<(String, Option<Picture>)>),
     /// Files that were dragged to another program, or sent to somebody.
     Taken(Vec<String>),
     /// A measurement of the computer.

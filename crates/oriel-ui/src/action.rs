@@ -32,6 +32,8 @@ pub enum Action {
     /// Read what the preview of an entry shows, with pictures at most so many pixels wide
     /// and high.
     Peek(u64, usize),
+    /// Read the small pictures in these files.
+    Thumbs(Vec<String>),
     /// Put files on the shelf.
     Shelve(Vec<String>),
     /// Open a file with whatever opens it.

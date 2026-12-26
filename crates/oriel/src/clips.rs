@@ -20,6 +20,8 @@ use std::{
 
 /// The longest side of the small copy of a picture, in pixels.
 const THUMB_SIDE: usize = 100;
+/// The longest side it is shown with.
+const SHOWN_SIDE: usize = 96;
 
 /// Where the history and its pictures are kept. Whatever is done with the files there
 /// happens one after the other, and nobody waits for it.
@@ -58,6 +60,12 @@ impl Store {
     pub fn after(self, other: &Self) -> Self {
         let disk = other.disk.clone();
         Self { disk, ..self }
+    }
+
+    /// Keeps the disk busy until somebody sends a word.
+    #[cfg(test)]
+    pub fn hold(&self) -> std::sync::mpsc::Sender<()> {
+        self.disk.hold(true)
     }
 
     /// Waits until everything is written that has to be.
@@ -151,6 +159,21 @@ impl Store {
                 eprintln!("oriel: could not keep a copied picture: {error}");
             });
             done(content.ok());
+        });
+    }
+
+    /// Reads small copies of pictures. `done` gets them with their files.
+    pub fn read_thumbs(
+        &self,
+        paths: Vec<String>,
+        done: impl FnOnce(Vec<(String, Option<Picture>)>) + Send + 'static,
+    ) {
+        self.disk.meanwhile(move || {
+            let read = |path: String| {
+                let picture = Picture::open(Path::new(&path), SHOWN_SIDE);
+                (path, picture)
+            };
+            done(paths.into_iter().map(read).collect());
         });
     }
 
@@ -324,7 +347,7 @@ mod tests {
         let gone = history.clear(false);
         assert_eq!(gone.len(), 2);
 
-        let slow = store.disk.hold(true);
+        let slow = store.hold();
         store.forget(&gone, history.iter());
         let copied = picture(&store, 3);
         let text = store.add_text(styled());
